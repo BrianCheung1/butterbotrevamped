@@ -4,6 +4,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core import embeds
+from butterbot.core.embeds import error_embed
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.work import rules
 from butterbot.features.work.rules import WorkType
@@ -12,13 +14,14 @@ from butterbot.features.work.views import (
     ShopView,
     WorkAgainView,
     WorkSessions,
-    level_up_message,
+    equip_embed,
+    level_up_embed,
+    purchase_embed,
     shop_pages,
     work_embed,
 )
-from utils.formatting import format_number
 
-IN_BLACKJACK = "❌ You are in a Blackjack game! Please finish that first."
+IN_BLACKJACK = "You're in a Blackjack game! Finish that first."
 
 
 class Work(commands.Cog):
@@ -35,9 +38,11 @@ class Work(commands.Cog):
             return
         interaction.extras["error_handled"] = True
         if interaction.response.is_done():
-            await interaction.followup.send(original.message)
+            await interaction.followup.send(embed=error_embed(original.message))
         else:
-            await interaction.response.send_message(original.message, ephemeral=True)
+            await interaction.response.send_message(
+                embed=error_embed(original.message), ephemeral=True
+            )
 
     # ---------------- Work ----------------
 
@@ -54,14 +59,23 @@ class Work(commands.Cog):
         session = self.sessions.open[kind].get(user_id)
         if session is not None:
             await interaction.response.send_message(
-                f"You are already {kind.value}. [Jump to session]({session.jump_url})",
+                embed=embeds.warning(
+                    f"You're already {kind.value}",
+                    description=f"[Jump to your session]({session.jump_url})",
+                ),
                 ephemeral=True,
             )
             return
         left = self.sessions.cooldown_left(user_id)
         if left:
+            ready = self.sessions.ready_at(user_id)
             await interaction.response.send_message(
-                f"⏳ You're on cooldown for another {left} seconds.", ephemeral=True
+                embed=embeds.warning(
+                    "On cooldown",
+                    description=f"{embeds.Icon.TIME} You can work again "
+                    f"{embeds.relative(ready)}.",
+                ),
+                ephemeral=True,
             )
             return
 
@@ -69,7 +83,7 @@ class Work(commands.Cog):
         result = await self.service.work(user_id, kind)
         if result.record.leveled_up:
             await interaction.followup.send(
-                level_up_message(interaction.user, result), ephemeral=True
+                embed=level_up_embed(interaction.user, result), ephemeral=True
             )
         view = WorkAgainView(self.service, self.sessions, user_id, kind)
         view.message = await interaction.followup.send(
@@ -96,7 +110,9 @@ class Work(commands.Cog):
     ) -> None:
         user_id = interaction.user.id
         if user_id in self.bot.active_blackjack_players:
-            await interaction.response.send_message(IN_BLACKJACK, ephemeral=True)
+            await interaction.response.send_message(
+                embed=error_embed(IN_BLACKJACK), ephemeral=True
+            )
             return
         await interaction.response.defer()
 
@@ -108,13 +124,10 @@ class Work(commands.Cog):
             return
 
         bought = await self.service.buy(user_id, item.value)
-        message = f"You bought **{bought.name}** for ${format_number(bought.price)}!"
-        if rules.is_tool(bought.key):
-            message += "\nUse the `/equip` command to equip it and gain its benefits."
-        if bought.expires_at:
-            relative = discord.utils.format_dt(bought.expires_at, style="R")
-            message += f"\nYour buff expires {relative}"
-        await interaction.followup.send(message)
+        wallet = await self.bot.economy.wallet(user_id)
+        await interaction.followup.send(
+            embed=purchase_embed(interaction.user, bought, wallet)
+        )
 
     # ---------------- Equip ----------------
 
@@ -124,11 +137,7 @@ class Work(commands.Cog):
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
     async def equip(self, interaction: discord.Interaction, tool_name: str) -> None:
         key = await self.service.equip(interaction.user.id, tool_name)
-        await interaction.response.send_message(
-            f"✅ Equipped `{rules.tool_display_name(key)}` as your "
-            f"{rules.tool_type(key)}.",
-            ephemeral=True,
-        )
+        await interaction.response.send_message(embed=equip_embed(key), ephemeral=True)
 
     @equip.autocomplete("tool_name")
     async def tool_name_autocomplete(

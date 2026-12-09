@@ -1,49 +1,103 @@
-"""The heist join button, bet form and result message."""
+"""The heist lobby (join button and bet form) and the results."""
 
 import random
+from datetime import datetime
 
 import discord
 
-from butterbot.features.economy.errors import EconomyError, InsufficientFunds
+from butterbot.core import embeds
+from butterbot.core.embeds import Icon, error_embed, money
+from butterbot.features.economy.errors import EconomyError
 from butterbot.features.heist import rules
 from butterbot.features.heist.service import Heist, HeistResult, HeistService
 
 
-def result_message(results: list[HeistResult], rng: random.Random) -> str:
-    winners = [
-        f"<@{r.user_id}> {rng.choice(rules.WIN_MESSAGES)} with **${r.bet * 2:,}**!"
-        for r in results
-        if r.won
-    ]
-    losers = [
-        f"<@{r.user_id}> {rng.choice(rules.LOSE_MESSAGES)} and lost **${r.bet:,}**."
-        for r in results
-        if not r.won
-    ]
-    message = "💥 The heist is over!\n"
+def lobby_embed(
+    heist: Heist, starts_at: datetime, *, started: bool = False
+) -> discord.Embed:
+    crew = [f"<@{user_id}> • {money(bet)}" for user_id, (_, bet) in heist.bets.items()]
+    pot = sum(bet for _, bet in heist.bets.values())
+    chance = rules.win_chance(max(len(crew), 1))
+    if started:
+        embed = embeds.warning(
+            f"{Icon.HEIST} The heist is underway!",
+            description="💥 No more joining. Results incoming...",
+        )
+    else:
+        embed = embeds.info(
+            f"{Icon.HEIST} A heist is being planned!",
+            description=(
+                f"Press **Join Heist** and name your bet.\n"
+                f"{Icon.TIME} Starts {embeds.relative(starts_at)}"
+            ),
+        )
+    embed.add_field(
+        name=f"👥 Crew ({len(crew)})",
+        value="\n".join(crew) or "Nobody yet. Be the first!",
+        inline=True,
+    )
+    embed.add_field(name=f"{Icon.WALLET} Total pot", value=money(pot), inline=True)
+    embed.add_field(
+        name="🎯 Escape chance",
+        value=f"**{chance:.0%}** each\nWinners double their bet",
+        inline=True,
+    )
+    embed.set_footer(text="More crew means better odds, up to 55%.")
+    return embed
+
+
+def results_embed(results: list[HeistResult], rng: random.Random) -> discord.Embed:
+    winners = [r for r in results if r.won]
+    losers = [r for r in results if not r.won]
     if winners:
-        message += f"🏆 Winners: {', '.join(winners)}\n"
+        embed = embeds.success(f"{Icon.HEIST} Heist complete!")
+    else:
+        embed = embeds.failure(
+            f"{Icon.HEIST} Heist failed!", description="Nobody made it out..."
+        )
+    if winners:
+        embed.add_field(
+            name=f"{Icon.WIN} Escaped ({len(winners)})",
+            value="\n".join(
+                f"<@{r.user_id}> **+{money(r.bet)}**\n-# {rng.choice(rules.WIN_MESSAGES)}"
+                for r in winners
+            ),
+            inline=False,
+        )
     if losers:
-        message += f"💀 Caught: {', '.join(losers)}\n"
-    if not winners:
-        message += "Nobody made it out alive..."
-    return message
+        embed.add_field(
+            name=f"🚔 Caught ({len(losers)})",
+            value="\n".join(
+                f"<@{r.user_id}> **−{money(r.bet)}**\n-# {rng.choice(rules.LOSE_MESSAGES)}"
+                for r in losers
+            ),
+            inline=False,
+        )
+    won = sum(r.bet for r in winners)
+    lost = sum(r.bet for r in losers)
+    embed.set_footer(text=f"Paid out ${won:,} • Lost ${lost:,}")
+    return embed
 
 
 class HeistView(discord.ui.View):
-    def __init__(self, service: HeistService, heist: Heist) -> None:
+    def __init__(
+        self, service: HeistService, heist: Heist, starts_at: datetime
+    ) -> None:
         super().__init__(timeout=None)
         self.service = service
         self.heist = heist
+        self.starts_at = starts_at
 
-    @discord.ui.button(label="💰 Join Heist", style=discord.ButtonStyle.green)
+    @discord.ui.button(label="Join Heist", emoji="💰", style=discord.ButtonStyle.green)
     async def join_button(self, interaction: discord.Interaction, button) -> None:
         try:
             self.service.check_can_join(self.heist, interaction.user.id)
         except EconomyError as e:
-            await interaction.response.send_message(e.message, ephemeral=True)
+            await interaction.response.send_message(
+                embed=error_embed(e.message), ephemeral=True
+            )
             return
-        await interaction.response.send_modal(HeistBetModal(self.service, self.heist))
+        await interaction.response.send_modal(HeistBetModal(self))
 
     def close(self) -> None:
         for child in self.children:
@@ -59,26 +113,30 @@ class HeistBetModal(discord.ui.Modal, title="Enter Your Heist Bet"):
         max_length=10,
     )
 
-    def __init__(self, service: HeistService, heist: Heist) -> None:
+    def __init__(self, lobby: HeistView) -> None:
         super().__init__()
-        self.service = service
-        self.heist = heist
+        self.lobby = lobby
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        lobby = self.lobby
         try:
-            bet = await self.service.join(
-                self.heist, interaction.user.id, self.bet_input.value
+            bet = await lobby.service.join(
+                lobby.heist, interaction.user.id, self.bet_input.value
             )
-        except InsufficientFunds as e:
-            await interaction.response.send_message(
-                f"❌ Not enough balance. {e.message}", ephemeral=True
-            )
-            return
         except EconomyError as e:
-            await interaction.response.send_message(e.message, ephemeral=True)
+            await interaction.response.send_message(
+                embed=error_embed(e.message), ephemeral=True
+            )
             return
-        await interaction.response.send_message(
-            f"✅ {interaction.user.mention} joined the heist with **${bet:,}**!"
+        # Refresh the lobby so everyone sees the new crew member and pot.
+        await interaction.response.edit_message(
+            embed=lobby_embed(lobby.heist, lobby.starts_at), view=lobby
+        )
+        await interaction.followup.send(
+            embed=embeds.success(
+                "Joined the heist",
+                description=f"{interaction.user.mention} is in for **{money(bet)}**!",
+            )
         )
 
     async def on_error(
@@ -86,5 +144,6 @@ class HeistBetModal(discord.ui.Modal, title="Enter Your Heist Bet"):
     ) -> None:
         if not interaction.response.is_done():
             await interaction.response.send_message(
-                "❌ Something went wrong joining the heist.", ephemeral=True
+                embed=error_embed("Something went wrong joining the heist."),
+                ephemeral=True,
             )

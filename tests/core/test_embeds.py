@@ -1,0 +1,146 @@
+"""The shared embed style and the economy result embeds built from it."""
+
+import random
+from datetime import UTC, datetime, timedelta
+
+from butterbot.core import embeds
+from butterbot.core.embeds import Color
+from butterbot.features.economy.repository import BankAccount, Moved
+from butterbot.features.economy.service import DailyClaim
+from butterbot.features.economy.views import daily_embed, give_embed, transfer_embed
+from butterbot.features.heist.service import Heist, HeistResult
+from butterbot.features.heist.views import lobby_embed, results_embed
+from butterbot.features.steal.repository import StealOutcome
+from butterbot.features.steal.views import steal_embed
+
+
+class FakeUser:
+    def __init__(self, user_id=1, name="alice"):
+        self.id = user_id
+        self.display_name = name
+        self.mention = f"<@{user_id}>"
+
+
+def fields(embed):
+    return {f.name: f.value for f in embed.fields}
+
+
+# ---------------- Formatting ----------------
+
+
+def test_money_is_exact_with_commas():
+    assert embeds.money(1234567) == "$1,234,567"
+    assert embeds.money(0) == "$0"
+    assert embeds.money(-50) == "-$50"
+
+
+def test_signed_shows_the_direction():
+    assert embeds.signed(500) == "+$500"
+    assert embeds.signed(-1500) == "−$1,500"
+    assert embeds.signed(0) == "±$0"
+
+
+def test_progress_bar_edges():
+    assert embeds.progress_bar(0, 100) == "▱▱▱▱▱▱▱▱▱▱ 0%"
+    assert embeds.progress_bar(40, 100) == "▰▰▰▰▱▱▱▱▱▱ 40%"
+    assert embeds.progress_bar(100, 100) == "▰▰▰▰▰▰▰▰▰▰ 100%"
+    assert embeds.progress_bar(250, 100) == "▰▰▰▰▰▰▰▰▰▰ 100%"
+    assert embeds.progress_bar(5, 0) == "▰▰▰▰▰▰▰▰▰▰ 100%"
+
+
+def test_add_balance_shows_changes_and_capacity():
+    embed = embeds.add_balance(
+        embeds.make("x"),
+        wallet=900,
+        before=1000,
+        bank=600,
+        bank_cap=1000,
+        bank_before=500,
+    )
+    values = fields(embed)
+    assert values["💰 Wallet"] == "**$900** (−$100)"
+    assert values["🏦 Bank"].startswith("**$600** / $1,000 (+$100)")
+    assert "60%" in values["🏦 Bank"]
+
+
+def test_error_embed_drops_a_duplicate_cross():
+    embed = embeds.error_embed("❌ Bet must be more than 0.")
+    assert embed.description == "Bet must be more than 0."
+    assert embed.color == Color.FAILURE
+
+
+# ---------------- Economy results ----------------
+
+
+def test_deposit_shows_both_balances_before_and_after():
+    embed = transfer_embed(
+        FakeUser(),
+        "Deposit",
+        Moved(amount=200, wallet=300, bank=700),
+        BankAccount(700, 1000, 2),
+    )
+    values = fields(embed)
+    assert values["💰 Wallet"] == "**$300** (−$200)"
+    assert "(+$200)" in values["🏦 Bank"]
+
+
+def test_give_shows_both_wallets():
+    embed = give_embed(FakeUser(1), FakeUser(2, "bob"), 50, 450, 150)
+    values = fields(embed)
+    assert values["💰 Your wallet"] == "**$450** (−$50)"
+    assert values["💰 bob's wallet"] == "**$150** (+$50)"
+
+
+def test_daily_shows_next_claim_and_reset_warning():
+    next_claim = datetime(2026, 12, 10, tzinfo=UTC)
+    claim = DailyClaim(1000, 0, 1, 5000, True, next_claim)
+    embed = daily_embed(FakeUser(), claim)
+    values = fields(embed)
+    assert "Total: $1,000" in values["Reward"]
+    assert f"<t:{int(next_claim.timestamp())}:R>" in values["⏳ Next claim"]
+    assert embed.color == Color.WARNING
+    assert "streak started over" in embed.footer.text
+
+
+def test_steal_shows_both_wallets_and_cooldowns():
+    now = datetime(2026, 12, 9, tzinfo=UTC)
+    outcome = StealOutcome(
+        True,
+        100,
+        1000,
+        2000,
+        0.4,
+        0.5,
+        now + timedelta(hours=1),
+        now + timedelta(hours=3),
+    )
+    embed = steal_embed(FakeUser(1), FakeUser(2, "bob"), outcome)
+    values = fields(embed)
+    assert values["💰 Your wallet"] == "**$1,100** (+$100)"
+    assert values["💰 bob's wallet"] == "**$1,900** (−$100)"
+    assert values["🎯 Odds"] == "40.0% → **50.0%**"
+    assert "⏳ Steal again" in values
+    assert embed.color == Color.SUCCESS
+
+
+def test_failed_steal_moves_money_the_other_way():
+    outcome = StealOutcome(False, 100, 1000, 2000, 0.4, 0.5)
+    assert (outcome.thief_after, outcome.target_after) == (900, 2100)
+
+
+def test_heist_lobby_lists_the_crew_and_pot():
+    heist = Heist(creator_id=1)
+    heist.bets = {1: (10, 500), 2: (11, 250)}
+    embed = lobby_embed(heist, datetime(2026, 12, 9, tzinfo=UTC))
+    values = fields(embed)
+    assert values["👥 Crew (2)"] == "<@1> • $500\n<@2> • $250"
+    assert values["💰 Total pot"] == "$750"
+
+
+def test_heist_results_split_winners_and_losers():
+    results = [HeistResult(1, 500, True), HeistResult(2, 250, False)]
+    embed = results_embed(results, random.Random(0))
+    values = fields(embed)
+    assert "<@1> **+$500**" in values["🏆 Escaped (1)"]
+    assert "<@2> **−$250**" in values["🚔 Caught (1)"]
+    assert embed.footer.text == "Paid out $500 • Lost $250"

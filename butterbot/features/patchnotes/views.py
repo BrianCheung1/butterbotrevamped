@@ -4,10 +4,9 @@ The draft buttons are DynamicItems: their custom_id carries the draft id, so
 they keep working after the bot restarts.
 """
 
-from datetime import UTC, datetime
-
 import discord
 
+from butterbot.core import embeds
 from butterbot.features.patchnotes import rules
 from butterbot.features.patchnotes.repository import (
     Draft,
@@ -26,12 +25,11 @@ CLOSED = "This draft was already posted or skipped."
 def note_embed(
     note: Note, page: int | None = None, total: int | None = None
 ) -> discord.Embed:
-    embed = discord.Embed(
-        title=f"🛠️ Patch #{note.number}",
+    embed = embeds.info(
+        f"🛠️ Patch #{note.number}",
         description=rules.as_bullets(rules.stored(note.changes)),
-        color=discord.Color.blue(),
-        timestamp=note.created,
     )
+    embed.timestamp = note.created
     footer = f"By {note.author_name}"
     if page and total:
         footer += f" • Page {page}/{total}"
@@ -42,11 +40,10 @@ def note_embed(
 
 
 def announcement_embed(note: Note) -> discord.Embed:
-    embed = discord.Embed(
-        title=f"🛠️ Patch Notes #{note.number}",
+    embed = embeds.make(
+        f"🛠️ Patch Notes #{note.number}",
         description=rules.as_bullets(rules.stored(note.changes)),
-        color=discord.Color.green(),
-        timestamp=datetime.now(UTC),
+        color=embeds.Color.SUCCESS,
     )
     embed.set_footer(text=f"By {note.author_name}")
     return embed
@@ -54,10 +51,10 @@ def announcement_embed(note: Note) -> discord.Embed:
 
 def draft_embed(draft: Draft) -> discord.Embed:
     """Just the changes, as players will see them."""
-    embed = discord.Embed(
-        title="📝 Patch notes draft",
+    embed = embeds.make(
+        "📝 Patch notes draft",
         description=rules.as_bullets(draft.lines) or "(empty)",
-        color=discord.Color.orange(),
+        color=embeds.Color.WARNING,
     )
     embed.set_footer(text="Post sends it to every server's Patch Notes channel.")
     return embed

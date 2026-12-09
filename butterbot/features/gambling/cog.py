@@ -4,9 +4,9 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core.embeds import error_embed
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.rules import PERCENTS
-from butterbot.features.gambling.rules import format_board
 from butterbot.features.gambling.service import GamblingService
 from butterbot.features.gambling.views import (
     BlackjackView,
@@ -18,7 +18,7 @@ from butterbot.features.gambling.views import (
 )
 
 PERCENT_CHOICES = [app_commands.Choice(name=p, value=p) for p in PERCENTS]
-IN_BLACKJACK = "❌ You are in a Blackjack game! Please finish that first."
+IN_BLACKJACK = "You're in a Blackjack game! Finish that first."
 
 
 class Gambling(commands.Cog):
@@ -35,10 +35,12 @@ class Gambling(commands.Cog):
         interaction.extras["error_handled"] = True
         if interaction.response.is_done():
             await interaction.edit_original_response(
-                content=original.message, embed=None, view=None
+                content=None, embed=error_embed(original.message), view=None
             )
         else:
-            await interaction.response.send_message(original.message)
+            await interaction.response.send_message(
+                embed=error_embed(original.message), ephemeral=True
+            )
 
     def _in_blackjack(self, user_id: int) -> bool:
         return user_id in self.bot.active_blackjack_players
@@ -51,7 +53,7 @@ class Gambling(commands.Cog):
             interaction.user.id, amount, percent, self._roll, self.service, "Roll Again"
         )
         view.message = await interaction.edit_original_response(
-            content=None, embed=roll_embed(rnd), view=view
+            content=None, embed=roll_embed(rnd, interaction.user), view=view
         )
 
     async def _slots(self, interaction, bet, amount, percent) -> None:
@@ -65,14 +67,16 @@ class Gambling(commands.Cog):
             "Spin Again",
         )
         view.message = await interaction.edit_original_response(
-            content=format_board(rnd.outcome.board),
-            embed=slots_embed(rnd),
+            content=None,
+            embed=slots_embed(rnd, interaction.user),
             view=view,
         )
 
     async def _start(self, interaction, amount, action, game: str, play) -> None:
         if self._in_blackjack(interaction.user.id):
-            await interaction.response.send_message(IN_BLACKJACK, ephemeral=True)
+            await interaction.response.send_message(
+                embed=error_embed(IN_BLACKJACK), ephemeral=True
+            )
             return
         await interaction.response.defer()
         percent = action.value if action else None
@@ -124,17 +128,23 @@ class Gambling(commands.Cog):
         amount: app_commands.Range[int, 1, None] | None = None,
         action: app_commands.Choice[str] | None = None,
     ):
-        user_id = interaction.user.id
-        if self._in_blackjack(user_id):
+        if self._in_blackjack(interaction.user.id):
             await interaction.response.send_message(
-                "You are already in a Blackjack game!", ephemeral=True
+                embed=error_embed("You're already in a Blackjack game!"),
+                ephemeral=True,
             )
             return
         await interaction.response.defer()
+        percent = action.value if action else None
         bet = await self.service.resolve_bet(
-            user_id, amount, action.value if action else None, "blackjack"
+            interaction.user.id, amount, percent, "blackjack"
         )
+        await self._blackjack(interaction, bet, amount, percent)
 
+    async def _blackjack(self, interaction, bet, amount, percent) -> None:
+        user_id = interaction.user.id
+        if self._in_blackjack(user_id):  # e.g. Play Again pressed twice
+            raise EconomyError("You're already in a Blackjack game!")
         self.bot.active_blackjack_players.add(user_id)
         try:
             table = await self.service.start_blackjack(user_id, bet)
@@ -145,19 +155,29 @@ class Gambling(commands.Cog):
         def end() -> None:
             self.bot.active_blackjack_players.discard(user_id)
 
+        def again() -> PlayAgainView:
+            return PlayAgainView(
+                user_id, amount, percent, self._blackjack, self.service, "Play Again"
+            )
+
         if table.game.done:  # opening blackjack
             try:
                 rnd = await self.service.settle_blackjack(table)
             finally:
                 end()
-            await interaction.edit_original_response(
-                embed=blackjack_result_embed(table, rnd), view=None
+            view = again()
+            view.message = await interaction.edit_original_response(
+                content=None,
+                embed=blackjack_result_embed(table, rnd, interaction.user),
+                view=view,
             )
             return
 
-        view = BlackjackView(table, self.service, end)
+        view = BlackjackView(table, self.service, end, again)
         view.message = await interaction.edit_original_response(
-            embed=blackjack_progress_embed(table, opening=True), view=view
+            content=None,
+            embed=blackjack_progress_embed(table, opening=True, user=interaction.user),
+            view=view,
         )
 
 

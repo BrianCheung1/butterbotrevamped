@@ -27,10 +27,22 @@ class DailyClaim:
     streak: int
     balance: int
     streak_reset: bool
+    next_claim_at: datetime
 
     @property
     def total(self) -> int:
         return self.base + self.bonus
+
+
+@dataclass(frozen=True)
+class Profile:
+    wallet: int
+    bank: BankAccount
+    streak: int
+
+    @property
+    def net_worth(self) -> int:
+        return self.wallet + self.bank.balance
 
 
 class EconomyService:
@@ -52,6 +64,12 @@ class EconomyService:
 
     async def bank(self, user_id: int) -> BankAccount:
         return await self.repo.bank(user_id)
+
+    async def profile(self, user_id: int) -> Profile:
+        state = await self.repo.daily_state(user_id)
+        return Profile(
+            await self.repo.wallet(user_id), await self.repo.bank(user_id), state.streak
+        )
 
     async def give(self, from_id: int, to_id: int, amount: int) -> tuple[int, int]:
         rules.check_affordable(amount, await self.repo.wallet(from_id))
@@ -88,7 +106,12 @@ class EconomyService:
             user_id, base + bonus, streak + 1, state.last_claim, now
         )
         return DailyClaim(
-            base, bonus, streak + 1, balance, status is StreakStatus.BROKEN
+            base,
+            bonus,
+            streak + 1,
+            balance,
+            status is StreakStatus.BROKEN,
+            rules.next_reset(now),
         )
 
     async def due_reminders(self) -> list[tuple[int, int]]:

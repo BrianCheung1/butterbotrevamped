@@ -99,5 +99,5 @@ def test_resolve_amount_refusals(amount, percent, available, error):
 
 def test_messages_match_the_old_bot():
     assert errors.InsufficientFunds(1500).message == (
-        "You don't have enough balance for this action. Current balance is $1.5K."
+        "You don't have enough balance for this action. Current balance is $1,500."
     )

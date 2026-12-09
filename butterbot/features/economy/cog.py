@@ -6,21 +6,21 @@ and answered in cog_app_command_error.
 """
 
 import os
-from datetime import UTC, datetime, time
+from datetime import UTC, time
 
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from butterbot.core.embeds import error_embed
 from butterbot.core.uptime import HEARTBEAT_EVERY
+from butterbot.features.economy import views
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.rules import PERCENTS
 from butterbot.features.economy.service import EconomyService
 from logger import setup_logger
 from utils.channels import broadcast_embed_to_guilds
 from utils.checks import is_owner_or_mod_check
-from utils.embed_builders import build_bank_embed, build_transaction_embed
-from utils.formatting import format_number
 
 logger = setup_logger("Economy")
 
@@ -53,16 +53,19 @@ class Economy(commands.Cog):
         interaction.extras["error_handled"] = True
         if interaction.response.is_done():
             await interaction.edit_original_response(
-                content=original.message, embed=None
+                content=None, embed=error_embed(original.message), view=None
             )
         else:
-            await interaction.response.send_message(original.message)
+            await interaction.response.send_message(
+                embed=error_embed(original.message), ephemeral=True
+            )
 
     async def _in_blackjack(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id not in self.bot.active_blackjack_players:
             return False
         await interaction.response.send_message(
-            "❌ You are in a Blackjack game! Please finish that first.", ephemeral=True
+            embed=error_embed("You're in a Blackjack game! Finish that first."),
+            ephemeral=True,
         )
         return True
 
@@ -78,12 +81,10 @@ class Economy(commands.Cog):
         self, interaction: discord.Interaction, user: discord.User = None
     ):
         user = user or interaction.user
-        embed = discord.Embed(
-            title=f"{user.name}'s Balance",
-            description=f"💰 ${format_number(await self.economy.wallet(user.id))}",
-            color=discord.Color.green(),
+        profile = await self.economy.profile(user.id)
+        await interaction.response.send_message(
+            embed=views.profile_embed(user, profile)
         )
-        await interaction.response.send_message(embed=embed)
 
     @app_commands.command(
         name="set-balance", description="Set a user's balance. (Admin only)"
@@ -95,7 +96,7 @@ class Economy(commands.Cog):
     ):
         if amount < 0:
             await interaction.response.send_message(
-                "Amount must be positive.", ephemeral=True
+                embed=error_embed("Amount must be positive."), ephemeral=True
             )
             return
         await self.economy.set_wallet(user.id, amount)
@@ -103,7 +104,7 @@ class Economy(commands.Cog):
             f"[ADMIN_SET_BALANCE] {interaction.user.id} set {user.id} to {amount}"
         )
         await interaction.response.send_message(
-            f"✅ Set {user.mention}'s balance to ${format_number(amount)}."
+            embed=views.set_balance_embed(user, amount)
         )
 
     @app_commands.command(name="give", description="Give another player money")
@@ -120,20 +121,20 @@ class Economy(commands.Cog):
             return
         if user.id == interaction.user.id:
             await interaction.response.send_message(
-                "❌ You can't perform this action on yourself!", ephemeral=True
+                embed=error_embed("You can't give money to yourself!"), ephemeral=True
             )
             return
         if user.bot:
             await interaction.response.send_message(
-                "❌ You can't perform this action on bots!", ephemeral=True
+                embed=error_embed("You can't give money to bots!"), ephemeral=True
             )
             return
 
         await interaction.response.defer()
-        await self.economy.give(interaction.user.id, user.id, amount)
+        mine, theirs = await self.economy.give(interaction.user.id, user.id, amount)
         logger.info(f"[GIVE] {interaction.user.id} -> {user.id}: {amount}")
         await interaction.edit_original_response(
-            content=f"✅ You've successfully given ${format_number(amount)} to {user.mention}!"
+            embed=views.give_embed(interaction.user, user, amount, mine, theirs)
         )
 
     # ---------------- Daily ----------------
@@ -146,28 +147,16 @@ class Economy(commands.Cog):
         logger.info(
             f"[DAILY] {interaction.user.id}: {claim.total}, streak {claim.streak}"
         )
-        embed = discord.Embed(
-            title="Daily Reward",
-            description=(
-                f"Claimed your daily reward of ${format_number(claim.total)}!\n"
-                f"Daily base: ${format_number(claim.base)}\n"
-                f"Bonus: ${format_number(claim.bonus)}\n"
-                f"Streak: {claim.streak} day(s)\n"
-                f"Your new balance is ${format_number(claim.balance)}."
-            ),
-            color=discord.Color.green(),
+        await interaction.response.send_message(
+            embed=views.daily_embed(interaction.user, claim)
         )
-        await interaction.response.send_message(embed=embed)
 
     @tasks.loop(hours=1)
     async def streak_reminders(self):
         for user_id, streak in await self.economy.due_reminders():
             try:
                 user = self.bot.get_user(user_id) or await self.bot.fetch_user(user_id)
-                await user.send(
-                    f"⏰ Hey! Your daily streak of {streak} day(s) is about to break. "
-                    "Claim your daily reward within the next day to keep it going!"
-                )
+                await user.send(embed=views.streak_reminder_embed(streak))
                 logger.info(f"Sent daily streak reminder to {user.name} ({user_id})")
             except discord.Forbidden:
                 logger.warning(f"Cannot DM user {user_id}; DMs might be closed.")
@@ -192,13 +181,10 @@ class Economy(commands.Cog):
         self, interaction: discord.Interaction, user: discord.User | None = None
     ):
         user = user or interaction.user
-        account = await self.economy.bank(user.id)
-        embed = build_bank_embed(
-            user,
-            {"bank_cap": account.cap, "bank_level": account.level},
-            account.balance,
+        profile = await self.economy.profile(user.id)
+        await interaction.response.send_message(
+            embed=views.profile_embed(user, profile)
         )
-        await interaction.response.send_message(embed=embed)
 
     @app_commands.command(name="deposit", description="Deposit money into your bank.")
     @app_commands.describe(
@@ -219,10 +205,9 @@ class Economy(commands.Cog):
             interaction.user.id, amount, action.value if action else None
         )
         logger.info(f"[DEPOSIT] {interaction.user.id}: {moved.amount}")
+        bank = await self.economy.bank(interaction.user.id)
         await interaction.edit_original_response(
-            embed=build_transaction_embed(
-                "Deposit", moved.amount, moved.bank, moved.wallet
-            )
+            embed=views.transfer_embed(interaction.user, "Deposit", moved, bank)
         )
 
     @app_commands.command(name="withdraw", description="Withdraw money from your bank.")
@@ -244,23 +229,18 @@ class Economy(commands.Cog):
             interaction.user.id, amount, action.value if action else None
         )
         logger.info(f"[WITHDRAW] {interaction.user.id}: {moved.amount}")
+        bank = await self.economy.bank(interaction.user.id)
         await interaction.edit_original_response(
-            embed=build_transaction_embed(
-                "Withdrawal", moved.amount, moved.bank, moved.wallet
-            )
+            embed=views.transfer_embed(interaction.user, "Withdrawal", moved, bank)
         )
 
     @tasks.loop(time=time(0, 0, tzinfo=UTC))
     async def daily_interest(self):
         count = await self.economy.apply_interest()
         logger.info(f"💸 Daily interest applied for {count} users.")
-        embed = discord.Embed(
-            title="💸 Interest has been applied to all active bank accounts!",
-            description=f"A total of {count} users have received their interest for the day.",
-            color=discord.Color.green(),
-            timestamp=datetime.now(UTC),
+        await broadcast_embed_to_guilds(
+            self.bot, "interest_channel_id", views.interest_embed(count)
         )
-        await broadcast_embed_to_guilds(self.bot, "interest_channel_id", embed)
 
     @daily_interest.before_loop
     async def _before_interest(self):

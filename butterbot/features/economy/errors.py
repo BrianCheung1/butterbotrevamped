@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from utils.formatting import format_number
+from butterbot.core.embeds import money
 
 
 class EconomyError(Exception):
@@ -37,7 +37,7 @@ class InsufficientFunds(EconomyError):
     def __init__(self, available: int) -> None:
         super().__init__(
             "You don't have enough balance for this action. "
-            f"Current balance is ${format_number(available)}."
+            f"Current balance is {money(available)}."
         )
         self.available = available
 
@@ -46,8 +46,8 @@ class BankFull(EconomyError):
     def __init__(self, bank_balance: int, bank_cap: int) -> None:
         super().__init__(
             "You cannot deposit more than your bank capacity.\n"
-            f"Current Bank Balance: ${format_number(bank_balance)}.\n"
-            f"Current Bank Cap: ${format_number(bank_cap)}"
+            f"Current Bank Balance: {money(bank_balance)}.\n"
+            f"Current Bank Cap: {money(bank_cap)}"
         )
 
 
