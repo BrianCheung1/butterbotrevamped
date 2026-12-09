@@ -15,17 +15,27 @@ def has_section(body: str) -> bool:
 
 
 def patch_lines(pr: PullRequest) -> list[str]:
-    """Bullets under a '## Patch notes' heading in the PR description, else the title."""
+    """Bullets under a '## Patch notes' heading in the PR description, else the title.
+
+    The section ends at the next heading, or at the first line that isn't a
+    bullet once bullets have started (e.g. a "Generated with" footer).
+    """
     lines, inside = [], False
     for raw in pr.body.splitlines():
         line = raw.strip()
         if SECTION.match(line):
             inside = True
             continue
-        if inside and HEADING.match(line):
+        if not inside or not line or line.startswith("<!--"):
+            continue
+        if HEADING.match(line):
             break
-        if inside and line and not line.startswith("<!--"):
+        if BULLET.match(line):
             lines.append(BULLET.sub("", line))
+        elif lines:
+            break
+        else:
+            lines.append(line)  # a plain sentence instead of bullets
     return lines or [pr.title]
 
 

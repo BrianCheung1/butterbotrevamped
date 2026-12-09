@@ -52,6 +52,14 @@ def test_section_bullets_are_used_and_case_is_kept():
     assert rules.draft_lines([pr(1, body=NOTES)])[0] == "Fixed the OSRS prices"
 
 
+def test_section_stops_before_a_footer():
+    body = (
+        "## Patch notes\n- Removed old commands\n\n"
+        "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+    )
+    assert rules.patch_lines(pr(1, body=body)) == ["Removed old commands"]
+
+
 def test_title_is_used_without_a_section():
     assert rules.patch_lines(pr(1, title="Fix heist", body="no section")) == [
         "Fix heist"
