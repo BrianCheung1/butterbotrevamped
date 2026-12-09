@@ -42,3 +42,23 @@ async def test_every_cog_loads_with_every_command(tmp_path):
         for name in list(bot.extensions):
             await bot.unload_extension(name)
         await bot.close()
+
+
+async def test_reload_all_reloads_every_cog(tmp_path):
+    """What /reload does with no cog name: every cog, old folders and features."""
+    from butterbot.core.extensions import discover
+
+    bot = MyBot(db_path=str(tmp_path / "test.db"))
+    try:
+        await bot.setup_hook()
+        names = discover()
+        assert "butterbot.features.economy.cog" in names
+        assert "butterbot.features.gambling.cog" in names
+        for name in names:
+            if name in bot.extensions:
+                await bot.reload_extension(name)
+        assert {c.qualified_name for c in bot.tree.get_commands()} == GLOBAL_COMMANDS
+    finally:
+        for name in list(bot.extensions):
+            await bot.unload_extension(name)
+        await bot.close()

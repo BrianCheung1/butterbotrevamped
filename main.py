@@ -6,6 +6,7 @@ import discord
 from discord.ext import commands
 from dotenv import load_dotenv
 
+from butterbot.core.extensions import discover
 from butterbot.core.uptime import Uptime
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.economy.service import EconomyService
@@ -118,16 +119,7 @@ class MyBot(commands.Bot):
         Discover and load every cog: each module under cogs/ (files starting
         with _ are skipped) and each butterbot/features/<feature>/cog.py.
         """
-        cogs_to_load = [
-            os.path.splitext(os.path.join(root, file))[0].replace(os.sep, ".")
-            for root, _, files in os.walk("cogs")
-            for file in files
-            if file.endswith(".py") and not file.startswith("_")
-        ] + [
-            os.path.join(root, "cog").replace(os.sep, ".")
-            for root, _, files in os.walk(os.path.join("butterbot", "features"))
-            if "cog.py" in files
-        ]
+        cogs_to_load = discover()
 
         failed_cogs: list[str] = []
         logged_folders: set[str] = set()
