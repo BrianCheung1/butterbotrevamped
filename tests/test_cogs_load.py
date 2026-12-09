@@ -14,16 +14,16 @@ GLOBAL_COMMANDS = {
     "channel-set", "channels-list", "daily", "delete-emote", "deposit", "equip",
     "fish", "give", "heist", "help", "invite", "leaderboard", "mine", "movie-add",
     "movie-list", "movie-remove", "mute", "osrs-decant", "osrs-flips", "osrs-price",
-    "patchnote-view", "ping", "reminder", "reminder-delete", "reminder-list", "roll",
+    "patchnote-view", "ping", "roll",
     "shop", "slots", "stats", "steal", "steal-emote", "steal-status",
-    "steam-game-info", "unmute", "valorant-leaderboard", "valorant-mmr",
+    "unmute", "valorant-leaderboard", "valorant-mmr",
     "valorant-stats", "withdraw",
 }  # fmt: skip
 
 # Owner and moderator commands, registered only in the development server.
 DEV_COMMANDS = {
     "load", "unload", "reload", "reload_dev", "shutdown", "sync", "unsync",
-    "set-balance", "steam-add-game", "steam-update-game", "patchnote-add",
+    "set-balance", "patchnote-add",
     "patchnote-delete", "patchnote-edit", "valorant-remove", "valorant-bulk-remove",
 }  # fmt: skip
 

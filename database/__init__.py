@@ -5,7 +5,6 @@ import aiosqlite
 
 from logger import setup_logger
 
-from .ai_db import AIDatabaseManager
 from .bank_db import BankDatabaseManager
 from .game_db import GameDatabaseManager
 from .guild_db import GuildSettingsDatabaseManager
@@ -14,8 +13,6 @@ from .message_logger_db import MessageLoggerDatabaseManager
 from .movies_db import MoviesDatabaseManager
 from .patch_notes_db import PatchNotesDatabaseManager
 from .players_db import PlayersDatabaseManager
-from .reminders_db import RemindersDatabaseManager
-from .steam_games_db import SteamGamesDatabaseManager
 from .user_db import UserDatabaseManager
 
 logger = setup_logger("DatabaseManager")
@@ -49,17 +46,8 @@ class DatabaseManager:
         # Guild Database
         self.guild_db = GuildSettingsDatabaseManager(connection, self)
 
-        # AI Database
-        self.ai_db = AIDatabaseManager(connection, self)
-
-        # Steam Games Database
-        self.steam_games_db = SteamGamesDatabaseManager(connection, self)
-
         # Patch Notes Database
         self.patch_notes_db = PatchNotesDatabaseManager(connection, self)
-
-        # Reminders Database
-        self.reminders_db = RemindersDatabaseManager(connection, self)
 
         self.message_db = MessageLoggerDatabaseManager(connection, self)
 
