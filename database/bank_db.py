@@ -62,32 +62,6 @@ class BankDatabaseManager:
             )
 
     @db_error_handler
-    async def set_bank_level_and_cap(self, user_id: int) -> None:
-        await self.db_manager._create_user_if_not_exists(user_id)
-
-        async with self.db_manager.transaction():
-            async with self.connection.execute(
-                "SELECT bank_level, bank_cap FROM user_bank_stats WHERE user_id = ?",
-                (user_id,),
-            ) as cursor:
-                row = await cursor.fetchone()
-
-            current_level = row[0] if row else 1
-            current_cap = row[1] if row else 1_000_000
-
-            new_level = current_level + 1
-            new_cap = current_cap + 500_000
-
-            await self.connection.execute(
-                """
-                UPDATE user_bank_stats
-                SET bank_level = ?, bank_cap = ?
-                WHERE user_id = ?
-                """,
-                (new_level, new_cap, user_id),
-            )
-
-    @db_error_handler
     async def get_all_bank_users(self) -> list[int]:
         async with self.connection.execute(
             "SELECT user_id FROM user_bank_stats WHERE bank_balance > 0"
