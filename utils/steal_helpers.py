@@ -1,11 +1,9 @@
-from typing import Tuple
-
 from utils.bonus_calculator import apply_buff_multiplier
 
 
 def calculate_wealth_factors(
     balance: int, wealth_factor_cap: int, extra_wealth_cap: int
-) -> Tuple[float, float]:
+) -> tuple[float, float]:
     """Calculate wealth-based modifiers."""
     wealth_factor = min(balance / wealth_factor_cap, 1)
     extra_wealth_factor = min(balance / extra_wealth_cap, 1)
@@ -21,7 +19,7 @@ def calculate_steal_success_rate(
     extra_wealth_multiplier: float,
     wealth_factor_cap: int,
     extra_wealth_cap: int,
-) -> Tuple[float, float, float]:
+) -> tuple[float, float, float]:
     """Calculate steal success rate with all modifiers."""
     wealth_factor, extra_wealth_factor = calculate_wealth_factors(
         target_balance, wealth_factor_cap, extra_wealth_cap
@@ -56,7 +54,7 @@ def calculate_stolen_amount(
 
 
 def calculate_lost_amount(
-    thief_balance: int, steal_amount_range: Tuple[float, float]
+    thief_balance: int, steal_amount_range: tuple[float, float]
 ) -> int:
     """Calculate amount lost on failed steal."""
     import random

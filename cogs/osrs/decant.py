@@ -7,6 +7,7 @@ from datetime import datetime
 import discord
 from discord import app_commands
 from discord.ext import commands
+
 from logger import setup_logger
 
 # Default filters
@@ -17,7 +18,7 @@ MIN_GE_LIMIT = 2000
 # Load potion data
 project_root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
 json_path = os.path.join(project_root, "constants", "potion_limits.json")
-with open(json_path, "r") as f:
+with open(json_path) as f:
     POTIONS = json.load(f)
 
 logger = setup_logger("OSRSDecant")
@@ -320,7 +321,6 @@ class DecantChecker(commands.Cog):
             return 0
 
         for potion_name, potion_data in POTIONS.items():
-
             # Skip potions with low GE limits
             if potion_data["limit"] < MIN_GE_LIMIT:
                 continue

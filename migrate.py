@@ -1,5 +1,7 @@
 import asyncio
+
 import aiosqlite
+
 from database import DatabaseManager
 
 BASE_XP = 100
@@ -11,7 +13,7 @@ async def migrate_xp_system():
     db_path = r"C:\Users\ohitz\Downloads\butterbotrevamped\database\database.db"
 
     async with aiosqlite.connect(db_path) as connection:
-        db = DatabaseManager(connection=connection)
+        DatabaseManager(connection=connection)
 
         try:
             async with connection.execute(
@@ -25,7 +27,6 @@ async def migrate_xp_system():
             print(f"Found {len(users)} users to migrate...")
 
             for user_id, mining_level, fishing_level in users:
-
                 # ----------------------------
                 # MINING
                 # ----------------------------

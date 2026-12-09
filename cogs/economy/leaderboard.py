@@ -1,9 +1,9 @@
 import asyncio
-from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from datetime import UTC, datetime, timedelta
 
 import discord
 from discord import app_commands
+
 from logger import setup_logger
 from utils.base_cog import BaseGameCog
 from utils.formatting import format_number
@@ -14,12 +14,12 @@ logger = setup_logger("Leaderboard")
 class LeaderboardView(discord.ui.View):
     def __init__(
         self,
-        data: List[dict],
+        data: list[dict],
         leaderboard_type: str,
-        interaction: Optional[discord.Interaction] = None,
+        interaction: discord.Interaction | None = None,
         *,
         open_access: bool = False,
-        guild: Optional[discord.Guild] = None,
+        guild: discord.Guild | None = None,
         timeout: float = 300,
     ):
         super().__init__(timeout=timeout)
@@ -138,7 +138,7 @@ class Leaderboard(BaseGameCog):
             "fishing_level",
             "bank_balance",
         ]
-        self.daily_leaderboard_task = self.bot.loop.create_task(
+        self.daily_leaderboard_task = asyncio.create_task(
             self.start_daily_leaderboard_loop()
         )
 
@@ -150,7 +150,7 @@ class Leaderboard(BaseGameCog):
         await self.bot.wait_until_ready()
 
         while not self.bot.is_closed():
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             next_midnight = (now + timedelta(days=1)).replace(
                 hour=0, minute=0, second=0, microsecond=0
             )

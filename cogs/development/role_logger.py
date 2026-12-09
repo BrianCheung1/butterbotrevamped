@@ -1,7 +1,8 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import discord
 from discord.ext import commands
+
 from utils.channels import send_to_mod_log
 
 
@@ -15,7 +16,7 @@ class RoleLogger(commands.Cog):
             title="➕ Role Created",
             description=f"Role **{role.name}** (`{role.id}`) was created.",
             color=discord.Color.green(),
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
         )
         await send_to_mod_log(self.bot, role.guild, embed)
 
@@ -25,7 +26,7 @@ class RoleLogger(commands.Cog):
             title="➖ Role Deleted",
             description=f"Role **{role.name}** (`{role.id}`) was deleted.",
             color=discord.Color.red(),
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
         )
         await send_to_mod_log(self.bot, role.guild, embed)
 
@@ -55,7 +56,7 @@ class RoleLogger(commands.Cog):
             title="✏️ Role Updated",
             description=f"Role **{after.name}** (`{after.id}`) was updated.",
             color=discord.Color.orange(),
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
         )
         embed.add_field(name="Changes", value="\n".join(changes), inline=False)
         await send_to_mod_log(self.bot, after.guild, embed)

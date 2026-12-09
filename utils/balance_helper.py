@@ -1,9 +1,7 @@
-from typing import Optional
-
 from utils.formatting import format_number
 
 
-def validate_amount(amount: Optional[int], balance: int) -> Optional[str]:
+def validate_amount(amount: int | None, balance: int) -> str | None:
     if balance <= 0:
         return "You have no balance available for this action."
     if amount is None or amount <= 0:
@@ -13,7 +11,7 @@ def validate_amount(amount: Optional[int], balance: int) -> Optional[str]:
     return None
 
 
-def calculate_percentage_amount(balance: int, action: Optional[str]) -> Optional[int]:
+def calculate_percentage_amount(balance: int, action: str | None) -> int | None:
     if action == "100%":
         return balance
     elif action == "75%":

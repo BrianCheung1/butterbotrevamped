@@ -1,5 +1,3 @@
-from typing import List, Optional
-
 import discord
 
 
@@ -12,11 +10,11 @@ class PaginatedView(discord.ui.View):
 
     def __init__(
         self,
-        data: List,
+        data: list,
         interaction: discord.Interaction,
         entries_per_page: int = 10,
         timeout: float = 300,
-        pre_built_embeds: Optional[List[discord.Embed]] = None,
+        pre_built_embeds: list[discord.Embed] | None = None,
     ):
         super().__init__(timeout=timeout)
         self.data = data

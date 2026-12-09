@@ -11,6 +11,7 @@ from discord.app_commands import (
     MissingPermissions,
 )
 from discord.ext import commands
+
 from logger import setup_logger
 
 logger = setup_logger("CommandEvents")

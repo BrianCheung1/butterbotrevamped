@@ -1,9 +1,9 @@
 import random
 from collections import defaultdict
-from typing import Optional
 
 import discord
 from discord import app_commands
+
 from logger import setup_logger
 from utils.base_cog import BaseGameCog
 from utils.formatting import format_number
@@ -118,8 +118,8 @@ class Slots(BaseGameCog):
     async def slots(
         self,
         interaction: discord.Interaction,
-        amount: Optional[app_commands.Range[int, 1, None]] = None,
-        action: Optional[app_commands.Choice[str]] = None,
+        amount: app_commands.Range[int, 1, None] | None = None,
+        action: app_commands.Choice[str] | None = None,
     ) -> None:
         """Slots command using unified handler."""
         await self.run_gambling_command(

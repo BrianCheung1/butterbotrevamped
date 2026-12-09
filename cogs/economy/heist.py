@@ -3,6 +3,7 @@ import random
 
 import discord
 from discord import app_commands
+
 from utils.balance_helper import validate_amount
 from utils.base_cog import BaseGameCog
 

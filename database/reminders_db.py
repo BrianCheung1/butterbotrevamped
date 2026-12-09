@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import List, Tuple
+from datetime import UTC, datetime
 
 import aiosqlite
+
 from logger import setup_logger
 from utils.database_errors import db_error_handler
 
@@ -11,7 +11,6 @@ logger = setup_logger("RemindersDatabaseManager")
 
 
 class RemindersDatabaseManager:
-
     def __init__(self, connection: aiosqlite.Connection, db_manager):
         self.connection = connection
         self.db_manager = db_manager
@@ -26,9 +25,9 @@ class RemindersDatabaseManager:
             )
 
     @db_error_handler
-    async def get_due_reminders(self) -> List[Tuple[int, str, str]]:
+    async def get_due_reminders(self) -> list[tuple[int, str, str]]:
         """Fetch reminders whose time is due."""
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         async with self.connection.execute(
             "SELECT id, user_id, reminder FROM reminders WHERE remind_at <= ?",
             (now,),
@@ -44,7 +43,7 @@ class RemindersDatabaseManager:
             )
 
     @db_error_handler
-    async def get_user_reminders(self, user_id: int) -> List[Tuple[int, str, str]]:
+    async def get_user_reminders(self, user_id: int) -> list[tuple[int, str, str]]:
         """Return list of (id, reminder, remind_at ISO string) for the given user."""
         async with self.connection.execute(
             "SELECT id, reminder, remind_at FROM reminders WHERE user_id = ? ORDER BY remind_at ASC",

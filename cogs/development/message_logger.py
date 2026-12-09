@@ -1,8 +1,9 @@
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import discord
 from discord.ext import commands
+
 from logger import setup_logger
 from utils.channels import send_to_mod_log
 
@@ -96,7 +97,7 @@ class MessageLogger(commands.Cog):
                 f"**After:**\n{after.content or '*No content*'}"
             ),
             color=discord.Color.orange(),
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
         )
         embed.set_author(
             name=str(before.author), icon_url=before.author.display_avatar.url
@@ -128,11 +129,12 @@ class MessageLogger(commands.Cog):
                 f"🗑️ Message deleted in {message.channel.mention} by {message.author.mention}\n\n"
                 f"**Content:**\n{content}\n\n"
                 + "\n".join(
-                    f"**Attachment {i+1}:** {url}" for i, url in enumerate(attachments)
+                    f"**Attachment {i + 1}:** {url}"
+                    for i, url in enumerate(attachments)
                 )
             ),
             color=discord.Color.red(),
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
         )
         embed.set_author(
             name=str(message.author), icon_url=message.author.display_avatar.url

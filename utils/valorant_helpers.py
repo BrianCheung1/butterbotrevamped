@@ -1,10 +1,10 @@
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
-from typing import Optional, Tuple
+from datetime import UTC, datetime, timedelta
 
 import discord
-from constants.valorant_config import RANK_ORDER
 from discord.app_commands import Choice
+
+from constants.valorant_config import RANK_ORDER
 from logger import setup_logger
 
 logger = setup_logger("ValorantHelpers")
@@ -20,7 +20,7 @@ def convert_to_datetime(date_str: str) -> datetime:
     except ValueError:
         dt = datetime.strptime(date_str, "%Y-%m-%dT%H:%M:%S")
 
-    return dt.replace(tzinfo=timezone.utc)
+    return dt.replace(tzinfo=UTC)
 
 
 def get_rank_value(rank_name: str) -> int:
@@ -57,7 +57,7 @@ def parse_season(season_code: str):
         return (0, 0)
 
 
-def parse_player_rank(current_data: dict) -> Tuple[str, int, int]:
+def parse_player_rank(current_data: dict) -> tuple[str, int, int]:
     """
     Parse player rank information from current MMR data.
 
@@ -88,10 +88,10 @@ def parse_player_rank(current_data: dict) -> Tuple[str, int, int]:
         return rank, rr, 0
     except (KeyError, TypeError) as e:
         logger.warning(f"Error parsing player rank: {e}")
-        raise ValueError(f"Invalid current_data structure: {e}")
+        raise ValueError(f"Invalid current_data structure: {e}") from e
 
 
-def should_update_player(last_updated_str: Optional[str], hours: int = 2) -> bool:
+def should_update_player(last_updated_str: str | None, hours: int = 2) -> bool:
     """
     Check if a player's MMR needs updating based on last update time.
 
@@ -108,9 +108,9 @@ def should_update_player(last_updated_str: Optional[str], hours: int = 2) -> boo
     try:
         last_updated = datetime.fromisoformat(last_updated_str.replace("Z", "+00:00"))
         if last_updated.tzinfo is None:
-            last_updated = last_updated.replace(tzinfo=timezone.utc)
+            last_updated = last_updated.replace(tzinfo=UTC)
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         return now - last_updated >= timedelta(hours=hours)
     except Exception as e:
         logger.warning(f"Error parsing update timestamp: {e}")
@@ -235,7 +235,7 @@ def extract_match_stats_default() -> dict:
 
 
 async def extract_match_player_stats(
-    match_data: dict, player_puuid: Optional[str] = None
+    match_data: dict, player_puuid: str | None = None
 ) -> dict:
     """
     Extract all player stats from a match in a single pass.

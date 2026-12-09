@@ -1,9 +1,10 @@
 import datetime
-from datetime import timedelta, timezone
+from datetime import timedelta
 
 import discord
-from constants.shop_config import SHOP_ITEMS
 from discord import app_commands
+
+from constants.shop_config import SHOP_ITEMS
 from utils.base_cog import BaseGameCog
 from utils.formatting import format_number
 from utils.shop_helpers import get_all_shop_items, get_shop_item_data
@@ -117,7 +118,7 @@ class Shop(BaseGameCog):
         if item_key.startswith("pickaxe") or item_key.startswith("fishingrod"):
             message += "\nUse the `/equip` command to equip it and gain its benefits."
         if "buff_type" in item_data:
-            expires_at = datetime.datetime.now(timezone.utc) + timedelta(
+            expires_at = datetime.datetime.now(datetime.UTC) + timedelta(
                 minutes=duration
             )
             relative = discord.utils.format_dt(expires_at, style="R")
@@ -186,7 +187,7 @@ def generate_shop_pages(user_id, shop_data, user_levels):
         )
         stat_key = "mining_level" if tool_type == "pickaxe" else "fishing_level"
 
-        for rarity, data in variants.items():
+        for _rarity, data in variants.items():
             cost = data["price"]
             level_required = data.get("level_required", 0)
             req_text = f"Requires {stat_key.replace('_', ' ').capitalize()} Level {level_required}"
@@ -201,7 +202,7 @@ def generate_shop_pages(user_id, shop_data, user_levels):
         embed = discord.Embed(
             title=f"{buff_key.capitalize()} Buffs", color=discord.Color.purple()
         )
-        for rarity, data in buff_data.items():
+        for _rarity, data in buff_data.items():
             cost = data["price"]
             embed.add_field(
                 name=data["name"],

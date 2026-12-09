@@ -1,5 +1,4 @@
 import datetime
-from datetime import timezone
 
 import discord
 
@@ -8,9 +7,9 @@ def get_cooldown_response(
     last_time_str: str, cooldown: datetime.timedelta, prefix: str
 ) -> str | None:
     last_time = datetime.datetime.fromisoformat(last_time_str).replace(
-        tzinfo=timezone.utc
+        tzinfo=datetime.UTC
     )
-    now = datetime.datetime.now(timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
     time_diff = now - last_time
 
     if time_diff < cooldown:

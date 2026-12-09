@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from typing import Dict, List, Optional
-
 import aiosqlite
+
 from logger import setup_logger
 from utils.database_errors import db_error_handler
 
@@ -10,7 +9,6 @@ logger = setup_logger("PatchNotesDatabaseManager")
 
 
 class PatchNotesDatabaseManager:
-
     def __init__(self, connection: aiosqlite.Connection, db_manager):
         self.connection = connection
         self.db_manager = db_manager
@@ -21,7 +19,7 @@ class PatchNotesDatabaseManager:
         author_id: int,
         author_name: str,
         changes: str,
-        image_url: Optional[str] = None,
+        image_url: str | None = None,
     ) -> int:
         """Insert a new patch note. Returns the row ID."""
         async with self.db_manager.transaction():
@@ -36,7 +34,7 @@ class PatchNotesDatabaseManager:
 
     @db_error_handler
     async def update_patch_note_changes_and_image(
-        self, patch_id: int, changes: str, image_url: Optional[str] = None
+        self, patch_id: int, changes: str, image_url: str | None = None
     ) -> None:
         """Update the changes and/or image_url for a patch note by ID."""
         async with self.db_manager.transaction():
@@ -58,7 +56,7 @@ class PatchNotesDatabaseManager:
             )
 
     @db_error_handler
-    async def get_all_patch_notes(self) -> List[Dict]:
+    async def get_all_patch_notes(self) -> list[dict]:
         """Retrieve all patch notes ordered by timestamp descending."""
         async with self.connection.execute(
             "SELECT * FROM patch_notes ORDER BY timestamp DESC"
@@ -75,7 +73,7 @@ class PatchNotesDatabaseManager:
         return result[0] if result and result[0] is not None else 0
 
     @db_error_handler
-    async def get_patch_note_by_id(self, patch_id: int) -> Optional[Dict]:
+    async def get_patch_note_by_id(self, patch_id: int) -> dict | None:
         """Retrieve a single patch note by ID."""
         async with self.connection.execute(
             "SELECT * FROM patch_notes WHERE id = ?", (patch_id,)

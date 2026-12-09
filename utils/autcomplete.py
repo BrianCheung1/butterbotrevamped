@@ -1,5 +1,3 @@
-from typing import List
-
 from discord import app_commands
 from discord.ext import commands
 
@@ -7,7 +5,7 @@ from discord.ext import commands
 async def patch_number_autocomplete(
     interaction: commands.Context,
     current: str,
-) -> List[app_commands.Choice[int]]:
+) -> list[app_commands.Choice[int]]:
     entries = await interaction.client.database.patch_notes_db.get_all_patch_notes()
     entries.sort(key=lambda e: e["timestamp"], reverse=True)
 
@@ -28,7 +26,7 @@ async def patch_number_autocomplete(
 async def reminder_index_autocomplete(
     interaction: commands.Context,
     current: str,
-) -> List[app_commands.Choice[int]]:
+) -> list[app_commands.Choice[int]]:
     reminders = await interaction.client.database.reminders_db.get_user_reminders(
         interaction.user.id
     )

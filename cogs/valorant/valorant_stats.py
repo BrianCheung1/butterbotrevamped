@@ -1,17 +1,23 @@
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+from datetime import UTC, datetime, timedelta
 
 import discord
 from discord import app_commands
 from discord.ext import commands
+
 from logger import setup_logger
-from utils.valorant_data_manager import (APIUnavailableError,
-                                         PlayerNotFoundError, RateLimitError)
-from utils.valorant_helpers import (convert_to_datetime,
-                                    extract_match_player_stats,
-                                    name_autocomplete, parse_season,
-                                    tag_autocomplete)
+from utils.valorant_data_manager import (
+    APIUnavailableError,
+    PlayerNotFoundError,
+    RateLimitError,
+)
+from utils.valorant_helpers import (
+    convert_to_datetime,
+    extract_match_player_stats,
+    name_autocomplete,
+    parse_season,
+    tag_autocomplete,
+)
 
 logger = setup_logger("ValorantStats")
 
@@ -192,7 +198,7 @@ class ValorantStats(commands.Cog):
                 body = stats.get("bodyshots", 0)
                 leg = stats.get("legshots", 0)
                 total_shots = head + body + leg
-                hs_pct = int((head / total_shots * 100)) if total_shots > 0 else 0
+                hs_pct = int(head / total_shots * 100) if total_shots > 0 else 0
 
                 # ACS
                 score = stats.get("score", 0)
@@ -424,7 +430,9 @@ class ValorantStats(commands.Cog):
             result_emoji = (
                 "✅"
                 if team_score > opp_score
-                else "❌" if team_score < opp_score else "➖"
+                else "❌"
+                if team_score < opp_score
+                else "➖"
             )
 
             # Get first blood stats and placement from pre-fetched data
@@ -477,13 +485,13 @@ class ValorantStats(commands.Cog):
         interaction: discord.Interaction,
         name: str,
         tag: str,
-        region: Optional[str] = "na",
-        time: Optional[int] = 12,
+        region: str | None = "na",
+        time: int | None = 12,
     ):
         await interaction.response.defer()
 
         name, tag, region = name.lower(), tag.lower(), region.lower()
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         time_limit = now - timedelta(hours=time)
 
         try:
@@ -587,10 +595,12 @@ class ValorantStats(commands.Cog):
                 for map_name, stats in sorted(
                     map_stats.items(), key=lambda x: -x[1]["total"]
                 )[:MAX_MAP_DISPLAY]:
-                    w, l, d = stats["wins"], stats["losses"], stats["draws"]
+                    wins, losses, draws = stats["wins"], stats["losses"], stats["draws"]
                     total = stats["total"]
-                    wr = (w / total * 100) if total > 0 else 0
-                    map_lines.append(f"**{map_name}:** {w}-{l}-{d} ({wr:.0f}%)")
+                    wr = (wins / total * 100) if total > 0 else 0
+                    map_lines.append(
+                        f"**{map_name}:** {wins}-{losses}-{draws} ({wr:.0f}%)"
+                    )
 
                 embed.add_field(
                     name="🗺️ Map Performance",

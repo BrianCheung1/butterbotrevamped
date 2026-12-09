@@ -1,6 +1,5 @@
-from typing import Optional
-
 import aiosqlite
+
 from logger import setup_logger
 from utils.database_errors import db_error_handler
 
@@ -21,8 +20,8 @@ class SteamGamesDatabaseManager:
         steam_link: str,
         description: str,
         image: str,
-        build: Optional[str],
-        notes: Optional[str],
+        build: str | None,
+        notes: str | None,
         price: str,
         reviews: str,
         app_id: str,
@@ -85,7 +84,7 @@ class SteamGamesDatabaseManager:
             return cursor.rowcount > 0
 
     @db_error_handler
-    async def get_game_by_title(self, title: str) -> Optional[dict]:
+    async def get_game_by_title(self, title: str) -> dict | None:
         """Fetch a game's details by its title."""
         async with self.connection.execute(
             "SELECT * FROM steam_games WHERE title = ?", (title,)

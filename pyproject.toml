@@ -1,0 +1,25 @@
+[project]
+name = "butterbot"
+version = "0.1.0"
+description = "A Discord bot with an economy, games and game-stat lookups."
+requires-python = ">=3.13"
+
+[tool.ruff]
+line-length = 88
+target-version = "py313"
+extend-exclude = [".venv", "env"]
+
+[tool.ruff.lint]
+# pyflakes, pycodestyle, import sorting, bugbear, pyupgrade
+select = ["F", "E", "W", "I", "B", "UP"]
+# Long lines are left to the formatter, as flake8 was set up before.
+# B905 (zip strict) and B008 (discord.Color defaults) flag only harmless patterns here.
+ignore = ["E501", "B905", "B008"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff.lint.isort]
+known-first-party = ["cogs", "constants", "database", "logger", "utils"]

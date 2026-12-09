@@ -1,11 +1,11 @@
 import asyncio
 import os
 import re
-from typing import Optional
 
 import aiohttp
 import discord
 from discord.ext import commands
+
 from logger import setup_logger
 
 logger = setup_logger("AIResponse")
@@ -134,7 +134,7 @@ class AIResponse(commands.Cog):
 
     async def generate_ai_response(
         self, user_input: str, history: list[tuple[str, str]]
-    ) -> Optional[str]:
+    ) -> str | None:
         """
         Generate AI response using Cloudflare Workers AI.
 
@@ -207,7 +207,7 @@ class AIResponse(commands.Cog):
 
         return messages
 
-    async def _call_api(self, messages: list[dict]) -> Optional[str]:
+    async def _call_api(self, messages: list[dict]) -> str | None:
         """
         Make the API call to Cloudflare Workers AI.
 
@@ -264,7 +264,7 @@ class AIResponse(commands.Cog):
                             )
                             return None
 
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     logger.warning(f"Request timeout (attempt {attempt + 1}/3)")
                     if attempt < 2:
                         await asyncio.sleep(1)

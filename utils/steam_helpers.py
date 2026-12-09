@@ -1,5 +1,4 @@
 import re
-from typing import Optional
 
 import discord
 import requests
@@ -38,7 +37,7 @@ def fetch_steam_review_summary(app_id: str) -> str:
     return "N/A"
 
 
-def clean_notes(notes: Optional[str]) -> str:
+def clean_notes(notes: str | None) -> str:
     if not notes:
         return "No Notes"
 

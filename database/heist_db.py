@@ -1,6 +1,5 @@
-from typing import Optional
-
 import aiosqlite
+
 from logger import setup_logger
 from utils.database_errors import db_error_handler
 
@@ -30,7 +29,7 @@ class HeistDatabaseManager:
     async def set_user_heist_stats(
         self,
         user_id: int,
-        win: Optional[bool],
+        win: bool | None,
         amount: int,
     ) -> None:
         """

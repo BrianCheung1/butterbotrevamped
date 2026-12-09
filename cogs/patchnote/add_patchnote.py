@@ -1,10 +1,10 @@
 import os
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 import discord
 from discord import app_commands
 from discord.ext import commands
+
 from utils.channels import broadcast_embed_to_guilds
 from utils.checks import is_owner_check
 from utils.formatting import clean_patchnotes
@@ -26,7 +26,7 @@ class AddPatchNote(commands.Cog):
         self,
         interaction: discord.Interaction,
         changes: str,
-        attachment: Optional[discord.Attachment] = None,
+        attachment: discord.Attachment | None = None,
     ):
         # ✅ Clean and format changes
         db_formatted, embed_formatted = clean_patchnotes(changes)
@@ -68,7 +68,7 @@ class AddPatchNote(commands.Cog):
             title=f"🛠️ Patch Notes #{display_number}",
             description=embed_formatted,
             color=discord.Color.green(),
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
         )
         embed.set_footer(text=f"By {interaction.user.name}")
 

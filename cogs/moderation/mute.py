@@ -1,9 +1,9 @@
 from datetime import timedelta
-from typing import Optional
 
 import discord
 from discord import app_commands
 from discord.ext import commands
+
 from utils.checks import is_owner_or_mod_check
 
 
@@ -24,7 +24,7 @@ class Mute(commands.Cog):
         self,
         interaction: discord.Interaction,
         member: discord.Member,
-        duration: Optional[int] = None,
+        duration: int | None = None,
         reason: str = "No reason provided",
     ):
         await interaction.response.defer(ephemeral=True)

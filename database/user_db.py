@@ -1,4 +1,5 @@
 import aiosqlite
+
 from logger import setup_logger
 from utils.database_errors import db_error_handler
 
@@ -6,7 +7,6 @@ logger = setup_logger("UserDatabaseManager")
 
 
 class UserDatabaseManager:
-
     def __init__(self, connection: aiosqlite.Connection, db_manager):
         self.connection = connection
         self.db_manager = db_manager

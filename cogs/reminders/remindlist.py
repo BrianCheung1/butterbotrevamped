@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import discord
 from discord import app_commands
@@ -43,7 +43,7 @@ class RemindersPaginator(discord.ui.View):
             page_items, start=1
         ):
             remind_at = datetime.fromisoformat(remind_at_str)
-            timestamp = int(remind_at.replace(tzinfo=timezone.utc).timestamp())
+            timestamp = int(remind_at.replace(tzinfo=UTC).timestamp())
             lines.append(
                 f"**{i}.** <t:{timestamp}:F> (<t:{timestamp}:R>)\n{reminder_text}"
             )

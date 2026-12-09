@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from typing import List, Optional
-
 import aiosqlite
+
 from logger import setup_logger
 from utils.database_errors import db_error_handler
 
@@ -10,7 +9,6 @@ logger = setup_logger("MessageLoggerDatabaseManager")
 
 
 class MessageLoggerDatabaseManager:
-
     def __init__(self, connection: aiosqlite.Connection, db_manager):
         self.connection = connection
         self.db_manager = db_manager
@@ -22,8 +20,8 @@ class MessageLoggerDatabaseManager:
         guild_id: int,
         channel_id: int,
         author_id: int,
-        content: Optional[str],
-        attachments_json: Optional[str],
+        content: str | None,
+        attachments_json: str | None,
         created_at: str,
     ) -> None:
         """Insert a new message log. If it already exists, ignore."""
@@ -49,8 +47,8 @@ class MessageLoggerDatabaseManager:
     async def update_message_edit(
         self,
         message_id: int,
-        edited_before: Optional[str],
-        edited_after: Optional[str],
+        edited_before: str | None,
+        edited_after: str | None,
         edited_at: str,
     ) -> None:
         """Update a message log to record an edit."""
@@ -66,7 +64,7 @@ class MessageLoggerDatabaseManager:
 
     @db_error_handler
     async def update_message_content(
-        self, message_id: int, new_content: Optional[str]
+        self, message_id: int, new_content: str | None
     ) -> None:
         """Update the message content (e.g., after an edit)."""
         async with self.db_manager.transaction():
@@ -93,7 +91,7 @@ class MessageLoggerDatabaseManager:
             )
 
     @db_error_handler
-    async def get_message_log(self, message_id: int) -> Optional[dict]:
+    async def get_message_log(self, message_id: int) -> dict | None:
         """Fetch a logged message by its ID."""
         async with self.connection.execute(
             "SELECT * FROM message_logs WHERE message_id = ?", (message_id,)
@@ -105,7 +103,7 @@ class MessageLoggerDatabaseManager:
             return dict(zip(columns, row))
 
     @db_error_handler
-    async def get_guild_logs(self, guild_id: int) -> List[dict]:
+    async def get_guild_logs(self, guild_id: int) -> list[dict]:
         """Fetch all message logs for a specific guild."""
         async with self.connection.execute(
             "SELECT * FROM message_logs WHERE guild_id = ? ORDER BY created_at DESC",

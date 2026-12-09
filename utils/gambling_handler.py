@@ -1,11 +1,11 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable, Dict, Optional
 
 import discord
+
 from constants.game_config import GameEventType
 from logger import setup_logger
-
 from utils.formatting import format_number
 
 logger = setup_logger("GamblingHandler")
@@ -32,11 +32,11 @@ class GameResult:
     title: str  # e.g., "🎲 Dice Roll Result"
     description: str  # Main result text
     color: discord.Color
-    footer_text: Optional[str] = None
-    extra_fields: Optional[Dict[str, str]] = None  # Additional embed fields
+    footer_text: str | None = None
+    extra_fields: dict[str, str] | None = None  # Additional embed fields
 
     # Game-specific display
-    content: Optional[str] = None  # For slots board display, etc
+    content: str | None = None  # For slots board display, etc
 
     # Stats
     final_balance: int = 0
@@ -52,10 +52,10 @@ async def execute_gambling_game(
     amount: int,
     game_func: Callable,
     game_type: GameType,
-    prev_balance: Optional[int] = None,
+    prev_balance: int | None = None,
     add_play_again_button: bool = True,
     play_again_label: str = "Play Again",
-    action: Optional[str] = None,
+    action: str | None = None,
 ) -> None:
     """
     Unified executor for any gambling game.
@@ -200,8 +200,8 @@ class GameAgainView(discord.ui.View):
         self,
         bot,
         user_id: int,
-        amount: Optional[int],
-        action: Optional[str],
+        amount: int | None,
+        action: str | None,
         game_func: Callable,
         game_type: GameType,
         button_label: str = "Play Again",

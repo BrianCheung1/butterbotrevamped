@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from typing import Dict, List, Optional
-
 import aiosqlite
+
 from logger import setup_logger
 from utils.database_errors import db_error_handler
 
@@ -15,7 +14,7 @@ class PlayersDatabaseManager:
         self.db_manager = db_manager
 
     @db_error_handler
-    async def get_player(self, name: str, tag: str) -> Optional[Dict]:
+    async def get_player(self, name: str, tag: str) -> dict | None:
         """Get a specific player from the database."""
         name, tag = name.lower(), tag.lower()
 
@@ -31,7 +30,7 @@ class PlayersDatabaseManager:
 
     @db_error_handler
     async def save_player(
-        self, name: str, tag: str, rank: Optional[str] = None, elo: Optional[int] = None
+        self, name: str, tag: str, rank: str | None = None, elo: int | None = None
     ) -> None:
         """Insert or update player information in the database."""
         if not name or not tag:
@@ -53,7 +52,7 @@ class PlayersDatabaseManager:
             )
 
     @db_error_handler
-    async def get_all_player_mmr(self) -> List[Dict]:
+    async def get_all_player_mmr(self) -> list[dict]:
         """Get all stored player MMR data."""
         async with self.connection.execute(
             "SELECT name, tag, rank, elo, last_updated FROM players WHERE rank IS NOT NULL AND elo IS NOT NULL"

@@ -1,6 +1,5 @@
-from typing import List, Optional
-
 import aiosqlite
+
 from logger import setup_logger
 from utils.database_errors import db_error_handler
 
@@ -8,7 +7,6 @@ logger = setup_logger("MoviesDatabaseManager")
 
 
 class MoviesDatabaseManager:
-
     def __init__(self, connection: aiosqlite.Connection, db_manager):
         self.connection = connection
         self.db_manager = db_manager
@@ -22,7 +20,7 @@ class MoviesDatabaseManager:
         imdb_link: str,
         added_by_id: str,
         added_by_name: str,
-        notes: Optional[str] = None,
+        notes: str | None = None,
     ) -> bool:
         """Store a movie in the database. Returns False if it already exists."""
         async with self.db_manager.transaction():
@@ -52,7 +50,7 @@ class MoviesDatabaseManager:
         return inserted
 
     @db_error_handler
-    async def get_movies(self, guild_id: str) -> List[dict]:
+    async def get_movies(self, guild_id: str) -> list[dict]:
         """Retrieve all movies stored for a specific guild."""
         async with self.connection.execute(
             """
@@ -99,7 +97,7 @@ class MoviesDatabaseManager:
         return deleted
 
     @db_error_handler
-    async def get_all_movies(self) -> List[dict]:
+    async def get_all_movies(self) -> list[dict]:
         """Retrieve all movies across all guilds."""
         async with self.connection.execute(
             """
