@@ -6,6 +6,7 @@ from butterbot.features.patchnotes.github import PullRequest
 
 SECTION = re.compile(r"^#{1,6}\s*patch notes\s*$", re.IGNORECASE)
 HEADING = re.compile(r"^#{1,6}\s")
+GENERATED = re.compile(r"generated with", re.IGNORECASE)
 BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 MAX_TEXT = 4000  # leaves room in the 4096-character embed description
 
@@ -15,23 +16,44 @@ def has_section(body: str) -> bool:
 
 
 def patch_lines(pr: PullRequest) -> list[str]:
-    """Bullets under a '## Patch notes' heading in the PR description, else the title."""
+    """Bullets under a '## Patch notes' heading in the PR description, else the title.
+
+    The section ends at the next heading, or at the first line that isn't a
+    bullet once bullets have started (e.g. a "Generated with" footer).
+    """
     lines, inside = [], False
     for raw in pr.body.splitlines():
         line = raw.strip()
         if SECTION.match(line):
             inside = True
             continue
-        if inside and HEADING.match(line):
+        if not inside or not line or line.startswith("<!--") or GENERATED.search(line):
+            continue
+        if HEADING.match(line):
             break
-        if inside and line and not line.startswith("<!--"):
+        if BULLET.match(line):
             lines.append(BULLET.sub("", line))
+        elif lines:
+            break
+        else:
+            lines.append(line)  # a plain sentence instead of bullets
     return lines or [pr.title]
 
 
+MARKDOWN_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+BARE_URL = re.compile(r"<?https?://\S+>?")
+PR_REF = re.compile(r"\s*\(?#\d+\)?")
+
+
 def tidy(line: str) -> str:
-    """Capitalise the first letter only; ';' separates items when stored."""
-    line = line.strip().replace(";", ",")
+    """One change as players see it: no links or PR numbers, first letter capitalised.
+
+    ';' separates items when stored, so it becomes ','.
+    """
+    line = MARKDOWN_LINK.sub(r"\1", line)
+    line = BARE_URL.sub("", line)
+    line = PR_REF.sub("", line)
+    line = re.sub(r"\s{2,}", " ", line).strip().replace(";", ",")
     return line[:1].upper() + line[1:]
 
 

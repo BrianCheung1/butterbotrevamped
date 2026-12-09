@@ -24,13 +24,11 @@ class PatchNoteService:
         self.repo = repo
         self.github = github or GitHub()
         self.git = git or Git()
-        self.repo_url: str | None = None
 
     async def check(self) -> CheckResult:
         repo_name = await self.git.repo()
         if repo_name is None:
             return CheckResult(None, message="Couldn't tell which GitHub repo this is.")
-        self.repo_url = f"https://github.com/{repo_name}"
         pulls = await self.github.merged_pulls(repo_name)
         handled = await self.repo.handled()
 
