@@ -106,10 +106,18 @@ def check_affordable(amount: int | None, available: int) -> int:
     return amount
 
 
-def resolve_amount(amount: int | None, percent: str | None, available: int) -> int:
-    """An amount given directly, or as a percentage of what's available."""
+def resolve_amount(
+    amount: int | None,
+    percent: str | None,
+    available: int,
+    option: str = "deposit/withdrawal",
+) -> int:
+    """An amount given directly, or as a percentage of what's available.
+
+    `option` names the choice in the "no amount" message, e.g. "roll".
+    """
     if amount is None and percent is None:
-        raise NoAmount()
+        raise NoAmount(option)
     if amount is not None and percent is not None:
         raise AmountAndPercent()
     if percent is not None:

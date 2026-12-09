@@ -271,3 +271,13 @@ CREATE TABLE IF NOT EXISTS bot_downtime (
     ended_at TIMESTAMP NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_bot_downtime_ended ON bot_downtime(ended_at);
+
+-- Bets taken from a wallet but not yet paid out. Refunded on startup, so a
+-- restart mid-game doesn't lose anyone's stake.
+CREATE TABLE IF NOT EXISTS open_bets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    game TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    placed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);

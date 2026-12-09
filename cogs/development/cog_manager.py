@@ -6,6 +6,7 @@ from discord import app_commands
 from discord.ext import commands
 from discord.ext.commands.errors import ExtensionNotLoaded
 
+from butterbot.core.extensions import discover, module_name
 from logger import setup_logger
 from utils.checks import is_owner_or_mod_check
 
@@ -33,7 +34,7 @@ class CogManager(commands.Cog):
         :param cog: The name of the cog to load.
         """
         try:
-            await self.bot.load_extension(f"cogs.{cog}")
+            await self.bot.load_extension(module_name(cog))
         except Exception:
             embed = discord.Embed(
                 description=f"Could not load the `{cog}` cog.", color=0xE02B2B
@@ -60,7 +61,7 @@ class CogManager(commands.Cog):
         :param cog: The name of the cog to unload.
         """
         try:
-            await self.bot.unload_extension(f"cogs.{cog}")
+            await self.bot.unload_extension(module_name(cog))
         except Exception:
             embed = discord.Embed(
                 description=f"Could not unload the `{cog}` cog.", color=0xE02B2B
@@ -99,12 +100,7 @@ class CogManager(commands.Cog):
                 embed = discord.Embed(description=result, color=0xBEBEFE)
             else:
                 # Reload or load all cogs
-                cogs_to_reload = [
-                    os.path.splitext(os.path.join(root, file))[0].replace(os.sep, ".")
-                    for root, _, files in os.walk("cogs")
-                    for file in files
-                    if file.endswith(".py") and not file.startswith("_")
-                ]
+                cogs_to_reload = discover()
 
                 failed_cogs = []
                 logged_folders = set()
@@ -174,12 +170,7 @@ class CogManager(commands.Cog):
                 embed = discord.Embed(description=result, color=0xBEBEFE)
             else:
                 # Reload or load all cogs
-                cogs_to_reload = [
-                    os.path.splitext(os.path.join(root, file))[0].replace(os.sep, ".")
-                    for root, _, files in os.walk("cogs")
-                    for file in files
-                    if file.endswith(".py") and not file.startswith("_")
-                ]
+                cogs_to_reload = discover()
 
                 failed_cogs = []
 

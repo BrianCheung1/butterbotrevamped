@@ -71,8 +71,8 @@ class EconomyRepository:
                 "UPDATE users SET balance = ? WHERE user_id = ?", (amount, user_id)
             )
 
-    async def _debit_wallet(self, user_id: int, amount: int) -> int:
-        """Take money from a wallet inside an open transaction."""
+    async def debit_wallet(self, user_id: int, amount: int) -> int:
+        """Take money from a wallet. Call inside an open transaction."""
         row = await self._one(
             "UPDATE users SET balance = balance - ? "
             "WHERE user_id = ? AND balance >= ? RETURNING balance",
@@ -87,7 +87,8 @@ class EconomyRepository:
             raise InsufficientFunds(available)
         return row[0]
 
-    async def _credit_wallet(self, user_id: int, amount: int) -> int:
+    async def credit_wallet(self, user_id: int, amount: int) -> int:
+        """Add money to a wallet. Call inside an open transaction."""
         row = await self._one(
             "UPDATE users SET balance = balance + ? WHERE user_id = ? RETURNING balance",
             (amount, user_id),
@@ -99,8 +100,8 @@ class EconomyRepository:
         await self._ensure(from_id)
         await self._ensure(to_id)
         async with self.db.transaction():
-            sender = await self._debit_wallet(from_id, amount)
-            receiver = await self._credit_wallet(to_id, amount)
+            sender = await self.debit_wallet(from_id, amount)
+            receiver = await self.credit_wallet(to_id, amount)
         return sender, receiver
 
     # ---------------- Bank ----------------
@@ -121,7 +122,7 @@ class EconomyRepository:
             moved = min(amount, account.cap - account.balance)
             if moved <= 0:
                 raise BankFull(account.balance, account.cap)
-            wallet = await self._debit_wallet(user_id, moved)
+            wallet = await self.debit_wallet(user_id, moved)
             bank = (
                 await self._one(
                     "UPDATE user_bank_stats SET bank_balance = bank_balance + ? "
@@ -141,7 +142,7 @@ class EconomyRepository:
             )
             if row is None:
                 raise InsufficientFunds((await self.bank(user_id)).balance)
-            wallet = await self._credit_wallet(user_id, amount)
+            wallet = await self.credit_wallet(user_id, amount)
         return Moved(amount, wallet, row[0])
 
     async def apply_interest(self) -> int:

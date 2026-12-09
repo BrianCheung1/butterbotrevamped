@@ -14,10 +14,8 @@ class EconomyError(Exception):
 
 
 class NoAmount(EconomyError):
-    def __init__(self) -> None:
-        super().__init__(
-            "You must specify an amount or choose a deposit/withdrawal option."
-        )
+    def __init__(self, option: str = "deposit/withdrawal") -> None:
+        super().__init__(f"You must specify an amount or choose a {option} option.")
 
 
 class AmountAndPercent(EconomyError):
