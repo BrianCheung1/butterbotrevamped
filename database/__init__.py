@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 import aiosqlite
@@ -30,6 +31,12 @@ class DatabaseManager:
         self.connection.row_factory = aiosqlite.Row
 
         self._user_creation_cache = set()
+
+        # Every command shares this one connection, so only one transaction
+        # can be open at a time. The lock queues them; _tx_owner lets a
+        # transaction started inside another (same task) join the outer one.
+        self._tx_lock = asyncio.Lock()
+        self._tx_owner: asyncio.Task | None = None
 
         # Economy Database
         self.user_db = UserDatabaseManager(connection, self)
@@ -67,20 +74,33 @@ class DatabaseManager:
     @asynccontextmanager
     async def transaction(self):
         """
-        Context manager for safe database transactions.
+        Run the block in one database transaction: all of it commits, or none.
+
+        Transactions are queued, so two commands never interleave. A
+        transaction opened inside another one in the same task joins it.
 
         Usage:
             async with db_manager.transaction():
                 await connection.execute(...)
                 await connection.execute(...)
         """
-        await self.connection.execute("BEGIN IMMEDIATE")
-        try:
+        task = asyncio.current_task()
+        if self._tx_owner is task:
             yield
-            await self.connection.commit()
-        except Exception:
-            await self.connection.rollback()
-            raise
+            return
+
+        async with self._tx_lock:
+            self._tx_owner = task
+            try:
+                await self.connection.execute("BEGIN IMMEDIATE")
+                try:
+                    yield
+                    await self.connection.commit()
+                except BaseException:
+                    await self.connection.rollback()
+                    raise
+            finally:
+                self._tx_owner = None
 
     async def _create_user_if_not_exists(self, user_id: int) -> None:
         """

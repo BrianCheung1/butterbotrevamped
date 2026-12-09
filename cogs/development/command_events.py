@@ -58,6 +58,10 @@ class CommandEvents(commands.Cog):
         Handles known error types with user-friendly messages.
         Unknown errors are logged in full for debugging.
         """
+        # A cog's own error handler already answered this one.
+        if interaction.extras.get("error_handled"):
+            return
+
         command_name = (
             f"/{interaction.command.name}" if interaction.command else "/unknown"
         )

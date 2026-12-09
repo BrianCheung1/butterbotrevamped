@@ -22,4 +22,4 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff.lint.isort]
-known-first-party = ["cogs", "constants", "database", "logger", "utils"]
+known-first-party = ["butterbot", "main", "cogs", "constants", "database", "logger", "utils"]
