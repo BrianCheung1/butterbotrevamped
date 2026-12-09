@@ -2,7 +2,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from utils.equips import format_tool_display_name, get_tool_bonus
+from butterbot.features.work.rules import tool_bonus as get_tool_bonus
+from butterbot.features.work.rules import tool_display_name as format_tool_display_name
 from utils.formatting import format_number
 
 

@@ -1,0 +1,90 @@
+"""Work, shop and equip actions. The cog calls these; money moves in the repository."""
+
+import random
+from dataclasses import dataclass
+from datetime import datetime
+
+from butterbot.features.work import rules
+from butterbot.features.work.errors import LevelTooLow, NotOwned, UnknownItem
+from butterbot.features.work.repository import Buff, WorkRecord, WorkRepository
+from butterbot.features.work.rules import WorkType
+
+
+@dataclass(frozen=True)
+class WorkResult:
+    kind: WorkType
+    catch: rules.Catch
+    record: WorkRecord
+    tool: str | None
+    buff: Buff | None
+    buff_bonus_xp: int
+    total_xp: int
+
+    @property
+    def prev_balance(self) -> int:
+        return self.record.balance - self.record.pay.total
+
+
+@dataclass(frozen=True)
+class Purchase:
+    key: str
+    name: str
+    price: int
+    expires_at: datetime | None = None  # buffs only
+
+
+class WorkService:
+    def __init__(self, repo: WorkRepository, rng: random.Random | None = None) -> None:
+        self.repo = repo
+        self.rng = rng or random.Random()
+
+    # ---------------- Work ----------------
+
+    async def work(self, user_id: int, kind: WorkType) -> WorkResult:
+        catch = rules.roll_catch(kind, self.rng)
+        buff = (await self.repo.active_buffs(user_id)).get("exp")
+        tool = (await self.repo.equipped(user_id)).get(kind.tool_type)
+        buff_bonus, total_xp = rules.xp_gain(catch.xp, buff.multiplier if buff else 1.0)
+        record = await self.repo.record_work(
+            user_id, kind, catch.value, total_xp, rules.tool_bonus(tool)
+        )
+        return WorkResult(kind, catch, record, tool, buff, buff_bonus, total_xp)
+
+    # ---------------- Shop ----------------
+
+    async def bank_level(self, user_id: int) -> int:
+        return await self.repo.bank_level(user_id)
+
+    async def buy(self, user_id: int, key: str) -> Purchase:
+        data = rules.item(key)
+        if data is None:
+            raise UnknownItem()
+        if key == "bank_upgrade":
+            price, _ = await self.repo.buy_bank_upgrade(user_id)
+            return Purchase(key, data["name"], price)
+        if "buff_type" in data:
+            expires_at = await self.repo.buy_buff(user_id, key)
+            return Purchase(key, data["name"], data["price"], expires_at)
+        if rules.is_tool(key):
+            stat = rules.TOOL_LEVEL_STAT[rules.tool_type(key)]
+            level = (await self.repo.work_stats(user_id)).get(stat, 0)
+            required = data.get("level_required", 0)
+            if level < required:
+                raise LevelTooLow(stat, required, level, data["name"])
+            price = await self.repo.buy_tool(user_id, key)
+            return Purchase(key, data["name"], price)
+        raise UnknownItem()
+
+    # ---------------- Equip ----------------
+
+    async def owned_tools(self, user_id: int) -> list[str]:
+        return await self.repo.inventory_tools(user_id)
+
+    async def equip(self, user_id: int, typed: str) -> str:
+        """Equip a tool by name, ignoring case. Returns the tool's stored key."""
+        owned = {t.lower(): t for t in await self.repo.inventory_tools(user_id)}
+        key = owned.get(typed.strip().lower())
+        if key is None:
+            raise NotOwned()
+        await self.repo.equip(user_id, key)
+        return key

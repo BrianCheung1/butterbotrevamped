@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import aiosqlite
 
@@ -8,36 +8,16 @@ from utils.database_errors import db_error_handler
 logger = setup_logger("BuffsDatabaseManager")
 
 
+def _parse_time(text: str) -> datetime:
+    """Stored as "YYYY-MM-DD HH:MM:SS" (UTC); older rows used ISO text with a T."""
+    moment = datetime.fromisoformat(text)
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
 class BuffsDatabaseManager:
     def __init__(self, connection: aiosqlite.Connection, db_manager):
         self.connection = connection
         self.db_manager = db_manager
-
-    @db_error_handler
-    async def set_buff(
-        self, user_id: int, buff_type: str, multiplier: float, duration_minutes: int
-    ):
-        """
-        Sets or updates an active buff for a user.
-        :param user_id: Discord user ID.
-        :param buff_type: Type of buff (e.g., 'mining_xp', 'fishing_value').
-        :param multiplier: The multiplier to apply (e.g., 1.5 for +50%).
-        :param duration_minutes: Duration of the buff in minutes.
-        """
-        await self.db_manager._create_user_if_not_exists(user_id)
-        expires_at = (
-            datetime.now(UTC) + timedelta(minutes=duration_minutes)
-        ).isoformat()
-        async with self.db_manager.transaction():
-            await self.connection.execute(
-                """
-                INSERT INTO user_buffs (user_id, buff_type, multiplier, expires_at)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT(user_id, buff_type)
-                DO UPDATE SET multiplier = excluded.multiplier, expires_at = excluded.expires_at
-                """,
-                (user_id, buff_type, multiplier, expires_at),
-            )
 
     @db_error_handler
     async def get_buffs(self, user_id: int) -> dict:
@@ -50,14 +30,14 @@ class BuffsDatabaseManager:
         query = """
         SELECT buff_type, multiplier, expires_at
         FROM user_buffs
-        WHERE user_id = ? AND expires_at > CURRENT_TIMESTAMP
+        WHERE user_id = ? AND datetime(expires_at) > datetime('now')
         """
         async with self.connection.execute(query, (user_id,)) as cursor:
             rows = await cursor.fetchall()
         return {
             row["buff_type"]: {
                 "multiplier": row["multiplier"],
-                "expires_at": datetime.fromisoformat(row["expires_at"]),
+                "expires_at": _parse_time(row["expires_at"]),
             }
             for row in rows
         }

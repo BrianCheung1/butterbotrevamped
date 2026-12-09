@@ -12,6 +12,8 @@ from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.economy.service import EconomyService
 from butterbot.features.gambling.repository import GamblingRepository
 from butterbot.features.gambling.service import GamblingService
+from butterbot.features.work.repository import WorkRepository
+from butterbot.features.work.service import WorkService
 from database import DatabaseManager
 from logger import setup_logger
 from utils.osrs_data_manager import OSRSDataManager
@@ -108,6 +110,7 @@ class MyBot(commands.Bot):
         self.gambling = GamblingService(
             GamblingRepository(self.database, economy_repo), economy_repo
         )
+        self.work = WorkService(WorkRepository(self.database, economy_repo))
         refunded = await self.gambling.refund_open_bets()
         if refunded:
             self.logger.info(
