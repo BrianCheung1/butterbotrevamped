@@ -242,3 +242,19 @@ CREATE TABLE IF NOT EXISTS open_bets (
     amount INTEGER NOT NULL,
     placed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Automated patch notes: a draft per batch of merged PRs, approved by the owner.
+CREATE TABLE IF NOT EXISTS patch_drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    changes TEXT NOT NULL,
+    pr_numbers TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- PRs already handled: 'baseline' (before automation), 'drafted', 'posted', 'skipped'.
+CREATE TABLE IF NOT EXISTS announced_prs (
+    pr_number INTEGER PRIMARY KEY,
+    status TEXT NOT NULL,
+    draft_id INTEGER
+);

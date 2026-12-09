@@ -14,6 +14,8 @@ from butterbot.features.gambling.repository import GamblingRepository
 from butterbot.features.gambling.service import GamblingService
 from butterbot.features.heist.repository import HeistRepository
 from butterbot.features.heist.service import HeistService
+from butterbot.features.patchnotes.repository import PatchNoteRepository
+from butterbot.features.patchnotes.service import PatchNoteService
 from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.steal.repository import StealRepository
 from butterbot.features.steal.service import StealService
@@ -118,6 +120,7 @@ class MyBot(commands.Bot):
         self.steal = StealService(StealRepository(self.database, economy_repo))
         self.heist = HeistService(HeistRepository(self.database, economy_repo, bets))
         self.stats = StatsRepository(self.database)
+        self.patchnotes = PatchNoteService(PatchNoteRepository(self.database))
         refunded = await self.gambling.refund_open_bets()
         if refunded:
             self.logger.info(
