@@ -4,40 +4,64 @@ from datetime import datetime
 
 import discord
 
+from butterbot.core import embeds
+from butterbot.core.embeds import Icon, money
 from butterbot.features.steal.repository import StealOutcome
-from utils.formatting import format_number
 from utils.pagination import PaginatedView
 
 
-def steal_embed(target: discord.abc.User, outcome: StealOutcome) -> discord.Embed:
+def steal_embed(
+    thief: discord.abc.User, target: discord.abc.User, outcome: StealOutcome
+) -> discord.Embed:
     if outcome.success:
         percent = outcome.amount / outcome.target_balance * 100
-        embed = discord.Embed(
-            title="💰 Theft Success!",
+        embed = embeds.success(
+            f"{Icon.STEAL} Clean getaway!",
             description=(
-                f"You stole **${format_number(outcome.amount)}** from {target.mention}!\n"
-                f"({percent:.2f}% of their balance)"
+                f"You stole **{money(outcome.amount)}** from {target.mention} "
+                f"({percent:.1f}% of their wallet)."
             ),
-            color=discord.Color.green(),
+            user=thief,
         )
     else:
         percent = (
             outcome.amount / outcome.thief_balance * 100 if outcome.thief_balance else 0
         )
-        embed = discord.Embed(
-            title="🚨 Theft Failed!",
+        embed = embeds.failure(
+            "🚨 Caught red-handed!",
             description=(
-                f"You got caught stealing from {target.mention}!\n"
-                f"You lost **${format_number(outcome.amount)}** ({percent:.2f}%)"
+                f"{target.mention} caught you and took **{money(outcome.amount)}** "
+                f"({percent:.1f}% of your wallet)."
             ),
-            color=discord.Color.red(),
+            user=thief,
         )
-    embed.set_footer(
-        text=(
-            f"Base rate: {round(outcome.base_rate * 100, 1)}% → "
-            f"Final: {round(outcome.final_rate * 100, 1)}%"
-        )
+    embed.add_field(
+        name=f"{Icon.WALLET} Your wallet",
+        value=embeds.wallet_line(outcome.thief_after, outcome.thief_balance),
+        inline=True,
     )
+    embed.add_field(
+        name=f"{Icon.WALLET} {target.display_name}'s wallet",
+        value=embeds.wallet_line(outcome.target_after, outcome.target_balance),
+        inline=True,
+    )
+    embed.add_field(
+        name="🎯 Odds",
+        value=f"{outcome.base_rate:.1%} → **{outcome.final_rate:.1%}**",
+        inline=True,
+    )
+    if outcome.next_steal_at:
+        embed.add_field(
+            name=f"{Icon.TIME} Steal again",
+            value=embeds.relative(outcome.next_steal_at),
+            inline=True,
+        )
+    if outcome.protected_until:
+        embed.add_field(
+            name=f"🛡️ {target.display_name} is safe",
+            value=f"until {embeds.relative(outcome.protected_until)}",
+            inline=True,
+        )
     return embed
 
 

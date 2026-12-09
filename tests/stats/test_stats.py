@@ -15,8 +15,8 @@ async def test_work_stats_with_no_tools_dont_crash(db):
     embed = work_stats_embed(
         FakeUser(), await repo.work_stats(1), await repo.equipped(1)
     )
-    assert "**Pickaxe:** None - 0.0% Bonus" in embed.fields[0].value
-    assert "**Fishing Rod:** None - 0.0% Bonus" in embed.fields[1].value
+    assert "🛠️ None" in embed.fields[0].value
+    assert "🛠️ None" in embed.fields[1].value
 
 
 async def test_work_stats_show_an_equipped_tool(db):
@@ -29,7 +29,7 @@ async def test_work_stats_show_an_equipped_tool(db):
     embed = work_stats_embed(
         FakeUser(), await repo.work_stats(1), await repo.equipped(1)
     )
-    assert "**Pickaxe:** Stone Pickaxe - 100.0% Bonus" in embed.fields[0].value
+    assert "Stone Pickaxe (+100%)" in embed.fields[0].value
 
 
 async def test_game_stats_read_by_column_name(db):
@@ -41,9 +41,9 @@ async def test_game_stats_read_by_column_name(db):
     await db.connection.commit()
     embed = game_stats_embed(FakeUser(), await repo.game_stats(1))
     slots = embed.fields[2]
-    assert slots.name == "🎮 Slots"
-    assert "**Won**: 3" in slots.value
-    assert "**Winnings**: $1.5K" in slots.value
+    assert slots.name == "🎰 Slots"
+    assert "3W / 0L" in slots.value
+    assert "Won $1.5K" in slots.value
 
 
 async def test_leaderboard_ranks_only_the_servers_members(db):

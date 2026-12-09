@@ -7,69 +7,105 @@ from time import time
 
 import discord
 
+from butterbot.core import embeds
+from butterbot.core.embeds import BLANK, Color, Icon, money, signed
 from butterbot.features.work import rules
 from butterbot.features.work.rules import WorkType
-from butterbot.features.work.service import WorkResult, WorkService
+from butterbot.features.work.service import Purchase, WorkResult, WorkService
 from constants.shop_config import SHOP_ITEMS
-from utils.formatting import format_number
-
-BLANK = "​"
 
 
 def work_embed(user: discord.abc.User, result: WorkResult) -> discord.Embed:
-    kind, rec = result.kind, result.record
-    tool_display = (
-        rules.tool_display_name(result.tool) if result.tool else "No tool equipped"
+    kind, rec, catch = result.kind, result.record, result.catch
+    embed = embeds.success(
+        f"{kind.emoji} {kind.title}",
+        description=f"You {kind.past_tense} a **{catch.item}**!",
+        user=user,
     )
     tool_pct = int(rules.tool_bonus(result.tool) * 100)
-
-    embed = discord.Embed(
-        title=f"{kind.emoji} {user.display_name}'s {kind.title} Results",
-        description=(
-            f"You {kind.past_tense} a **{result.catch.item}** worth "
-            f"**${format_number(result.catch.value)}**!"
-        ),
-        color=discord.Color.green(),
-        timestamp=datetime.now(UTC),
-    )
     embed.add_field(
-        name="💰 Prev Balance", value=f"${result.prev_balance:,}", inline=True
-    )
-    embed.add_field(name="💰 New Balance", value=f"${rec.balance:,}", inline=True)
-    embed.add_field(name="💰 Total Earned", value=f"${rec.pay.total:,}", inline=True)
-
-    xp_line = f"LVL: {rec.level} | XP: {rec.xp}/{rec.next_level_xp}"
-    if result.buff_bonus_xp > 0:
-        xp_line += f"\n📊 Gained: {result.catch.xp} + {result.buff_bonus_xp} (buff)"
-    embed.add_field(name="🔹 XP Progress", value=xp_line, inline=True)
-    embed.add_field(
-        name="📈 Level Bonus",
+        name="💵 Earnings",
         value=(
-            f"${format_number(rec.pay.level_bonus)} "
-            f"({rec.level * 10}% from level {rec.level})"
+            f"Catch: {money(catch.value)}\n"
+            f"{Icon.LEVEL} Level bonus ({rec.level * 10}%): "
+            f"{signed(rec.pay.level_bonus)}\n"
+            f"{Icon.TOOL} Tool bonus ({tool_pct}%): {signed(rec.pay.tool_bonus)}\n"
+            f"**Total: {money(rec.pay.total)}**"
         ),
         inline=True,
     )
-    if result.buff_bonus_xp > 0 and result.buff:
-        expiry = f"<t:{int(result.buff.expires_at.timestamp())}:R>"
-        embed.add_field(name="⏳ XP Buff Status", value=expiry, inline=True)
-    else:
-        embed.add_field(name=BLANK, value=BLANK, inline=True)
-
-    embed.add_field(name="🛠️ Tool Used", value=tool_display, inline=True)
+    xp = f"+{catch.xp} XP"
+    if result.buff_bonus_xp > 0:
+        xp += f" (+{result.buff_bonus_xp} buff)"
     embed.add_field(
-        name="🔧 Tool Bonus",
-        value=f"${format_number(rec.pay.tool_bonus)} ({tool_pct}%)",
+        name=f"{Icon.XP} {kind.title} Level {rec.level}",
+        value=(
+            f"`{embeds.progress_bar(rec.xp, rec.next_level_xp)}`\n"
+            f"{rec.xp:,} / {rec.next_level_xp:,} XP\n{xp}"
+        ),
         inline=True,
     )
-    embed.add_field(name=BLANK, value=BLANK, inline=True)
+    embed.add_field(name=BLANK, value=BLANK, inline=False)
+    embeds.add_balance(embed, wallet=rec.balance, before=result.prev_balance)
+    tool = rules.tool_display_name(result.tool) if result.tool else "None (see /shop)"
+    embed.add_field(name=f"{Icon.TOOL} Tool", value=tool, inline=True)
+    if result.buff_bonus_xp > 0 and result.buff:
+        embed.add_field(
+            name=f"{Icon.BUFF} XP buff",
+            value=f"ends {embeds.relative(result.buff.expires_at)}",
+            inline=True,
+        )
     return embed
 
 
-def level_up_message(user: discord.abc.User, result: WorkResult) -> str:
-    return (
-        f"🎉 {user.mention} leveled up to "
-        f"**{result.kind.title} Level {result.record.level}**!"
+def level_up_embed(user: discord.abc.User, result: WorkResult) -> discord.Embed:
+    return embeds.success(
+        f"{Icon.LEVEL} Level up!",
+        description=(
+            f"{user.mention} reached **{result.kind.title} Level "
+            f"{result.record.level}**!\nYour level bonus is now "
+            f"**{result.record.level * 10}%**."
+        ),
+    )
+
+
+def captcha_embed(color: str) -> discord.Embed:
+    return embeds.warning(
+        "Are you still there?",
+        description=f"Press **{color}** to keep working.",
+        footer="A wrong answer starts a cooldown.",
+    )
+
+
+def purchase_embed(
+    user: discord.abc.User, bought: Purchase, wallet: int
+) -> discord.Embed:
+    embed = embeds.success(
+        f"{Icon.SHOP} Purchase complete",
+        description=f"You bought **{bought.name}** for **{money(bought.price)}**.",
+        user=user,
+    )
+    embeds.add_balance(embed, wallet=wallet, before=wallet + bought.price)
+    if rules.is_tool(bought.key):
+        embed.add_field(
+            name="Next step", value="Use `/equip` to start using it.", inline=True
+        )
+    if bought.expires_at:
+        embed.add_field(
+            name=f"{Icon.BUFF} Buff active",
+            value=f"ends {embeds.relative(bought.expires_at)}",
+            inline=True,
+        )
+    return embed
+
+
+def equip_embed(key: str) -> discord.Embed:
+    return embeds.success(
+        "Tool equipped",
+        description=(
+            f"{Icon.TOOL} **{rules.tool_display_name(key)}** is now your "
+            f"{rules.tool_type(key).replace('fishingrod', 'fishing rod')}."
+        ),
     )
 
 
@@ -95,6 +131,9 @@ class WorkSessions:
         penalty = rules.captcha_penalty(self.failures[user_id])
         self.cooldown_until[user_id] = time() + penalty
         return penalty
+
+    def ready_at(self, user_id: int) -> datetime:
+        return datetime.fromtimestamp(self.cooldown_until.get(user_id, time()), UTC)
 
     def pass_captcha(self, user_id: int) -> None:
         self.failures.pop(user_id, None)
@@ -153,16 +192,16 @@ class WorkAgainView(discord.ui.View):
             if self.clicks >= self.threshold:
                 self._show_captcha()
                 await interaction.edit_original_response(
-                    content=f"Pick **{self.correct_color}** to continue!", view=self
+                    embed=captcha_embed(self.correct_color), view=self
                 )
                 return
             result = await self.service.work(self.user_id, self.kind)
             if result.record.leveled_up:
                 await interaction.followup.send(
-                    level_up_message(interaction.user, result), ephemeral=True
+                    embed=level_up_embed(interaction.user, result), ephemeral=True
                 )
             await interaction.edit_original_response(
-                embed=work_embed(interaction.user, result), view=self
+                content=None, embed=work_embed(interaction.user, result), view=self
             )
 
     def _show_captcha(self) -> None:
@@ -193,14 +232,22 @@ class WorkAgainView(discord.ui.View):
                 self.threshold = rules.captcha_threshold(self.rng)
                 self.sessions.pass_captcha(self.user_id)
                 await interaction.edit_original_response(
-                    content="✅ Correct! You can continue.", view=self
+                    embed=embeds.success(
+                        "Correct!", description="Press the button to keep working."
+                    ),
+                    view=self,
                 )
                 return
             self.sessions.fail_captcha(self.user_id)
             self._close()
             self.stop()
             await interaction.edit_original_response(
-                content="❌ Wrong color! Cooldown started.", view=self
+                embed=embeds.failure(
+                    "Wrong color!",
+                    description=f"{Icon.TIME} You can work again "
+                    f"{embeds.relative(self.sessions.ready_at(self.user_id))}.",
+                ),
+                view=self,
             )
 
     def _close(self) -> None:
@@ -215,7 +262,13 @@ class WorkAgainView(discord.ui.View):
             return
         try:
             await self.message.edit(
-                content=f"{self.kind.title} session timed out.", embed=None, view=None
+                content=None,
+                embed=embeds.make(
+                    f"{self.kind.emoji} {self.kind.title} session ended",
+                    description=f"Use `/{self.kind.command}` to start again.",
+                    color=Color.NEUTRAL,
+                ),
+                view=None,
             )
         except discord.HTTPException:
             pass
@@ -228,12 +281,15 @@ def shop_pages(bank_level: int) -> list[discord.Embed]:
     pages = []
 
     bank = SHOP_ITEMS["bank_upgrade"]
-    embed = discord.Embed(title="🏦 Bank Upgrade", color=discord.Color.gold())
+    embed = embeds.info(
+        f"{Icon.SHOP} Shop • {Icon.BANK} Bank upgrade",
+        description=f"Your bank is level **{bank_level}**.",
+    )
     embed.add_field(
         name=bank["name"],
         value=(
             f"{bank['description']}\n"
-            f"Cost: ${format_number(rules.bank_upgrade_price(bank_level))}"
+            f"{Icon.WALLET} **{money(rules.bank_upgrade_price(bank_level))}**"
         ),
         inline=False,
     )
@@ -242,35 +298,34 @@ def shop_pages(bank_level: int) -> list[discord.Embed]:
     for tool_type, variants in SHOP_ITEMS["tools"].items():
         stat = rules.TOOL_LEVEL_STAT[tool_type]
         label = tool_type.replace("fishingrod", "fishing rod")
-        embed = discord.Embed(
-            title=f"🛠️ {label.capitalize()}s", color=discord.Color.green()
-        )
+        embed = embeds.info(f"{Icon.SHOP} Shop • {Icon.TOOL} {label.capitalize()}s")
         for data in variants.values():
-            requirement = (
-                f"Requires {stat.replace('_', ' ').capitalize()} Level "
-                f"{data.get('level_required', 0)}"
-            )
+            skill = stat.replace("_level", "").replace("_", " ").capitalize()
             embed.add_field(
                 name=data["name"],
                 value=(
                     f"{data['description']}\n"
-                    f"Cost: ${format_number(data['price'])}\n{requirement}"
+                    f"{Icon.WALLET} **{money(data['price'])}** • "
+                    f"{Icon.LEVEL} {skill} level {data.get('level_required', 0)}+"
                 ),
                 inline=False,
             )
         pages.append(embed)
 
     for category, buffs in SHOP_ITEMS["buffs"].items():
-        embed = discord.Embed(
-            title=f"{category.capitalize()} Buffs", color=discord.Color.purple()
+        embed = embeds.info(
+            f"{Icon.SHOP} Shop • {Icon.BUFF} {category.capitalize()} buffs"
         )
         for data in buffs.values():
             embed.add_field(
                 name=data["name"],
-                value=f"{data['description']}\nCost: ${format_number(data['price'])}",
+                value=f"{data['description']}\n{Icon.WALLET} **{money(data['price'])}**",
                 inline=False,
             )
         pages.append(embed)
+
+    for number, page in enumerate(pages, start=1):
+        page.set_footer(text=f"Page {number}/{len(pages)} • Buy with /shop item:<name>")
     return pages
 
 

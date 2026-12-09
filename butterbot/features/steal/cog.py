@@ -4,11 +4,12 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core.embeds import error_embed
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.steal.service import StealService
 from butterbot.features.steal.views import StealStatusView, steal_embed
 
-IN_BLACKJACK = "❌ You are in a Blackjack game! Please finish that first."
+IN_BLACKJACK = "You're in a Blackjack game! Finish that first."
 
 
 class Steal(commands.Cog):
@@ -24,24 +25,26 @@ class Steal(commands.Cog):
             return
         interaction.extras["error_handled"] = True
         if interaction.response.is_done():
-            await interaction.edit_original_response(content=original.message)
+            await interaction.edit_original_response(
+                content=None, embed=error_embed(original.message)
+            )
         else:
-            await interaction.response.send_message(original.message, ephemeral=True)
+            await interaction.response.send_message(
+                embed=error_embed(original.message), ephemeral=True
+            )
 
     async def _refuse(self, interaction: discord.Interaction, message: str) -> None:
-        await interaction.response.send_message(message, ephemeral=True)
+        await interaction.response.send_message(
+            embed=error_embed(message), ephemeral=True
+        )
 
     @app_commands.command(name="steal", description="Steal from another user")
     async def steal(self, interaction: discord.Interaction, user: discord.User) -> None:
         thief_id = interaction.user.id
         if user.id == thief_id:
-            return await self._refuse(
-                interaction, "❌ You can't perform this action on yourself!"
-            )
+            return await self._refuse(interaction, "You can't steal from yourself!")
         if user.bot:
-            return await self._refuse(
-                interaction, "❌ You can't perform this action on bots!"
-            )
+            return await self._refuse(interaction, "You can't steal from bots!")
         if thief_id in self.bot.active_blackjack_players:
             return await self._refuse(interaction, IN_BLACKJACK)
         if user.id in self.bot.active_blackjack_players:
@@ -53,7 +56,9 @@ class Steal(commands.Cog):
         await self.service.check_cooldowns(thief_id, user.id)
         await interaction.response.defer()
         outcome = await self.service.steal(thief_id, user.id)
-        await interaction.edit_original_response(embed=steal_embed(user, outcome))
+        await interaction.edit_original_response(
+            embed=steal_embed(interaction.user, user, outcome)
+        )
 
     @app_commands.command(name="steal-status", description="Check steal cooldowns")
     async def steal_status(self, interaction: discord.Interaction) -> None:

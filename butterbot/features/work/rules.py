@@ -39,6 +39,10 @@ class WorkType(Enum):
         return "mined" if self is WorkType.MINING else "fished"
 
     @property
+    def command(self) -> str:
+        return "mine" if self is WorkType.MINING else "fish"
+
+    @property
     def again_label(self) -> str:
         return "Mine Again" if self is WorkType.MINING else "Fish Again"
 

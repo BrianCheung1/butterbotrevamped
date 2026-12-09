@@ -30,6 +30,18 @@ class StealOutcome:
     target_balance: int  # before the steal
     base_rate: float
     final_rate: float
+    next_steal_at: datetime | None = None  # when the thief can try again
+    protected_until: datetime | None = None  # when the target can be robbed again
+
+    @property
+    def thief_after(self) -> int:
+        change = self.amount if self.success else -self.amount
+        return self.thief_balance + change
+
+    @property
+    def target_after(self) -> int:
+        change = -self.amount if self.success else self.amount
+        return self.target_balance + change
 
 
 class StealRepository:
@@ -136,7 +148,16 @@ class StealRepository:
                     "last_stolen_from_at = ? WHERE user_id = ?",
                     (amount, stamp, target_id),
                 )
-        return StealOutcome(success, amount, thief_balance, target_balance, base, final)
+        return StealOutcome(
+            success,
+            amount,
+            thief_balance,
+            target_balance,
+            base,
+            final,
+            rules.thief_ready_at(now),
+            rules.target_ready_at(now),
+        )
 
     async def recently_stolen_from(
         self, now: datetime | None = None

@@ -2,9 +2,9 @@
 
 from datetime import datetime
 
+from butterbot.core.embeds import money
 from butterbot.features.economy.errors import EconomyError
 from constants.steal_config import MIN_BALANCE_TO_STEAL
-from utils.formatting import format_number
 
 
 def _when(moment: datetime) -> str:
@@ -27,11 +27,11 @@ class ThiefOnCooldown(EconomyError):
 class TargetTooPoor(EconomyError):
     def __init__(self, target_id: int, balance: int) -> None:
         super().__init__(
-            f"<@{target_id}> has only ${format_number(balance)} but needs "
-            f"${format_number(MIN_BALANCE_TO_STEAL)} to steal from!"
+            f"<@{target_id}> has only {money(balance)} but needs "
+            f"{money(MIN_BALANCE_TO_STEAL)} to steal from!"
         )
 
 
 class ThiefTooPoor(EconomyError):
     def __init__(self) -> None:
-        super().__init__(f"You need ${format_number(MIN_BALANCE_TO_STEAL)} to steal!")
+        super().__init__(f"You need {money(MIN_BALANCE_TO_STEAL)} to steal!")

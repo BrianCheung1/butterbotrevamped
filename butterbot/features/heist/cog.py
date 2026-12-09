@@ -2,20 +2,21 @@
 
 import asyncio
 import random
+from datetime import UTC, datetime, timedelta
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core.embeds import error_embed
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.heist import rules
 from butterbot.features.heist.service import Heist, HeistService
-from butterbot.features.heist.views import HeistView, result_message
+from butterbot.features.heist.views import HeistView, lobby_embed, results_embed
 from logger import setup_logger
 
 logger = setup_logger("Heist")
-IN_BLACKJACK = "❌ You are in a Blackjack game! Please finish that first."
-PLANNING = "💣 A heist is being planned!"
+IN_BLACKJACK = "You're in a Blackjack game! Finish that first."
 
 
 class HeistCog(commands.Cog, name="Heist"):
@@ -32,18 +33,23 @@ class HeistCog(commands.Cog, name="Heist"):
     @app_commands.command(name="heist", description="Join a heist to rob the bank!")
     async def heist(self, interaction: discord.Interaction) -> None:
         if interaction.user.id in self.bot.active_blackjack_players:
-            await interaction.response.send_message(IN_BLACKJACK, ephemeral=True)
+            await interaction.response.send_message(
+                embed=error_embed(IN_BLACKJACK), ephemeral=True
+            )
             return
         try:
             heist = self.service.start(interaction.user.id)
         except EconomyError as e:
-            await interaction.response.send_message(e.message, ephemeral=True)
+            await interaction.response.send_message(
+                embed=error_embed(e.message), ephemeral=True
+            )
             return
 
-        view = HeistView(self.service, heist)
+        starts_at = datetime.now(UTC) + timedelta(seconds=rules.COUNTDOWN)
+        view = HeistView(self.service, heist, starts_at)
         try:
             await interaction.response.send_message(
-                f"{PLANNING} Click below to join...", view=view
+                embed=lobby_embed(heist, starts_at), view=view
             )
             message = await interaction.original_response()
         except Exception:
@@ -57,7 +63,13 @@ class HeistCog(commands.Cog, name="Heist"):
         self, heist: Heist, view: HeistView, message: discord.Message
     ) -> None:
         try:
-            await self._countdown(view, message)
+            await asyncio.sleep(rules.COUNTDOWN)
+            view.close()
+            await self._edit(
+                message,
+                embed=lobby_embed(heist, view.starts_at, started=True),
+                view=view,
+            )
         except asyncio.CancelledError:
             await self.service.call_off(heist)
             raise
@@ -66,26 +78,9 @@ class HeistCog(commands.Cog, name="Heist"):
         results = await self.service.finish(heist)
         if results:
             try:
-                await message.channel.send(result_message(results, random.Random()))
+                await message.reply(embed=results_embed(results, random.Random()))
             except discord.HTTPException:
                 logger.exception("Couldn't post heist results")
-
-    async def _countdown(self, view: HeistView, message: discord.Message) -> None:
-        for remaining in range(rules.COUNTDOWN, 0, -1):
-            if remaining in rules.ANNOUNCE_AT:
-                await self._edit(
-                    message,
-                    content=f"{PLANNING}\n⏳ Starting in **{remaining}** seconds!",
-                )
-            await asyncio.sleep(1)
-        view.close()
-        await self._edit(
-            message,
-            content=(
-                f"{PLANNING}\n💥 The heist has started! Time's up, no more joining!"
-            ),
-            view=view,
-        )
 
     @staticmethod
     async def _edit(message: discord.Message, **kwargs) -> None:

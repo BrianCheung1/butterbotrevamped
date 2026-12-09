@@ -1,7 +1,6 @@
 """Heist odds and messages, with no Discord or database code."""
 
 COUNTDOWN = 60  # seconds to join
-ANNOUNCE_AT = {60, 30, 10, 5, 4, 3, 2, 1}
 
 WIN_MESSAGES = [
     "escaped the cops with a fat stack!",

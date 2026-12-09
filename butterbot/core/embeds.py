@@ -1,0 +1,182 @@
+"""The bot's shared embed style: colours, icons, number formats and builders.
+
+Every feature builds its embeds from these so they look the same: one colour
+per meaning, the user as the author, a timestamp, and money always formatted
+the same way.
+"""
+
+from datetime import UTC, datetime
+
+import discord
+
+from utils.formatting import format_number
+
+
+class Color:
+    SUCCESS = discord.Color.from_rgb(67, 181, 129)  # done, won
+    FAILURE = discord.Color.from_rgb(240, 71, 71)  # refused, lost
+    INFO = discord.Color.from_rgb(88, 101, 242)  # information
+    WARNING = discord.Color.from_rgb(250, 166, 26)  # waiting, cooldown, careful
+    NEUTRAL = discord.Color.from_rgb(79, 84, 92)
+
+
+class Icon:
+    WALLET = "💰"
+    BANK = "🏦"
+    NET_WORTH = "💎"
+    XP = "✨"
+    LEVEL = "⭐"
+    STREAK = "🔥"
+    TIME = "⏳"
+    WIN = "🏆"
+    LOSS = "💸"
+    TOOL = "🛠️"
+    BUFF = "🧪"
+    DICE = "🎲"
+    SLOTS = "🎰"
+    CARDS = "🃏"
+    HEIST = "🦹"
+    STEAL = "🕵️"
+    SUCCESS = "✅"
+    FAILURE = "❌"
+    WARNING = "⚠️"
+    INFO = "ℹ️"
+    GIFT = "🎁"
+    SHOP = "🛒"
+    STATS = "📊"
+    MEDALS = ("🥇", "🥈", "🥉")
+
+
+BLANK = "​"
+FILLED, EMPTY = "▰", "▱"
+
+
+# ---------------- Formatting ----------------
+
+
+def money(n: int) -> str:
+    """An exact amount: $1,234,567."""
+    return f"-${-n:,}" if n < 0 else f"${n:,}"
+
+
+def money_short(n: int) -> str:
+    """A compact amount for tight spaces: $1.2M."""
+    return f"-${format_number(-n)}" if n < 0 else f"${format_number(n)}"
+
+
+def signed(n: int) -> str:
+    """A change in money: +$500, −$500 or ±$0."""
+    if n > 0:
+        return f"+${n:,}"
+    if n < 0:
+        return f"−${-n:,}"
+    return "±$0"
+
+
+def progress_bar(current: int | float, total: int | float, width: int = 10) -> str:
+    """▰▰▰▰▱▱▱▱▱▱ 40%. Clamped to 0–100%; an empty total counts as full."""
+    ratio = 1.0 if total <= 0 else max(0.0, min(1.0, current / total))
+    filled = round(ratio * width)
+    return f"{FILLED * filled}{EMPTY * (width - filled)} {int(ratio * 100)}%"
+
+
+def relative(when: datetime) -> str:
+    """A Discord timestamp that reads 'in 3 hours' in each user's own time."""
+    return discord.utils.format_dt(when, style="R")
+
+
+def clock(when: datetime) -> str:
+    """A Discord timestamp that shows the time of day, e.g. 7:00 PM."""
+    return discord.utils.format_dt(when, style="t")
+
+
+# ---------------- Builders ----------------
+
+
+def make(
+    title: str,
+    *,
+    description: str | None = None,
+    color: discord.Color = Color.INFO,
+    user: discord.abc.User | None = None,
+    footer: str | None = None,
+) -> discord.Embed:
+    """An embed in the bot's style: optional user as author, always timestamped."""
+    embed = discord.Embed(
+        title=title,
+        description=description,
+        color=color,
+        timestamp=datetime.now(UTC),
+    )
+    if user is not None:
+        avatar = getattr(user, "display_avatar", None)
+        embed.set_author(
+            name=user.display_name, icon_url=avatar.url if avatar else None
+        )
+    if footer:
+        embed.set_footer(text=footer)
+    return embed
+
+
+def success(title: str, **kwargs) -> discord.Embed:
+    return make(f"{Icon.SUCCESS} {title}", color=Color.SUCCESS, **kwargs)
+
+
+def failure(title: str, **kwargs) -> discord.Embed:
+    return make(f"{Icon.FAILURE} {title}", color=Color.FAILURE, **kwargs)
+
+
+def warning(title: str, **kwargs) -> discord.Embed:
+    return make(f"{Icon.WARNING} {title}", color=Color.WARNING, **kwargs)
+
+
+def info(title: str, **kwargs) -> discord.Embed:
+    return make(title, color=Color.INFO, **kwargs)
+
+
+def error_embed(message: str) -> discord.Embed:
+    """A refusal shown to the user, e.g. not enough money."""
+    message = message.removeprefix("❌").strip()
+    return make(
+        f"{Icon.FAILURE} Can't do that", description=message, color=Color.FAILURE
+    )
+
+
+def wallet_line(wallet: int, before: int | None = None) -> str:
+    line = f"**{money(wallet)}**"
+    if before is not None and before != wallet:
+        line += f" ({signed(wallet - before)})"
+    return line
+
+
+def bank_line(balance: int, cap: int | None = None, before: int | None = None) -> str:
+    line = f"**{money(balance)}**"
+    if cap:
+        line += f" / {money(cap)}"
+    if before is not None and before != balance:
+        line += f" ({signed(balance - before)})"
+    if cap:
+        line += f"\n`{progress_bar(balance, cap)}`"
+    return line
+
+
+def add_balance(
+    embed: discord.Embed,
+    *,
+    wallet: int,
+    before: int | None = None,
+    bank: int | None = None,
+    bank_cap: int | None = None,
+    bank_before: int | None = None,
+) -> discord.Embed:
+    """The money block every economy result ends with."""
+    embed.add_field(
+        name=f"{Icon.WALLET} Wallet", value=wallet_line(wallet, before), inline=True
+    )
+    if bank is not None:
+        embed.add_field(
+            name=f"{Icon.BANK} Bank",
+            value=bank_line(bank, bank_cap, bank_before),
+            inline=True,
+        )
+    return embed

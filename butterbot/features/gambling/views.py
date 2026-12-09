@@ -1,4 +1,4 @@
-"""Embeds and buttons for the gambling games. Text matches the old cogs."""
+"""Embeds and buttons for the gambling games."""
 
 import asyncio
 from collections.abc import Awaitable, Callable
@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 
 import discord
 
+from butterbot.core import embeds
+from butterbot.core.embeds import BLANK, Color, Icon, error_embed, money, signed
 from butterbot.features.economy.errors import EconomyError, InsufficientFunds
 from butterbot.features.gambling import rules
 from butterbot.features.gambling.repository import BetAlreadySettled
@@ -17,70 +19,64 @@ from butterbot.features.gambling.service import (
     SlotsRound,
 )
 from logger import setup_logger
-from utils.formatting import format_number
 
 logger = setup_logger("Gambling")
 
-GREEN, RED, GOLD = discord.Color.green(), discord.Color.red(), discord.Color.gold()
+OUTCOME = {
+    True: ("You win!", Color.SUCCESS, Icon.WIN),
+    False: ("You lose!", Color.FAILURE, Icon.LOSS),
+    None: ("It's a tie!", Color.WARNING, "🤝"),
+}
 
 
-def _money_fields(embed: discord.Embed, rnd: Round) -> None:
-    embed.add_field(name="Bet Amount", value=f"${format_number(rnd.bet)}", inline=True)
-    embed.add_field(
-        name="Previous Balance",
-        value=f"${format_number(rnd.prev_balance)}",
-        inline=True,
-    )
-    embed.add_field(
-        name="Current Balance", value=f"${format_number(rnd.balance)}", inline=True
-    )
-
-
-def roll_embed(rnd: RollRound) -> discord.Embed:
-    text, color = {
-        True: ("You win!", GREEN),
-        False: ("You lose!", RED),
-        None: ("It's a tie!", GOLD),
-    }[rnd.win]
-    embed = discord.Embed(
-        title="🎲 Dice Roll Result",
-        description=f"You rolled: **{rnd.player}**\nDealer rolled: **{rnd.dealer}**\n\n**{text}**",
+def _round_embed(
+    title: str, rnd: Round, user: discord.abc.User | None, detail: str
+) -> discord.Embed:
+    """Result first, then the board, then the money block."""
+    text, color, icon = OUTCOME[rnd.win]
+    embed = embeds.make(
+        title,
+        description=f"## {icon} {text} {signed(rnd.net)}\n{detail}",
         color=color,
+        user=user,
     )
-    _money_fields(embed, rnd)
+    embed.add_field(name="🎟️ Bet", value=f"**{money(rnd.bet)}**", inline=True)
+    return embeds.add_balance(embed, wallet=rnd.balance, before=rnd.prev_balance)
+
+
+def _record(won: int, lost: int, played: int) -> str:
+    tied = played - won - lost
+    rate = f" • {won / played:.0%} win rate" if played else ""
+    return f"Record: {won}W / {lost}L / {tied}T{rate}"
+
+
+def roll_embed(rnd: RollRound, user: discord.abc.User | None = None) -> discord.Embed:
+    detail = f"{Icon.DICE} You rolled **{rnd.player}** • Dealer rolled **{rnd.dealer}**"
+    embed = _round_embed(f"{Icon.DICE} Dice Roll", rnd, user, detail)
     lines = []
     for entry in rnd.history:
         emoji = {"win": "✅", "loss": "❌"}.get(entry["result"], "➖")
-        stamp = int(
-            datetime.fromisoformat(entry["timestamp"]).replace(tzinfo=UTC).timestamp()
-        )
-        lines.append(f"{emoji} Bet: ${format_number(entry['amount'])} — <t:{stamp}:R>")
+        when = datetime.fromisoformat(entry["timestamp"]).replace(tzinfo=UTC)
+        lines.append(f"{emoji} {money(entry['amount'])} • {embeds.relative(when)}")
     if lines:
-        embed.add_field(name="Last 10 Rolls", value="\n".join(lines), inline=False)
+        embed.add_field(name="📜 Last 10 rolls", value="\n".join(lines), inline=False)
     s = rnd.stats
-    tied = s["rolls_played"] - s["rolls_won"] - s["rolls_lost"]
-    embed.set_footer(
-        text=f"Rolls Won: {s['rolls_won']} | Lost: {s['rolls_lost']} | Tied: {tied} | Total Played: {s['rolls_played']}"
-    )
+    embed.set_footer(text=_record(s["rolls_won"], s["rolls_lost"], s["rolls_played"]))
     return embed
 
 
-def slots_embed(rnd: SlotsRound) -> discord.Embed:
+def slots_embed(rnd: SlotsRound, user: discord.abc.User | None = None) -> discord.Embed:
     out = rnd.outcome
     if out.kind == "line":
-        text = f"3 in a line! You win! ${format_number(rnd.bet * out.multiplier)}"
+        detail = f"Three in a line! **×{out.multiplier}**"
     elif out.kind == "fruits":
-        text = f"{out.fruit_count} {out.fruit} fruits! You win! ${format_number(rnd.bet * out.multiplier)}"
+        detail = f"{out.fruit_count} {out.fruit} fruits! **×{out.multiplier}**"
     else:
-        text = "No Matches"
-    embed = discord.Embed(
-        title="🎰 Slots", description=text, color=GREEN if out.won else RED
-    )
-    _money_fields(embed, rnd)
+        detail = "No matches this time."
+    detail = f"{rules.format_board(out.board)}\n{detail}"
+    embed = _round_embed(f"{Icon.SLOTS} Slots", rnd, user, detail)
     s = rnd.stats
-    embed.set_footer(
-        text=f"Slots Won: {s['slots_won']} | Slots Lost: {s['slots_lost']} | Slots Played: {s['slots_played']}"
-    )
+    embed.set_footer(text=_record(s["slots_won"], s["slots_lost"], s["slots_played"]))
     return embed
 
 
@@ -134,88 +130,70 @@ class PlayAgainView(discord.ui.View):
             await self.play(interaction, bet, self.amount, self.percent)
         except EconomyError as e:
             await interaction.edit_original_response(
-                content=e.message, embed=None, view=None
+                content=None, embed=error_embed(e.message), view=None
             )
 
 
 # ---------------- Blackjack ----------------
 
 
+def _hand_field(name: str, hand, extra: str = "") -> tuple[str, str]:
+    return f"{name} • {rules.hand_value(hand)}", f"{rules.format_hand(hand)}{extra}"
+
+
 def blackjack_progress_embed(
-    table: BlackjackTable, opening: bool = False
+    table: BlackjackTable, opening: bool = False, user: discord.abc.User | None = None
 ) -> discord.Embed:
     game = table.game
-    embed = discord.Embed(
-        title="Blackjack",
-        description=f"Bet Amount: ${format_number(game.original_bet)}"
-        if opening
-        else None,
-        color=discord.Color.blue(),
+    embed = embeds.info(
+        f"{Icon.CARDS} Blackjack",
+        description=f"🎟️ Bet: **{money(sum(game.bets))}**",
+        user=user,
     )
     for i, hand in enumerate(game.hands):
         status = ""
         if not opening:
             if i == game.current and not game.finished[i]:
-                status = " ← Playing"
+                status = " ◀ playing"
             elif game.finished[i]:
                 status = " ✓"
         name = f"Hand {i + 1}" if len(game.hands) > 1 else "Your hand"
-        embed.add_field(
-            name=f"{name} ({rules.hand_value(hand)}){status}",
-            value=f"{rules.format_hand(hand)}\nBet: ${format_number(game.bets[i])}",
-            inline=True,
+        field, value = _hand_field(
+            f"{name}{status}", hand, f"\nBet: {money(game.bets[i])}"
         )
+        embed.add_field(name=field, value=value, inline=True)
     embed.add_field(
-        name=f"Dealer shows ({rules.hand_value([game.dealer[0]])})",
+        name=f"Dealer • {rules.hand_value([game.dealer[0]])}",
         value=f"{rules.EMOJI_MAP.get(game.dealer[0])} ❓",
         inline=False,
     )
+    embed.set_footer(text="Hit, stand, double down, split or fold.")
     return embed
 
 
-def blackjack_result_embed(table: BlackjackTable, rnd: Round) -> discord.Embed:
+def blackjack_result_embed(
+    table: BlackjackTable, rnd: Round, user: discord.abc.User | None = None
+) -> discord.Embed:
     game = table.game
-    color = (
-        discord.Color.orange()
-        if game.folded
-        else {True: GREEN, False: RED, None: GOLD}[rnd.win]
-    )
-    embed = discord.Embed(
-        title="Blackjack Results",
-        description=f"Original Bet: ${format_number(game.original_bet)}",
-        color=color,
-    )
+    detail = "You folded and got half your bet back." if game.folded else ""
+    embed = _round_embed(f"{Icon.CARDS} Blackjack", rnd, user, detail)
+    if game.folded:
+        embed.color = Color.WARNING
+    # The money block goes last: move the hands in front of it.
+    money_fields = embed.fields[:]
+    embed.clear_fields()
     for i, result in enumerate(game.results):
         name = f"Hand {i + 1}" if len(game.results) > 1 else "Your hand"
-        embed.add_field(
-            name=f"{name} ({rules.hand_value(result.hand)})",
-            value=rules.format_hand(result.hand),
-            inline=True,
-        )
-    embed.add_field(
-        name=f"Dealer's hand ({rules.hand_value(game.dealer)})",
-        value=rules.format_hand(game.dealer),
-        inline=False,
-    )
-    embed.add_field(
-        name="Previous Balance",
-        value=f"${format_number(rnd.prev_balance)}",
-        inline=True,
-    )
-    embed.add_field(
-        name="Current Balance", value=f"${format_number(rnd.balance)}", inline=True
-    )
-    if rnd.net > 0:
-        total = f"Won ${format_number(rnd.net)}"
-    elif rnd.net < 0:
-        total = f"Lost ${format_number(-rnd.net)}"
-    else:
-        total = "Push"
-    embed.add_field(name="Total Result", value=total, inline=True)
+        field, value = _hand_field(name, result.hand)
+        embed.add_field(name=field, value=value, inline=True)
+    field, value = _hand_field("Dealer", game.dealer)
+    embed.add_field(name=field, value=value, inline=True)
+    embed.add_field(name=BLANK, value=BLANK, inline=False)
+    for f in money_fields:
+        embed.add_field(name=f.name, value=f.value, inline=f.inline)
     s = rnd.stats
-    ties = s["blackjacks_played"] - s["blackjacks_won"] - s["blackjacks_lost"]
     embed.set_footer(
-        text=f"Won: {s['blackjacks_won']} | Lost: {s['blackjacks_lost']} | Tied: {ties} | Played: {s['blackjacks_played']}"
+        text=_record(s["blackjacks_won"], s["blackjacks_lost"], s["blackjacks_played"])
     )
     return embed
 
@@ -279,13 +257,10 @@ class BlackjackView(discord.ui.View):
                 try:
                     await self.service.raise_stake(self.table)
                 except InsufficientFunds:
-                    need = format_number(game.extra_cost)
-                    text = (
-                        f"Insufficient balance to split. Need: ${need}"
-                        if move == "split"
-                        else f"Insufficient balance. Need: ${need}"
+                    text = f"Not enough money: you need {money(game.extra_cost)} more."
+                    await interaction.response.send_message(
+                        embed=error_embed(text), ephemeral=True
                     )
-                    await interaction.response.send_message(text, ephemeral=True)
                     return
             getattr(game, move)()
             if game.done:
@@ -293,7 +268,8 @@ class BlackjackView(discord.ui.View):
             else:
                 self.update_buttons()
                 await interaction.response.edit_message(
-                    embed=blackjack_progress_embed(self.table), view=self
+                    embed=blackjack_progress_embed(self.table, user=interaction.user),
+                    view=self,
                 )
 
     async def _finish(self, interaction: discord.Interaction) -> None:
@@ -305,7 +281,7 @@ class BlackjackView(discord.ui.View):
         finally:
             self.on_end()
         await interaction.response.edit_message(
-            embed=blackjack_result_embed(self.table, rnd), view=None
+            embed=blackjack_result_embed(self.table, rnd, interaction.user), view=None
         )
 
     @discord.ui.button(label="Hit", style=discord.ButtonStyle.primary, row=0)
@@ -340,13 +316,16 @@ class BlackjackView(discord.ui.View):
                 return
             finally:
                 self.on_end()
-        text = f"⏰ Game timed out. You lost ${format_number(lost)}."
+        embed = embeds.failure(
+            f"{Icon.TIME} Blackjack timed out",
+            description=f"You didn't move in time and lost **{money(lost)}**.",
+        )
         try:
             if self.last_interaction:
                 await self.last_interaction.edit_original_response(
-                    content=text, view=None
+                    embed=embed, view=None
                 )
             elif self.message:
-                await self.message.edit(content=text, embed=None, view=None)
+                await self.message.edit(content=None, embed=embed, view=None)
         except discord.HTTPException as e:
             logger.warning(f"Could not show blackjack timeout: {e}")
