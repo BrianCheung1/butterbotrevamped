@@ -1,0 +1,1 @@
+"""Stealing from other players."""

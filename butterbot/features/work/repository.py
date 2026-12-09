@@ -6,9 +6,11 @@ quick buys can't both pay the old price.
 """
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from butterbot.core.clock import to_db_time, utcnow
+from butterbot.features.economy import buffs
+from butterbot.features.economy.buffs import Buff
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.work import rules
 from butterbot.features.work.errors import (
@@ -22,12 +24,6 @@ from database import DatabaseManager
 
 
 @dataclass(frozen=True)
-class Buff:
-    multiplier: float
-    expires_at: datetime
-
-
-@dataclass(frozen=True)
 class WorkRecord:
     level: int
     xp: int
@@ -35,12 +31,6 @@ class WorkRecord:
     leveled_up: bool
     pay: rules.Pay
     balance: int  # wallet after being paid, read back from the database
-
-
-def _parse_time(text: str) -> datetime:
-    """Read a stored time: the DB format, or the ISO text older rows used."""
-    moment = datetime.fromisoformat(text)
-    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 class WorkRepository:
@@ -101,15 +91,7 @@ class WorkRepository:
         self, user_id: int, now: datetime | None = None
     ) -> dict[str, Buff]:
         await self._ensure(user_id)
-        now = now or utcnow()
-        # datetime() reads both the DB format and the ISO text older rows used.
-        async with self._conn.execute(
-            "SELECT buff_type, multiplier, expires_at FROM user_buffs "
-            "WHERE user_id = ? AND datetime(expires_at) > datetime(?)",
-            (user_id, to_db_time(now)),
-        ) as cursor:
-            rows = await cursor.fetchall()
-        return {r[0]: Buff(r[1], _parse_time(r[2])) for r in rows}
+        return await buffs.active_buffs(self._conn, user_id, now)
 
     # ---------------- Work ----------------
 

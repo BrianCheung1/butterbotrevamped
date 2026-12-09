@@ -12,6 +12,11 @@ from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.economy.service import EconomyService
 from butterbot.features.gambling.repository import GamblingRepository
 from butterbot.features.gambling.service import GamblingService
+from butterbot.features.heist.repository import HeistRepository
+from butterbot.features.heist.service import HeistService
+from butterbot.features.stats.repository import StatsRepository
+from butterbot.features.steal.repository import StealRepository
+from butterbot.features.steal.service import StealService
 from butterbot.features.work.repository import WorkRepository
 from butterbot.features.work.service import WorkService
 from database import DatabaseManager
@@ -107,10 +112,12 @@ class MyBot(commands.Bot):
             self.logger.info(f"Bot was offline from {downtime[0]} to {downtime[1]}.")
         economy_repo = EconomyRepository(self.database)
         self.economy = EconomyService(economy_repo, self.uptime)
-        self.gambling = GamblingService(
-            GamblingRepository(self.database, economy_repo), economy_repo
-        )
+        bets = GamblingRepository(self.database, economy_repo)
+        self.gambling = GamblingService(bets, economy_repo)
         self.work = WorkService(WorkRepository(self.database, economy_repo))
+        self.steal = StealService(StealRepository(self.database, economy_repo))
+        self.heist = HeistService(HeistRepository(self.database, economy_repo, bets))
+        self.stats = StatsRepository(self.database)
         refunded = await self.gambling.refund_open_bets()
         if refunded:
             self.logger.info(

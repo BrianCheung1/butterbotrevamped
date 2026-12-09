@@ -7,20 +7,16 @@ from logger import setup_logger
 
 from .ai_db import AIDatabaseManager
 from .bank_db import BankDatabaseManager
-from .buffs_db import BuffsDatabaseManager
 from .game_db import GameDatabaseManager
 from .guild_db import GuildSettingsDatabaseManager
-from .heist_db import HeistDatabaseManager
 from .inventory_db import InventoryDatabaseManager
 from .message_logger_db import MessageLoggerDatabaseManager
 from .movies_db import MoviesDatabaseManager
 from .patch_notes_db import PatchNotesDatabaseManager
 from .players_db import PlayersDatabaseManager
 from .reminders_db import RemindersDatabaseManager
-from .steal_db import StealDatabaseManager
 from .steam_games_db import SteamGamesDatabaseManager
 from .user_db import UserDatabaseManager
-from .work_db import WorkDatabaseManager
 
 logger = setup_logger("DatabaseManager")
 
@@ -40,13 +36,9 @@ class DatabaseManager:
 
         # Economy Database
         self.user_db = UserDatabaseManager(connection, self)
-        self.work_db = WorkDatabaseManager(connection, self)
-        self.steal_db = StealDatabaseManager(connection, self)
         self.game_db = GameDatabaseManager(connection, self)
         self.bank_db = BankDatabaseManager(connection, self)
         self.inventory_db = InventoryDatabaseManager(connection, self)
-        self.heist_db = HeistDatabaseManager(connection, self)
-        self.buffs_db = BuffsDatabaseManager(connection, self)
 
         # Valorant Database
         self.players_db = PlayersDatabaseManager(connection, self)
@@ -142,41 +134,3 @@ class DatabaseManager:
                     await self.connection.execute(query, params)
         except Exception as e:
             logger.error(f"Error creating user {user_id}: {e}")
-
-    async def get_leaderboard_data(self, leaderboard_type: str) -> list:
-        """
-        Get leaderboard data for a specific category.
-
-        IMPROVEMENT: Queries are optimized with indexes on sort columns
-        """
-        LEADERBOARD_QUERIES = {
-            "balance": (
-                "SELECT user_id, balance FROM users "
-                "WHERE balance > 0 "
-                "ORDER BY balance DESC LIMIT 100"
-            ),
-            "mining_level": (
-                "SELECT user_id, mining_level, mining_xp FROM user_work_stats "
-                "WHERE mining_level > 1 OR mining_xp > 0 "
-                "ORDER BY mining_level DESC, mining_xp DESC LIMIT 100"
-            ),
-            "fishing_level": (
-                "SELECT user_id, fishing_level, fishing_xp FROM user_work_stats "
-                "WHERE fishing_level > 1 OR fishing_xp > 0 "
-                "ORDER BY fishing_level DESC, fishing_xp DESC LIMIT 100"
-            ),
-            "bank_balance": (
-                "SELECT user_id, bank_balance FROM user_bank_stats "
-                "WHERE bank_balance > 0 "
-                "ORDER BY bank_balance DESC LIMIT 100"
-            ),
-        }
-
-        query = LEADERBOARD_QUERIES.get(leaderboard_type)
-        if not query:
-            raise ValueError("Invalid leaderboard type.")
-
-        async with self.connection.execute(query) as cursor:
-            rows = await cursor.fetchall()
-
-        return rows
