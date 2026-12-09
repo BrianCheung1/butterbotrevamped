@@ -177,35 +177,6 @@ CREATE TABLE IF NOT EXISTS guild_settings (
     osrs_below_avg_channel_id INTEGER
 );
 
-CREATE TABLE IF NOT EXISTS interactions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    user_message TEXT NOT NULL,
-    bot_response TEXT NOT NULL,
-    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY(user_id) REFERENCES users(user_id) ON DELETE CASCADE
-);
-
--- Uploaded Games
-CREATE TABLE IF NOT EXISTS steam_games (
-    title TEXT PRIMARY KEY,
-    add_type TEXT NOT NULL,
-    download_link TEXT NOT NULL,
-    steam_link TEXT NOT NULL,
-    description TEXT,
-    image TEXT,
-    build TEXT,
-    notes TEXT DEFAULT 'No Notes',
-    price TEXT,
-    reviews TEXT,
-    app_id TEXT,
-    genres TEXT,
-    categories TEXT,
-    added_by_id TEXT,
-    added_by_name TEXT,
-    added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
 -- Patch Notes
 -- image_url was missing from the original schema despite being used in
 -- patch_notes_db.py add_patch_note(), get_patch_note_by_id(), and
@@ -218,14 +189,6 @@ CREATE TABLE IF NOT EXISTS patch_notes (
     changes TEXT,
     image_url TEXT DEFAULT NULL,
     timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS reminders (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id TEXT NOT NULL,
-    reminder TEXT NOT NULL,
-    remind_at TIMESTAMP NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS message_logs (
@@ -245,8 +208,6 @@ CREATE TABLE IF NOT EXISTS message_logs (
 CREATE INDEX IF NOT EXISTS idx_users_user_id ON users(user_id);
 CREATE INDEX IF NOT EXISTS idx_game_stats_user_id ON user_game_stats(user_id);
 CREATE INDEX IF NOT EXISTS idx_roll_history_user_id_timestamp ON roll_history(user_id, timestamp DESC);
-CREATE INDEX IF NOT EXISTS idx_interactions_user_id_timestamp ON interactions(user_id, timestamp DESC);
-CREATE INDEX IF NOT EXISTS idx_reminders_remind_at ON reminders(remind_at);
 CREATE INDEX IF NOT EXISTS idx_message_logs_created_at ON message_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_players_name_tag ON players(name, tag);
 CREATE INDEX IF NOT EXISTS idx_bank_stats_user_id ON user_bank_stats(user_id);

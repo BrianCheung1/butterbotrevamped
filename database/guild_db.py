@@ -15,7 +15,6 @@ class GuildSettingsDatabaseManager:
         self.COLUMN_MAP = {
             "interest_channel_id": "interest_channel_id",
             "patchnotes_channel_id": "patchnotes_channel_id",
-            "steam_games_channel_id": "steam_games_channel_id",
             "leaderboard_announcements_channel_id": "leaderboard_announcements_channel_id",
             "mod_log_channel_id": "mod_log_channel_id",
             "osrs_margin_channel_id": "osrs_margin_channel_id",

@@ -8,7 +8,6 @@ logger = setup_logger("ChannelsUtil")
 CHANNEL_TYPES = {
     "Interest": "interest_channel_id",
     "Patch Notes": "patchnotes_channel_id",
-    "Steam Games": "steam_games_channel_id",
     "Leaderboard Announcements": "leaderboard_announcements_channel_id",
     "Mod Logs": "mod_log_channel_id",
     "OSRS Margin Alerts": "osrs_margin_channel_id",
@@ -39,11 +38,6 @@ def get_channel_display_info(channel_type: str) -> dict:
             "name": "Patch Notes",
             "description": "For game and software patch announcements",
             "emoji": "📝",
-        },
-        "steam_games_channel_id": {
-            "name": "Steam Games",
-            "description": "For Steam game announcements and updates",
-            "emoji": "🎮",
         },
         "leaderboard_announcements_channel_id": {
             "name": "Leaderboard Announcements",

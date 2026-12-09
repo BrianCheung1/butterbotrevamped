@@ -28,12 +28,6 @@ ButterBot Revamped is a newly updated version of the original ButterBot, designe
 ### 🎥 Movie Library
 - **Movie Commands**: Add movies to your server's movie list and browse your guild's entire movie catalog.
 
-### 🕹️ Game Uploads
-- **Steam Game Upload Commands**: Upload and list Steam game information and download links for your guild.
-
-### 🤖 AI Chatbot
-- **AI Chat Integration**: Chat with an AI directly inside your Discord server.
-
 ---
 
 ## 🗃️ Database
@@ -44,7 +38,7 @@ ButterBot Revamped uses **SQLite** with a clean schema-based table setup. The ne
 
 ## 🧱 Modular Cogs System
 
-Every major feature (economy, casino, games, stats, Valorant, AI chat, movies, etc.) is separated into its own **Cog** for better readability, organization, and future expansion.
+Every major feature (economy, casino, stats, Valorant, OSRS, movies, etc.) is separated into its own **Cog** for better readability, organization, and future expansion.
 
 ---
 
