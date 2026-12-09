@@ -52,17 +52,13 @@ def announcement_embed(note: Note) -> discord.Embed:
     return embed
 
 
-def draft_embed(draft: Draft, repo_url: str | None = None) -> discord.Embed:
+def draft_embed(draft: Draft) -> discord.Embed:
+    """Just the changes, as players will see them."""
     embed = discord.Embed(
         title="📝 Patch notes draft",
         description=rules.as_bullets(draft.lines) or "(empty)",
         color=discord.Color.orange(),
     )
-    prs = ", ".join(
-        f"[#{n}]({repo_url}/pull/{n})" if repo_url else f"#{n}"
-        for n in draft.pr_numbers
-    )
-    embed.add_field(name="From PRs", value=prs or "-", inline=False)
     embed.set_footer(text="Post sends it to every server's Patch Notes channel.")
     return embed
 
@@ -207,9 +203,8 @@ class EditDraftModal(discord.ui.Modal, title="Edit patch notes"):
         except DraftClosed:
             await interaction.response.send_message(CLOSED, ephemeral=True)
             return
-        repo_url = getattr(interaction.client.patchnotes, "repo_url", None)
         await interaction.response.edit_message(
-            embed=draft_embed(draft, repo_url), view=draft_view(draft.id)
+            embed=draft_embed(draft), view=draft_view(draft.id)
         )
 
 

@@ -174,3 +174,13 @@ async def test_notes_are_numbered_by_id_even_with_equal_timestamps(db):
         (2, "second"),
         (3, "third"),
     ]
+
+
+def test_links_and_pr_numbers_are_removed():
+    assert rules.tidy("Fixed [OSRS prices](https://x.y/z) (#12)") == "Fixed OSRS prices"
+    assert rules.tidy("see https://example.com for more") == "See for more"
+
+
+def test_a_generated_line_is_never_a_change():
+    body = "## Patch notes\nGenerated with [Claude Code](https://claude.com)"
+    assert rules.patch_lines(pr(1, title="Fix heist", body=body)) == ["Fix heist"]

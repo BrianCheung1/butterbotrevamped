@@ -42,7 +42,7 @@ class PatchNotes(commands.Cog):
             return result.message
         owner = self.bot.get_user(OWNER_ID) or await self.bot.fetch_user(OWNER_ID)
         await owner.send(
-            embed=draft_embed(result.draft, self.service.repo_url),
+            embed=draft_embed(result.draft),
             view=draft_view(result.draft.id),
         )
         return f"{result.message} Sent the draft to your DMs."
