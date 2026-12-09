@@ -1,0 +1,117 @@
+"""/patchnote-view, /patchnote-check, and the startup check that drafts new notes."""
+
+import os
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from butterbot.features.patchnotes.service import PatchNoteService
+from butterbot.features.patchnotes.views import (
+    EditDraft,
+    HistoryView,
+    PostDraft,
+    SkipDraft,
+    draft_embed,
+    draft_view,
+    note_embed,
+)
+from logger import setup_logger
+from utils.checks import OWNER_ID, is_owner_check
+
+logger = setup_logger("PatchNotes")
+DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
+DRAFT_BUTTONS = (PostDraft, EditDraft, SkipDraft)
+
+
+class PatchNotes(commands.Cog):
+    def __init__(self, bot) -> None:
+        self.bot = bot
+        self.service: PatchNoteService = bot.patchnotes
+
+    async def cog_load(self) -> None:
+        self.bot.add_dynamic_items(*DRAFT_BUTTONS)
+
+    async def cog_unload(self) -> None:
+        self.bot.remove_dynamic_items(*DRAFT_BUTTONS)
+
+    async def run_check(self) -> str:
+        """Look for new merged PRs and DM the owner a draft. Returns a summary."""
+        result = await self.service.check()
+        if result.draft is None:
+            return result.message
+        owner = self.bot.get_user(OWNER_ID) or await self.bot.fetch_user(OWNER_ID)
+        await owner.send(
+            embed=draft_embed(result.draft, self.service.repo_url),
+            view=draft_view(result.draft.id),
+        )
+        return f"{result.message} Sent the draft to your DMs."
+
+    @commands.Cog.listener()
+    async def on_ready(self) -> None:
+        # on_ready fires again on reconnects; check once per start.
+        if getattr(self.bot, "_patchnotes_checked", False):
+            return
+        self.bot._patchnotes_checked = True
+        try:
+            logger.info(f"Patch notes check: {await self.run_check()}")
+        except Exception:
+            logger.exception("Patch notes check failed")
+
+    @app_commands.command(
+        name="patchnote-check",
+        description="Look for newly merged PRs and DM a patch notes draft",
+    )
+    @app_commands.check(is_owner_check)
+    @app_commands.guilds(DEV_GUILD_ID)
+    async def patchnote_check(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
+        try:
+            summary = await self.run_check()
+        except Exception as e:
+            logger.exception("Patch notes check failed")
+            summary = f"Check failed: {e}"
+        await interaction.followup.send(summary, ephemeral=True)
+
+    @app_commands.command(name="patchnote-view", description="View saved patch notes")
+    @app_commands.describe(
+        patch_number="(Optional) Patch number to view (1 is the oldest)"
+    )
+    @app_commands.allowed_installs(guilds=True, users=True)
+    @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+    async def patchnote_view(
+        self, interaction: discord.Interaction, patch_number: int | None = None
+    ) -> None:
+        notes = await self.service.repo.notes()
+        if not notes:
+            await interaction.response.send_message("No patch notes available yet.")
+            return
+        if patch_number is not None:
+            if not 1 <= patch_number <= len(notes):
+                await interaction.response.send_message(
+                    f"Patch note #{patch_number} not found.", ephemeral=True
+                )
+                return
+            await interaction.response.send_message(
+                embed=note_embed(notes[patch_number - 1])
+            )
+            return
+        view = HistoryView(notes, interaction.user)
+        await interaction.response.send_message(embed=view.embed(), view=view)
+        view.message = await interaction.original_response()
+
+    @patchnote_view.autocomplete("patch_number")
+    async def patch_number_autocomplete(
+        self, interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[int]]:
+        choices = []
+        for note in reversed(await self.service.repo.notes()):
+            snippet = note.changes[:50].strip().replace("\n", " ")
+            label = f"Patch #{note.number} - {snippet}"
+            if current.lower() in label.lower():
+                choices.append(app_commands.Choice(name=label[:100], value=note.number))
+        return choices[:25]
+
+
+async def setup(bot) -> None:
+    await bot.add_cog(PatchNotes(bot))

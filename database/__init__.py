@@ -11,7 +11,6 @@ from .guild_db import GuildSettingsDatabaseManager
 from .inventory_db import InventoryDatabaseManager
 from .message_logger_db import MessageLoggerDatabaseManager
 from .movies_db import MoviesDatabaseManager
-from .patch_notes_db import PatchNotesDatabaseManager
 from .players_db import PlayersDatabaseManager
 from .user_db import UserDatabaseManager
 
@@ -45,9 +44,6 @@ class DatabaseManager:
 
         # Guild Database
         self.guild_db = GuildSettingsDatabaseManager(connection, self)
-
-        # Patch Notes Database
-        self.patch_notes_db = PatchNotesDatabaseManager(connection, self)
 
         self.message_db = MessageLoggerDatabaseManager(connection, self)
 
