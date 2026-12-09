@@ -4,9 +4,10 @@ import random
 from dataclasses import dataclass
 from datetime import datetime
 
+from butterbot.features.economy.buffs import Buff
 from butterbot.features.work import rules
 from butterbot.features.work.errors import LevelTooLow, NotOwned, UnknownItem
-from butterbot.features.work.repository import Buff, WorkRecord, WorkRepository
+from butterbot.features.work.repository import WorkRecord, WorkRepository
 from butterbot.features.work.rules import WorkType
 
 

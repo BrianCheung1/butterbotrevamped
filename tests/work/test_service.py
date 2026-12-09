@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from butterbot.features.economy import buffs
 from butterbot.features.economy.errors import InsufficientFunds
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.work.errors import (
@@ -207,7 +208,7 @@ async def test_old_iso_buff_rows_still_expire_on_time(repo, db):
     assert not await repo.active_buffs(1, datetime(2026, 1, 1, 12, 31, tzinfo=UTC))
 
 
-async def test_steal_reads_expired_old_buffs_as_gone(db):
+async def test_buff_reader_skips_expired_old_rows(db):
     await db._create_user_if_not_exists(1)
     past = (datetime.now(UTC) - timedelta(minutes=5)).isoformat()
     await db.connection.execute(
@@ -216,7 +217,7 @@ async def test_steal_reads_expired_old_buffs_as_gone(db):
         (past,),
     )
     await db.connection.commit()
-    assert await db.buffs_db.get_buffs(1) == {}
+    assert await buffs.active_buffs(db.connection, 1) == {}
 
 
 # ---------------- Equip ----------------
