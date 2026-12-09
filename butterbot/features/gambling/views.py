@@ -204,9 +204,11 @@ class BlackjackView(discord.ui.View):
         table: BlackjackTable,
         service: GamblingService,
         on_end: Callable[[], None],
+        play_again: Callable[[], "PlayAgainView"] | None = None,
     ) -> None:
         super().__init__(timeout=180)
         self.table, self.service, self.on_end = table, service, on_end
+        self.play_again = play_again
         self.message: discord.Message | None = None
         self.last_interaction: discord.Interaction | None = None
         # Button clicks run concurrently; one move at a time keeps the game consistent.
@@ -280,9 +282,12 @@ class BlackjackView(discord.ui.View):
             return
         finally:
             self.on_end()
+        again = self.play_again() if self.play_again else None
         await interaction.response.edit_message(
-            embed=blackjack_result_embed(self.table, rnd, interaction.user), view=None
+            embed=blackjack_result_embed(self.table, rnd, interaction.user), view=again
         )
+        if again is not None:
+            again.message = interaction.message
 
     @discord.ui.button(label="Hit", style=discord.ButtonStyle.primary, row=0)
     async def hit(self, interaction: discord.Interaction, button: discord.ui.Button):

@@ -128,18 +128,23 @@ class Gambling(commands.Cog):
         amount: app_commands.Range[int, 1, None] | None = None,
         action: app_commands.Choice[str] | None = None,
     ):
-        user_id = interaction.user.id
-        if self._in_blackjack(user_id):
+        if self._in_blackjack(interaction.user.id):
             await interaction.response.send_message(
                 embed=error_embed("You're already in a Blackjack game!"),
                 ephemeral=True,
             )
             return
         await interaction.response.defer()
+        percent = action.value if action else None
         bet = await self.service.resolve_bet(
-            user_id, amount, action.value if action else None, "blackjack"
+            interaction.user.id, amount, percent, "blackjack"
         )
+        await self._blackjack(interaction, bet, amount, percent)
 
+    async def _blackjack(self, interaction, bet, amount, percent) -> None:
+        user_id = interaction.user.id
+        if self._in_blackjack(user_id):  # e.g. Play Again pressed twice
+            raise EconomyError("You're already in a Blackjack game!")
         self.bot.active_blackjack_players.add(user_id)
         try:
             table = await self.service.start_blackjack(user_id, bet)
@@ -150,18 +155,27 @@ class Gambling(commands.Cog):
         def end() -> None:
             self.bot.active_blackjack_players.discard(user_id)
 
+        def again() -> PlayAgainView:
+            return PlayAgainView(
+                user_id, amount, percent, self._blackjack, self.service, "Play Again"
+            )
+
         if table.game.done:  # opening blackjack
             try:
                 rnd = await self.service.settle_blackjack(table)
             finally:
                 end()
-            await interaction.edit_original_response(
-                embed=blackjack_result_embed(table, rnd, interaction.user), view=None
+            view = again()
+            view.message = await interaction.edit_original_response(
+                content=None,
+                embed=blackjack_result_embed(table, rnd, interaction.user),
+                view=view,
             )
             return
 
-        view = BlackjackView(table, self.service, end)
+        view = BlackjackView(table, self.service, end, again)
         view.message = await interaction.edit_original_response(
+            content=None,
             embed=blackjack_progress_embed(table, opening=True, user=interaction.user),
             view=view,
         )
