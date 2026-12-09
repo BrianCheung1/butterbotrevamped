@@ -127,12 +127,11 @@ class BlackjackGame:
         self._advance(stay_if_playable=True)
 
     def fold(self) -> None:
-        """Give up the hand and lose half the bet."""
+        """Give up the hand and lose half the bet, rounded up so it's never free."""
         self._check(self.can_fold())
         self.folded = True
-        self.results = [
-            HandResult(self.hand, -(self.bets[0] // 2), "Folded - Lost half bet")
-        ]
+        lost = (self.bets[0] + 1) // 2
+        self.results = [HandResult(self.hand, -lost, "Folded - Lost half bet")]
         self.done = True
 
     # ---------------- Internals ----------------

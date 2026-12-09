@@ -89,10 +89,11 @@ def test_split_into_21_moves_to_the_next_hand():
     assert not g.done and g.current == 1
 
 
-def test_fold_loses_half_on_the_first_move():
-    g = game("10", "6", "10", "7")
+@pytest.mark.parametrize(("bet", "lost"), [(100, 50), (15, 8), (1, 1)])
+def test_fold_loses_half_rounded_up(bet, lost):
+    g = game("10", "6", "10", "7", bet=bet)
     g.fold()
-    assert g.done and g.net == -50
+    assert g.done and g.net == -lost
 
 
 def test_fold_is_refused_after_a_split_or_a_move():
