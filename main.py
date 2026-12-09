@@ -9,6 +9,8 @@ from dotenv import load_dotenv
 from butterbot.core.uptime import Uptime
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.economy.service import EconomyService
+from butterbot.features.gambling.repository import GamblingRepository
+from butterbot.features.gambling.service import GamblingService
 from database import DatabaseManager
 from logger import setup_logger
 from utils.osrs_data_manager import OSRSDataManager
@@ -41,6 +43,7 @@ class MyBot(commands.Bot):
         self.database: DatabaseManager | None = None
         self.uptime: Uptime | None = None
         self.economy: EconomyService | None = None
+        self.gambling: GamblingService | None = None
         self._db_connection: aiosqlite.Connection | None = None
         self.invite_link = os.getenv("INVITE_LINK")
         self.active_blackjack_players: set[int] = set()
@@ -99,7 +102,16 @@ class MyBot(commands.Bot):
         downtime = await self.uptime.record_startup()
         if downtime:
             self.logger.info(f"Bot was offline from {downtime[0]} to {downtime[1]}.")
-        self.economy = EconomyService(EconomyRepository(self.database), self.uptime)
+        economy_repo = EconomyRepository(self.database)
+        self.economy = EconomyService(economy_repo, self.uptime)
+        self.gambling = GamblingService(
+            GamblingRepository(self.database, economy_repo), economy_repo
+        )
+        refunded = await self.gambling.refund_open_bets()
+        if refunded:
+            self.logger.info(
+                f"Refunded {refunded} bets left open by the last shutdown."
+            )
 
     async def _load_cogs(self) -> None:
         """
