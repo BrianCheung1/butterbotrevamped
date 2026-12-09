@@ -1,16 +1,19 @@
 import asyncio
 from datetime import time
-from typing import List, Optional
 
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
+
 from logger import setup_logger
 from utils.channels import broadcast_embed_to_guilds
 from utils.valorant_data_manager import RateLimitError
-from utils.valorant_helpers import (build_leaderboard_from_cache,
-                                    name_autocomplete, should_update_player,
-                                    tag_autocomplete)
+from utils.valorant_helpers import (
+    build_leaderboard_from_cache,
+    name_autocomplete,
+    should_update_player,
+    tag_autocomplete,
+)
 
 logger = setup_logger("ValorantLeaderboard")
 
@@ -197,8 +200,8 @@ class ValorantLeaderboard(commands.Cog):
     async def valorant_leaderboard(
         self,
         interaction: discord.Interaction,
-        name: Optional[str] = None,
-        tag: Optional[str] = None,
+        name: str | None = None,
+        tag: str | None = None,
     ):
         await interaction.response.defer()
 
@@ -240,8 +243,8 @@ class ValorantLeaderboardView(discord.ui.View):
 
     def __init__(
         self,
-        data: List[dict],
-        interaction: Optional[discord.Interaction] = None,
+        data: list[dict],
+        interaction: discord.Interaction | None = None,
         timeout: float = 300,
     ):
         super().__init__(timeout=timeout)

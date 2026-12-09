@@ -6,6 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 from imdb import Cinemagoer
+
 from logger import setup_logger
 
 logger = setup_logger("Movies")

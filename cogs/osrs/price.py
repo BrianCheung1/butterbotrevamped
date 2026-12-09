@@ -1,10 +1,10 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from statistics import mean
-from typing import Dict, List, Tuple
 
 import discord
 from discord import app_commands
 from discord.ext import commands
+
 from logger import setup_logger
 
 logger = setup_logger("OSRSPrice")
@@ -20,7 +20,7 @@ class PriceAnalyzer:
     """Analyzes market data with static methods."""
 
     @staticmethod
-    def analyze_trend(prices: List[float], threshold: int = 5) -> Tuple[str, float]:
+    def analyze_trend(prices: list[float], threshold: int = 5) -> tuple[str, float]:
         """Calculate trend with configurable threshold."""
         if len(prices) < 2 or prices[0] == 0:
             return "Unknown", 0.0
@@ -86,7 +86,7 @@ class EnhancedPriceChecker(commands.Cog):
         await self.update_nature_rune_price()
         logger.info("Using centralized data manager")
 
-    async def fetch_data(self, item_id: int) -> Tuple[Dict, Dict, Dict]:
+    async def fetch_data(self, item_id: int) -> tuple[dict, dict, dict]:
         """Fetch latest prices, history, and calculated stats using data manager."""
         # Single call gets all data with intelligent caching
         data = await self.data_manager.get_comprehensive_item_data(item_id)
@@ -97,7 +97,7 @@ class EnhancedPriceChecker(commands.Cog):
 
         return latest, history, stats
 
-    def _calculate_stats(self, history: Dict) -> Dict:
+    def _calculate_stats(self, history: dict) -> dict:
         """Calculate 24h and 7d statistics from timeseries data."""
         stats = {}
 
@@ -128,7 +128,7 @@ class EnhancedPriceChecker(commands.Cog):
 
     async def item_autocomplete(
         self, interaction: discord.Interaction, current: str
-    ) -> List[app_commands.Choice]:
+    ) -> list[app_commands.Choice]:
         """Fast autocomplete using centralized data manager."""
         # Use data manager's optimized autocomplete
         matches = self.data_manager.autocomplete_items(current, limit=25)
@@ -140,7 +140,7 @@ class EnhancedPriceChecker(commands.Cog):
 
     def calculate_profit(
         self, buy: int, sell: int, limit: int, item_name: str = ""
-    ) -> Dict:
+    ) -> dict:
         """Calculate comprehensive profit metrics with GE tax and special cases."""
         if not all([buy, sell, limit]):
             return {"error": True}
@@ -217,7 +217,7 @@ class EnhancedPriceChecker(commands.Cog):
             )
 
     def _build_price(
-        self, item_id: int, name: str, latest: Dict, history: Dict, stats: Dict
+        self, item_id: int, name: str, latest: dict, history: dict, stats: dict
     ) -> discord.Embed:
         """Build comprehensive price embed."""
         # Get item info from cached mapping
@@ -248,7 +248,7 @@ class EnhancedPriceChecker(commands.Cog):
             title=f"📊 {name}",
             description=f"**ID:** {item_id} | **Type:** {'Members' if item.get('members') else 'F2P'}\n[📈 View Price Graph](https://prices.osrs.cloud/item/{item_id})",
             color=discord.Color.blue(),
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
         )
 
         # Current prices
@@ -320,14 +320,14 @@ class EnhancedPriceChecker(commands.Cog):
         return embed
 
     def _build_analysis(
-        self, item_id: int, name: str, latest: Dict, history: Dict, stats: Dict
+        self, item_id: int, name: str, latest: dict, history: dict, stats: dict
     ) -> discord.Embed:
         """Build market analysis embed."""
         embed = discord.Embed(
             title=f"📊 Market Analysis: {name}",
             description=f"[📈 View Price Graph](https://prices.osrs.cloud/item/{item_id})",
             color=discord.Color.purple(),
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
         )
 
         # Multi-timeframe trend analysis
@@ -374,7 +374,7 @@ class EnhancedPriceChecker(commands.Cog):
         return embed
 
     def _build_profit(
-        self, item_id: int, name: str, latest: Dict, history: Dict, stats: Dict
+        self, item_id: int, name: str, latest: dict, history: dict, stats: dict
     ) -> discord.Embed:
         """Build profit analysis embed."""
         # Get item info from cached mapping
@@ -384,7 +384,7 @@ class EnhancedPriceChecker(commands.Cog):
             title=f"💰 Profit Analysis: {name}",
             description=f"[📈 View Price Graph](https://prices.osrs.cloud/item/{item_id})",
             color=discord.Color.gold(),
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
         )
 
         buy, sell, limit = (
@@ -435,7 +435,7 @@ class EnhancedPriceChecker(commands.Cog):
         if day_avg and week_avg:
             embed.add_field(
                 name="📊 Averages",
-                value=f"**24H:** {int(day_avg):,} gp\n" f"**7D:** {int(week_avg):,} gp",
+                value=f"**24H:** {int(day_avg):,} gp\n**7D:** {int(week_avg):,} gp",
                 inline=True,
             )
 
@@ -460,11 +460,11 @@ class EnhancedPriceChecker(commands.Cog):
         # Price position analysis
         if day_avg and buy < day_avg * 0.95:
             strategies.append(
-                f"🟢 {((1 - buy/day_avg) * 100):.1f}% below 24H avg - good buy"
+                f"🟢 {((1 - buy / day_avg) * 100):.1f}% below 24H avg - good buy"
             )
         elif day_avg and buy > day_avg * 1.05:
             strategies.append(
-                f"🔴 {((buy/day_avg - 1) * 100):.1f}% above 24H avg - overpriced"
+                f"🔴 {((buy / day_avg - 1) * 100):.1f}% above 24H avg - overpriced"
             )
 
         if strategies:

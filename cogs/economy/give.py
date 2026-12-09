@@ -1,5 +1,6 @@
 import discord
 from discord import app_commands
+
 from utils.base_cog import BaseGameCog
 from utils.formatting import format_number
 

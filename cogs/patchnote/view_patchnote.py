@@ -1,9 +1,9 @@
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 import discord
 from discord import app_commands
 from discord.ext import commands
+
 from utils.autcomplete import patch_number_autocomplete
 
 
@@ -19,7 +19,7 @@ class ViewPatchNote(commands.Cog):
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
     @app_commands.autocomplete(patch_number=patch_number_autocomplete)
     async def patchnotes_view(
-        self, interaction: discord.Interaction, patch_number: Optional[int] = None
+        self, interaction: discord.Interaction, patch_number: int | None = None
     ):
         await interaction.response.defer()
 
@@ -45,7 +45,7 @@ class ViewPatchNote(commands.Cog):
                 if item.strip()
             )
             timestamp_dt = datetime.fromisoformat(entry["timestamp"]).replace(
-                tzinfo=timezone.utc
+                tzinfo=UTC
             )
 
             embed = discord.Embed(
@@ -94,9 +94,7 @@ class PatchNotesView(discord.ui.View):
             for item in entry["changes"].split(";")
             if item.strip()
         )
-        timestamp_dt = datetime.fromisoformat(entry["timestamp"]).replace(
-            tzinfo=timezone.utc
-        )
+        timestamp_dt = datetime.fromisoformat(entry["timestamp"]).replace(tzinfo=UTC)
 
         embed = discord.Embed(
             title=f"🛠️ Patch #{display_number}",

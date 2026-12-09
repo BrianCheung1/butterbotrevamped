@@ -1,15 +1,15 @@
 import asyncio
 import random
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from time import time
-from typing import Optional
 
 import discord
+from discord import app_commands
+
 from constants.fishing_config import FISHING_RARITY_TIERS
 from constants.mining_config import MINING_RARITY_TIERS
-from discord import app_commands
 from utils.base_cog import BaseGameCog
 from utils.bonus_calculator import calculate_value_bonuses, calculate_xp_bonuses
 from utils.equips import format_tool_display_name, get_tool_bonus
@@ -42,8 +42,8 @@ class WorkResult:
     current_level: int
     prev_balance: int
     new_balance: int
-    tool_name: Optional[str]
-    buff_expiry_str: Optional[str]
+    tool_name: str | None
+    buff_expiry_str: str | None
     leveled_up: bool
 
 
@@ -94,10 +94,13 @@ async def perform_work(bot, user_id, work_type: WorkType) -> WorkResult:
     buff_bonus_xp, pet_bonus_xp, total_xp = calculate_xp_bonuses(base_xp, buffs)
 
     # Step 5: Update XP and level
-    current_xp, next_level_xp, level, leveled_up = (
-        await bot.database.work_db.set_work_stats(
-            user_id, base_value, total_xp, work_type.value
-        )
+    (
+        current_xp,
+        next_level_xp,
+        level,
+        leveled_up,
+    ) = await bot.database.work_db.set_work_stats(
+        user_id, base_value, total_xp, work_type.value
     )
 
     # Step 6: Calculate value bonuses
@@ -153,7 +156,7 @@ def create_work_embed(
         title=f"{emoji} {user.display_name}'s {work_name} Results",
         description=f"You {past_tense} a **{result.item}** worth **${format_number(result.base_value)}**!",
         color=discord.Color.green(),
-        timestamp=datetime.now(timezone.utc),
+        timestamp=datetime.now(UTC),
     )
 
     embed.add_field(
@@ -226,8 +229,8 @@ class WorkAgainView(discord.ui.View):
         # FIX 1: Initialize to None here so on_timeout always has a defined
         # value to check against, even if the view times out before _do_work
         # has a chance to assign them after the message is sent.
-        self.message_id: Optional[int] = None
-        self.channel: Optional[discord.TextChannel] = None
+        self.message_id: int | None = None
+        self.channel: discord.TextChannel | None = None
 
         button_label = "Mine Again" if work_type == WorkType.MINING else "Fish Again"
         work_btn = discord.ui.Button(

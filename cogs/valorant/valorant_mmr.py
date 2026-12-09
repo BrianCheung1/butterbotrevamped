@@ -1,16 +1,23 @@
 import asyncio
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+from datetime import UTC, datetime, timedelta
 
 import discord
 from discord import app_commands
 from discord.ext import commands
+
 from logger import setup_logger
 from utils.pagination import PaginatedView
-from utils.valorant_data_manager import (APIUnavailableError,
-                                         PlayerNotFoundError, RateLimitError)
-from utils.valorant_helpers import (convert_to_datetime, name_autocomplete,
-                                    parse_player_rank, tag_autocomplete)
+from utils.valorant_data_manager import (
+    APIUnavailableError,
+    PlayerNotFoundError,
+    RateLimitError,
+)
+from utils.valorant_helpers import (
+    convert_to_datetime,
+    name_autocomplete,
+    parse_player_rank,
+    tag_autocomplete,
+)
 
 logger = setup_logger("ValorantMMR")
 
@@ -258,13 +265,13 @@ class ValorantMMRHistory(commands.Cog):
         interaction: discord.Interaction,
         name: str,
         tag: str,
-        time: Optional[int] = 12,
-        region: Optional[str] = "na",
+        time: int | None = 12,
+        region: str | None = "na",
     ) -> None:
         await interaction.response.defer()
 
         name, tag, region = name.lower(), tag.lower(), region.lower()
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         try:
             # Fetch all data using data manager (with caching)

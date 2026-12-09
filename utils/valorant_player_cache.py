@@ -4,7 +4,6 @@ Replace direct access to bot.valorant_players with this manager.
 """
 
 import asyncio
-from typing import Dict, Optional, Tuple
 
 from logger import setup_logger
 
@@ -18,10 +17,10 @@ class PlayerCacheManager:
     """
 
     def __init__(self):
-        self._cache: Dict[Tuple[str, str], Dict] = {}
+        self._cache: dict[tuple[str, str], dict] = {}
         self._lock = asyncio.Lock()
 
-    async def get(self, name: str, tag: str) -> Optional[Dict]:
+    async def get(self, name: str, tag: str) -> dict | None:
         """
         Get player data safely.
 
@@ -36,7 +35,7 @@ class PlayerCacheManager:
             key = (name.lower(), tag.lower())
             return self._cache.get(key)
 
-    async def get_all(self) -> Dict[Tuple[str, str], Dict]:
+    async def get_all(self) -> dict[tuple[str, str], dict]:
         """
         Get all cached players (for leaderboard).
         Returns a copy to prevent external mutations.
@@ -47,7 +46,7 @@ class PlayerCacheManager:
         async with self._lock:
             return self._cache.copy()
 
-    async def set(self, name: str, tag: str, data: Dict) -> None:
+    async def set(self, name: str, tag: str, data: dict) -> None:
         """
         Update player data safely.
 
@@ -61,7 +60,7 @@ class PlayerCacheManager:
             self._cache[key] = data
             logger.debug(f"Updated player cache for {name}#{tag}")
 
-    async def batch_set(self, updates: Dict[Tuple[str, str], Dict]) -> None:
+    async def batch_set(self, updates: dict[tuple[str, str], dict]) -> None:
         """
         Update multiple players atomically.
 

@@ -2,11 +2,11 @@ import random
 from collections import defaultdict
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 import discord
-from constants.game_config import GameEventType
 from discord import app_commands
+
+from constants.game_config import GameEventType
 from utils.balance_helper import calculate_percentage_amount
 from utils.base_cog import BaseGameCog
 from utils.formatting import format_number
@@ -203,7 +203,7 @@ def create_result_embed(
 
     # Add each hand
     for i, hand_result in enumerate(hands_info):
-        hand_name = f"Hand {i+1}" if len(hands_info) > 1 else "Your hand"
+        hand_name = f"Hand {i + 1}" if len(hands_info) > 1 else "Your hand"
         hand_value = calculate_hand_value(hand_result.hand)
         embed.add_field(
             name=f"{hand_name} ({hand_value})",
@@ -257,7 +257,7 @@ def create_result_embed(
 
 
 async def perform_blackjack(
-    bot, interaction, user_id: int, amount: int, action: Optional[str], balance: int
+    bot, interaction, user_id: int, amount: int, action: str | None, balance: int
 ):
     """Execute a blackjack game."""
     stats_raw = await bot.database.game_db.get_user_game_stats(user_id)
@@ -340,8 +340,8 @@ class Blackjack(BaseGameCog):
     async def blackjack(
         self,
         interaction: discord.Interaction,
-        amount: Optional[app_commands.Range[int, 1, None]] = None,
-        action: Optional[app_commands.Choice[str]] = None,
+        amount: app_commands.Range[int, 1, None] | None = None,
+        action: app_commands.Choice[str] | None = None,
     ) -> None:
         """Blackjack command."""
         user_id = interaction.user.id
@@ -622,7 +622,7 @@ class BlackjackView(discord.ui.View):
             elif self.hand_finished[i]:
                 status = " ✓"
 
-            hand_name = f"Hand {i+1}" if len(self.hands) > 1 else "Your hand"
+            hand_name = f"Hand {i + 1}" if len(self.hands) > 1 else "Your hand"
             embed.add_field(
                 name=f"{hand_name} ({calculate_hand_value(hand)}){status}",
                 value=f"{format_hand(hand)}\nBet: ${format_number(self.bets[i])}",

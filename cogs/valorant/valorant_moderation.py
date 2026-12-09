@@ -3,6 +3,7 @@ import os
 import discord
 from discord import app_commands
 from discord.ext import commands
+
 from logger import setup_logger
 from utils.checks import is_owner_or_mod_check
 from utils.valorant_helpers import name_autocomplete, tag_autocomplete
@@ -43,7 +44,7 @@ class ValorantModeration(commands.Cog):
             deleted = await self.bot.database.players_db.delete_player(name, tag)
 
             # Remove from thread-safe cache
-            cache_deleted = await self.bot.valorant_players.delete(name, tag)
+            await self.bot.valorant_players.delete(name, tag)
 
             # Invalidate data manager cache
             self.data_manager.invalidate_player_cache(name, tag)

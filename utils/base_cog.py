@@ -1,9 +1,7 @@
-from typing import Tuple
-
 import discord
 from discord.ext import commands
-from logger import setup_logger
 
+from logger import setup_logger
 from utils.balance_helper import validate_amount
 from utils.formatting import format_number
 
@@ -138,7 +136,7 @@ class BaseGameCog(commands.Cog):
         to_user_id: int,
         amount: int,
         log_action: str = "TRANSFER",
-    ) -> Tuple[int, int]:
+    ) -> tuple[int, int]:
         """
         Transfer balance from one user to another atomically.
 

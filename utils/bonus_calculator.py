@@ -1,13 +1,10 @@
-from typing import Dict, Tuple
-
-
 def calculate_value_bonuses(
     base_value: int,
     level: int = 0,
     level_multiplier: float = 0.10,
     tool_bonus_pct: float = 0.0,
     pet_bonus_pct: float = 0.0,
-) -> Tuple[int, int, int, int]:
+) -> tuple[int, int, int, int]:
     """
     Calculate all value bonuses at once.
 
@@ -38,7 +35,7 @@ def calculate_xp_bonuses(
     buffs: dict,
     buff_key: str = "exp",
     pet_xp_pct: float = 0.0,
-) -> Tuple[int, int, int]:
+) -> tuple[int, int, int]:
     """
     Calculate all XP bonuses at once.
 

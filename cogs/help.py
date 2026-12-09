@@ -1,5 +1,4 @@
 from collections import defaultdict
-from typing import List
 
 import discord
 from discord import app_commands
@@ -9,7 +8,7 @@ MODULES_PER_PAGE = 1  # You can change this to fit your layout better
 
 
 class HelpView(discord.ui.View):
-    def __init__(self, embeds: List[discord.Embed]):
+    def __init__(self, embeds: list[discord.Embed]):
         super().__init__(timeout=60)
         self.embeds = embeds
         self.current_page = 0
@@ -74,7 +73,7 @@ class Help(commands.Cog):
                 )
                 embed.add_field(name=f"📁 `{module}`", value=command_list, inline=False)
             embed.set_footer(
-                text=f"Page {len(pages)+1}/{(len(sorted_modules)-1)//MODULES_PER_PAGE+1}"
+                text=f"Page {len(pages) + 1}/{(len(sorted_modules) - 1) // MODULES_PER_PAGE + 1}"
             )
             pages.append(embed)
 

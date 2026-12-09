@@ -1,5 +1,5 @@
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import discord
 from discord import app_commands
@@ -52,7 +52,7 @@ class Reminder(commands.Cog):
                 ephemeral=True,
             )
 
-        remind_at = datetime.now(timezone.utc) + duration
+        remind_at = datetime.now(UTC) + duration
 
         await self.bot.database.reminders_db.add_reminder(
             user_id=interaction.user.id,

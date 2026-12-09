@@ -1,8 +1,9 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import discord
 from discord import app_commands
 from discord.ext import commands
+
 from utils.checks import is_owner_or_mod_check
 from utils.steam_helpers import game_title_autocomplete
 
@@ -64,7 +65,7 @@ class GameInfo(commands.Cog):
         embed.add_field(name="Categories", value=game["categories"], inline=False)
         embed.set_image(url=game["image"])
         embed.set_footer(text=f"{game['added_by_name']}", icon_url=None)
-        dt = datetime.fromisoformat(game["added_at"]).replace(tzinfo=timezone.utc)
+        dt = datetime.fromisoformat(game["added_at"]).replace(tzinfo=UTC)
         embed.timestamp = dt
 
         await interaction.followup.send(embed=embed)

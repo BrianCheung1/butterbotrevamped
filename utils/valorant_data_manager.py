@@ -1,10 +1,10 @@
 import asyncio
 import os
 from collections import defaultdict
-from datetime import datetime, timezone
-from typing import Dict, List, Optional
+from datetime import UTC, datetime
 
 import aiohttp
+
 from logger import setup_logger
 
 logger = setup_logger("ValorantDataManager")
@@ -89,14 +89,14 @@ class ValorantDataManager:
         if cache_key not in self._cache_timestamps:
             return False
 
-        age = datetime.now(timezone.utc).timestamp() - self._cache_timestamps[cache_key]
+        age = datetime.now(UTC).timestamp() - self._cache_timestamps[cache_key]
         max_age = self.CACHE_DURATIONS.get(cache_type, 300)
         return age < max_age
 
     async def _wait_for_rate_limit(self):
         """Implement rate limiting to avoid hitting API limits."""
         async with self._rate_limit_lock:
-            now = datetime.now(timezone.utc).timestamp()
+            now = datetime.now(UTC).timestamp()
 
             # Remove old request times outside the window
             self._request_times = [
@@ -114,7 +114,7 @@ class ValorantDataManager:
                     await asyncio.sleep(wait_time)
 
                     # Clean up again after waiting
-                    now = datetime.now(timezone.utc).timestamp()
+                    now = datetime.now(UTC).timestamp()
                     self._request_times = [
                         t
                         for t in self._request_times
@@ -126,7 +126,7 @@ class ValorantDataManager:
 
     async def _fetch_api(
         self, url: str, cache_key: str, cache_type: str, force_refresh: bool = False
-    ) -> Dict:
+    ) -> dict:
         """
         Generic API fetch with caching, rate limiting, and error handling.
 
@@ -180,7 +180,7 @@ class ValorantDataManager:
                                 # Cache the result
                                 self._cache[cache_key] = data
                                 self._cache_timestamps[cache_key] = datetime.now(
-                                    timezone.utc
+                                    UTC
                                 ).timestamp()
 
                                 logger.info(f"✅ Fetched {cache_key} successfully")
@@ -221,9 +221,9 @@ class ValorantDataManager:
                         logger.warning(f"Using stale cache for {cache_key}")
                         return self._cache[cache_key]
 
-                    raise APIUnavailableError(f"Network error: {e}")
+                    raise APIUnavailableError(f"Network error: {e}") from e
 
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     logger.error(f"❌ Timeout fetching {cache_key}")
                     self._stats["errors"] += 1
 
@@ -232,11 +232,11 @@ class ValorantDataManager:
                         logger.warning(f"Using stale cache for {cache_key}")
                         return self._cache[cache_key]
 
-                    raise APIUnavailableError("Request timed out")
+                    raise APIUnavailableError("Request timed out") from None
 
     async def get_player_mmr(
         self, name: str, tag: str, region: str = "na", force_refresh: bool = False
-    ) -> Dict:
+    ) -> dict:
         """
         Get current MMR data for a player.
 
@@ -257,7 +257,7 @@ class ValorantDataManager:
 
     async def get_mmr_history(
         self, name: str, tag: str, region: str = "na", force_refresh: bool = False
-    ) -> Dict:
+    ) -> dict:
         """
         Get recent MMR history for a player.
 
@@ -278,7 +278,7 @@ class ValorantDataManager:
 
     async def get_stored_mmr_history(
         self, name: str, tag: str, region: str = "na", force_refresh: bool = False
-    ) -> Dict:
+    ) -> dict:
         """
         Get full stored MMR history for a player.
 
@@ -299,7 +299,7 @@ class ValorantDataManager:
 
     async def get_match_history(
         self, name: str, tag: str, region: str = "na", force_refresh: bool = False
-    ) -> Dict:
+    ) -> dict:
         """
         Get stored match history for a player.
 
@@ -320,7 +320,7 @@ class ValorantDataManager:
 
     async def get_match_details(
         self, match_id: str, force_refresh: bool = False
-    ) -> Dict:
+    ) -> dict:
         """
         Get detailed information for a specific match.
 
@@ -373,7 +373,7 @@ class ValorantDataManager:
 
             for (name, tag), result in zip(batch, batch_results):
                 if isinstance(result, RateLimitError):
-                    logger.error(f"Rate limited during batch update!")
+                    logger.error("Rate limited during batch update!")
                     # Re-raise to stop processing
                     raise result
                 elif isinstance(result, Exception):
@@ -386,7 +386,7 @@ class ValorantDataManager:
 
         return results
 
-    async def batch_get_match_details(self, match_ids: List[str]) -> Dict[str, Dict]:
+    async def batch_get_match_details(self, match_ids: list[str]) -> dict[str, dict]:
         """
         Fetch detailed data for multiple matches in parallel.
 
@@ -415,7 +415,7 @@ class ValorantDataManager:
 
         return results
 
-    def parse_mmr_data(self, mmr_data: Dict) -> Dict:
+    def parse_mmr_data(self, mmr_data: dict) -> dict:
         """
         Parse MMR data into a standardized format.
 
@@ -457,7 +457,7 @@ class ValorantDataManager:
             "games_needed": 0,
         }
 
-    def clear_cache(self, cache_type: Optional[str] = None):
+    def clear_cache(self, cache_type: str | None = None):
         """
         Clear cache for specific type or all caches.
 
@@ -498,9 +498,9 @@ class ValorantDataManager:
             f"Invalidated cache for {name}#{tag} ({len(keys_to_remove)} entries)"
         )
 
-    def get_cache_stats(self) -> Dict:
+    def get_cache_stats(self) -> dict:
         """Get statistics about current cache state and API usage."""
-        now = datetime.now(timezone.utc).timestamp()
+        now = datetime.now(UTC).timestamp()
 
         stats = {
             "total_cached": len(self._cache),

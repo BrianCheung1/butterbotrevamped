@@ -1,9 +1,9 @@
 import datetime
-from datetime import timezone
 
 import discord
 from discord import app_commands
-from discord.ext import commands, tasks
+from discord.ext import tasks
+
 from logger import setup_logger
 from utils.base_cog import BaseGameCog
 from utils.formatting import format_number
@@ -30,7 +30,7 @@ class Daily(BaseGameCog):
         )
 
         daily_base_amount = 1000
-        now = datetime.datetime.now(timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
 
         # ---------------- Check streak status ----------------
         reset_streak = False
@@ -38,7 +38,7 @@ class Daily(BaseGameCog):
         if last_daily_at_str:
             last_claim_time = datetime.datetime.strptime(
                 last_daily_at_str, "%Y-%m-%d %H:%M:%S"
-            ).replace(tzinfo=timezone.utc)
+            ).replace(tzinfo=datetime.UTC)
 
             days_since_last_claim = (now.date() - last_claim_time.date()).days
 
@@ -105,7 +105,7 @@ class Daily(BaseGameCog):
     @tasks.loop(hours=6)
     async def streak_reminder_loop(self):
         """Remind users 1 day before their streak breaks. Remind once per day."""
-        now = datetime.datetime.now(timezone.utc).date()
+        now = datetime.datetime.now(datetime.UTC).date()
         users_data = await self.bot.database.user_db.get_all_daily_users()
 
         if not hasattr(self, "_last_reminder_day") or self._last_reminder_day != now:
@@ -118,7 +118,7 @@ class Daily(BaseGameCog):
 
             last_claim_time = datetime.datetime.strptime(
                 last_daily_at_str, "%Y-%m-%d %H:%M:%S"
-            ).replace(tzinfo=timezone.utc)
+            ).replace(tzinfo=datetime.UTC)
             days_since_last_claim = (now - last_claim_time.date()).days
 
             if days_since_last_claim == 2 and user_id not in self.reminded_users:

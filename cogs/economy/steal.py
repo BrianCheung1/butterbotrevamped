@@ -1,6 +1,8 @@
 import random
 
 import discord
+from discord import app_commands
+
 from constants.steal_config import (
     BASE_SUCCESS_RATE,
     EXTRA_WEALTH_CAP,
@@ -17,7 +19,6 @@ from constants.steal_config import (
     WEALTH_MULTIPLIER,
     StealEventType,
 )
-from discord import app_commands
 from utils.base_cog import BaseGameCog
 from utils.cooldown import get_cooldown_response
 from utils.formatting import format_number

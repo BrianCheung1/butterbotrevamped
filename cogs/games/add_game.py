@@ -1,16 +1,19 @@
 import os
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 import discord
 from discord import app_commands
 from discord.ext import commands
+
 from logger import setup_logger
 from utils.channels import broadcast_embed_to_guilds
 from utils.checks import is_owner_or_mod_check
-from utils.steam_helpers import (clean_notes, extract_app_id,
-                                 fetch_steam_app_details,
-                                 fetch_steam_review_summary)
+from utils.steam_helpers import (
+    clean_notes,
+    extract_app_id,
+    fetch_steam_app_details,
+    fetch_steam_review_summary,
+)
 
 DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
 
@@ -36,8 +39,8 @@ class AddGame(commands.Cog):
         interaction: discord.Interaction,
         download_link: str,
         steam_link: str,
-        build: Optional[str] = None,
-        notes: Optional[str] = "No Notes",
+        build: str | None = None,
+        notes: str | None = "No Notes",
     ):
         try:
             await interaction.response.defer(thinking=True)
@@ -100,7 +103,7 @@ class AddGame(commands.Cog):
                     if build
                     else ""
                 ),
-                timestamp=datetime.now(timezone.utc),
+                timestamp=datetime.now(UTC),
             )
             embed.add_field(
                 name="Direct Download Link",

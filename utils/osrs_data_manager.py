@@ -1,9 +1,9 @@
 import asyncio
 import time
 from collections import defaultdict
-from typing import Dict, List, Optional
 
 import aiohttp
+
 from logger import setup_logger
 
 logger = setup_logger("OSRSDataManager")
@@ -70,7 +70,7 @@ class OSRSDataManager:
 
     async def _fetch_with_cache(
         self, cache_key: str, endpoint_type: str, url: str, force_refresh: bool = False
-    ) -> Dict:
+    ) -> dict:
         """Generic fetch method with caching and locking."""
         # Check cache first
         if not force_refresh and self._is_cache_valid(cache_key, endpoint_type):
@@ -105,8 +105,8 @@ class OSRSDataManager:
                 raise
 
     async def get_latest_prices(
-        self, item_ids: Optional[List[int]] = None, force_refresh: bool = False
-    ) -> Dict:
+        self, item_ids: list[int] | None = None, force_refresh: bool = False
+    ) -> dict:
         url = self.ENDPOINTS["latest"]
         cache_key = "latest_all"
         data = await self._fetch_with_cache(cache_key, "latest", url, force_refresh)
@@ -121,7 +121,7 @@ class OSRSDataManager:
             return {"data": filtered}
         return data
 
-    async def get_mapping(self, force_refresh: bool = False) -> List[Dict]:
+    async def get_mapping(self, force_refresh: bool = False) -> list[dict]:
         """Get item mapping data (ID to name, etc)."""
         data = await self._fetch_with_cache(
             "mapping", "mapping", self.ENDPOINTS["mapping"], force_refresh
@@ -134,7 +134,7 @@ class OSRSDataManager:
 
         return data
 
-    def _build_indices(self, items: List[Dict]):
+    def _build_indices(self, items: list[dict]):
         """Build search indices for fast autocomplete."""
         self.name_to_id = {item["name"].lower(): item["id"] for item in items}
         self.id_to_item = {item["id"]: item for item in items}
@@ -168,7 +168,7 @@ class OSRSDataManager:
 
     async def get_timeseries(
         self, item_id: int, timestep: str = "5m", force_refresh: bool = False
-    ) -> List[Dict]:
+    ) -> list[dict]:
         """
         Get timeseries data for an item.
 
@@ -188,7 +188,7 @@ class OSRSDataManager:
 
     async def get_period_data(
         self, period: str = "5m", force_refresh: bool = False
-    ) -> Dict:
+    ) -> dict:
         """
         Get aggregated period data (5m, 1h, 6h, 24h).
 
@@ -206,8 +206,8 @@ class OSRSDataManager:
         return data.get("data", {})
 
     async def get_weirdgloop_volumes(
-        self, item_names: List[str], force_refresh: bool = False
-    ) -> Dict:
+        self, item_names: list[str], force_refresh: bool = False
+    ) -> dict:
         """
         Get volume data from Weirdgloop API.
         Automatically chunks large requests.
@@ -268,7 +268,7 @@ class OSRSDataManager:
 
     async def get_comprehensive_item_data(
         self, item_id: int, force_refresh: bool = False
-    ) -> Dict:
+    ) -> dict:
         """
         Get all available data for a single item.
         Used by price checker cog.
@@ -310,15 +310,15 @@ class OSRSDataManager:
             "metadata": self.id_to_item.get(item_id, {}),
         }
 
-    def get_item_id(self, item_name: str) -> Optional[int]:
+    def get_item_id(self, item_name: str) -> int | None:
         """Get item ID from name (cached lookup)."""
         return self.name_to_id.get(item_name.lower())
 
-    def get_item_info(self, item_id: int) -> Optional[Dict]:
+    def get_item_info(self, item_id: int) -> dict | None:
         """Get item metadata from ID (cached lookup)."""
         return self.id_to_item.get(item_id)
 
-    def autocomplete_items(self, query: str, limit: int = 25) -> List[Dict]:
+    def autocomplete_items(self, query: str, limit: int = 25) -> list[dict]:
         """
         Fast autocomplete for items using pre-built indices.
 
@@ -391,7 +391,7 @@ class OSRSDataManager:
         matches.sort(key=sort_key)
         return matches[:limit]
 
-    def clear_cache(self, endpoint_type: Optional[str] = None):
+    def clear_cache(self, endpoint_type: str | None = None):
         """
         Clear cache for specific endpoint type or all caches.
 
@@ -413,7 +413,7 @@ class OSRSDataManager:
             self._cache_timestamps.clear()
             logger.info("Cleared all cache")
 
-    def get_cache_stats(self) -> Dict:
+    def get_cache_stats(self) -> dict:
         """Get statistics about current cache state."""
         now = time.time()
         stats = {

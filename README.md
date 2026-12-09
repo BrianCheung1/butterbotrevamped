@@ -50,35 +50,48 @@ Every major feature (economy, casino, games, stats, Valorant, AI chat, movies, e
 
 ## Run Your Own Bot
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/yourusername/butterbot-revamped.git
+Python 3.13 is required.
 
-2. Navigate to the project directory
+1. Clone the repository and enter it:
    ```bash
-   cd butterbot-revamped
-  
-3. Install the required dependencies
+   git clone https://github.com/BrianCheung1/butterbotrevamped.git
+   cd butterbotrevamped
+   ```
+2. Create a virtual environment and install the dependencies:
    ```bash
+   py -3.13 -m venv .venv
+   .venv\Scriptsctivate
    pip install -r requirements.txt
-4. Set up your bot's environment variables
-5. Run the bot
+   ```
+3. Copy `.env.example` to `.env` and fill in your bot token and other keys.
+4. Run the bot:
    ```bash
-   python bot.py
-   
+   python main.py
+   ```
+
+## Development
+
+Install the development tools as well:
+
+```bash
+pip install -r requirements-dev.txt
+```
+
+Before committing, check formatting, lint and tests:
+
+```bash
+ruff format .
+ruff check .
+pytest
+```
+
+`tests/test_cogs_load.py` loads every cog against a temporary database and checks
+the full list of slash commands, so a change that breaks a cog or drops a command
+fails the tests.
+
 ## Contributing
 Contributions are welcome! Please fork the repository, create a new branch, and submit a pull request. Be sure to follow the coding standards and include tests for new features.
 
 ## License
 This project is licensed under the MIT License
-
----
-
-### Key Components of the README:
-1. **Project Overview**: A brief description of the bot's features and improvements.
-2. **Feature Details**: Clear breakdown of the bot's features such as economy commands, bank, casino games, etc.
-3. **New Database**: Mention of improvements in the database for efficiency and performance.
-4. **Installation Instructions**: Step-by-step guide to clone and set up the bot.
-5. **Contributing**: Open invitation for contributions to the bot.
-6. **License & Support**: Information about licensing and support.
 

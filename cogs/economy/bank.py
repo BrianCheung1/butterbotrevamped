@@ -1,9 +1,9 @@
 import asyncio
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+from datetime import UTC, datetime, timedelta
 
 import discord
 from discord import app_commands
+
 from logger import setup_logger
 from utils.balance_helper import calculate_percentage_amount
 from utils.base_cog import BaseGameCog
@@ -18,7 +18,7 @@ class Bank(BaseGameCog):
     def __init__(self, bot):
         super().__init__(bot)
         # Start background interest loop manually
-        self.daily_interest_task = self.bot.loop.create_task(self.daily_interest_loop())
+        self.daily_interest_task = asyncio.create_task(self.daily_interest_loop())
 
     def cog_unload(self):
         # Cancel the background task when cog unloads
@@ -29,7 +29,7 @@ class Bank(BaseGameCog):
         await self.bot.wait_until_ready()
 
         while not self.bot.is_closed():
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             next_midnight = (now + timedelta(days=1)).replace(
                 hour=0, minute=0, second=0, microsecond=0
             )
@@ -86,7 +86,7 @@ class Bank(BaseGameCog):
             title="💸 Interest has been applied to all active bank accounts!",
             description=f"A total of {user_count} users have received their interest for the day.",
             color=discord.Color.green(),
-            timestamp=datetime.now(timezone.utc),
+            timestamp=datetime.now(UTC),
         )
         await broadcast_embed_to_guilds(self.bot, "interest_channel_id", embed)
 
@@ -102,7 +102,7 @@ class Bank(BaseGameCog):
 
     @app_commands.command(name="bank-balance", description="Check your bank balance.")
     async def bank_balance(
-        self, interaction: discord.Interaction, user: Optional[discord.User] = None
+        self, interaction: discord.Interaction, user: discord.User | None = None
     ) -> None:
         user = user or interaction.user
         bank_balance = await self.bot.database.bank_db.get_bank_balance(user.id)
@@ -127,8 +127,8 @@ class Bank(BaseGameCog):
     async def deposit(
         self,
         interaction: discord.Interaction,
-        amount: Optional[app_commands.Range[int, 1, None]] = None,
-        action: Optional[app_commands.Choice[str]] = None,
+        amount: app_commands.Range[int, 1, None] | None = None,
+        action: app_commands.Choice[str] | None = None,
     ) -> None:
         user_id = interaction.user.id
 
@@ -207,8 +207,8 @@ class Bank(BaseGameCog):
     async def withdraw(
         self,
         interaction: discord.Interaction,
-        amount: Optional[app_commands.Range[int, 1, None]] = None,
-        action: Optional[app_commands.Choice[str]] = None,
+        amount: app_commands.Range[int, 1, None] | None = None,
+        action: app_commands.Choice[str] | None = None,
     ) -> None:
         user_id = interaction.user.id
 

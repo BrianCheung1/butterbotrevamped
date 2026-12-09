@@ -1,6 +1,7 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import aiosqlite
+
 from logger import setup_logger
 from utils.database_errors import db_error_handler
 
@@ -25,7 +26,7 @@ class BuffsDatabaseManager:
         """
         await self.db_manager._create_user_if_not_exists(user_id)
         expires_at = (
-            datetime.now(timezone.utc) + timedelta(minutes=duration_minutes)
+            datetime.now(UTC) + timedelta(minutes=duration_minutes)
         ).isoformat()
         async with self.db_manager.transaction():
             await self.connection.execute(

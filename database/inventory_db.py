@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from typing import Dict, List, Optional
-
 import aiosqlite
+
 from logger import setup_logger
 from utils.database_errors import db_error_handler
 
@@ -15,7 +14,7 @@ class InventoryDatabaseManager:
         self.db_manager = db_manager
 
     @db_error_handler
-    async def get_user_inventory(self, user_id: int) -> List[Dict[str, int]]:
+    async def get_user_inventory(self, user_id: int) -> list[dict[str, int]]:
         """
         Returns a list of all items the user has in their inventory.
 
@@ -92,8 +91,8 @@ class InventoryDatabaseManager:
 
     @db_error_handler
     async def set_equipped_tool(
-        self, user_id: int, tool_type: str, tool_name: Optional[str]
-    ) -> Optional[str]:
+        self, user_id: int, tool_type: str, tool_name: str | None
+    ) -> str | None:
         """
         Sets the equipped tool for a user. Removes 1 from inventory and equips the tool.
         If tool_name is None, sets the equipped tool to NULL and does not return a tool to inventory.
@@ -144,8 +143,8 @@ class InventoryDatabaseManager:
             # ===== STEP 4: ATOMIC UPDATE - Ensure tool exists AND decrement in one operation =====
             async with self.connection.execute(
                 """
-                UPDATE user_inventory 
-                SET quantity = quantity - 1 
+                UPDATE user_inventory
+                SET quantity = quantity - 1
                 WHERE user_id = ? AND item_name = ? AND quantity > 0
                 """,
                 (user_id, tool_name),
@@ -208,7 +207,7 @@ class InventoryDatabaseManager:
             return previous_tool
 
     @db_error_handler
-    async def get_equipped_tools(self, user_id: int) -> Dict[str, Optional[str]]:
+    async def get_equipped_tools(self, user_id: int) -> dict[str, str | None]:
         """
         Retrieves the currently equipped pickaxe and fishing rod for a user.
 

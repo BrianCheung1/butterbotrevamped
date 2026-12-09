@@ -8,10 +8,10 @@ from dotenv import load_dotenv
 
 from database import DatabaseManager
 from logger import setup_logger
-from utils.valorant_player_cache import PlayerCacheManager
 from utils.osrs_data_manager import OSRSDataManager
 from utils.valorant_data_manager import ValorantDataManager
 from utils.valorant_helpers import load_cached_players_from_db
+from utils.valorant_player_cache import PlayerCacheManager
 
 load_dotenv()
 
@@ -26,13 +26,15 @@ SCHEMA_PATH = os.path.join(
 
 
 class MyBot(commands.Bot):
-    def __init__(self):
+    def __init__(self, db_path: str = DB_PATH):
         super().__init__(
             command_prefix="`",
             intents=discord.Intents.all(),
             help_command=None,
         )
         self.logger = logger
+        self.db_path = db_path
+        self.failed_cogs: list[str] = []
         self.database: DatabaseManager | None = None
         self._db_connection: aiosqlite.Connection | None = None
         self.invite_link = os.getenv("INVITE_LINK")
@@ -64,7 +66,7 @@ class MyBot(commands.Bot):
         reconnects, which was the bug with the old on_ready approach.
         """
         # Apply schema (CREATE TABLE IF NOT EXISTS is idempotent, safe to run on every start)
-        async with aiosqlite.connect(DB_PATH) as db:
+        async with aiosqlite.connect(self.db_path) as db:
             with open(SCHEMA_PATH, encoding="utf-8") as f:
                 await db.executescript(f.read())
             await db.commit()
@@ -72,7 +74,7 @@ class MyBot(commands.Bot):
         # Apply performance pragmas before handing the connection to the manager.
         # WAL mode allows concurrent reads during writes and is safer for bots
         # that have multiple cogs hitting the DB simultaneously.
-        conn = await aiosqlite.connect(DB_PATH)
+        conn = await aiosqlite.connect(self.db_path)
         await conn.execute("PRAGMA journal_mode=WAL")
         await conn.execute(
             "PRAGMA synchronous=NORMAL"
@@ -113,6 +115,7 @@ class MyBot(commands.Bot):
                 failed_cogs.append(f"`{name}`: {e}")
                 self.logger.error(f"Failed to load extension {name}\n{e}")
 
+        self.failed_cogs = failed_cogs
         if failed_cogs:
             self.logger.error(
                 "Failed to load the following cogs:\n" + "\n".join(failed_cogs)
@@ -161,10 +164,15 @@ class MyBot(commands.Bot):
         await self.process_commands(message)
 
 
-try:
-    bot = MyBot()
-    bot.run(os.getenv("TOKEN"))
-except discord.LoginFailure:
-    logger.error("Invalid token provided. Please check your .env file.")
-except Exception as e:
-    logger.error(f"An error occurred: {e}")
+def main() -> None:
+    try:
+        bot = MyBot()
+        bot.run(os.getenv("TOKEN"))
+    except discord.LoginFailure:
+        logger.error("Invalid token provided. Please check your .env file.")
+    except Exception as e:
+        logger.error(f"An error occurred: {e}")
+
+
+if __name__ == "__main__":
+    main()

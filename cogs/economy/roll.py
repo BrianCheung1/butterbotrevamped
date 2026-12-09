@@ -1,9 +1,9 @@
 import random
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 import discord
 from discord import app_commands
+
 from logger import setup_logger
 from utils.base_cog import BaseGameCog
 from utils.formatting import format_number
@@ -61,7 +61,9 @@ async def perform_roll(bot, user_id: int, amount: int, prev_balance: int) -> Gam
         result=(
             "win"
             if user_roll > dealer_roll
-            else "loss" if user_roll < dealer_roll else "tie"
+            else "loss"
+            if user_roll < dealer_roll
+            else "tie"
         ),
         amount=amount,
     )
@@ -75,9 +77,11 @@ async def perform_roll(bot, user_id: int, amount: int, prev_balance: int) -> Gam
             emoji = (
                 "✅"
                 if entry["result"] == "win"
-                else "❌" if entry["result"] == "loss" else "➖"
+                else "❌"
+                if entry["result"] == "loss"
+                else "➖"
             )
-            dt = datetime.fromisoformat(entry["timestamp"]).replace(tzinfo=timezone.utc)
+            dt = datetime.fromisoformat(entry["timestamp"]).replace(tzinfo=UTC)
             unix_timestamp = int(dt.timestamp())
             history_lines.append(
                 f"{emoji} Bet: ${format_number(entry['amount'])} — <t:{unix_timestamp}:R>"
@@ -117,8 +121,8 @@ class Roll(BaseGameCog):
     async def roll(
         self,
         interaction: discord.Interaction,
-        amount: Optional[app_commands.Range[int, 1, None]] = None,
-        action: Optional[app_commands.Choice[str]] = None,
+        amount: app_commands.Range[int, 1, None] | None = None,
+        action: app_commands.Choice[str] | None = None,
     ) -> None:
         """Roll command using unified handler."""
         await self.run_gambling_command(

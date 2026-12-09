@@ -1,6 +1,7 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import aiosqlite
+
 from logger import setup_logger
 from utils.database_errors import db_error_handler
 
@@ -38,7 +39,7 @@ class AIDatabaseManager:
                         user_id,
                         user_message,
                         bot_response,
-                        datetime.now(timezone.utc).isoformat(),
+                        datetime.now(UTC).isoformat(),
                     ),
                 )
             logger.info(f"✅ Logged interaction for user {user_id}")

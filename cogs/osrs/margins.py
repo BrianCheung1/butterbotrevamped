@@ -1,9 +1,8 @@
-import time
-from datetime import datetime, timezone
-from typing import Dict
+from datetime import UTC, datetime
 
 import discord
 from discord.ext import commands, tasks
+
 from logger import setup_logger
 from utils.channels import broadcast_embed_to_guilds
 
@@ -178,7 +177,7 @@ class OSRSMargin(commands.Cog):
                     url=f"https://prices.osrs.cloud/item/{item['id']}",
                     description=f"**{item['name']}** entered the top {TOP_ITEMS_COUNT} margins!",
                     color=discord.Color.gold(),
-                    timestamp=datetime.now(timezone.utc),
+                    timestamp=datetime.now(UTC),
                 )
 
                 buy_time = f"<t:{item['low_time']}:R>" if item["low_time"] else "N/A"
@@ -241,7 +240,7 @@ class OSRSMargin(commands.Cog):
                     url=f"https://prices.osrs.cloud/item/{item['id']}",
                     description=f"**{item['name']}** is **{item['below_avg']:,} gp** below average!",
                     color=discord.Color.green(),
-                    timestamp=datetime.now(timezone.utc),
+                    timestamp=datetime.now(UTC),
                 )
 
                 buy_time = f"<t:{item['low_time']}:R>" if item["low_time"] else "N/A"
@@ -300,7 +299,7 @@ class OSRSMargin(commands.Cog):
         except Exception as e:
             logger.error(f"Error in monitoring task: {e}", exc_info=True)
 
-    def _calculate_stats(self, history: Dict) -> Dict:
+    def _calculate_stats(self, history: dict) -> dict:
         """Calculate 24h and 7d statistics from timeseries data."""
         from statistics import mean
 

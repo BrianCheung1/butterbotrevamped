@@ -1,10 +1,10 @@
 import os
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 import discord
 from discord import app_commands
 from discord.ext import commands
+
 from utils.autcomplete import patch_number_autocomplete
 from utils.channels import broadcast_embed_to_guilds
 from utils.checks import is_owner_check
@@ -34,7 +34,7 @@ class EditPatchNote(commands.Cog):
         interaction: discord.Interaction,
         patch_number: int,
         changes: str,
-        attachment: Optional[discord.Attachment] = None,
+        attachment: discord.Attachment | None = None,
     ):
         entries = await self.bot.database.patch_notes_db.get_all_patch_notes()
         entries.sort(key=lambda e: e["timestamp"], reverse=True)
@@ -73,7 +73,7 @@ class EditPatchNote(commands.Cog):
             patch_db_id
         )
         timestamp_dt = datetime.fromisoformat(updated_note["timestamp"]).replace(
-            tzinfo=timezone.utc
+            tzinfo=UTC
         )
 
         embed = discord.Embed(

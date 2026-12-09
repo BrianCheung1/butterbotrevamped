@@ -1,10 +1,11 @@
 import os
-from typing import Literal, Optional
+from typing import Literal
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 from discord.ext.commands.errors import ExtensionNotLoaded
+
 from logger import setup_logger
 from utils.checks import is_owner_or_mod_check
 
@@ -78,7 +79,7 @@ class CogManager(commands.Cog):
     async def reload(
         self,
         interaction: discord.Interaction,
-        cog: Optional[Literal["development", "moderation"]] = None,
+        cog: Literal["development", "moderation"] | None = None,
     ) -> None:
         """Reloads a specific cog, or all cogs if none is provided."""
         await interaction.response.defer(ephemeral=True)
@@ -153,7 +154,7 @@ class CogManager(commands.Cog):
     async def reload_dev(
         self,
         interaction: discord.Interaction,
-        cog: Optional[Literal["development", "moderation"]] = None,
+        cog: Literal["development", "moderation"] | None = None,
     ) -> None:
         """Reloads a specific cog, or all cogs if none is provided."""
         await interaction.response.defer(ephemeral=True)
