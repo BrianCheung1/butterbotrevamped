@@ -259,3 +259,15 @@ CREATE INDEX IF NOT EXISTS idx_steal_last_stolen ON user_steal_stats(last_stolen
 CREATE INDEX IF NOT EXISTS idx_inventory_user_id ON user_inventory(user_id);
 CREATE INDEX IF NOT EXISTS idx_guild_settings_guild_id ON guild_settings(guild_id);
 CREATE INDEX IF NOT EXISTS idx_users_balance ON users(balance DESC);
+-- Bot uptime: the last heartbeat, and periods the bot was offline.
+-- Timers such as daily streaks leave offline time out.
+CREATE TABLE IF NOT EXISTS bot_heartbeat (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    last_seen TIMESTAMP NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bot_downtime (
+    started_at TIMESTAMP NOT NULL,
+    ended_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bot_downtime_ended ON bot_downtime(ended_at);

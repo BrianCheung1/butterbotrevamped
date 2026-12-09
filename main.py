@@ -6,6 +6,9 @@ import discord
 from discord.ext import commands
 from dotenv import load_dotenv
 
+from butterbot.core.uptime import Uptime
+from butterbot.features.economy.repository import EconomyRepository
+from butterbot.features.economy.service import EconomyService
 from database import DatabaseManager
 from logger import setup_logger
 from utils.osrs_data_manager import OSRSDataManager
@@ -36,6 +39,8 @@ class MyBot(commands.Bot):
         self.db_path = db_path
         self.failed_cogs: list[str] = []
         self.database: DatabaseManager | None = None
+        self.uptime: Uptime | None = None
+        self.economy: EconomyService | None = None
         self._db_connection: aiosqlite.Connection | None = None
         self.invite_link = os.getenv("INVITE_LINK")
         self.active_blackjack_players: set[int] = set()
@@ -54,6 +59,7 @@ class MyBot(commands.Bot):
         if the bot reconnects after a network drop.
         """
         await self._init_db()
+        await self._init_services()
         await self._load_cogs()
 
     async def _init_db(self) -> None:
@@ -87,16 +93,28 @@ class MyBot(commands.Bot):
         self.database = DatabaseManager(connection=conn)
         self.logger.info("Database initialised.")
 
+    async def _init_services(self) -> None:
+        """Build the feature services the cogs use, once the database is up."""
+        self.uptime = Uptime(self.database)
+        downtime = await self.uptime.record_startup()
+        if downtime:
+            self.logger.info(f"Bot was offline from {downtime[0]} to {downtime[1]}.")
+        self.economy = EconomyService(EconomyRepository(self.database), self.uptime)
+
     async def _load_cogs(self) -> None:
         """
-        Discover and load every cog module under the cogs/ directory.
-        Private files (starting with _) are skipped.
+        Discover and load every cog: each module under cogs/ (files starting
+        with _ are skipped) and each butterbot/features/<feature>/cog.py.
         """
         cogs_to_load = [
             os.path.splitext(os.path.join(root, file))[0].replace(os.sep, ".")
             for root, _, files in os.walk("cogs")
             for file in files
             if file.endswith(".py") and not file.startswith("_")
+        ] + [
+            os.path.join(root, "cog").replace(os.sep, ".")
+            for root, _, files in os.walk(os.path.join("butterbot", "features"))
+            if "cog.py" in files
         ]
 
         failed_cogs: list[str] = []

@@ -9,3 +9,20 @@ os.environ.setdefault("OWNER_ID", "1")
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.chdir(ROOT)  # cog discovery walks "cogs" relative to the working directory
+
+
+import aiosqlite  # noqa: E402
+import pytest  # noqa: E402
+
+from database import DatabaseManager  # noqa: E402
+
+
+@pytest.fixture
+async def db(tmp_path):
+    """A DatabaseManager over a fresh database built from schema.sql."""
+    conn = await aiosqlite.connect(tmp_path / "test.db")
+    await conn.executescript((ROOT / "database" / "schema.sql").read_text("utf-8"))
+    await conn.commit()
+    manager = DatabaseManager(connection=conn)
+    yield manager
+    await conn.close()

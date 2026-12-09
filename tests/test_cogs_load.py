@@ -31,8 +31,7 @@ DEV_COMMANDS = {
 async def test_every_cog_loads_with_every_command(tmp_path):
     bot = MyBot(db_path=str(tmp_path / "test.db"))
     try:
-        await bot._init_db()
-        await bot._load_cogs()
+        await bot.setup_hook()
         assert bot.failed_cogs == []
         assert {c.qualified_name for c in bot.tree.get_commands()} == GLOBAL_COMMANDS
         dev_guild = discord.Object(1)  # DEV_GUILD_ID in conftest
