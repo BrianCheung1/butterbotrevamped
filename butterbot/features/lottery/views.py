@@ -100,12 +100,13 @@ def lottery_embed(
 
 
 def activity_line(a: Activity) -> str:
+    """One purchase, without saying who: players see the action, not names."""
     when = embeds.relative(a.at)
     parts = []
     if a.paid:
-        parts.append(f"{TICKET} <@{a.user_id}> bought **{a.paid}** ticket(s)")
+        parts.append(f"{TICKET} Someone bought **{a.paid}** ticket(s)")
     if a.free:
-        parts.append(f"{FREE} <@{a.user_id}> used **{a.free}** free ticket(s)")
+        parts.append(f"{FREE} Someone used **{a.free}** free ticket(s)")
     return f"{' and '.join(parts)} • {when}"
 
 

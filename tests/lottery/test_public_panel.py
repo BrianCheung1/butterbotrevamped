@@ -93,8 +93,9 @@ async def test_activity_shows_who_bought_and_used_free_tickets(setup):
 
     embed = public_embed(await service.status(0), activity)
     recent = fields(embed)["📣 Recent activity"].split("\n")
-    assert recent[0].startswith("🎫 <@2> used **1** free ticket(s)")
-    assert recent[1].startswith("🎟️ <@1> bought **10** ticket(s)")
+    assert recent[0].startswith("🎫 Someone used **1** free ticket(s)")
+    assert recent[1].startswith("🎟️ Someone bought **10** ticket(s)")
+    assert "<@" not in fields(embed)["📣 Recent activity"]  # nobody is named
     assert fields(embed)["💎 Jackpot"].startswith("**$55,000**")
     assert "11 ticket(s) from 2 player(s)" in fields(embed)["🎟️ Tonight"]
     assert embed.footer.text == "Updates live as people buy"
@@ -135,7 +136,7 @@ async def test_buttons_answer_privately_and_update_public_panels(setup):
     assert (await service.status(2)).mine.paid == 10
 
     [edit] = panel.edits  # the public panel shows the purchase
-    assert "<@2> bought **10**" in fields(edit["embed"])["📣 Recent activity"]
+    assert "Someone bought **10**" in fields(edit["embed"])["📣 Recent activity"]
 
     press = FakeInteraction(user(2), channel)
     await cog.act(press, free=10)  # no saved free tickets: nothing changes
