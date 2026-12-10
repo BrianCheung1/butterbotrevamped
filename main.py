@@ -126,27 +126,17 @@ class MyBot(commands.Bot):
             )
 
     async def _load_cogs(self) -> None:
-        """
-        Discover and load every cog: each module under cogs/ (files starting
-        with _ are skipped) and each butterbot/features/<feature>/cog.py.
-        """
-        cogs_to_load = discover()
-
+        """Load every butterbot/features/<feature>/cog.py."""
         failed_cogs: list[str] = []
-        logged_folders: set[str] = set()
-
-        for name in cogs_to_load:
-            parts = name.split(".")
-            top_level_name = ".".join(parts[:2]) if len(parts) >= 2 else name
-
+        loaded: list[str] = []
+        for name in discover():
             try:
                 await self.load_extension(name)
-                if top_level_name not in logged_folders:
-                    self.logger.info(f"Loaded {top_level_name} cog.")
-                    logged_folders.add(top_level_name)
+                loaded.append(name.split(".")[2])
             except Exception as e:
                 failed_cogs.append(f"`{name}`: {e}")
-                self.logger.error(f"Failed to load extension {name}\n{e}")
+                self.logger.error(f"Failed to load extension {name}: {e}")
+        self.logger.info(f"Loaded {len(loaded)} features: {', '.join(loaded)}")
 
         self.failed_cogs = failed_cogs
         if failed_cogs:

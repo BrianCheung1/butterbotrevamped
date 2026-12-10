@@ -24,13 +24,11 @@ CATEGORIES = {
 
 
 def category_of(command: app_commands.Command) -> str:
-    """'butterbot.features.economy.cog' -> 'economy', 'cogs.movies.movie' -> 'movies'."""
+    """'butterbot.features.economy.cog' -> 'economy'."""
     module = getattr(command.binding, "__module__", "") if command.binding else ""
     parts = module.split(".")
     if module.startswith("butterbot.features.") and len(parts) > 2:
         return parts[2]
-    if module.startswith("cogs.") and len(parts) > 1:
-        return parts[1]
     return "other"
 
 

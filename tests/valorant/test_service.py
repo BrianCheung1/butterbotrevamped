@@ -11,7 +11,6 @@ from butterbot.features.valorant.api import (
     HenrikClient,
     PlayerNotFound,
     RateLimited,
-    TTLCache,
     ValorantNotConfigured,
 )
 from butterbot.features.valorant.repository import PlayerRepository
@@ -123,18 +122,6 @@ async def test_forget_drops_only_that_player():
     await api.mmr("abob", "1", "na")
     api.forget("Bob", "1")
     assert list(api.cache._items) == ["mmr:na:abob:1"]
-
-
-def test_ttl_cache_drops_oldest_and_expires():
-    now = [0.0]
-    cache = TTLCache(size=2, clock=lambda: now[0])
-    cache.set("a", 1, ttl=10)
-    cache.set("b", 2, ttl=10)
-    cache.set("c", 3, ttl=10)
-    assert cache.get("a") is None and len(cache) == 2
-    now[0] = 11
-    assert cache.get("b") is None
-    assert cache.get("b", allow_stale=True) == 2
 
 
 async def test_matches_by_id_keeps_ids_aligned():

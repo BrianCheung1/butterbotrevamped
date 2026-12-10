@@ -62,10 +62,9 @@ class Admin(commands.Cog):
     async def cog_autocomplete(
         self, interaction: discord.Interaction, current: str
     ) -> list[app_commands.Choice[str]]:
-        old = [n.removeprefix("cogs.") for n in discover() if n.startswith("cogs.")]
         return [
             app_commands.Choice(name=name, value=name)
-            for name in features() + old
+            for name in features()
             if current.lower() in name.lower()
         ][:25]
 
