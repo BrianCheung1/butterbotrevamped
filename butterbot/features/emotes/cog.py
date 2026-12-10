@@ -9,9 +9,9 @@ from discord.ext import commands
 
 from butterbot.core import embeds
 from butterbot.core.clock import utcnow
+from butterbot.core.logger import setup_logger
 from butterbot.features.emotes import rules
 from butterbot.features.emotes.views import REQUEST_TIMEOUT, ApprovalView, request_embed
-from logger import setup_logger
 
 logger = setup_logger("Emotes")
 USER_AGENT = (

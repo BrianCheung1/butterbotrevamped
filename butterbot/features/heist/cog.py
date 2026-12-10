@@ -9,11 +9,11 @@ from discord import app_commands
 from discord.ext import commands
 
 from butterbot.core.embeds import error_embed
+from butterbot.core.logger import setup_logger
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.heist import rules
 from butterbot.features.heist.service import Heist, HeistService
 from butterbot.features.heist.views import HeistView, lobby_embed, results_embed
-from logger import setup_logger
 
 logger = setup_logger("Heist")
 IN_BLACKJACK = "You're in a Blackjack game! Finish that first."

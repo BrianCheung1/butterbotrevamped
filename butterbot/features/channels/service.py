@@ -5,8 +5,8 @@ from dataclasses import dataclass
 
 import discord
 
+from butterbot.core.logger import setup_logger
 from butterbot.features.channels.repository import GuildSettingsRepository
-from logger import setup_logger
 
 logger = setup_logger("Channels")
 
@@ -76,18 +76,3 @@ class ChannelService:
         except discord.HTTPException as e:
             logger.warning(f"Couldn't post to the mod log in {guild.id}: {e}")
             return False
-
-
-async def broadcast_embed_to_guilds(
-    bot,
-    key: str,
-    embed: discord.Embed,
-    view: discord.ui.View | Callable[[], discord.ui.View] | None = None,
-) -> BroadcastStats:
-    return await bot.channels.broadcast(bot, key, embed, view)
-
-
-async def send_to_mod_log(
-    bot, guild: discord.Guild | None, embed: discord.Embed
-) -> bool:
-    return await bot.channels.mod_log(guild, embed)

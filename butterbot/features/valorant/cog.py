@@ -11,6 +11,7 @@ from discord.ext import commands, tasks
 
 from butterbot.core import embeds
 from butterbot.core.checks import is_owner_or_mod_check
+from butterbot.core.logger import setup_logger
 from butterbot.features.valorant import rules, views
 from butterbot.features.valorant.api import (
     ApiUnavailable,
@@ -22,7 +23,6 @@ from butterbot.features.valorant.api import (
 )
 from butterbot.features.valorant.repository import PlayerRepository
 from butterbot.features.valorant.service import ValorantService
-from logger import setup_logger
 
 DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
 LEADERBOARD_CHANNEL = "leaderboard_announcements_channel_id"

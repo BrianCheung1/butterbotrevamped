@@ -6,8 +6,8 @@ from discord.ext import commands
 
 from butterbot.core import embeds
 from butterbot.core.checks import is_owner_or_mod_check
+from butterbot.core.logger import setup_logger
 from butterbot.features.moderation import rules
-from logger import setup_logger
 
 logger = setup_logger("Moderation")
 

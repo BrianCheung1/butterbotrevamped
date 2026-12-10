@@ -9,6 +9,7 @@ import itertools
 import random
 from dataclasses import dataclass, field
 
+from butterbot.core.logger import setup_logger
 from butterbot.features.heist import rules
 from butterbot.features.heist.errors import (
     AlreadyInHeist,
@@ -18,7 +19,6 @@ from butterbot.features.heist.errors import (
     HeistStarted,
 )
 from butterbot.features.heist.repository import HeistRepository
-from logger import setup_logger
 
 logger = setup_logger("Heist")
 _ids = itertools.count(1)

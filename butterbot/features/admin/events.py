@@ -15,7 +15,7 @@ from discord.app_commands import (
 from discord.ext import commands
 
 from butterbot.core.embeds import Color, Icon, make
-from logger import setup_logger
+from butterbot.core.logger import setup_logger
 
 logger = setup_logger("CommandEvents")
 

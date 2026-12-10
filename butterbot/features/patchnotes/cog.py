@@ -7,6 +7,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from butterbot.core.checks import OWNER_ID, is_owner_check
+from butterbot.core.logger import setup_logger
 from butterbot.features.patchnotes.service import PatchNoteService
 from butterbot.features.patchnotes.views import (
     EditDraft,
@@ -17,7 +18,6 @@ from butterbot.features.patchnotes.views import (
     draft_view,
     note_embed,
 )
-from logger import setup_logger
 
 logger = setup_logger("PatchNotes")
 DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))

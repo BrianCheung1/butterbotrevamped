@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import aiohttp
 
-from logger import setup_logger
+from butterbot.core.logger import setup_logger
 
 logger = setup_logger("PatchNotesGitHub")
 USER_AGENT = "ButterBot patch notes (github.com/BrianCheung1/butterbotrevamped)"

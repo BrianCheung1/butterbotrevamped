@@ -6,13 +6,13 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from butterbot.core.logger import setup_logger
 from butterbot.features.stats.repository import LEADERBOARDS, StatsRepository
 from butterbot.features.stats.views import (
     LeaderboardView,
     game_stats_embed,
     work_stats_embed,
 )
-from logger import setup_logger
 
 logger = setup_logger("Leaderboard")
 
