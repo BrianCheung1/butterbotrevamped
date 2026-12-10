@@ -47,6 +47,7 @@ GLOBAL_COMMANDS = {
 # Owner and moderator commands, registered only in the development server.
 DEV_COMMANDS = {
     "load", "unload", "reload", "reload-dev", "shutdown", "sync", "unsync",
+    "error-test",
     "set-balance", "patchnote-check", "valorant-remove", "valorant-bulk-remove",
 }  # fmt: skip
 

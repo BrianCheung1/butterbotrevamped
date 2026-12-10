@@ -49,3 +49,11 @@ class GuildSettingsRepository:
                 (guild_id,),
             )
         return cursor.rowcount > 0
+
+    async def everywhere(self, key: str) -> list[int]:
+        """The channel set for `key` in every server that set one."""
+        column = channel_type(key).key
+        async with self._conn.execute(
+            f"SELECT {column} FROM guild_settings WHERE {column} IS NOT NULL"
+        ) as cursor:
+            return [row[0] for row in await cursor.fetchall()]

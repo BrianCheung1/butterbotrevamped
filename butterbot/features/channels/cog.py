@@ -5,10 +5,10 @@ from discord import app_commands
 from discord.ext import commands
 
 from butterbot.core import embeds
-from butterbot.core.checks import is_owner_or_mod_check
+from butterbot.core.checks import is_owner, is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
 from butterbot.features.channels import rules
-from butterbot.features.channels.rules import TYPES, ChannelType
+from butterbot.features.channels.rules import ChannelType
 from butterbot.features.channels.service import ChannelService
 
 logger = setup_logger("Channels")
@@ -62,7 +62,11 @@ def status(kind: ChannelType, channel_id: int | None, here_id: int, guild) -> st
 
 
 def panel_embed(
-    guild, here, settings: dict[str, int | None], notice: str | None = None
+    guild,
+    here,
+    settings: dict[str, int | None],
+    notice: str | None = None,
+    kinds: tuple[ChannelType, ...] = rules.visible_types(owner=False),
 ) -> discord.Embed:
     lines = [notice, ""] if notice else []
     lines.append(f"Choose what the bot posts in {here.mention}.")
@@ -71,7 +75,7 @@ def panel_embed(
         description="\n".join(lines),
         footer="Buttons: post here or stop • Menus: any other channel",
     )
-    for kind in TYPES:
+    for kind in kinds:
         channel_id = settings[kind.key]
         value = f"{status(kind, channel_id, here.id, guild)}\n-# {kind.description}"
         channel = guild.get_channel_or_thread(channel_id) if channel_id else None
@@ -92,13 +96,14 @@ class ChannelsPanel(discord.ui.View):
         here,
         settings: dict[str, int | None],
         owner_id: int,
+        kinds: tuple[ChannelType, ...] = rules.visible_types(owner=False),
     ) -> None:
         super().__init__(timeout=600)
         self.service, self.guild, self.here = service, guild, here
-        self.settings, self.owner_id = settings, owner_id
+        self.settings, self.owner_id, self.kinds = settings, owner_id, kinds
         self.picking: ChannelType | None = None
         self.toggles: dict[str, discord.ui.Button] = {}
-        for kind in TYPES:
+        for kind in kinds:
             button = discord.ui.Button(emoji=kind.emoji, label=kind.name, row=0)
             button.callback = self._toggler(kind)
             self.toggles[kind.key] = button
@@ -107,7 +112,7 @@ class ChannelsPanel(discord.ui.View):
             placeholder="Post somewhere else: choose a notification…",
             options=[
                 discord.SelectOption(label=k.name, value=k.key, emoji=k.emoji)
-                for k in TYPES
+                for k in kinds
             ],
             row=1,
         )
@@ -134,7 +139,7 @@ class ChannelsPanel(discord.ui.View):
             )
 
     def embed(self, notice: str | None = None) -> discord.Embed:
-        return panel_embed(self.guild, self.here, self.settings, notice)
+        return panel_embed(self.guild, self.here, self.settings, notice, self.kinds)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id == self.owner_id:
@@ -158,8 +163,22 @@ class ChannelsPanel(discord.ui.View):
         await self.service.repo.set(self.guild.id, kind.key, channel.id)
         self.settings[kind.key] = channel.id
         logger.info(f"Set {kind.key} to {channel.id} in {self.guild.id}")
+        if kind.owner_only:
+            await self._say_hello(kind, channel)
         moved = f" (moved from <#{before}>)" if before and before != channel.id else ""
         return f"✅ {kind.emoji} **{kind.name}** now posts in {channel.mention}{moved}."
+
+    async def _say_hello(self, kind: ChannelType, channel) -> None:
+        """A first post, so the owner can see the channel works."""
+        try:
+            await channel.send(
+                embed=embeds.success(
+                    f"{kind.name} connected",
+                    description=f"{kind.description.split(' Only you')[0]}",
+                )
+            )
+        except discord.HTTPException as e:
+            logger.warning(f"Couldn't post the first {kind.key} message: {e}")
 
     def _toggler(self, kind: ChannelType):
         async def toggle(interaction: discord.Interaction) -> None:
@@ -219,6 +238,8 @@ class Channels(commands.Cog):
             interaction.channel,
             settings,
             interaction.user.id,
+            # The error log is only for the bot owner; mods never see it.
+            rules.visible_types(owner=is_owner(interaction.user.id, self.bot)),
         )
         await interaction.response.send_message(
             embed=panel.embed(), view=panel, ephemeral=True

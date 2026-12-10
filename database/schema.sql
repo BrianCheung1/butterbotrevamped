@@ -215,7 +215,8 @@ CREATE TABLE IF NOT EXISTS guild_settings (
     interest_channel_id INTEGER,
     patchnotes_channel_id INTEGER,
     leaderboard_announcements_channel_id INTEGER,
-    mod_log_channel_id INTEGER
+    mod_log_channel_id INTEGER,
+    error_log_channel_id INTEGER
 );
 
 -- Patch Notes
@@ -267,6 +268,13 @@ CREATE INDEX IF NOT EXISTS idx_users_balance ON users(balance DESC);
 CREATE TABLE IF NOT EXISTS bot_heartbeat (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     last_seen TIMESTAMP NOT NULL
+);
+
+-- A row here means the bot shut down cleanly last time. Removed on startup,
+-- so a missing row at startup means it crashed or was killed.
+CREATE TABLE IF NOT EXISTS bot_clean_stop (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    stopped_at TIMESTAMP NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS bot_downtime (

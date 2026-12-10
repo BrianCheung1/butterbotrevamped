@@ -5,6 +5,7 @@ since the last heartbeat longer than GAP is saved as a downtime period.
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from butterbot.core.clock import from_db_time, to_db_time, utcnow
@@ -17,12 +18,21 @@ HEARTBEAT_EVERY = timedelta(minutes=5)
 GAP = timedelta(minutes=10)
 
 
+@dataclass(frozen=True)
+class LastRun:
+    """How the previous run ended, read at startup."""
+
+    last_seen: datetime | None  # last heartbeat, or the clean stop time
+    clean: bool  # shut down on purpose (restart, update, /shutdown)
+
+
 class Uptime:
     def __init__(
         self, db: DatabaseManager, clock: Callable[[], datetime] = utcnow
     ) -> None:
         self.db = db
         self.clock = clock
+        self.last_run: LastRun | None = None  # set by record_startup
 
     async def record_startup(self) -> Period | None:
         """Save the offline period that just ended, if any, and beat."""
@@ -31,6 +41,16 @@ class Uptime:
             "SELECT last_seen FROM bot_heartbeat WHERE id = 1"
         ) as cursor:
             row = await cursor.fetchone()
+
+        async with self.db.connection.execute(
+            "SELECT stopped_at FROM bot_clean_stop WHERE id = 1"
+        ) as cursor:
+            stop = await cursor.fetchone()
+        stopped_at = from_db_time(stop[0]) if stop else None
+        if row is not None:
+            self.last_run = LastRun(
+                last_seen=stopped_at or from_db_time(row[0]), clean=stop is not None
+            )
 
         if row is not None:
             went_down = from_db_time(row[0])
@@ -51,6 +71,8 @@ class Uptime:
                     "INSERT INTO bot_downtime (started_at, ended_at) VALUES (?, ?)",
                     (to_db_time(went_down), to_db_time(now)),
                 )
+        async with self.db.transaction():
+            await self.db.connection.execute("DELETE FROM bot_clean_stop")
         await self.beat()
         return period
 
@@ -62,6 +84,18 @@ class Uptime:
                 ON CONFLICT(id) DO UPDATE SET last_seen = excluded.last_seen
                 """,
                 (to_db_time(self.clock()),),
+            )
+
+    async def record_stop(self) -> None:
+        """Called on a clean shutdown, so the next start knows it wasn't a crash."""
+        now = to_db_time(self.clock())
+        async with self.db.transaction():
+            await self.db.connection.execute(
+                "INSERT OR REPLACE INTO bot_clean_stop (id, stopped_at) VALUES (1, ?)",
+                (now,),
+            )
+            await self.db.connection.execute(
+                "UPDATE bot_heartbeat SET last_seen = ? WHERE id = 1", (now,)
             )
 
     async def downtimes_since(self, since: datetime) -> list[Period]:
