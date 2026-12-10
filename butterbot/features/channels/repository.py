@@ -50,9 +50,12 @@ class GuildSettingsRepository:
             )
         return cursor.rowcount > 0
 
-    async def everywhere(self, key: str) -> list[int]:
-        """The channel set for `key` in every server that set one."""
+    async def everywhere(self, key: str, fallback: str | None = None) -> list[int]:
+        """The channel set for `key` in every server that set one. With a
+        `fallback` type, servers that didn't set `key` use that one instead."""
         column = channel_type(key).key
+        if fallback is not None:
+            column = f"COALESCE({column}, {channel_type(fallback).key})"
         async with self._conn.execute(
             f"SELECT {column} FROM guild_settings WHERE {column} IS NOT NULL"
         ) as cursor:

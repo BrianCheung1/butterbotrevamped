@@ -167,16 +167,32 @@ async def test_old_databases_get_the_new_column(tmp_path):
             "mod_log_channel_id INTEGER)"
         )
         assert await add_missing_columns(conn) == [
-            "guild_settings.error_log_channel_id"
+            "guild_settings.error_log_channel_id",
+            "guild_settings.crash_log_channel_id",
         ]
         assert await add_missing_columns(conn) == []  # safe on every start
-        assert "error_log_channel_id" in await columns(conn, "guild_settings")
+        assert {"error_log_channel_id", "crash_log_channel_id"} <= await columns(
+            conn, "guild_settings"
+        )
 
 
-def test_only_the_owner_sees_the_error_log_option():
-    assert "error_log_channel_id" not in {t.key for t in rules.visible_types(False)}
-    assert "error_log_channel_id" in {t.key for t in rules.visible_types(True)}
-    assert len(rules.visible_types(True)) <= 5  # one row of toggle buttons
+def test_only_the_owner_sees_the_error_and_crash_log_options():
+    owner_only = {"error_log_channel_id", "crash_log_channel_id"}
+    assert not owner_only & {t.key for t in rules.visible_types(False)}
+    assert owner_only <= {t.key for t in rules.visible_types(True)}
+    assert len(rules.visible_types(False)) <= rules.BUTTONS_PER_ROW
+
+
+async def test_the_owners_panel_wraps_its_toggles_onto_a_second_row():
+    from butterbot.features.channels.cog import ChannelsPanel
+
+    kinds = rules.visible_types(True)
+    settings = {t.key: None for t in rules.TYPES}
+    here = SimpleNamespace(id=5, mention="<#5>")
+    panel = ChannelsPanel(None, SimpleNamespace(id=1), here, settings, 1, kinds)
+    rows = [panel.toggles[t.key].row for t in kinds]
+    assert rows == [0, 0, 0, 0, 0, 1]
+    assert (panel.kind_menu.row, panel.channel_menu.row) == (2, 3)
 
 
 class FakeChannel:
@@ -224,3 +240,34 @@ def test_handler_keeps_a_bounded_backlog():
         handler.emit(record())
     records, dropped = handler.take()
     assert len(records) == 2 and dropped == 3
+
+
+async def test_crashes_and_connection_trouble_go_to_the_crash_log(db):
+    repo = GuildSettingsRepository(db)
+    await repo.set(1, "error_log_channel_id", 50)
+    await repo.set(1, "crash_log_channel_id", 60)
+    await repo.set(2, "error_log_channel_id", 70)  # no crash log: falls back
+    channels = {50: FakeChannel(), 60: FakeChannel(), 70: FakeChannel()}
+    bot = SimpleNamespace(
+        channels=SimpleNamespace(repo=repo),
+        get_channel=channels.get,
+        application_id=None,
+    )
+    cog = ErrorLog(bot)
+    cog.handler.emit(record(msg="payout failed"))
+    cog.handler.emit(
+        record(name="discord.gateway", level=logging.WARNING, msg="heartbeat blocked")
+    )
+    await cog.post_errors.coro(cog)
+
+    def titles(channel_id):
+        return [e.title for e in channels[channel_id].sent]
+
+    assert titles(50) == ["⚠️ Error in Gambling"]  # errors only
+    assert [t.split(" in ")[-1] for t in titles(60)] == ["discord.gateway"]
+    assert len(titles(70)) == 2  # both, since server 2 has no crash log
+
+    await cog.post(
+        report.reconnected_embed(timedelta(minutes=5)), key="crash_log_channel_id"
+    )
+    assert len(titles(50)) == 1 and len(titles(60)) == 2 and len(titles(70)) == 3

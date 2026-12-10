@@ -216,7 +216,8 @@ CREATE TABLE IF NOT EXISTS guild_settings (
     patchnotes_channel_id INTEGER,
     leaderboard_announcements_channel_id INTEGER,
     mod_log_channel_id INTEGER,
-    error_log_channel_id INTEGER
+    error_log_channel_id INTEGER,
+    crash_log_channel_id INTEGER
 );
 
 -- Patch Notes
