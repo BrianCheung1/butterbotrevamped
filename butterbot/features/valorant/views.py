@@ -121,11 +121,6 @@ def _detail_note(report: StatsReport) -> str:
         elif len(report.details) < report.loaded:
             note += f" First bloods are from the latest {len(report.details)} games."
         return note
-    if report.details_expected < report.loaded:
-        return (
-            "First bloods and placements are from the latest "
-            f"{report.details_expected} games."
-        )
     return ""
 
 
