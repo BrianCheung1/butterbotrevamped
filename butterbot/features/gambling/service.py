@@ -79,11 +79,13 @@ class GamblingService:
         self.economy = economy
         self.rng = rng or random.SystemRandom()
 
-    async def resolve_bet(self, user_id: int, text: str | None, game: str) -> int:
+    async def resolve_bet(self, user_id: int, text: str | int | None, game: str) -> int:
         """The bet for a typed amount, or the default when none was typed:
         the player's last bet on this game, else DEFAULT_BET (or the whole
         wallet when that's less)."""
         wallet = await self.economy.wallet(user_id)
+        if text is not None:
+            text = str(text)  # an int if Discord still has the old command
         if text is not None and text.strip():
             return money.parse_amount(text, wallet)
         last = await self.repo.last_bet(user_id, game)

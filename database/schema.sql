@@ -300,3 +300,10 @@ CREATE TABLE IF NOT EXISTS announced_prs (
     status TEXT NOT NULL,
     draft_id INTEGER
 );
+
+-- The shape of the slash commands last sent to Discord, per scope, so startup
+-- syncs only when they changed.
+CREATE TABLE IF NOT EXISTS command_sync (
+    scope TEXT PRIMARY KEY,
+    hash TEXT NOT NULL
+);

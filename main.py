@@ -7,6 +7,7 @@ import discord
 from discord.ext import commands
 from dotenv import load_dotenv
 
+from butterbot.core.command_sync import sync_changed
 from butterbot.core.database import DatabaseManager
 from butterbot.core.extensions import discover
 from butterbot.core.logger import setup_logger
@@ -75,6 +76,7 @@ class MyBot(commands.Bot):
         await self._init_db()
         await self._init_services()
         await self._load_cogs()
+        await self._sync_commands()
 
     async def _init_db(self) -> None:
         """
@@ -155,6 +157,20 @@ class MyBot(commands.Bot):
             self.logger.error(
                 "Failed to load the following cogs:\n" + "\n".join(failed_cogs)
             )
+
+    async def _sync_commands(self) -> None:
+        """Send changed slash commands to Discord, so a deploy never needs /sync."""
+        if self.application_id is None:
+            return  # not logged in (tests)
+        dev_guild = os.getenv("DEV_GUILD_ID")
+        guilds = [discord.Object(int(dev_guild))] if dev_guild else []
+        try:
+            synced = await sync_changed(self.tree, self.database, guilds)
+        except discord.HTTPException as e:
+            self.logger.error(f"Couldn't sync slash commands: {e}")
+            return
+        if synced:
+            self.logger.info(f"Synced changed slash commands: {', '.join(synced)}")
 
     async def on_ready(self) -> None:
         """
