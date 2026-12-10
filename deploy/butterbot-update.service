@@ -1,0 +1,10 @@
+[Unit]
+Description=Deploy ButterBot's main branch when its checks pass
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__DIR__/deploy/autoupdate.sh
