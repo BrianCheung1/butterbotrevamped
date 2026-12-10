@@ -1,7 +1,5 @@
 """Heist odds and messages, with no Discord or database code."""
 
-from butterbot.features.economy.rules import parse_number
-
 COUNTDOWN = 60  # seconds to join
 
 WIN_MESSAGES = [
@@ -35,8 +33,3 @@ def win_chance(crew: int) -> float:
 def crew_size(bets: list[int]) -> int:
     """Players whose bet counts toward the crew bonus."""
     return sum(1 for bet in bets if bet >= CREW_MIN_BET)
-
-
-def parse_bet(text: str) -> int | None:
-    """A whole amount: 5000, 5,000, 5k or 2.5m."""
-    return parse_number(text)

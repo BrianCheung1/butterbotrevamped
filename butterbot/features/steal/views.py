@@ -7,6 +7,7 @@ import discord
 from butterbot.core import embeds
 from butterbot.core.embeds import Icon, money
 from butterbot.core.pagination import PaginatedView
+from butterbot.core.views import OwnedView
 from butterbot.features.steal.config import FAIL_PENALTY, MIN_BALANCE_TO_STEAL
 from butterbot.features.steal.repository import StealOutcome
 
@@ -105,11 +106,13 @@ async def protected_rows(service, guild: discord.Guild) -> list:
     ]
 
 
-class ProtectedButton(discord.ui.View):
+class ProtectedButton(OwnedView):
     """A 🛡️ Protected players button under a steal result."""
 
+    remove_on_timeout = True
+
     def __init__(self, service) -> None:
-        super().__init__(timeout=300)
+        super().__init__(None, timeout=300)
         self.service = service
         self.message: discord.Message | None = None
 
@@ -120,10 +123,3 @@ class ProtectedButton(discord.ui.View):
         await interaction.response.send_message(
             embed=view.generate_embed(), view=view, ephemeral=True
         )
-
-    async def on_timeout(self) -> None:
-        if self.message:
-            try:
-                await self.message.edit(view=None)
-            except discord.HTTPException:
-                pass

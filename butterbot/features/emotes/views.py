@@ -7,6 +7,7 @@ import discord
 
 from butterbot.core import embeds
 from butterbot.core.embeds import Color
+from butterbot.core.views import OwnedView
 from butterbot.features.emotes.rules import Source
 
 REQUEST_TIMEOUT = 86400  # a day for a moderator to answer
@@ -191,11 +192,15 @@ def picker_embed(emojis: list[discord.Emoji], page: int, pages: int) -> discord.
     )
 
 
-class DeleteEmojiView(discord.ui.View):
+class DeleteEmojiView(OwnedView):
     """Pick an emoji (the menu shows each one's image), see it, then confirm."""
 
+    remove_on_timeout = True
+
     def __init__(self, owner_id: int, emojis: list[discord.Emoji]) -> None:
-        super().__init__(timeout=120)
+        super().__init__(
+            owner_id, hint="Run `/emote delete` to open your own.", timeout=120
+        )
         self.owner_id = owner_id
         self.emojis = sorted(emojis, key=lambda e: e.name.lower())
         self.pages = max(1, -(-len(self.emojis) // PICKS_PER_PAGE))
@@ -248,17 +253,6 @@ class DeleteEmojiView(discord.ui.View):
 
         return turn
 
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id == self.owner_id:
-            return True
-        await interaction.response.send_message(
-            embed=embeds.error_embed(
-                "This menu isn't yours. Run `/emote delete` to open your own."
-            ),
-            ephemeral=True,
-        )
-        return False
-
     async def _pick(self, interaction: discord.Interaction) -> None:
         emoji_id = int(interaction.data["values"][0])
         self.chosen = next((e for e in self.emojis if e.id == emoji_id), None)
@@ -293,10 +287,3 @@ class DeleteEmojiView(discord.ui.View):
         await interaction.response.edit_message(
             embed=embed, attachments=[image] if image else [], view=None
         )
-
-    async def on_timeout(self) -> None:
-        if self.message:
-            try:
-                await self.message.edit(view=None)
-            except discord.HTTPException:
-                pass

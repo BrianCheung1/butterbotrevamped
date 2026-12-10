@@ -16,6 +16,7 @@ from butterbot.features.channels import rules
 from butterbot.features.channels.repository import GuildSettingsRepository
 from butterbot.features.errorlog import report
 from butterbot.features.errorlog.cog import ErrorLog, ErrorLogHandler
+from tests.fakes import FakeChannel
 
 NOW = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
 
@@ -195,14 +196,6 @@ async def test_the_owners_panel_wraps_its_toggles_onto_a_second_row():
     assert (panel.kind_menu.row, panel.channel_menu.row) == (2, 3)
 
 
-class FakeChannel:
-    def __init__(self):
-        self.sent = []
-
-    async def send(self, **kwargs):
-        self.sent.append(kwargs["embed"])
-
-
 async def test_errors_are_posted_to_every_error_log_channel(db):
     repo = GuildSettingsRepository(db)
     await repo.set(1, "error_log_channel_id", 50)
@@ -225,7 +218,7 @@ async def test_errors_are_posted_to_every_error_log_channel(db):
         log.removeHandler(cog.handler)
 
     await cog.post_errors.coro(cog)
-    titles = [e.title for e in channel.sent]
+    titles = [m["embed"].title for m in channel.sent]
     assert titles[0] == "⚠️ Error in test.errorlog (×3)"
     assert len(titles) == 6  # five reports, then how many were left out
     assert titles[-1] == "⚠️ 3 more error(s) not shown"
@@ -261,7 +254,7 @@ async def test_crashes_and_connection_trouble_go_to_the_crash_log(db):
     await cog.post_errors.coro(cog)
 
     def titles(channel_id):
-        return [e.title for e in channels[channel_id].sent]
+        return [m["embed"].title for m in channels[channel_id].sent]
 
     assert titles(50) == ["⚠️ Error in Gambling"]  # errors only
     assert [t.split(" in ")[-1] for t in titles(60)] == ["discord.gateway"]

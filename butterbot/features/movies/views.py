@@ -6,7 +6,9 @@ from datetime import UTC, datetime
 import discord
 
 from butterbot.core.embeds import Color, clip, error_embed, make
+from butterbot.core.notice import Notice
 from butterbot.core.pagination import PaginatedView
+from butterbot.core.views import OwnedView
 from butterbot.features.movies.api import Movie, MoviesError, SearchResult
 from butterbot.features.movies.repository import SavedMovie
 
@@ -23,13 +25,13 @@ def results_embed(query: str, results: list[SearchResult]) -> discord.Embed:
     )
 
 
-def movie_embed(movie: Movie, status: str | None = None) -> discord.Embed:
+def movie_embed(movie: Movie, status: Notice | None = None) -> discord.Embed:
     facts = " • ".join(x for x in (movie.year, movie.runtime, movie.genre) if x)
     embed = make(
         f"🎬 {movie.title}",
         description=(f"-# {facts}\n\n" if facts else "")
         + clip(movie.plot or "No plot available.", 1000),
-        color=Color.SUCCESS if status and status.startswith("✅") else Color.INFO,
+        color=status.color if status else Color.INFO,
         url=movie.link,
     )
     if movie.rating:
@@ -41,13 +43,13 @@ def movie_embed(movie: Movie, status: str | None = None) -> discord.Embed:
             name="🎭 Starring", value=clip(movie.actors, 1024), inline=False
         )
     if status:
-        embed.add_field(name="Status", value=status, inline=False)
+        embed.add_field(name="Status", value=status.text, inline=False)
     if movie.poster:
         embed.set_thumbnail(url=movie.poster)
     return embed
 
 
-class PickerView(discord.ui.View):
+class PickerView(OwnedView):
     """Results dropdown → movie card with Save / Back, all in one message.
     Only the person who searched can use it."""
 
@@ -59,7 +61,11 @@ class PickerView(discord.ui.View):
         details: Callable[[str], Awaitable[Movie]],
         save: Callable[[discord.Interaction, Movie], Awaitable[bool]],
     ) -> None:
-        super().__init__(timeout=PICKER_TIMEOUT)
+        super().__init__(
+            owner_id,
+            hint="Run `/movie add` to search for your own movie.",
+            timeout=PICKER_TIMEOUT,
+        )
         self.owner_id = owner_id
         self.query = query
         self.results = results
@@ -106,15 +112,6 @@ class PickerView(discord.ui.View):
             )
         )
 
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id == self.owner_id:
-            return True
-        await interaction.response.send_message(
-            embed=error_embed("Run `/movie add` to search for your own movie."),
-            ephemeral=True,
-        )
-        return False
-
     async def _picked(self, interaction: discord.Interaction) -> None:
         imdb_id = interaction.data["values"][0]
         try:
@@ -133,9 +130,9 @@ class PickerView(discord.ui.View):
             return
         added = await self.save(interaction, movie)
         status = (
-            f"✅ Saved by {interaction.user.mention}"
+            Notice.success(f"Saved by {interaction.user.mention}")
             if added
-            else "ℹ️ Already on this server's list"
+            else Notice.info("ℹ️ Already on this server's list")
         )
         self.show_movie(movie, saved=True)
         await interaction.response.edit_message(
@@ -147,16 +144,6 @@ class PickerView(discord.ui.View):
         await interaction.response.edit_message(
             embed=results_embed(self.query, self.results), view=self
         )
-
-    async def on_timeout(self) -> None:
-        for item in self.children:
-            if not getattr(item, "url", None):
-                item.disabled = True
-        if self.message:
-            try:
-                await self.message.edit(view=self)
-            except discord.HTTPException:
-                pass
 
 
 def _added(saved: SavedMovie) -> str:

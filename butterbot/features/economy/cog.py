@@ -16,10 +16,11 @@ from butterbot.core import embeds
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.embeds import error_embed
 from butterbot.core.logger import setup_logger
+from butterbot.core.scheduling import keep_running
 from butterbot.core.uptime import HEARTBEAT_EVERY
 from butterbot.features.economy import views
-from butterbot.features.economy.errors import AlreadyClaimed, EconomyError
-from butterbot.features.economy.hints import refusal_embed
+from butterbot.features.economy.errors import AlreadyClaimed
+from butterbot.features.economy.hints import EconomyRefusals
 from butterbot.features.economy.service import EconomyService
 from butterbot.features.lottery import views as lottery_views
 
@@ -28,7 +29,7 @@ logger = setup_logger("Economy")
 DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
 
 
-class Economy(commands.Cog):
+class Economy(EconomyRefusals, commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.economy: EconomyService = bot.economy
@@ -42,23 +43,6 @@ class Economy(commands.Cog):
         self.heartbeat.cancel()
         self.streak_reminders.cancel()
         self.daily_interest.cancel()
-
-    async def cog_app_command_error(
-        self, interaction: discord.Interaction, error: app_commands.AppCommandError
-    ) -> None:
-        original = getattr(error, "original", error)
-        if not isinstance(original, EconomyError):
-            return  # the bot's global handler deals with it
-        interaction.extras["error_handled"] = True
-        embed = await refusal_embed(
-            self.bot.economy.repo, interaction.user.id, original
-        )
-        if interaction.response.is_done():
-            await interaction.edit_original_response(
-                content=None, embed=embed, view=None
-            )
-        else:
-            await interaction.response.send_message(embed=embed, ephemeral=True)
 
     async def _in_blackjack(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id not in self.bot.active_blackjack_players:
@@ -189,6 +173,7 @@ class Economy(commands.Cog):
         await interaction.response.send_message(embed=embed)
 
     @tasks.loop(hours=1)
+    @keep_running
     async def streak_reminders(self):
         for user_id, streak in await self.economy.due_reminders():
             try:
@@ -208,6 +193,7 @@ class Economy(commands.Cog):
         await self.bot.wait_until_ready()
 
     @tasks.loop(seconds=HEARTBEAT_EVERY.total_seconds())
+    @keep_running
     async def heartbeat(self):
         await self.economy.uptime.beat()
 
@@ -237,6 +223,7 @@ class Economy(commands.Cog):
         panel.message = await interaction.original_response()
 
     @tasks.loop(time=time(0, 0, tzinfo=UTC))
+    @keep_running
     async def daily_interest(self):
         count = await self.economy.apply_interest()
         logger.info(f"💸 Daily interest applied for {count} users.")

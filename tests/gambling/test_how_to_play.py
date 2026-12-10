@@ -18,10 +18,7 @@ from butterbot.features.heist.service import Heist
 from butterbot.features.heist.views import lobby_embed
 from butterbot.features.info.help import overview_embed
 from butterbot.features.stats.views import NEW_PLAYER, game_stats_embed
-
-
-class FakeUser:
-    display_name, accent_color = "Tester", None
+from tests.fakes import FakeUser
 
 
 def test_rules_pages_match_the_game():

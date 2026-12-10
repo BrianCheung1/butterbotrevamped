@@ -7,6 +7,7 @@ from discord.ext import commands
 from butterbot.core import embeds
 from butterbot.core.checks import is_owner, is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
+from butterbot.core.views import OwnedView
 from butterbot.features.channels import rules
 from butterbot.features.channels.examples import example_embeds
 from butterbot.features.channels.rules import ChannelType
@@ -86,7 +87,7 @@ def panel_embed(
     return embed
 
 
-class ChannelsPanel(discord.ui.View):
+class ChannelsPanel(OwnedView):
     """Toggle buttons for the channel the panel was opened in, plus a type
     menu and a channel picker for any other channel."""
 
@@ -100,7 +101,9 @@ class ChannelsPanel(discord.ui.View):
         kinds: tuple[ChannelType, ...] = rules.visible_types(owner=False),
         bot=None,  # for examples that read live data (the leaderboards)
     ) -> None:
-        super().__init__(timeout=600)
+        super().__init__(
+            owner_id, hint="Run `/notifications` to open your own panel.", timeout=600
+        )
         self.bot = bot
         self.service, self.guild, self.here = service, guild, here
         self.settings, self.owner_id, self.kinds = settings, owner_id, kinds
@@ -158,15 +161,6 @@ class ChannelsPanel(discord.ui.View):
 
     def embed(self, notice: str | None = None) -> discord.Embed:
         return panel_embed(self.guild, self.here, self.settings, notice, self.kinds)
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id == self.owner_id:
-            return True
-        await interaction.response.send_message(
-            embed=embeds.error_embed("Run `/notifications` to open your own panel."),
-            ephemeral=True,
-        )
-        return False
 
     async def _show(self, interaction: discord.Interaction, notice: str | None):
         self._sync()
@@ -254,10 +248,6 @@ class ChannelsPanel(discord.ui.View):
             notice = await self._move(self.picking, channel)
             self.picking = None
         await self._show(interaction, notice)
-
-    async def on_timeout(self) -> None:
-        for child in self.children:
-            child.disabled = True
 
 
 class Channels(commands.Cog):

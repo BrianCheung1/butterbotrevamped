@@ -27,6 +27,7 @@ from butterbot.features.lottery.views import (
     last_draw_text,
     public_embed,
 )
+from tests.fakes import FakeInteraction
 
 DAY = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
 USER = SimpleNamespace(
@@ -258,16 +259,6 @@ async def test_draws_missed_while_offline_are_held_later(setup):
 
 
 # ---------------- The panel ----------------
-
-
-class FakeInteraction:
-    def __init__(self):
-        self.user = SimpleNamespace(id=1)
-        self.edits = []
-        self.response = SimpleNamespace(edit_message=self._edit)
-
-    async def _edit(self, **kwargs):
-        self.edits.append(kwargs)
 
 
 async def test_panel_buys_and_updates(setup):

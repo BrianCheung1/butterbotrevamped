@@ -15,6 +15,7 @@ import discord
 
 from butterbot.core import embeds
 from butterbot.core.embeds import Icon, compact, money
+from butterbot.core.views import OwnedView
 from butterbot.features.info.repository import UsageTotals
 
 PROCESS_STARTED = time.monotonic()
@@ -349,11 +350,15 @@ TABS = {
 }
 
 
-class BotStatsView(discord.ui.View):
+class BotStatsView(OwnedView):
     """The four tabs; the embeds are built when the command runs."""
 
+    remove_on_timeout = True
+
     def __init__(self, owner_id: int, pages: dict[str, discord.Embed]) -> None:
-        super().__init__(timeout=180)
+        super().__init__(
+            owner_id, hint="Run `/bot-stats` to open your own.", timeout=180
+        )
         self.owner_id = owner_id
         self.pages = pages
         self.tab = "overview"
@@ -383,21 +388,3 @@ class BotStatsView(discord.ui.View):
             await interaction.response.edit_message(embed=self.embed(), view=self)
 
         return open_tab
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id == self.owner_id:
-            return True
-        await interaction.response.send_message(
-            embed=embeds.error_embed(
-                "These buttons aren't yours. Run `/bot-stats` to open your own."
-            ),
-            ephemeral=True,
-        )
-        return False
-
-    async def on_timeout(self) -> None:
-        if self.message:
-            try:
-                await self.message.edit(view=None)
-            except discord.HTTPException:
-                pass

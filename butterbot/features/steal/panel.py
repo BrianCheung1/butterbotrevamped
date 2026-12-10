@@ -9,6 +9,7 @@ import discord
 from butterbot.core import embeds
 from butterbot.core.embeds import Icon, money, money_short
 from butterbot.core.logger import setup_logger
+from butterbot.core.views import OwnedView
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.hints import explain, money_hint_for
 from butterbot.features.steal import config
@@ -55,7 +56,7 @@ def target_label(target: Target) -> str:
     )
 
 
-class StealPanel(discord.ui.View):
+class StealPanel(OwnedView):
     """Private to the thief. The result of a steal is posted in the channel."""
 
     def __init__(
@@ -65,7 +66,9 @@ class StealPanel(discord.ui.View):
         thief: discord.Member,
         busy: Callable[[int], bool] = lambda user_id: False,
     ) -> None:
-        super().__init__(timeout=300)
+        super().__init__(
+            thief.id, hint="Run `/steal` to pick your own target.", timeout=300
+        )
         self.service, self.guild, self.thief, self.busy = service, guild, thief, busy
         self.wallet = 0
         self.ready_at: datetime | None = None
@@ -209,9 +212,6 @@ class StealPanel(discord.ui.View):
 
     # ---------------- Actions ----------------
 
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        return interaction.user.id == self.thief.id
-
     async def _choose(self, interaction: discord.Interaction) -> None:
         user_id = int(self.menu.values[0])
         self.chosen = next((t for t in self.targets if t.user_id == user_id), None)
@@ -255,7 +255,3 @@ class StealPanel(discord.ui.View):
             view.message = await interaction.followup.send(
                 embed=steal_embed(self.thief, member, outcome), view=view, wait=True
             )
-
-    async def on_timeout(self) -> None:
-        for child in self.children:
-            child.disabled = True

@@ -9,6 +9,7 @@ from butterbot.features.channels import rules
 from butterbot.features.channels.cog import ChannelsPanel, panel_embed, problem_with
 from butterbot.features.channels.repository import GuildSettingsRepository
 from butterbot.features.channels.service import ChannelService
+from tests.fakes import FakeInteraction, FakeUser
 
 ALL = discord.Permissions(view_channel=True, send_messages=True, embed_links=True)
 EVERYONE, ME = object(), object()
@@ -39,21 +40,6 @@ class FakeGuild:
 
     def get_channel_or_thread(self, channel_id):
         return self.channels.get(channel_id)
-
-
-class FakeInteraction:
-    def __init__(self, values=None):
-        self.user = SimpleNamespace(id=7)
-        self.edits = []
-        self.private = []  # follow-up messages only the user sees
-        self.response = SimpleNamespace(edit_message=self._edit)
-        self.followup = SimpleNamespace(send=self._followup)
-
-    async def _edit(self, **kwargs):
-        self.edits.append(kwargs)
-
-    async def _followup(self, **kwargs):
-        self.private.append(kwargs)
 
 
 def test_missing_permissions_named_as_in_discord():
@@ -107,10 +93,10 @@ async def setup(db):
 async def test_toggle_turns_on_here_then_off(setup):
     repo, panel = setup
     button = panel.toggles["patchnotes_channel_id"]
-    await button.callback(FakeInteraction())
+    await button.callback(FakeInteraction(FakeUser(7)))
     assert await repo.get(1, "patchnotes_channel_id") == 10
     assert button.style == discord.ButtonStyle.success
-    await button.callback(i := FakeInteraction())
+    await button.callback(i := FakeInteraction(FakeUser(7)))
     assert await repo.get(1, "patchnotes_channel_id") is None
     assert button.style == discord.ButtonStyle.secondary
     assert "disconnected" in i.edits[0]["embed"].description
@@ -120,7 +106,9 @@ async def test_toggle_moves_a_notification_here(setup):
     repo, panel = setup
     await repo.set(1, "interest_channel_id", 20)
     panel.settings["interest_channel_id"] = 20
-    await panel.toggles["interest_channel_id"].callback(i := FakeInteraction())
+    await panel.toggles["interest_channel_id"].callback(
+        i := FakeInteraction(FakeUser(7))
+    )
     assert await repo.get(1, "interest_channel_id") == 10
     assert "moved from <#20>" in i.edits[0]["embed"].description
 
@@ -129,14 +117,14 @@ async def test_picker_sets_another_channel_after_choosing_a_type(setup, monkeypa
     repo, panel = setup
     pick = SimpleNamespace(id=20, mention="<#20>")
     monkeypatch.setattr(type(panel.channel_menu), "values", property(lambda s: [pick]))
-    await panel._choose_channel(i := FakeInteraction())
+    await panel._choose_channel(i := FakeInteraction(FakeUser(7)))
     assert "Choose a notification" in i.edits[0]["embed"].description
 
     monkeypatch.setattr(
         type(panel.kind_menu), "values", property(lambda s: ["mod_log_channel_id"])
     )
-    await panel._choose_kind(FakeInteraction())
-    await panel._choose_channel(FakeInteraction())
+    await panel._choose_kind(FakeInteraction(FakeUser(7)))
+    await panel._choose_channel(FakeInteraction(FakeUser(7)))
     assert await repo.get(1, "mod_log_channel_id") == 20
     assert panel.picking is None
 
@@ -146,23 +134,27 @@ async def test_picker_refuses_a_channel_the_bot_cant_post_in(setup, monkeypatch)
     pick = SimpleNamespace(id=30, mention="<#30>")
     monkeypatch.setattr(type(panel.channel_menu), "values", property(lambda s: [pick]))
     panel.picking = rules.channel_type("patchnotes_channel_id")
-    await panel._choose_channel(i := FakeInteraction())
+    await panel._choose_channel(i := FakeInteraction(FakeUser(7)))
     assert await repo.get(1, "patchnotes_channel_id") is None
     assert "I need **Send Messages, Embed Links**" in i.edits[0]["embed"].description
 
 
 async def test_connecting_is_private_and_posts_nothing_in_the_channel(setup):
     repo, panel = setup
-    await panel.toggles["interest_channel_id"].callback(i := FakeInteraction())
+    await panel.toggles["interest_channel_id"].callback(
+        i := FakeInteraction(FakeUser(7))
+    )
     assert panel.here.sent == []
     notice = i.edits[0]["embed"].description
     assert notice.startswith("🟢 🏦 **Bank interest** connected in <#10>")
-    [card] = i.private
+    [card] = i.followups
     assert card["ephemeral"]
     assert card["embed"].title.endswith("🏦 Bank interest connected here")
 
-    await panel.toggles["interest_channel_id"].callback(i := FakeInteraction())
-    [card] = i.private
+    await panel.toggles["interest_channel_id"].callback(
+        i := FakeInteraction(FakeUser(7))
+    )
+    [card] = i.followups
     assert (
         card["ephemeral"]
         and card["embed"].title == "⚪ Bank interest disconnected here"

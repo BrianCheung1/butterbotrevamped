@@ -12,13 +12,7 @@ from butterbot.features.heist.service import Heist, HeistResult
 from butterbot.features.heist.views import lobby_embed, results_embed
 from butterbot.features.steal.repository import StealOutcome
 from butterbot.features.steal.views import steal_embed
-
-
-class FakeUser:
-    def __init__(self, user_id=1, name="alice"):
-        self.id = user_id
-        self.display_name = name
-        self.mention = f"<@{user_id}>"
+from tests.fakes import FakeUser
 
 
 def fields(embed):
