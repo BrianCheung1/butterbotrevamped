@@ -166,11 +166,13 @@ def test_history_entries_and_times():
 async def test_new_player_with_nothing_stored_loads_then_shows_totals(games_repo):
     api = FakeApi(season_games())
     first = await stats(api, games_repo)
-    assert api.calls[:2] == [("list", 0), ("list", 20)]  # the whole act is listed
+    # The first answer only reads the list: nothing is downloaded yet.
+    assert api.calls == [("list", 0), ("list", 20)]
+    assert first.expected == 40 and not first.expected_exact and first.loaded == 0
+    second = await stats(api, games_repo, background=True)
     # The act's first game isn't known until older games are downloaded.
-    assert first.expected == 40 and not first.expected_exact and first.loaded == 10
-    assert not first.totals_complete  # loading screen, no partial totals
-    embed = views.StatsView(first, 1, loading=True).embed()
+    assert second.loaded == 10 and not second.totals_complete  # no partial totals
+    embed = views.StatsView(second, 1, loading=True).embed()
     assert "10 / up to 40" in embed.description
     assert "updates by itself" in embed.footer.text
     assert not embed.fields
@@ -185,11 +187,13 @@ async def test_stored_summaries_give_the_totals_at_once(games_repo):
     stored = [summary(g) for g in games[:20]]  # HenrikDev has 20 of the 25
     api = FakeApi(games, stored=stored)
     first = await stats(api, games_repo)
-    assert first.totals_complete and first.totals.matches == 25
+    assert first.loaded == 20 and not first.totals_complete
+    second = await stats(api, games_repo, background=True)
+    assert second.totals_complete and second.totals.matches == 25
     # n20-n24 and the previous act's first games: one page finds the act's start.
     assert [c for c in api.calls if c[0] != "list"] == [("page", 20)]
-    assert not first.complete  # first bloods still loading for the stored 20
-    overview = views.StatsView(first, 1, loading=True).embed()
+    assert not second.complete  # first bloods still loading for the stored 20
+    overview = views.StatsView(second, 1, loading=True).embed()
     assert any("Loading (5 of 25" in f.value for f in overview.fields)
     report = await load_all(api, games_repo)
     assert report.complete and len(report.details) == 25
@@ -219,8 +223,8 @@ async def test_repeat_lookup_fetches_only_the_new_game(games_repo):
     await load_all(api, games_repo)
     api.games = [v4("new", 0.5)] + games
     api.calls = []
-    report = await stats(api, games_repo)
-    assert api.calls == [("list", 0), ("game", "new")]
+    report = await load_all(api, games_repo)
+    assert [c for c in api.calls if c[0] != "list"] == [("game", "new")]
     assert report.complete and report.totals.matches == 26
 
 
@@ -266,6 +270,9 @@ async def test_stats_message_finishes_loading_by_itself(games_repo):
         async def edit(self, **kwargs):
             edits.append(kwargs["embed"])
 
+    assert (
+        "Reading the match list" in views.starting_embed("me", "NA1", "act").description
+    )
     view = views.StatsView(first, 1, loading=True)
     assert [c.label for c in view.children] == ["Tracker.gg"]
     view.message = Message()

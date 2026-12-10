@@ -30,7 +30,7 @@ DETAILED_MATCHES = 15  # match details for the stored-list fallback
 # New games downloaded before the first answer, then per background pass (each
 # pass updates the message). A game costs about 1 request the first time anyone
 # downloads it; after that it's saved for everyone in it.
-FIRST_NEW_GAMES = 10
+FIRST_NEW_GAMES = 0  # the first answer only reads the lists: it's quick
 PASS_NEW_GAMES = 10  # one page: the message updates about every 30-40 s
 # In a block of 10, download the whole page (1 + up to 10 requests) when at least
 # this many are missing; otherwise fetch the missing games one by one (2 each).
@@ -239,8 +239,8 @@ class ValorantService:
     ) -> StatsReport:
         """The player's Competitive games in the period. Summaries come from
         HenrikDev's stored list where it has them; games missing from it are
-        downloaded (at most FIRST_NEW_GAMES before the first answer, then per
-        background pass). Background passes then download the stored-only games
+        downloaded in background passes (FIRST_NEW_GAMES before the first
+        answer). Background passes then download the stored-only games
         in full, for first bloods and placements. Check report.totals_complete
         before showing totals."""
         now = now or utcnow()

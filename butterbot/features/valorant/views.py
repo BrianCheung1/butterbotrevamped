@@ -129,6 +129,16 @@ def _detail_note(report: StatsReport) -> str:
     return ""
 
 
+def starting_embed(name: str, tag: str, period: str) -> discord.Embed:
+    """Sent the moment the command runs, before anything is fetched."""
+    return make(
+        f"⏳ Loading {player(name, tag)}",
+        description=f"**{rules.period_label(period)}**\nReading the match list…",
+        color=Color.INFO,
+        url=rules.tracker_link(name, tag),
+    )
+
+
 def loading_embed(report: StatsReport, loading: bool = True) -> discord.Embed:
     """Shown until every game in the period is loaded: no partial totals."""
     who = player(report.name, report.tag)

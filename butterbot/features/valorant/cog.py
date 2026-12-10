@@ -159,9 +159,12 @@ class Valorant(commands.Cog):
         time: app_commands.Choice[str] | None = None,
         region: str | None = None,
     ) -> None:
-        await interaction.response.defer()
         name, tag, region = _clean(name, tag, region)
         period = time.value if time else rules.DEFAULT_PERIOD
+        # Show the loading screen at once; the match list takes a few seconds.
+        await interaction.response.send_message(
+            embed=views.starting_embed(name, tag, period)
+        )
         try:
             report = await self.service.stats(name, tag, region, period)
         except ValorantError as e:
@@ -176,9 +179,8 @@ class Valorant(commands.Cog):
         )
         loading = not report.complete and report.source == "live"
         view = views.StatsView(report, interaction.user.id, loading=loading)
-        view.message = await interaction.followup.send(
-            embed=view.embed(), view=view, wait=True
-        )
+        view.message = await interaction.original_response()
+        await view.message.edit(embed=view.embed(), view=view)
         if loading:
             task = asyncio.create_task(
                 self._finish_loading(view, name, tag, region, period)
