@@ -1,4 +1,4 @@
-"""The /channels panel: toggles, the channel picker and the permission checks."""
+"""The /notifications panel: toggles, the channel picker and the permission checks."""
 
 from types import SimpleNamespace
 

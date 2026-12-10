@@ -1,4 +1,4 @@
-"""/channels: one panel to choose what the bot posts where."""
+"""/notifications: one panel to choose what the bot posts where."""
 
 import discord
 from discord import app_commands
@@ -140,7 +140,7 @@ class ChannelsPanel(discord.ui.View):
         if interaction.user.id == self.owner_id:
             return True
         await interaction.response.send_message(
-            embed=embeds.error_embed("Run `/channels` to open your own panel."),
+            embed=embeds.error_embed("Run `/notifications` to open your own panel."),
             ephemeral=True,
         )
         return False
@@ -203,12 +203,15 @@ class Channels(commands.Cog):
         self.service: ChannelService = bot.channels
 
     @app_commands.command(
-        name="channels",
-        description="Choose what the bot posts in which channel (admin only).",
+        name="notifications",
+        description="Choose what the bot posts in which channel (mods only).",
     )
     @app_commands.guild_only()
+    # Hidden from members who can't time people out, matching the check below.
+    # Server admins can change who sees it in Server Settings > Integrations.
+    @app_commands.default_permissions(moderate_members=True)
     @app_commands.check(is_owner_or_mod_check)
-    async def channels(self, interaction: discord.Interaction) -> None:
+    async def notifications(self, interaction: discord.Interaction) -> None:
         settings = await self.service.repo.all(interaction.guild.id)
         panel = ChannelsPanel(
             self.service,
