@@ -270,6 +270,56 @@ CREATE TABLE IF NOT EXISTS bot_heartbeat (
     last_seen TIMESTAMP NOT NULL
 );
 
+-- Titles a player bought; at most one is shown next to their name.
+CREATE TABLE IF NOT EXISTS user_titles (
+    user_id INTEGER NOT NULL,
+    title_key TEXT NOT NULL,
+    shown INTEGER NOT NULL DEFAULT 0,
+    bought_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (user_id, title_key)
+);
+
+-- The daily lottery: tickets for each draw date (UTC), and each draw's result.
+CREATE TABLE IF NOT EXISTS lottery_tickets (
+    draw_date TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    tickets INTEGER NOT NULL,  -- bought
+    free_tickets INTEGER NOT NULL DEFAULT 0,  -- saved /daily tickets used
+    PRIMARY KEY (draw_date, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS lottery_draws (
+    draw_date TEXT PRIMARY KEY,
+    winner_id INTEGER NOT NULL,  -- the biggest winner, 0 if nobody hit
+    pot INTEGER NOT NULL,  -- the jackpot at the draw
+    tickets INTEGER NOT NULL,
+    players INTEGER NOT NULL,
+    drawn_at TIMESTAMP NOT NULL,
+    jackpot INTEGER NOT NULL DEFAULT 0  -- paid out, 0 if nobody hit
+);
+
+-- Who won each draw's jackpot, and how much (it's split if several hit).
+CREATE TABLE IF NOT EXISTS lottery_winners (
+    draw_date TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    PRIMARY KEY (draw_date, user_id)
+);
+
+-- Free tickets from /daily, saved until the player uses them in /lottery.
+-- last_given is the UTC date of the last one, so it's one a day.
+CREATE TABLE IF NOT EXISTS lottery_saved_tickets (
+    user_id INTEGER PRIMARY KEY,
+    saved INTEGER NOT NULL DEFAULT 0,
+    last_given TEXT
+);
+
+-- The lottery jackpot, carried from draw to draw until someone wins it.
+CREATE TABLE IF NOT EXISTS lottery_jackpot (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    amount INTEGER NOT NULL
+);
+
 -- A row here means the bot shut down cleanly last time. Removed on startup,
 -- so a missing row at startup means it crashed or was killed.
 CREATE TABLE IF NOT EXISTS bot_clean_stop (

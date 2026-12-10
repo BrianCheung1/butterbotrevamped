@@ -1,0 +1,304 @@
+"""The daily jackpot lottery: tickets and the limit, saved free tickets, the
+jackpot growing and rolling over, and draws held once."""
+
+import random
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from butterbot.features.economy.errors import InsufficientFunds
+from butterbot.features.economy.repository import EconomyRepository
+from butterbot.features.lottery import rules
+from butterbot.features.lottery.cog import LotteryPanel
+from butterbot.features.lottery.repository import (
+    Entry,
+    FreeTicketLimit,
+    LotteryRepository,
+    NoFreeTickets,
+    TicketLimit,
+)
+from butterbot.features.lottery.service import LotteryService
+from butterbot.features.lottery.views import (
+    daily_line,
+    draw_embed,
+    how_it_works,
+    last_draw_text,
+    lottery_embed,
+)
+
+DAY = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
+USER = SimpleNamespace(
+    id=1, display_name="Tester", display_avatar=SimpleNamespace(url="https://x")
+)
+
+
+class Rigged(random.Random):
+    """Decides which ticket rolls hit: the ones whose roll number (counting
+    from 0, in player order) is in `hits`."""
+
+    def __init__(self, hits=()):
+        super().__init__(0)
+        self.hits, self.rolls = set(hits), 0
+
+    def randrange(self, n):
+        roll, self.rolls = self.rolls, self.rolls + 1
+        return 0 if roll in self.hits else 1
+
+
+@pytest.fixture
+async def setup(db):
+    economy = EconomyRepository(db)
+    now = [DAY]
+    repo = LotteryRepository(db, economy)
+    service = LotteryService(repo, Rigged(), lambda: now[0])
+    for user_id in (1, 2, 3):
+        await economy.set_wallet(user_id, 200_000)
+    return service, economy, now
+
+
+# ---------------- The numbers ----------------
+
+
+def test_each_ticket_adds_half_its_price_to_the_jackpot():
+    assert rules.jackpot_cut(1) == 500
+    assert rules.jackpot_cut(100) == 50_000
+
+
+def test_odds():
+    assert rules.chance(0) == 0
+    assert rules.chance(1) == pytest.approx(1 / 500)
+    assert rules.chance(50) == pytest.approx(0.095, abs=0.001)
+    rng = random.Random(0)
+    hits = sum(len(rules.winning_tickets([(1, 100)], rng)) for _ in range(2_000))
+    assert 300 < hits < 430  # about 18% of draws with 100 tickets
+
+
+def sink_per_ticket() -> float:
+    """Money a paid ticket takes out of the economy on average: the half that
+    doesn't go into the jackpot, less what the bot adds back through resets."""
+    destroyed = rules.TICKET_PRICE - rules.jackpot_cut(1)
+    added_back = rules.JACKPOT_START / rules.WIN_ODDS
+    return destroyed - added_back
+
+
+def test_the_lottery_is_a_money_sink():
+    assert sink_per_ticket() == 400
+
+
+def test_a_split_jackpot_pays_out_all_of_it():
+    assert rules.split(100_001, {1: 1, 2: 2}) == {1: 33_333, 2: 66_668}
+    assert rules.split(50_000, {}) == {}
+
+
+def test_how_it_works_uses_the_real_numbers():
+    text = how_it_works()
+    for part in ("$1,000", "1 in 500", "50%", "/daily", "10 a night", "split"):
+        assert part in text
+
+
+# ---------------- Tickets ----------------
+
+
+async def test_buying_tickets_takes_the_money_and_stops_at_the_limit(setup):
+    service, economy, _ = setup
+    assert await service.buy(1, 30) == (30, 170_000)
+    # Asking past the limit buys what fits.
+    assert await service.buy(1, 90) == (rules.MAX_TICKETS, 100_000)
+    with pytest.raises(TicketLimit):
+        await service.buy(1, 1)
+    assert await economy.wallet(1) == 100_000
+
+
+async def test_tickets_need_the_money(setup):
+    service, economy, _ = setup
+    await economy.set_wallet(1, 500)
+    with pytest.raises(InsufficientFunds):
+        await service.buy(1, 1)
+    assert (await service.status(1)).mine.tickets == 0
+
+
+async def test_daily_saves_a_free_ticket_and_they_stack(setup):
+    service, _, now = setup
+    status = await service.daily_ticket(1)
+    assert (status.saved, status.mine) == (1, Entry(1, 0, 0))  # not entered yet
+    assert (await service.daily_ticket(1)).saved == 1  # only one a day
+    for day in range(1, 12):
+        now[0] = DAY + timedelta(days=day)
+        await service.daily_ticket(1)
+    status = await service.status(1)
+    assert status.saved == 12
+    line = daily_line(status)
+    assert "Free ticket saved" in line and "you have **12**" in line
+
+
+async def test_using_free_tickets_enters_them_without_growing_the_jackpot(setup):
+    service, economy, now = setup
+    with pytest.raises(NoFreeTickets):
+        await service.use_free(1, 1)
+    for day in range(12):
+        now[0] = DAY + timedelta(days=day)
+        await service.daily_ticket(1)
+    assert await service.use_free(1, 1) == 1
+    # Asking for more than the nightly limit uses what fits; the rest stay saved.
+    assert await service.use_free(1, 50) == rules.MAX_FREE_PER_DRAW - 1
+    with pytest.raises(FreeTicketLimit):
+        await service.use_free(1, 1)
+    status = await service.status(1)
+    assert (status.mine.free, status.saved) == (10, 2)
+    assert status.jackpot == rules.JACKPOT_START
+    await service.buy(1, 100)  # free tickets don't use up the buying limit
+    status = await service.status(1)
+    assert (status.mine.paid, status.mine.tickets) == (100, 110)
+    assert await economy.wallet(1) == 100_000
+    assert (await service.status(1)).jackpot == rules.JACKPOT_START + 50_000
+
+
+async def test_claiming_daily_before_the_lottery_still_gets_the_ticket(setup):
+    service, economy, now = setup
+    assert await service.catch_up_daily_ticket(1) is False  # hasn't claimed
+    await economy.claim_daily(1, 2_000, 1, None, DAY - timedelta(hours=2))
+    assert await service.catch_up_daily_ticket(1) is True
+    assert await service.catch_up_daily_ticket(1) is False  # only once
+    assert (await service.status(1)).saved == 1
+    now[0] = DAY + timedelta(days=1)  # yesterday's claim doesn't count today
+    assert await service.catch_up_daily_ticket(1) is False
+
+
+async def test_status_shows_jackpot_odds_and_draw_time(setup):
+    service, _, _ = setup
+    await service.buy(1, 30)
+    await service.buy(2, 10)
+    status = await service.status(1)
+    assert (status.tickets, status.players, status.mine.tickets) == (40, 2, 30)
+    assert status.jackpot == rules.JACKPOT_START + 20_000
+    assert status.chance == pytest.approx(rules.chance(30))
+    assert status.chance_anyone == pytest.approx(rules.chance(40))
+    assert status.draws_at == datetime(2026, 12, 11, tzinfo=UTC)
+
+
+# ---------------- Draws ----------------
+
+
+async def test_most_nights_nobody_hits_and_the_jackpot_rolls_over(setup):
+    service, economy, now = setup
+    await service.buy(1, 30)
+    await service.daily_ticket(2)
+    await service.use_free(2, 1)
+    assert await service.draw_due() == []  # the day isn't over yet
+
+    now[0] = DAY + timedelta(days=1, minutes=1)
+    [result] = await service.draw_due()
+    draw = result.draw
+    assert (draw.winners, draw.jackpot, draw.tickets, draw.players) == (
+        (),
+        65_000,
+        31,
+        2,
+    )
+    assert await economy.wallet(1) == 170_000  # nobody paid
+    assert result.jackpot_now == 65_000  # rolls over
+    assert await service.draw_due() == []  # never drawn twice
+
+    await service.buy(1, 10)  # tomorrow's tickets grow it further
+    status = await service.status(1)
+    assert (status.tickets, status.jackpot) == (10, 70_000)
+    assert (status.carried, status.from_tickets, status.rolled_over) == (
+        65_000,
+        5_000,
+        True,
+    )
+    fields = {f.name: f.value for f in lottery_embed(USER, status).fields}
+    assert "$65,000 rolled over\n+ $5,000 from 10 ticket(s)" in fields["💎 Jackpot"]
+    assert "Nobody hit the **$65,000** jackpot" in draw_embed(result).description
+    assert "rolled over" in last_draw_text(status.last)
+
+
+async def test_hitting_the_jackpot_pays_it_and_resets_it(setup, db):
+    _, economy, now = setup
+    service = LotteryService(
+        LotteryRepository(db, economy), Rigged(hits={3}), lambda: now[0]
+    )
+    await service.buy(1, 10)
+    await service.buy(2, 10)
+    now[0] = DAY + timedelta(days=1)
+    [result] = await service.draw_due()
+    assert result.draw.winners == ((1, 60_000),)  # roll 3 is player 1's ticket
+    assert await economy.wallet(1) == 190_000 + 60_000
+    assert result.jackpot_now == rules.JACKPOT_START
+    embed = draw_embed(result)
+    assert "JACKPOT" in embed.title and "**$60,000**" in embed.description
+    last = (await service.status(1)).last
+    assert last.winners == ((1, 60_000),) and "<@1>" in last_draw_text(last)
+
+
+async def test_several_hits_split_the_jackpot(setup, db):
+    _, economy, now = setup
+    service = LotteryService(
+        LotteryRepository(db, economy), Rigged(hits={0, 1, 10}), lambda: now[0]
+    )
+    await service.buy(1, 10)
+    await service.buy(2, 10)
+    now[0] = DAY + timedelta(days=1)
+    [result] = await service.draw_due()
+    assert result.draw.winners == ((1, 40_000), (2, 20_000))
+    assert "split" in draw_embed(result).description
+
+
+async def test_draws_missed_while_offline_are_held_later(setup):
+    service, _, now = setup
+    await service.buy(1, 5)
+    now[0] = DAY + timedelta(days=1)
+    await service.buy(2, 5)
+    now[0] = DAY + timedelta(days=3)  # offline for two midnights
+    results = await service.draw_due()
+    assert [r.draw.draw_date for r in results] == ["2026-12-10", "2026-12-11"]
+    assert results[-1].jackpot_now == rules.JACKPOT_START + 5_000
+
+
+# ---------------- The panel ----------------
+
+
+class FakeInteraction:
+    def __init__(self):
+        self.user = SimpleNamespace(id=1)
+        self.edits = []
+        self.response = SimpleNamespace(edit_message=self._edit)
+
+    async def _edit(self, **kwargs):
+        self.edits.append(kwargs)
+
+
+async def test_panel_buys_and_updates(setup):
+    service, _, _ = setup
+    user = SimpleNamespace(
+        id=1, display_name="Tester", display_avatar=SimpleNamespace(url="https://x")
+    )
+    await service.daily_ticket(1)
+    panel = LotteryPanel(service, user, await service.status(1))
+    assert not panel.use_one.disabled and panel.use_all.disabled  # only 1 saved
+    await panel.use_one.callback(i := FakeInteraction())
+    assert i.edits[-1]["embed"].description.startswith("✅ You've put **1** free")
+    assert panel.use_one.disabled  # none left
+    await panel.buy_ten.callback(i := FakeInteraction())
+    embed = i.edits[-1]["embed"]
+    assert embed.description.startswith("✅ You've bought **10** ticket(s)")
+    fields = {f.name: f.value for f in embed.fields}
+    assert fields["💎 Jackpot"].startswith(
+        "**$55,000**\n$50,000 to start\n+ $5,000 from 10 ticket(s) tonight"
+    )
+    assert fields["🎯 Yours"].startswith("**11** ticket(s) (1 free) • 2.18%")
+    assert fields["🎫 Saved free tickets"].startswith("None")
+
+    await panel.buy(i := FakeInteraction(), 0)
+    assert i.edits[-1]["embed"].description.startswith("❌ Type a number")
+
+
+async def test_daily_line_when_already_claimed(setup):
+    service, _, _ = setup
+    await service.daily_ticket(1)
+    await service.use_free(1, 1)
+    await service.buy(1, 2)
+    line = daily_line(await service.status(1), new=False)
+    assert "Saved free tickets: **0**" in line
+    assert "In tonight's draw: **3**" in line

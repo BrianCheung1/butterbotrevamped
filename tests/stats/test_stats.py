@@ -184,7 +184,11 @@ async def test_records_page_and_new_leaderboards(db):
     profit = await repo.leaderboard("gambling_profit")
     stats = await repo.game_stats(1)
     assert profit == [
-        {"user_id": 1, "profit": stats["rolls_total_won"] - stats["rolls_total_lost"]}
+        {
+            "user_id": 1,
+            "profit": stats["rolls_total_won"] - stats["rolls_total_lost"],
+            "title": None,  # no title shown
+        }
     ]
     assert (await repo.leaderboard("biggest_win"))[0]["biggest_win_game"] == "roll"
     assert isinstance(await repo.leaderboard("best_win_streak"), list)

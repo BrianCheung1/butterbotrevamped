@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from butterbot.features.economy import rules as economy_rules
+from butterbot.features.economy import titles
 from butterbot.features.work.catalog import (
     FISHING_RARITY_TIERS,
     MINING_RARITY_TIERS,
@@ -142,7 +143,7 @@ def all_items() -> list[tuple[str, dict]]:
         items += [(f"{tool_type}_{k}", v) for k, v in variants.items()]
     for category, buffs in SHOP_ITEMS["buffs"].items():
         items += [(f"{category}_{k}", v) for k, v in buffs.items()]
-    return items
+    return items + titles.shop_items()
 
 
 _CATALOG = dict(all_items())
@@ -188,6 +189,7 @@ SHOP_CATEGORIES = {
     "pickaxe": ("⛏️", "Pickaxes", "+25% to +400% mining pay"),
     "fishingrod": ("🎣", "Fishing rods", "+25% to +400% fishing pay"),
     "bank": ("🏦", "Bank", "More space in your bank, earning more interest"),
+    "title": ("🏷️", "Titles", "Show off: a title next to your name"),
 }
 CONFIRM_ABOVE = 100_000  # purchases above this ask for a confirm click
 
@@ -209,6 +211,8 @@ class ShopState:
     levels: dict[str, int]  # "mining_level" / "fishing_level" -> level
     owned: frozenset[str]  # tools in the inventory
     equipped: frozenset[str]
+    titles: frozenset[str] = frozenset()  # title keys owned
+    shown_title: str | None = None
 
 
 class ItemStatus(Enum):
@@ -234,6 +238,10 @@ def required_level(key: str) -> tuple[str, int] | None:
 
 
 def item_status(key: str, state: ShopState) -> ItemStatus:
+    owned_title = titles.from_shop_key(key)
+    if owned_title is not None and owned_title.key in state.titles:
+        shown = owned_title.key == state.shown_title
+        return ItemStatus.EQUIPPED if shown else ItemStatus.OWNED
     if is_tool(key):
         if key in state.equipped:
             return ItemStatus.EQUIPPED

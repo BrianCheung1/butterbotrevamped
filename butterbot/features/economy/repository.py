@@ -8,13 +8,14 @@ pay out twice.
 from dataclasses import dataclass
 from datetime import datetime
 
-from butterbot.core.clock import to_db_time
+from butterbot.core.clock import to_db_time, utcnow
 from butterbot.core.database import DatabaseManager
 from butterbot.features.economy import rules
 from butterbot.features.economy.errors import (
     AlreadyClaimed,
     BankFull,
     InsufficientFunds,
+    TitleOwned,
 )
 from butterbot.features.economy.rules import INTEREST_RATE, next_reset
 
@@ -178,6 +179,54 @@ class EconomyRepository:
                 (INTEREST_RATE, INTEREST_RATE),
             ) as cursor:
                 return len(await cursor.fetchall())
+
+    # ---------------- Titles ----------------
+
+    async def titles(self, user_id: int) -> tuple[set[str], str | None]:
+        """(titles owned, the one shown or None)."""
+        async with self._conn.execute(
+            "SELECT title_key, shown FROM user_titles WHERE user_id = ?", (user_id,)
+        ) as cursor:
+            rows = await cursor.fetchall()
+        shown = next((key for key, on in rows if on), None)
+        return {key for key, _ in rows}, shown
+
+    async def shown_titles(self) -> dict[int, str]:
+        """Every player's shown title, by user id."""
+        async with self._conn.execute(
+            "SELECT user_id, title_key FROM user_titles WHERE shown = 1"
+        ) as cursor:
+            return dict(await cursor.fetchall())
+
+    async def buy_title(self, user_id: int, key: str, price: int) -> int:
+        """Pay for a title and show it. Returns the wallet after. Raises
+        TitleOwned if they have it already."""
+        await self._ensure(user_id)
+        async with self.db.transaction():
+            owned = await self._one(
+                "SELECT 1 FROM user_titles WHERE user_id = ? AND title_key = ?",
+                (user_id, key),
+            )
+            if owned:
+                raise TitleOwned()
+            wallet = await self.debit_wallet(user_id, price)
+            await self._conn.execute(
+                "UPDATE user_titles SET shown = 0 WHERE user_id = ?", (user_id,)
+            )
+            await self._conn.execute(
+                "INSERT INTO user_titles (user_id, title_key, shown, bought_at) "
+                "VALUES (?, ?, 1, ?)",
+                (user_id, key, to_db_time(utcnow())),
+            )
+        return wallet
+
+    async def show_title(self, user_id: int, key: str | None) -> None:
+        """Show one owned title, or none."""
+        async with self.db.transaction():
+            await self._conn.execute(
+                "UPDATE user_titles SET shown = (title_key IS ?) WHERE user_id = ?",
+                (key, user_id),
+            )
 
     # ---------------- Daily ----------------
 

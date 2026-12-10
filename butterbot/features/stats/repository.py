@@ -91,5 +91,11 @@ class StatsRepository:
             rows = await cursor.fetchall()
         ranked = [
             dict(r) for r in rows if member_ids is None or r["user_id"] in member_ids
-        ]
-        return ranked[:LEADERBOARD_SIZE]
+        ][:LEADERBOARD_SIZE]
+        async with self.db.connection.execute(
+            "SELECT user_id, title_key FROM user_titles WHERE shown = 1"
+        ) as cursor:
+            shown = dict(await cursor.fetchall())
+        for row in ranked:
+            row["title"] = shown.get(row["user_id"])
+        return ranked

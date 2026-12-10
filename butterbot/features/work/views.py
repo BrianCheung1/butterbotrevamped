@@ -9,6 +9,7 @@ import discord
 
 from butterbot.core import embeds
 from butterbot.core.embeds import BLANK, Color, Icon, money, signed
+from butterbot.features.economy.titles import PREFIX as TITLE_PREFIX
 from butterbot.features.work import rules
 from butterbot.features.work.rules import WorkType
 from butterbot.features.work.service import Purchase, WorkResult, WorkService
@@ -89,6 +90,12 @@ def purchase_embed(
         embed.add_field(
             name="Next step",
             value="Press **Equip now**, or use `/equip`.",
+            inline=True,
+        )
+    elif bought.key.startswith(TITLE_PREFIX):
+        embed.add_field(
+            name="Showing now",
+            value="It's next to your name. Switch titles with `/title`.",
             inline=True,
         )
     return embed

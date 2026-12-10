@@ -39,6 +39,7 @@ class Profile:
     wallet: int
     bank: BankAccount
     streak: int
+    title: str | None = None  # the title key shown, if any
 
     @property
     def net_worth(self) -> int:
@@ -67,8 +68,12 @@ class EconomyService:
 
     async def profile(self, user_id: int) -> Profile:
         state = await self.repo.daily_state(user_id)
+        _, shown = await self.repo.titles(user_id)
         return Profile(
-            await self.repo.wallet(user_id), await self.repo.bank(user_id), state.streak
+            await self.repo.wallet(user_id),
+            await self.repo.bank(user_id),
+            state.streak,
+            shown,
         )
 
     async def give(self, from_id: int, to_id: int, amount: int) -> tuple[int, int]:

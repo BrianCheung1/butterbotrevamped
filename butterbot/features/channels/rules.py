@@ -24,7 +24,8 @@ TYPES = (
         "leaderboard_announcements_channel_id",
         "Daily leaderboards",
         "🏆",
-        "The top players at midnight UTC, with a dropdown to switch boards.",
+        "The top players and the lottery draw at midnight UTC, with a "
+        "dropdown to switch boards.",
     ),
     ChannelType(
         "interest_channel_id",
