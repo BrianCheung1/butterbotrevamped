@@ -45,10 +45,15 @@ class FakeInteraction:
     def __init__(self, values=None):
         self.user = SimpleNamespace(id=7)
         self.edits = []
+        self.private = []  # follow-up messages only the user sees
         self.response = SimpleNamespace(edit_message=self._edit)
+        self.followup = SimpleNamespace(send=self._followup)
 
     async def _edit(self, **kwargs):
         self.edits.append(kwargs)
+
+    async def _followup(self, **kwargs):
+        self.private.append(kwargs)
 
 
 def test_missing_permissions_named_as_in_discord():
@@ -152,10 +157,24 @@ async def test_connecting_is_private_and_posts_nothing_in_the_channel(setup):
     assert panel.here.sent == []
     notice = i.edits[0]["embed"].description
     assert notice.startswith("🟢 🏦 **Bank interest** connected in <#10>")
+    [card] = i.private
+    assert card["ephemeral"]
+    assert card["embed"].title.endswith("🏦 Bank interest connected here")
+
+    await panel.toggles["interest_channel_id"].callback(i := FakeInteraction())
+    [card] = i.private
+    assert (
+        card["ephemeral"]
+        and card["embed"].title == "⚪ Bank interest disconnected here"
+    )
+    assert panel.here.sent == []
 
 
-async def test_show_examples_is_private(setup):
+async def test_the_example_menu_shows_the_chosen_example_privately(setup, monkeypatch):
     _, panel = setup
+    monkeypatch.setattr(
+        type(panel.example_menu), "values", property(lambda s: ["interest_channel_id"])
+    )
     sent = []
 
     async def defer(**kwargs):
@@ -167,11 +186,12 @@ async def test_show_examples_is_private(setup):
     i = SimpleNamespace(
         response=SimpleNamespace(defer=defer), followup=SimpleNamespace(send=followup)
     )
-    await panel._show_examples(i)
+    await panel._show_example(i)
     assert sent[0] == ("defer", {"ephemeral": True, "thinking": True})
-    kind, reply = sent[1]
-    assert reply["ephemeral"] and reply["embeds"]
-    assert all(e.footer.text.startswith("📋 Example") for e in reply["embeds"])
+    _, reply = sent[1]
+    [example] = reply["embeds"]
+    assert reply["ephemeral"]
+    assert example.footer.text == "📋 Example Bank interest notification"
 
 
 async def test_every_type_has_an_example():

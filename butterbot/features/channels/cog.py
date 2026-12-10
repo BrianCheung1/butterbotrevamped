@@ -105,6 +105,7 @@ class ChannelsPanel(discord.ui.View):
         self.service, self.guild, self.here = service, guild, here
         self.settings, self.owner_id, self.kinds = settings, owner_id, kinds
         self.picking: ChannelType | None = None
+        self.card: discord.Embed | None = None  # a private "connected" note to send
         self.toggles: dict[str, discord.ui.Button] = {}
         menu_row = -(-len(kinds) // rules.BUTTONS_PER_ROW)  # rows the toggles use
         # One toggle per type, five to a row, then the two menus below them.
@@ -132,11 +133,16 @@ class ChannelsPanel(discord.ui.View):
         )
         self.channel_menu.callback = self._choose_channel
         self.add_item(self.channel_menu)
-        self.examples = discord.ui.Button(
-            label="Show examples", emoji="👀", row=menu_row + 2
+        self.example_menu = discord.ui.Select(
+            placeholder="👀 See an example of…",
+            options=[
+                discord.SelectOption(label=k.name, value=k.key, emoji=k.emoji)
+                for k in kinds
+            ],
+            row=menu_row + 2,
         )
-        self.examples.callback = self._show_examples
-        self.add_item(self.examples)
+        self.example_menu.callback = self._show_example
+        self.add_item(self.example_menu)
         self._sync()
 
     def _sync(self) -> None:
@@ -165,6 +171,17 @@ class ChannelsPanel(discord.ui.View):
     async def _show(self, interaction: discord.Interaction, notice: str | None):
         self._sync()
         await interaction.response.edit_message(embed=self.embed(notice), view=self)
+        card, self.card = self.card, None
+        if card is not None:  # only the person using the panel sees it
+            await interaction.followup.send(embed=card, ephemeral=True)
+
+    def _where(self, channel) -> str:
+        return "here" if channel.id == self.here.id else f"in {channel.mention}"
+
+    @staticmethod
+    def _about(kind: ChannelType) -> str:
+        """What it posts, without the notes about setting it up."""
+        return kind.description.split(" Until")[0].split(" Only you")[0]
 
     async def _move(self, kind: ChannelType, channel) -> str:
         """Post `kind` in `channel`, or say why not. Returns the notice to show."""
@@ -176,7 +193,13 @@ class ChannelsPanel(discord.ui.View):
         self.settings[kind.key] = channel.id
         logger.info(f"Set {kind.key} to {channel.id} in {self.guild.id}")
         moved = f" (moved from <#{before}>)" if before and before != channel.id else ""
-        # Only shown on this private panel: nothing is posted in the channel.
+        # Private: nothing is posted in the channel itself.
+        self.card = embeds.success(
+            f"{kind.emoji} {kind.name} connected {self._where(channel)}",
+            description=f"{self._about(kind)}\n-# Moved from <#{before}>."
+            if moved
+            else self._about(kind),
+        )
         return f"🟢 {kind.emoji} **{kind.name}** connected in {channel.mention}{moved}."
 
     async def _examples(self, kind: ChannelType) -> list[discord.Embed]:
@@ -186,12 +209,13 @@ class ChannelsPanel(discord.ui.View):
             logger.exception(f"Couldn't build the {kind.key} examples")
             return []
 
-    async def _show_examples(self, interaction: discord.Interaction) -> None:
-        """Every notification on this panel, as an example, only for you."""
+    async def _show_example(self, interaction: discord.Interaction) -> None:
+        """The chosen notification, as an example, only for you."""
+        kind = rules.channel_type(self.example_menu.values[0])
         await interaction.response.defer(ephemeral=True, thinking=True)
-        found = []
-        for kind in self.kinds:
-            found += await self._examples(kind)
+        found = await self._examples(kind)
+        if not found:
+            found = [embeds.error_embed(f"There's no example of {kind.name} yet.")]
         await interaction.followup.send(embeds=found[:10], ephemeral=True)
 
     def _toggler(self, kind: ChannelType):
@@ -201,6 +225,12 @@ class ChannelsPanel(discord.ui.View):
                 self.settings[kind.key] = None
                 logger.info(f"Removed {kind.key} in {self.guild.id}")
                 notice = f"⚪ {kind.emoji} **{kind.name}** disconnected."
+                self.card = embeds.make(
+                    f"⚪ {kind.name} disconnected here",
+                    description=f"Nothing more from {kind.name} will be posted in "
+                    f"{self.here.mention}.",
+                    color=embeds.Color.NEUTRAL,
+                )
             else:
                 notice = await self._move(kind, self.here)
             await self._show(interaction, notice)
