@@ -5,6 +5,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core.embeds import Color, make
 from logger import setup_logger
 from utils.pagination import PaginatedView
 from utils.valorant_data_manager import (
@@ -112,10 +113,10 @@ class ValorantMMRHistory(commands.Cog):
             logger.warning(f"Error parsing player rank: {e}")
             current_rank, current_rr, games_needed = "Unknown", 0, 0
 
-        embed = discord.Embed(
+        embed = make(
             title=f"Current Rank and RR for {name}#{tag}",
             description="No recent matches found in the selected time range.",
-            color=discord.Color.blue(),
+            color=Color.INFO,
         )
         embed.add_field(name="Current Rank", value=current_rank, inline=True)
         embed.add_field(name="Current RR", value=str(current_rr), inline=True)
@@ -146,10 +147,10 @@ class ValorantMMRHistory(commands.Cog):
             shields = 0
 
         # Build main embed
-        main_embed = discord.Embed(
+        main_embed = make(
             title=f"MMR history for {name}#{tag} (last {time} hours)",
             description="Here is a summary of your recent matches.",
-            color=discord.Color.blue(),
+            color=Color.INFO,
         )
         main_embed.add_field(
             name="Total Matches", value=str(stats["total_matches"]), inline=True
@@ -225,10 +226,10 @@ class ValorantMMRHistory(commands.Cog):
             chunk, length = [], 0
             for row in remaining_rows:
                 if length + len(row) + 1 > MAX_CHARS:
-                    embed = discord.Embed(
+                    embed = make(
                         title="Match History (continued)",
                         description="\n".join(chunk),
-                        color=discord.Color.dark_purple(),
+                        color=Color.INFO,
                     )
                     embed.set_footer(text="↩️ = Refunded RR")
                     pages.append(embed)
@@ -238,10 +239,10 @@ class ValorantMMRHistory(commands.Cog):
                     length += len(row) + 1
 
             if chunk:
-                embed = discord.Embed(
+                embed = make(
                     title="Match History (continued)",
                     description="\n".join(chunk),
-                    color=discord.Color.dark_purple(),
+                    color=Color.INFO,
                 )
                 embed.set_footer(text="↩️ = Refunded RR")
                 pages.append(embed)

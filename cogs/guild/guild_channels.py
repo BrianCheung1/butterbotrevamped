@@ -3,6 +3,7 @@ from discord import app_commands
 from discord.app_commands import Choice
 from discord.ext import commands
 
+from butterbot.core.embeds import Color, make
 from logger import setup_logger
 from utils.channels import CHANNEL_TYPES
 from utils.checks import is_owner_or_mod_check
@@ -67,10 +68,10 @@ class GuildChannels(commands.Cog):
             )
 
             # Build response with helpful info
-            embed = discord.Embed(
+            embed = make(
                 title="✅ Channel Set Successfully",
                 description=f"**{display_name}** notifications will be sent to {interaction.channel.mention}",
-                color=discord.Color.green(),
+                color=Color.SUCCESS,
             )
             embed.add_field(
                 name="Channel Details",
@@ -134,10 +135,10 @@ class GuildChannels(commands.Cog):
             )
 
             if removed:
-                embed = discord.Embed(
+                embed = make(
                     title="✅ Channel Unset Successfully",
                     description=f"**{display_name}** notifications are now disabled.",
-                    color=discord.Color.green(),
+                    color=Color.SUCCESS,
                 )
                 if current_channel_id:
                     try:
@@ -150,10 +151,10 @@ class GuildChannels(commands.Cog):
                     except discord.NotFound:
                         pass
             else:
-                embed = discord.Embed(
+                embed = make(
                     title="ℹ️ No Channel Set",
                     description=f"**{display_name}** channel was not previously set.",
-                    color=discord.Color.blue(),
+                    color=Color.INFO,
                 )
 
             await interaction.response.send_message(embed=embed, ephemeral=True)
@@ -180,10 +181,10 @@ class GuildChannels(commands.Cog):
                 interaction.guild.id
             )
 
-            embed = discord.Embed(
+            embed = make(
                 title="📋 Configured Notification Channels",
                 description=f"Guild: {interaction.guild.name}",
-                color=discord.Color.blue(),
+                color=Color.INFO,
             )
 
             if not settings or all(v is None for v in settings.values()):

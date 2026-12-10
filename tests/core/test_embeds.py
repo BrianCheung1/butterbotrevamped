@@ -144,3 +144,20 @@ def test_heist_results_split_winners_and_losers():
     assert "<@1> **+$500**" in values["🏆 Escaped (1)"]
     assert "<@2> **−$250**" in values["🚔 Caught (1)"]
     assert embed.footer.text == "Paid out $500 • Lost $250"
+
+
+def test_clip_fits_a_field():
+    assert embeds.clip("short") == "short"
+    clipped = embeds.clip("x" * 2000)
+    assert len(clipped) == 1024 and clipped.endswith("…")
+
+
+def test_help_groups_commands_by_feature():
+    from cogs.help import category_of
+
+    class Cmd:
+        def __init__(self, module):
+            self.binding = type("Cog", (), {"__module__": module})()
+
+    assert category_of(Cmd("butterbot.features.economy.cog")) == "economy"
+    assert category_of(Cmd("cogs.osrs.price")) == "osrs"

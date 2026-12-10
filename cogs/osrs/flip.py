@@ -4,6 +4,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core.embeds import Color, make
 from logger import setup_logger
 
 # Configuration
@@ -377,10 +378,10 @@ class OSRSFlips(commands.Cog):
             return
 
         # Create report embed
-        embed = discord.Embed(
+        embed = make(
             title="🔍 OSRS Flips Analysis",
             description="Top flipping opportunities based on live market data",
-            color=discord.Color.gold() if flips else discord.Color.orange(),
+            color=Color.WARNING if flips else Color.WARNING,
         )
 
         # Add current filter settings

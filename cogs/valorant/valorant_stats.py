@@ -5,6 +5,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core.embeds import Color, make
 from logger import setup_logger
 from utils.valorant_data_manager import (
     APIUnavailableError,
@@ -135,7 +136,7 @@ class ValorantStats(commands.Cog):
                 result = f"Draw {red_score}-{blue_score}"
                 winner_color = discord.Color.from_rgb(128, 128, 128)
 
-            embed = discord.Embed(
+            embed = make(
                 title=f"🎮 {map_name}",
                 description=f"**{result}** • {mode}",
                 color=winner_color,
@@ -262,10 +263,10 @@ class ValorantStats(commands.Cog):
 
     def _build_error_embed(self, error_msg: str) -> discord.Embed:
         """Build a simple error embed."""
-        return discord.Embed(
+        return make(
             title="❌ Error",
             description=error_msg,
-            color=discord.Color.red(),
+            color=Color.FAILURE,
         )
 
     async def build_overall_stats(self, matches, player_puuid: str):
@@ -550,10 +551,10 @@ class ValorantStats(commands.Cog):
             )
             kda_lines = await self.build_kda_lines(matches_in_time_window, player_puuid)
 
-            embed = discord.Embed(
+            embed = make(
                 title=f"📊 {name}#{tag}",
                 description=f"**Season {latest_season}** • Last {time} hours • {overall['matches']} matches",
-                color=discord.Color.red(),
+                color=Color.FAILURE,
             )
 
             fb_note = (

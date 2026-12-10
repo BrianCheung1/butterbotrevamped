@@ -4,6 +4,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core.embeds import make
 from utils.checks import is_owner_or_mod_check
 
 DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
@@ -33,18 +34,18 @@ class Sync(commands.Cog):
 
         if scope.value == "global":
             synced = await self.bot.tree.sync()
-            embed = discord.Embed(
+            embed = make(
                 description=f"✅ Synced {len(synced)} commands globally.",
                 color=0xBEBEFE,
             )
         elif scope.value == "guild":
             synced = await self.bot.tree.sync(guild=interaction.guild)
-            embed = discord.Embed(
+            embed = make(
                 description=f"✅ Synced {len(synced)} commands in this guild only.",
                 color=0xBEBEFE,
             )
         else:
-            embed = discord.Embed(
+            embed = make(
                 description="❌ Invalid scope. Must be `global` or `guild`.",
                 color=0xE02B2B,
             )
@@ -79,7 +80,7 @@ class Sync(commands.Cog):
         if scope.value == "global":
             self.bot.tree.clear_commands(guild=None)
             await self.bot.tree.sync()
-            embed = discord.Embed(
+            embed = make(
                 description="Slash commands have been globally unsynchronized.",
                 color=0xBEBEFE,
             )
@@ -88,13 +89,13 @@ class Sync(commands.Cog):
         elif scope.value == "guild":
             self.bot.tree.clear_commands(guild=interaction.guild)
             await self.bot.tree.sync(guild=interaction.guild)
-            embed = discord.Embed(
+            embed = make(
                 description="Slash commands have been unsynchronized in this guild.",
                 color=0xBEBEFE,
             )
             await interaction.followup.send(embed=embed)
             return
-        embed = discord.Embed(
+        embed = make(
             description="The scope must be `global` or `guild`.", color=0xE02B2B
         )
         await interaction.followup.send(embed=embed)

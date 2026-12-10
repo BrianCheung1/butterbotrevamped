@@ -5,6 +5,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from butterbot.core.embeds import Color, make
 from logger import setup_logger
 from utils.channels import broadcast_embed_to_guilds
 from utils.valorant_data_manager import RateLimitError
@@ -217,14 +218,14 @@ class ValorantLeaderboard(commands.Cog):
             name, tag = name.lower(), tag.lower()
             for index, player in enumerate(leaderboard_data):
                 if player["name"].lower() == name and player["tag"].lower() == tag:
-                    embed = discord.Embed(
+                    embed = make(
                         title=f"{name}#{tag} Leaderboard Placement",
                         description=(
                             f"**Rank:** {player['rank']}\n"
                             f"**Elo:** {player['elo']}\n"
                             f"**Position:** #{index + 1} out of {len(leaderboard_data)}"
                         ),
-                        color=discord.Color.gold(),
+                        color=Color.WARNING,
                     )
                     return await interaction.followup.send(embed=embed)
 
@@ -282,10 +283,10 @@ class ValorantLeaderboardView(discord.ui.View):
             for i, p in enumerate(leaderboard_slice, start=start + 1)
         )
 
-        embed = discord.Embed(
+        embed = make(
             title=f"🏆 Valorant Leaderboard (Page {self.page + 1}/{self.max_page + 1})",
             description=leaderboard_str or "No data available.",
-            color=discord.Color.red(),
+            color=Color.FAILURE,
         )
 
         embed.set_footer(text=f"Total Players: {len(self.data)}")

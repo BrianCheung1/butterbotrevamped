@@ -8,6 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core.embeds import Color, make
 from logger import setup_logger
 
 # Default filters
@@ -46,7 +47,7 @@ class DecantPaginator(discord.ui.View):
         else:
             color = 0xFFD700  # Gold for lower profit
 
-        embed = discord.Embed(
+        embed = make(
             title=f"💰 **{data['potion']}** Decant Analysis",
             description=(
                 f"📈 **Average Profit:** `{int(data['avg_profit']):,}` gp | **ROI:** `{data['roi_pct']:.1f}%`\n"
@@ -165,13 +166,13 @@ class DecantPaginator(discord.ui.View):
             )
 
             if not alerts:
-                embed = discord.Embed(
+                embed = make(
                     title="💊 Potion Decant Check",
                     description=(
                         "No profitable potion decants found at this time.\n"
                         f"Minimum profit threshold: `{DEFAULT_MIN_PROFIT:,}` gp"
                     ),
-                    color=discord.Color.orange(),
+                    color=Color.WARNING,
                 )
                 embed.set_footer(text="Try again later or adjust your filters!")
                 await interaction.followup.send(embed=embed, view=None)
@@ -186,10 +187,10 @@ class DecantPaginator(discord.ui.View):
             await interaction.followup.send(embed=embed, view=self)
 
         except Exception as e:
-            error_embed = discord.Embed(
+            error_embed = make(
                 title="❌ Error",
                 description=f"Failed to refresh potion prices:\n```{str(e)[:100]}```",
-                color=discord.Color.red(),
+                color=Color.FAILURE,
             )
             await interaction.followup.send(embed=error_embed, view=None)
 
@@ -490,14 +491,14 @@ class DecantChecker(commands.Cog):
             )
 
             if not alerts:
-                embed = discord.Embed(
+                embed = make(
                     title="💊 Potion Decant Check",
                     description=(
                         "No profitable potion decants found at this time.\n"
                         f"📉 Minimum profit threshold: `{min_profit:,}` gp\n"
                         f"📦 Minimum volume: `{min_volume:,}`"
                     ),
-                    color=discord.Color.orange(),
+                    color=Color.WARNING,
                 )
                 embed.set_footer(text="Try again later or adjust your filters!")
                 await interaction.followup.send(embed=embed)
@@ -510,10 +511,10 @@ class DecantChecker(commands.Cog):
 
         except Exception as e:
             logger.error(f"[DecantChecker] Error: {e}", exc_info=True)
-            error_embed = discord.Embed(
+            error_embed = make(
                 title="❌ Error",
                 description=f"Failed to fetch potion prices:\n```{str(e)[:100]}```",
-                color=discord.Color.red(),
+                color=Color.FAILURE,
             )
             await interaction.followup.send(embed=error_embed)
 

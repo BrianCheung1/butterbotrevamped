@@ -2,6 +2,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core.embeds import Color, make
+
 
 class Invite(commands.Cog):
     def __init__(self, bot):
@@ -17,10 +19,10 @@ class Invite(commands.Cog):
             ),  # Customize perms if needed
             scopes=("bot", "applications.commands"),
         )
-        embed = discord.Embed(
+        embed = make(
             title="Invite Me!",
             description=f"[Click here to invite the bot!]({invite_url})",
-            color=discord.Color.blurple(),
+            color=Color.INFO,
         )
         await interaction.response.send_message(embed=embed)
 
