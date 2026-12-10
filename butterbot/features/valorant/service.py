@@ -37,7 +37,6 @@ PASS_NEW_GAMES = 10  # one page: the message updates about every 30-40 s
 PAGE_WHEN_MISSING = 6
 LIST_CHUNKS = 5  # Riot list requests (20 ids each) per lookup or pass
 MAX_LIST_READS = 10  # list requests per lookup, to find where the period starts
-DETAIL_MAX = 100  # first bloods and placements for at most the newest 100 games
 REFRESH_AFTER_HOURS = 2
 REFRESH_BATCH = 5
 
@@ -64,7 +63,7 @@ class StatsReport:
     # Progress. expected: games in the period (None while the list is still
     # being read). The totals are only shown once every one of them is loaded.
     expected: int | None = None
-    details_expected: int = 0  # games that get first bloods (the newest DETAIL_MAX)
+    details_expected: int = 0  # games that get first bloods: every game
     failed: int = 0  # games that couldn't be downloaded
     expected_exact: bool = True  # False: "up to" expected (act start not found)
 
@@ -491,9 +490,10 @@ class ValorantService:
                         budget - downloaded, work,
                     )  # fmt: skip
                     continue
-                # 2. Stored-only games in full, for first bloods (background).
+                # 2. Stored-only games in full (background): first bloods, and
+                # saved so later lookups never fetch them again.
                 detail = [
-                    mid for mid in plan.ids[:DETAIL_MAX]
+                    mid for mid in plan.ids
                     if mid not in seasons and mid not in work["failed"]
                 ]  # fmt: skip
                 if detail and background and downloaded < budget:
@@ -525,14 +525,14 @@ class ValorantService:
         logger.info(
             f"[VALORANT] {name}#{tag} {period}: {downloaded} downloaded, "
             f"{len(records)}/{expected if expected is not None else '?'} games, "
-            f"{sum(m in games for m in plan.ids[:DETAIL_MAX])} with detail"
+            f"{sum(m in games for m in plan.ids)} with detail"
             + (" (background)" if background else "")
         )
         return Sync(
             records,
             newest,
             expected,
-            min(len(plan.ids), DETAIL_MAX),
+            len(plan.ids),
             len(work["failed"] & set(plan.ids)),
             source,
             plan.exact or source != "live",

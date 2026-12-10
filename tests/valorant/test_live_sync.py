@@ -243,6 +243,15 @@ async def test_a_looked_up_player_is_saved_for_autocomplete(db, games_repo):
     assert await players.search_tags("me", "") == ["na1"]
 
 
+async def test_every_game_is_saved_even_past_100(games_repo):
+    games = season_games(current=120)
+    api = FakeApi(games, stored=[summary(g) for g in games[:120]])
+    report = await load_all(api, games_repo)
+    assert report.complete and report.details_loaded == 120
+    assert len(await games_repo.games([f"n{i}" for i in range(120)])) == 120
+    assert views.stats_overview(report).footer.text is None  # no "latest N" note
+
+
 async def test_a_game_henrikdev_cant_serve_is_skipped(games_repo):
     games = season_games()
     stored = [summary(g) for g in games[:25]]  # totals are all stored
