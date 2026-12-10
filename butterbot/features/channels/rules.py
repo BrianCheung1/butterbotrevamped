@@ -44,13 +44,24 @@ TYPES = (
         "error_log_channel_id",
         "Error log",
         "🚨",
-        "Commands that failed and why, other bot errors, and a note each time "
-        "the bot starts saying whether it stopped cleanly or crashed. "
+        "Commands that failed and why, and other bot errors. "
+        "Only you, the bot owner, see this option.",
+        private=True,
+        owner_only=True,
+    ),
+    ChannelType(
+        "crash_log_channel_id",
+        "Crash log",
+        "💥",
+        "A note each time the bot starts, saying whether it stopped cleanly or "
+        "crashed (with the crash), plus Discord connection problems and long "
+        "reconnects. Until it's set, these go to the error log. "
         "Only you, the bot owner, see this option.",
         private=True,
         owner_only=True,
     ),
 )
+BUTTONS_PER_ROW = 5
 BY_KEY = {t.key: t for t in TYPES}
 
 

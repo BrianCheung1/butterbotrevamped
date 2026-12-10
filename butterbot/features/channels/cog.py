@@ -103,8 +103,12 @@ class ChannelsPanel(discord.ui.View):
         self.settings, self.owner_id, self.kinds = settings, owner_id, kinds
         self.picking: ChannelType | None = None
         self.toggles: dict[str, discord.ui.Button] = {}
-        for kind in kinds:
-            button = discord.ui.Button(emoji=kind.emoji, label=kind.name, row=0)
+        menu_row = -(-len(kinds) // rules.BUTTONS_PER_ROW)  # rows the toggles use
+        # One toggle per type, five to a row, then the two menus below them.
+        for i, kind in enumerate(kinds):
+            button = discord.ui.Button(
+                emoji=kind.emoji, label=kind.name, row=i // rules.BUTTONS_PER_ROW
+            )
             button.callback = self._toggler(kind)
             self.toggles[kind.key] = button
             self.add_item(button)
@@ -114,14 +118,14 @@ class ChannelsPanel(discord.ui.View):
                 discord.SelectOption(label=k.name, value=k.key, emoji=k.emoji)
                 for k in kinds
             ],
-            row=1,
+            row=menu_row,
         )
         self.kind_menu.callback = self._choose_kind
         self.add_item(self.kind_menu)
         self.channel_menu = discord.ui.ChannelSelect(
             placeholder="…then choose its channel",
             channel_types=POSTABLE,
-            row=2,
+            row=menu_row + 1,
         )
         self.channel_menu.callback = self._choose_channel
         self.add_item(self.channel_menu)
@@ -174,7 +178,10 @@ class ChannelsPanel(discord.ui.View):
             await channel.send(
                 embed=embeds.success(
                     f"{kind.name} connected",
-                    description=f"{kind.description.split(' Only you')[0]}",
+                    # What it posts, without the notes about setting it up.
+                    description=kind.description.split(" Until")[0].split(" Only you")[
+                        0
+                    ],
                 )
             )
         except discord.HTTPException as e:

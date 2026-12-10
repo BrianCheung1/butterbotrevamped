@@ -16,6 +16,11 @@ TRACEBACK_CHARS = 1800
 OWN_LOGGER = "ErrorLog"  # its own messages are never forwarded (no loops)
 
 
+def is_connection(record: logging.LogRecord) -> bool:
+    """Discord connection trouble: it goes to the crash log, not the error log."""
+    return record.name == "discord.gateway"
+
+
 def strip_ansi(text: str) -> str:
     return ANSI.sub("", text)
 

@@ -1,6 +1,7 @@
-"""Posts errors, crashes and restarts to the error log channel.
+"""Posts errors to the error log channel, and crashes, restarts and connection
+trouble to the crash log channel (or the error log, where no crash log is set).
 
-The owner picks the channel in /notifications (only they see the option).
+The owner picks the channels in /notifications (only they see the options).
 A logging handler collects every error the bot logs: failed commands, broken
 buttons, background tasks, Discord connection problems. A loop posts them a
 few seconds later, with repeats collapsed and a cap per batch so a burst
@@ -23,7 +24,8 @@ from butterbot.features.errorlog.report import OWN_LOGGER
 
 logger = setup_logger(OWN_LOGGER)
 
-KEY = "error_log_channel_id"
+KEY = "error_log_channel_id"  # failed commands and other errors
+CRASH_KEY = "crash_log_channel_id"  # starts, crashes, connection trouble
 EVERY = 5  # seconds between posts
 MAX_POSTS = 5  # reports per batch; the rest are counted
 RECONNECT_WORTH_SAYING = 60  # seconds offline before a reconnect is reported
@@ -85,9 +87,10 @@ class ErrorLog(commands.Cog):
 
     # ---------------- Posting ----------------
 
-    async def _channels(self) -> list:
+    async def _channels(self, key: str) -> list:
+        fallback = KEY if key == CRASH_KEY else None
         channels = []
-        for channel_id in await self.bot.channels.repo.everywhere(KEY):
+        for channel_id in await self.bot.channels.repo.everywhere(key, fallback):
             channel = self.bot.get_channel(channel_id)
             if channel is None:
                 try:
@@ -97,8 +100,8 @@ class ErrorLog(commands.Cog):
             channels.append(channel)
         return channels
 
-    async def post(self, *embeds: discord.Embed) -> None:
-        for channel in await self._channels():
+    async def post(self, *embeds: discord.Embed, key: str = KEY) -> None:
+        for channel in await self._channels(key):
             for embed in embeds:
                 try:
                     await channel.send(embed=embed)
@@ -110,7 +113,13 @@ class ErrorLog(commands.Cog):
     @tasks.loop(seconds=EVERY)
     async def post_errors(self) -> None:
         records, dropped = self.handler.take()
-        if not records:
+        errors = [r for r in records if not report.is_connection(r)]
+        connection = [r for r in records if report.is_connection(r)]
+        await self._post_batch(errors, dropped, KEY)
+        await self._post_batch(connection, 0, CRASH_KEY)
+
+    async def _post_batch(self, records, dropped: int, key: str) -> None:
+        if not records and not dropped:
             return
         reports = report.group(records)
         shown = reports[:MAX_POSTS]
@@ -118,7 +127,7 @@ class ErrorLog(commands.Cog):
         skipped = sum(r.count for r in reports[MAX_POSTS:]) + dropped
         if skipped:
             embeds.append(report.overflow_embed(skipped))
-        await self.post(*embeds)
+        await self.post(*embeds, key=key)
 
     @post_errors.before_loop
     async def _wait_until_ready(self) -> None:
@@ -146,7 +155,7 @@ class ErrorLog(commands.Cog):
             failed=getattr(self.bot, "failed_cogs", None),
             servers=len(self.bot.guilds),
         )
-        await self.post(embed)
+        await self.post(embed, key=CRASH_KEY)
 
     @commands.Cog.listener()
     async def on_disconnect(self) -> None:
@@ -163,7 +172,7 @@ class ErrorLog(commands.Cog):
         away = datetime.now(UTC) - self.disconnected_at
         self.disconnected_at = None
         if away.total_seconds() >= RECONNECT_WORTH_SAYING:
-            await self.post(report.reconnected_embed(away))
+            await self.post(report.reconnected_embed(away), key=CRASH_KEY)
 
 
 async def setup(bot) -> None:

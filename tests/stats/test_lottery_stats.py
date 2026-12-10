@@ -74,8 +74,12 @@ async def test_lottery_stats_and_boards(db):
     assert [(r["user_id"], r["won"], r["jackpots"]) for r in board] == [(1, 65_000, 1)]
 
     # Lottery players count in gambling profit, even with no other games.
-    await db.connection.execute("INSERT OR IGNORE INTO user_game_stats (user_id) VALUES (1)")
-    await db.connection.execute("INSERT OR IGNORE INTO user_game_stats (user_id) VALUES (2)")
+    await db.connection.execute(
+        "INSERT OR IGNORE INTO user_game_stats (user_id) VALUES (1)"
+    )
+    await db.connection.execute(
+        "INSERT OR IGNORE INTO user_game_stats (user_id) VALUES (2)"
+    )
     await db.connection.commit()
     profit = {
         r["user_id"]: r["profit"] for r in await stats.leaderboard("gambling_profit")
