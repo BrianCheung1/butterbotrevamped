@@ -35,6 +35,18 @@ def percent(chance: float) -> str:
     return f"{chance:.2%}" if chance < 0.1 else f"{chance:.1%}"
 
 
+def jackpot_text(status: LotteryStatus) -> str:
+    """The jackpot, and how it's made up: what it started tonight at, plus what
+    tonight's tickets added."""
+    start = "rolled over" if status.rolled_over else "to start"
+    return (
+        f"**{money(status.jackpot)}**\n"
+        f"{money(status.carried)} {start}\n"
+        f"+ {money(status.from_tickets)} from {status.paid_tickets:,} ticket(s) tonight\n"
+        f"-# Each ticket bought adds {money(rules.jackpot_cut(1))}"
+    )
+
+
 def saved_text(status: LotteryStatus) -> str:
     if status.saved:
         return f"**{status.saved}**\n-# Use them with the buttons below"
@@ -61,13 +73,7 @@ def lottery_embed(
     embed = embeds.info(
         f"{TICKET} Daily lottery", description="\n".join(lines), user=user
     )
-    embed.add_field(
-        name=f"{JACKPOT} Jackpot",
-        value=(
-            f"**{money(status.jackpot)}**\n"
-            f"-# +{money(rules.jackpot_cut(1))} for every ticket bought"
-        ),
-    )
+    embed.add_field(name=f"{JACKPOT} Jackpot", value=jackpot_text(status))
     embed.add_field(name=f"{Icon.TIME} Draw", value=embeds.relative(status.draws_at))
     embed.add_field(
         name=f"{TICKET} Tonight",

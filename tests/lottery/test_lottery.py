@@ -24,9 +24,13 @@ from butterbot.features.lottery.views import (
     draw_embed,
     how_it_works,
     last_draw_text,
+    lottery_embed,
 )
 
 DAY = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
+USER = SimpleNamespace(
+    id=1, display_name="Tester", display_avatar=SimpleNamespace(url="https://x")
+)
 
 
 class Rigged(random.Random):
@@ -199,6 +203,13 @@ async def test_most_nights_nobody_hits_and_the_jackpot_rolls_over(setup):
     await service.buy(1, 10)  # tomorrow's tickets grow it further
     status = await service.status(1)
     assert (status.tickets, status.jackpot) == (10, 70_000)
+    assert (status.carried, status.from_tickets, status.rolled_over) == (
+        65_000,
+        5_000,
+        True,
+    )
+    fields = {f.name: f.value for f in lottery_embed(USER, status).fields}
+    assert "$65,000 rolled over\n+ $5,000 from 10 ticket(s)" in fields["💎 Jackpot"]
     assert "Nobody hit the **$65,000** jackpot" in draw_embed(result).description
     assert "rolled over" in last_draw_text(status.last)
 
@@ -273,7 +284,9 @@ async def test_panel_buys_and_updates(setup):
     embed = i.edits[-1]["embed"]
     assert embed.description.startswith("✅ You've bought **10** ticket(s)")
     fields = {f.name: f.value for f in embed.fields}
-    assert fields["💎 Jackpot"].startswith("**$55,000**")
+    assert fields["💎 Jackpot"].startswith(
+        "**$55,000**\n$50,000 to start\n+ $5,000 from 10 ticket(s) tonight"
+    )
     assert fields["🎯 Yours"].startswith("**11** ticket(s) (1 free) • 2.18%")
     assert fields["🎫 Saved free tickets"].startswith("None")
 

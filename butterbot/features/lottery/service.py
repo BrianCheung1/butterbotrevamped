@@ -39,6 +39,25 @@ class LotteryStatus:
         return len(self.entries)
 
     @property
+    def paid_tickets(self) -> int:
+        return sum(e.paid for e in self.entries)
+
+    @property
+    def from_tickets(self) -> int:
+        """What tonight's tickets have added to the jackpot."""
+        return rules.jackpot_cut(self.paid_tickets)
+
+    @property
+    def carried(self) -> int:
+        """What the jackpot was before tonight's tickets: the starting amount,
+        or what rolled over from last night."""
+        return self.jackpot - self.from_tickets
+
+    @property
+    def rolled_over(self) -> bool:
+        return self.last is not None and not self.last.winners
+
+    @property
     def chance(self) -> float:
         """The chance one of my tickets hits tonight."""
         return rules.chance(self.mine.tickets)
