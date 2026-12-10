@@ -2,7 +2,15 @@
 
 import discord
 
-from butterbot.core.embeds import Color, Icon, clip, error_embed, make, relative
+from butterbot.core.embeds import (
+    Color,
+    Icon,
+    clip,
+    error_embed,
+    make,
+    progress_bar,
+    relative,
+)
 from butterbot.core.pagination import PaginatedView
 from butterbot.features.valorant import rules
 from butterbot.features.valorant.service import MMRReport, StatsReport
@@ -97,35 +105,66 @@ def _scope(report: StatsReport) -> str:
     return rules.period_label(report.period)
 
 
-def _detail_note(report: StatsReport, loading: bool = False) -> str:
-    notes = []
+def _detail_note(report: StatsReport) -> str:
     if report.source == "saved":
-        notes.append("The Valorant API is busy, so these are saved matches only.")
-    elif report.source == "stored":
-        notes.append(
+        return (
+            "The Valorant API is busy, so these are the games saved so far; "
+            "the newest ones may be missing."
+        )
+    if report.source == "stored":
+        note = (
             "The Valorant API is busy, so these are HenrikDev's stored matches "
             "and some games may be missing."
         )
-    if report.complete_from and report.source != "stored":
-        notes.append(
-            f"⏳ Loaded back to {report.complete_from:%b %d}. Loading older matches; "
-            "this message updates by itself."
-            if loading
-            else f"Loaded back to {report.complete_from:%b %d}. "
-            "Run it again in a minute to load older matches."
+        if report.details_skipped:
+            note += " First bloods and placements skipped."
+        elif len(report.details) < report.loaded:
+            note += f" First bloods are from the latest {len(report.details)} games."
+        return note
+    if report.details_expected < report.loaded:
+        return (
+            "First bloods and placements are from the latest "
+            f"{report.details_expected} games."
         )
-    if report.details_skipped:
-        notes.append("First bloods and placements skipped: the API is busy.")
+    return ""
+
+
+def loading_embed(report: StatsReport, loading: bool = True) -> discord.Embed:
+    """Shown until every game in the period is loaded: no partial totals."""
+    who = player(report.name, report.tag)
+    if report.expected is None:
+        bar, status = "", "Reading the match list…"
     else:
-        analysed = len(report.details)
-        if analysed and analysed < report.totals.matches:
-            notes.append(
-                f"First bloods and placements are from the latest {analysed} matches."
-            )
-    return " ".join(notes)
+        up_to = "" if report.expected_exact else "up to "
+        bar = (
+            f"`{progress_bar(report.loaded, report.expected, 12)}` "
+            f"**{report.loaded} / {up_to}{report.expected}** games\n"
+        )
+        status = (
+            "Getting the games HenrikDev doesn't have…"
+            if report.expected_exact
+            else "Getting older games until the start of the act is found…"
+        )
+    if loading:
+        title, color = f"⏳ Loading {who}", Color.INFO
+        footer = "This message updates by itself. The stats show once every game is in."
+    else:
+        title, color = f"⚠️ Couldn't load all of {who}'s games", Color.WARNING
+        status = (
+            "The Valorant API is busy, so some games couldn't be loaded. Run the "
+            "command again in a minute; what's loaded so far is saved."
+        )
+        footer = None
+    embed = make(
+        title,
+        description=f"**{_scope(report)}**\n{bar}{status}",
+        color=color,
+        footer=footer,
+    )
+    return _decorate(embed, report.name, report.tag, report.rank)
 
 
-def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
+def stats_overview(report: StatsReport) -> discord.Embed:
     t = report.totals
     description = f"**{_scope(report)}** • {t.matches} Competitive matches"
     rank = _rank_line(report.rank)
@@ -135,7 +174,7 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         f"{Icon.STATS} {player(report.name, report.tag)}",
         description=description,
         color=Color.INFO,
-        footer=_detail_note(report, loading) or None,
+        footer=_detail_note(report) or None,
     )
     embed.add_field(
         name="🏆 Record",
@@ -152,7 +191,14 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         value=f"ACS **{t.acs:.0f}** • ADR **{t.adr:.0f}**\nHeadshots {t.hs:.1f}%",
         inline=True,
     )
-    if not report.details_skipped and report.details:
+    if report.source == "live" and report.details_loaded < report.details_expected:
+        embed.add_field(
+            name="🩸 First bloods & placements",
+            value=f"⏳ Loading ({report.details_loaded} of "
+            f"{report.details_expected} games so far)",
+            inline=False,
+        )
+    elif not report.details_skipped and report.details:
         fb, fd, _ = report.first_bloods()
         places = report.placements()
         avg = f"#{sum(places) / len(places):.1f}" if places else "–"
@@ -234,11 +280,13 @@ class StatsView(discord.ui.View):
         self._build()
 
     def embed(self) -> discord.Embed:
+        if not self.report.totals_complete:
+            return loading_embed(self.report, self.loading)
         if self.tab == "matches":
             return self.matches[self.page]
         if self.tab == "last" and self.board:
             return self.board
-        return stats_overview(self.report, self.loading)
+        return stats_overview(self.report)
 
     def _button(self, label, emoji, tab, row=0) -> discord.ui.Button:
         button = discord.ui.Button(
@@ -260,6 +308,14 @@ class StatsView(discord.ui.View):
 
     def _build(self) -> None:
         self.clear_items()
+        if not self.report.totals_complete:  # loading screen: just the link
+            self.add_item(
+                discord.ui.Button(
+                    label="Tracker.gg",
+                    url=rules.tracker_link(self.report.name, self.report.tag),
+                )
+            )
+            return
         self.add_item(self._button("Overview", Icon.STATS, "overview"))
         self.add_item(self._button("Matches", "🔫", "matches"))
         if self.board:

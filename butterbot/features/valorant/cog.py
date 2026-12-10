@@ -170,10 +170,11 @@ class Valorant(commands.Cog):
             return
         logger.info(
             f"[VALORANT] stats {report.name}#{report.tag} {period}: "
-            f"{report.totals.matches} matches, {len(report.details)} detailed"
-            + (" (details rate limited)" if report.details_skipped else "")
+            f"{report.loaded}/{report.expected} games, "
+            f"{report.details_loaded}/{report.details_expected} detailed, "
+            f"source={report.source}"
         )
-        loading = bool(report.complete_from) and report.source == "live"
+        loading = not report.complete and report.source == "live"
         view = views.StatsView(report, interaction.user.id, loading=loading)
         view.message = await interaction.followup.send(
             embed=view.embed(), view=view, wait=True
@@ -191,7 +192,8 @@ class Valorant(commands.Cog):
         edit the message after each pass, until the period is complete."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + FINISH_FOR
-        report, shown = view.report, view.report.totals.matches
+        report = view.report
+        shown = (report.loaded, report.details_loaded)
         while loop.time() < deadline:
             try:
                 report = await asyncio.wait_for(
@@ -201,13 +203,14 @@ class Valorant(commands.Cog):
             except (ValorantError, TimeoutError) as e:
                 logger.info(f"[VALORANT] finishing {name}#{tag}: {type(e).__name__}")
                 break
-            done = not report.complete_from or report.source != "live"
-            stuck = report.totals.matches == shown and not done
-            shown = report.totals.matches
+            done = report.complete or report.source != "live"
+            progress = (report.loaded, report.details_loaded)
+            stuck = progress == shown and not done
+            shown = progress
             view.update(report, loading=not (done or stuck))
             try:
                 if view.is_finished():  # the buttons timed out; refresh the numbers
-                    await view.message.edit(embed=views.stats_overview(report))
+                    await view.message.edit(embed=view.embed())
                 else:
                     await view.message.edit(embed=view.embed(), view=view)
             except discord.HTTPException as e:
@@ -216,10 +219,12 @@ class Valorant(commands.Cog):
             if done or stuck:
                 logger.info(
                     f"[VALORANT] {name}#{tag} finished loading: "
-                    f"{report.totals.matches} matches, complete={done}"
+                    f"{report.loaded}/{report.expected} games, "
+                    f"{report.details_loaded}/{report.details_expected} detailed, "
+                    f"complete={done}"
                 )
                 return
-        if view.loading:  # out of time: show the "run it again" note instead
+        if view.loading:  # out of time: show what loaded, or "try again"
             view.update(report, loading=False)
             try:
                 await view.message.edit(embed=view.embed(), view=view)
