@@ -64,3 +64,34 @@ async def test_leaderboard_outside_a_server_is_everyone_top_100(db):
         await economy.set_wallet(user_id, user_id)
     rows = await StatsRepository(db).leaderboard("balance")
     assert len(rows) == 100 and rows[0]["user_id"] == 150
+
+
+async def test_leaderboard_switches_boards_from_the_dropdown():
+    from butterbot.features.stats.views import BOARD_CHOICES, LeaderboardView
+
+    boards = {
+        "balance": [{"user_id": 1, "balance": 50}],
+        "mining_level": [{"user_id": 2, "mining_level": 9, "mining_xp": 900}] * 25,
+    }
+
+    async def load(kind):
+        return boards.get(kind, [])
+
+    view = LeaderboardView(boards["balance"], "balance", None, load)
+    select = view.board_select
+    assert [o.value for o in select.options] == list(BOARD_CHOICES)
+    view.kind = "mining_level"
+    view.set_data(await load("mining_level"))
+    embed = view.generate_embed()
+    assert "Top miners" in embed.title and "Level **9**" in embed.description
+    assert view.max_page == 2
+
+
+async def test_stats_view_disables_the_page_on_screen():
+    from butterbot.features.stats.views import StatsView
+
+    async def build(show):
+        return None
+
+    view = StatsView(1, "work", build)
+    assert view.work_button.disabled and not view.games_button.disabled

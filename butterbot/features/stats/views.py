@@ -1,9 +1,12 @@
 """Embeds for /stats and /leaderboard."""
 
+from collections.abc import Awaitable, Callable
+
 import discord
 
 from butterbot.core import embeds
 from butterbot.core.embeds import Icon, money, money_short, signed
+from butterbot.core.pagination import PaginatedView
 from butterbot.features.work.rules import tool_bonus, tool_display_name
 
 GAMES = [
@@ -94,7 +97,17 @@ def _line(i: int, name: str, kind: str, row: dict) -> str:
     return f"{_rank(i)} {name} — {_value(kind, row)}"
 
 
-class LeaderboardView(discord.ui.View):
+BOARD_CHOICES = {
+    "balance": ("Balance", Icon.WALLET),
+    "bank_balance": ("Bank balance", Icon.BANK),
+    "mining_level": ("Mining level", "⛏️"),
+    "fishing_level": ("Fishing level", "🎣"),
+}
+
+
+class LeaderboardView(PaginatedView):
+    """One leaderboard at a time, with a dropdown to switch boards."""
+
     PER_PAGE = 10
 
     def __init__(
@@ -102,26 +115,46 @@ class LeaderboardView(discord.ui.View):
         rows: list[dict],
         kind: str,
         guild: discord.Guild | None,
-        owner: discord.abc.User | None = None,  # None: anyone can page
+        load: Callable[[str], Awaitable[list[dict]]],
+        interaction: discord.Interaction | None = None,  # None: anyone can use it
         timeout: float = 300,
     ) -> None:
-        super().__init__(timeout=timeout)
-        self.rows = rows
+        super().__init__(
+            rows,
+            interaction,
+            entries_per_page=self.PER_PAGE,
+            timeout=timeout,
+            owner_hint="Run `/leaderboard` to get your own.",
+        )
         self.kind = kind
         self.guild = guild
-        self.owner = owner
-        self.page = 0
-        self.max_page = (len(rows) - 1) // self.PER_PAGE if rows else 0
-        self.message: discord.Message | None = None
-        self._update_buttons()
+        self.load = load
+        self.viewer_id = interaction.user.id if interaction else None
+        select = discord.ui.Select(
+            placeholder="Switch leaderboard",
+            options=[
+                discord.SelectOption(
+                    label=label, value=key, emoji=emoji, default=key == kind
+                )
+                for key, (label, emoji) in BOARD_CHOICES.items()
+            ],
+            row=0,
+        )
+        select.callback = self._switch
+        self.board_select = select
+        self.add_item(select)
+
+    @property
+    def rows(self) -> list[dict]:
+        return self.data
 
     def _name(self, user_id: int) -> str:
         member = self.guild.get_member(user_id) if self.guild else None
         if member is None:
-            return f"User {user_id}"
-        return member.nick or member.name
+            return "*someone who left*"
+        return member.display_name
 
-    def embed(self) -> discord.Embed:
+    def generate_embed(self) -> discord.Embed:
         start = self.page * self.PER_PAGE
         lines = [
             _line(i, self._name(row["user_id"]), self.kind, row)
@@ -129,10 +162,10 @@ class LeaderboardView(discord.ui.View):
                 self.rows[start : start + self.PER_PAGE], start=start + 1
             )
         ]
-        footer = f"Page {self.page + 1}/{self.max_page + 1}"
-        if self.owner is not None:
+        footer = f"Page {self.page + 1}/{self.max_page + 1} • {len(self.rows)} players"
+        if self.viewer_id is not None:
             ranks = [
-                i for i, r in enumerate(self.rows, 1) if r["user_id"] == self.owner.id
+                i for i, r in enumerate(self.rows, 1) if r["user_id"] == self.viewer_id
             ]
             footer += f" • Your rank: #{ranks[0]}" if ranks else " • You're not ranked"
         return embeds.info(
@@ -141,37 +174,61 @@ class LeaderboardView(discord.ui.View):
             footer=footer,
         )
 
-    def _update_buttons(self) -> None:
-        self.prev_button.disabled = self.page == 0
-        self.next_button.disabled = self.page >= self.max_page
+    async def _switch(self, interaction: discord.Interaction) -> None:
+        if not await self._allowed(interaction):
+            return
+        self.kind = interaction.data["values"][0]
+        for option in self.board_select.options:
+            option.default = option.value == self.kind
+        self.set_data(await self.load(self.kind))
+        await interaction.response.edit_message(embed=self.generate_embed(), view=self)
+
+
+class StatsView(discord.ui.View):
+    """Games / Work buttons on a /stats message."""
+
+    def __init__(
+        self,
+        owner_id: int,
+        show: str,
+        build: Callable[[str], Awaitable[discord.Embed]],
+    ) -> None:
+        super().__init__(timeout=300)
+        self.owner_id, self.show, self.build = owner_id, show, build
+        self.message: discord.Message | None = None
+        self._sync()
+
+    def _sync(self) -> None:
+        self.games_button.disabled = self.show == "game"
+        self.work_button.disabled = self.show == "work"
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if self.owner is not None and interaction.user.id != self.owner.id:
-            await interaction.response.send_message(
-                embed=embeds.error_embed("Run /leaderboard to get your own."),
-                ephemeral=True,
-            )
-            return False
-        return True
+        if interaction.user.id == self.owner_id:
+            return True
+        await interaction.response.send_message(
+            embed=embeds.error_embed("Run `/stats` to look for yourself."),
+            ephemeral=True,
+        )
+        return False
 
-    async def _turn(self, interaction: discord.Interaction, step: int) -> None:
-        self.page = min(max(self.page + step, 0), self.max_page)
-        self._update_buttons()
-        await interaction.response.edit_message(embed=self.embed(), view=self)
+    async def _flip(self, interaction: discord.Interaction, show: str) -> None:
+        self.show = show
+        self._sync()
+        await interaction.response.edit_message(embed=await self.build(show), view=self)
 
-    @discord.ui.button(label="Previous", emoji="◀️", style=discord.ButtonStyle.gray)
-    async def prev_button(self, interaction: discord.Interaction, button) -> None:
-        await self._turn(interaction, -1)
+    @discord.ui.button(
+        label="Games", emoji=Icon.DICE, style=discord.ButtonStyle.primary
+    )
+    async def games_button(self, interaction: discord.Interaction, button) -> None:
+        await self._flip(interaction, "game")
 
-    @discord.ui.button(label="Next", emoji="▶️", style=discord.ButtonStyle.gray)
-    async def next_button(self, interaction: discord.Interaction, button) -> None:
-        await self._turn(interaction, 1)
+    @discord.ui.button(label="Work", emoji="⛏️", style=discord.ButtonStyle.primary)
+    async def work_button(self, interaction: discord.Interaction, button) -> None:
+        await self._flip(interaction, "work")
 
     async def on_timeout(self) -> None:
-        for child in self.children:
-            child.disabled = True
         if self.message:
             try:
-                await self.message.edit(view=self)
+                await self.message.edit(view=None)
             except discord.HTTPException:
                 pass
