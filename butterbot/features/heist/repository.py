@@ -27,6 +27,9 @@ class HeistRepository:
             ) as cursor:
                 if await cursor.fetchone() is None:
                     raise BetAlreadySettled(bet_id)
+            await self.bets.records.record(
+                user_id, "heist", amount, amount if won else -amount
+            )
             if won:
                 await self.economy.credit_wallet(user_id, amount * 2)
             await self.db.connection.execute(

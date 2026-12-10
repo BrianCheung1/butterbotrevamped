@@ -1,12 +1,16 @@
 """Embeds for /stats and /leaderboard."""
 
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 
 import discord
 
 from butterbot.core import embeds
+from butterbot.core.clock import from_db_time, utcnow
 from butterbot.core.embeds import Icon, money, money_short, signed
 from butterbot.core.pagination import PaginatedView
+from butterbot.features.gambling.records import daily_nets
+from butterbot.features.gambling.views import streak_text
 from butterbot.features.work.rules import tool_bonus, tool_display_name
 
 GAMES = [
@@ -23,6 +27,9 @@ LEADERBOARD_TITLES = {
     "bank_balance": f"{Icon.BANK} Biggest banks",
     "mining_level": "⛏️ Top miners",
     "fishing_level": "🎣 Top fishers",
+    "gambling_profit": f"{Icon.DICE} Best gamblers",
+    "biggest_win": f"{Icon.WIN} Biggest wins",
+    "best_win_streak": f"{Icon.STREAK} Longest win streaks",
 }
 
 
@@ -90,6 +97,13 @@ def _value(kind: str, row: dict) -> str:
         return f"Level **{row['fishing_level']}** • {row['fishing_xp']:,} XP"
     if kind == "balance":
         return f"**{money(row['balance'])}**"
+    if kind == "gambling_profit":
+        return f"**{signed(row['profit'])}**"
+    if kind == "biggest_win":
+        game = GAME_NAMES.get(row["biggest_win_game"], "")
+        return f"**{signed(row['biggest_win'])}** {game}".rstrip()
+    if kind == "best_win_streak":
+        return f"**{row['best_win_streak']}** wins in a row"
     return f"**{money(row['bank_balance'])}**"
 
 
@@ -102,6 +116,9 @@ BOARD_CHOICES = {
     "bank_balance": ("Bank balance", Icon.BANK),
     "mining_level": ("Mining level", "⛏️"),
     "fishing_level": ("Fishing level", "🎣"),
+    "gambling_profit": ("Gambling profit", Icon.DICE),
+    "biggest_win": ("Biggest win", Icon.WIN),
+    "best_win_streak": ("Longest win streak", Icon.STREAK),
 }
 
 
@@ -184,8 +201,174 @@ class LeaderboardView(PaginatedView):
         await interaction.response.edit_message(embed=self.generate_embed(), view=self)
 
 
+# ---------------- Records, and heists and steals ----------------
+
+GAME_NAMES = {
+    "roll": f"{Icon.DICE} Roll",
+    "slots": f"{Icon.SLOTS} Slots",
+    "blackjack": f"{Icon.CARDS} Blackjack",
+    "heist": f"{Icon.HEIST} Heist",
+}
+SPARKS = "▁▂▃▄▅▆▇█"
+
+
+def sparkline(values: list[int]) -> str:
+    """▁▃▅▇ from low to high; a flat line when every value is the same."""
+    lo, hi = min(values), max(values)
+    if hi == lo:
+        return SPARKS[0] * len(values)
+    top = len(SPARKS) - 1
+    return "".join(SPARKS[round((v - lo) / (hi - lo) * top)] for v in values)
+
+
+def _when(stamp: str | None) -> str:
+    when = from_db_time(stamp)
+    return f" • {embeds.relative(when)}" if when else ""
+
+
+def favourite_game(game_stats: dict, heist_stats: dict) -> tuple[str, float] | None:
+    """The most played game and its share of all games, or None if none played."""
+    counts = {
+        "roll": game_stats.get("rolls_played", 0),
+        "slots": game_stats.get("slots_played", 0),
+        "blackjack": game_stats.get("blackjacks_played", 0),
+        "heist": heist_stats.get("heists_joined", 0),
+    }
+    total = sum(counts.values())
+    if total == 0:
+        return None
+    game = max(counts, key=counts.get)
+    return game, counts[game] / total
+
+
+def records_embed(
+    user: discord.abc.User,
+    records: dict,
+    game_stats: dict,
+    heist_stats: dict,
+    now: datetime | None = None,
+) -> discord.Embed:
+    since = from_db_time(records.get("since"))
+    embed = embeds.info(
+        f"{Icon.WIN} Records",
+        user=user,
+        footer=(
+            f"Roll, slots, blackjack and heists • since {since:%b %d, %Y}"
+            if since
+            else "Roll, slots, blackjack and heists"
+        ),
+    )
+    if not records.get("games"):
+        embed.description = "No games played since records started. Go play one!"
+        return embed
+    win, loss = records.get("biggest_win", 0), records.get("biggest_loss", 0)
+    embed.add_field(
+        name="Biggest win",
+        value=(
+            f"**{signed(win)}** {GAME_NAMES.get(records.get('biggest_win_game'), '')}"
+            f"{_when(records.get('biggest_win_at'))}"
+            if win
+            else "–"
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="Biggest loss",
+        value=(
+            f"**{signed(-loss)}** {GAME_NAMES.get(records.get('biggest_loss_game'), '')}"
+            f"{_when(records.get('biggest_loss_at'))}"
+            if loss
+            else "–"
+        ),
+        inline=False,
+    )
+    embed.add_field(
+        name="Best streak",
+        value=f"{Icon.STREAK} **{records.get('best_win_streak', 0)}** wins",
+        inline=True,
+    )
+    embed.add_field(
+        name="Worst streak",
+        value=f"🧊 **{records.get('worst_loss_streak', 0)}** losses",
+        inline=True,
+    )
+    embed.add_field(
+        name="Current", value=streak_text(records.get("streak", 0)) or "–", inline=True
+    )
+    embed.add_field(
+        name="Wagered",
+        value=f"**{money_short(records.get('wagered', 0))}** over "
+        f"{records.get('games', 0):,} games",
+        inline=True,
+    )
+    fav = favourite_game(game_stats, heist_stats)
+    if fav:
+        embed.add_field(
+            name="Favourite game", value=f"{GAME_NAMES[fav[0]]} ({fav[1]:.0%})"
+        )
+    nets = daily_nets(records.get("recent", []), now or utcnow())
+    running, total = [], 0
+    for net in nets:
+        total += net
+        running.append(total)
+    embed.add_field(
+        name=f"Last {len(nets)} days",
+        value=f"**{signed(total)}** `{sparkline(running)}`",
+        inline=True,
+    )
+    return embed
+
+
+def heist_steal_embed(
+    user: discord.abc.User, heist: dict, steal: dict
+) -> discord.Embed:
+    embed = embeds.info(f"{Icon.HEIST} Heists & steals", user=user)
+    joined, won = heist.get("heists_joined", 0), heist.get("heists_won", 0)
+    gained, lost = heist.get("total_loot_gained", 0), heist.get("total_loot_lost", 0)
+    rate = f" ({won / joined:.0%})" if joined else ""
+    embed.add_field(
+        name=f"{Icon.HEIST} Heists",
+        value=(
+            f"**{joined:,}** joined • {won:,} won{rate}\n"
+            f"Gained {money_short(gained)} • Lost {money_short(lost)}\n"
+            f"Net **{signed(gained - lost)}**"
+        ),
+        inline=False,
+    )
+    tried, worked = steal.get("steals_attempted", 0), steal.get("steals_successful", 0)
+    rate = f" ({worked / tried:.0%})" if tried else ""
+    robbed = steal.get("times_stolen_from", 0)
+    last = from_db_time(steal.get("last_stolen_from_at"))
+    embed.add_field(
+        name=f"{Icon.STEAL} Steals",
+        value=(
+            f"**{tried:,}** tried • {worked:,} worked{rate}\n"
+            f"Stole {money_short(steal.get('total_amount_stolen', 0))} • "
+            f"Lost {money_short(steal.get('amount_lost_to_failed_steals', 0))} "
+            "on failed tries\n"
+            f"Robbed **{robbed:,}** times for "
+            f"{money_short(steal.get('amount_stolen_by_others', 0))}"
+            + (f" • last {embeds.relative(last)}" if last else "")
+            + "\nCaught thieves for "
+            f"{money_short(steal.get('amount_gained_from_failed_steals', 0))}"
+        ),
+        inline=False,
+    )
+    return embed
+
+
+# ---------------- The /stats message ----------------
+
+STATS_TABS = {
+    "game": ("Games", Icon.DICE),
+    "records": ("Records", Icon.WIN),
+    "heist": ("Heists & steals", Icon.HEIST),
+    "work": ("Work", "⛏️"),
+}
+
+
 class StatsView(discord.ui.View):
-    """Games / Work buttons on a /stats message."""
+    """Games / Records / Heists & steals / Work buttons on a /stats message."""
 
     def __init__(
         self,
@@ -196,11 +379,29 @@ class StatsView(discord.ui.View):
         super().__init__(timeout=300)
         self.owner_id, self.show, self.build = owner_id, show, build
         self.message: discord.Message | None = None
+        self.tabs: dict[str, discord.ui.Button] = {}
+        for key, (label, emoji) in STATS_TABS.items():
+            button = discord.ui.Button(
+                label=label, emoji=emoji, style=discord.ButtonStyle.primary
+            )
+            button.callback = self._flipper(key)
+            self.tabs[key] = button
+            self.add_item(button)
         self._sync()
 
     def _sync(self) -> None:
-        self.games_button.disabled = self.show == "game"
-        self.work_button.disabled = self.show == "work"
+        for key, button in self.tabs.items():
+            button.disabled = key == self.show
+
+    def _flipper(self, key: str):
+        async def flip(interaction: discord.Interaction) -> None:
+            self.show = key
+            self._sync()
+            await interaction.response.edit_message(
+                embed=await self.build(key), view=self
+            )
+
+        return flip
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id == self.owner_id:
@@ -210,21 +411,6 @@ class StatsView(discord.ui.View):
             ephemeral=True,
         )
         return False
-
-    async def _flip(self, interaction: discord.Interaction, show: str) -> None:
-        self.show = show
-        self._sync()
-        await interaction.response.edit_message(embed=await self.build(show), view=self)
-
-    @discord.ui.button(
-        label="Games", emoji=Icon.DICE, style=discord.ButtonStyle.primary
-    )
-    async def games_button(self, interaction: discord.Interaction, button) -> None:
-        await self._flip(interaction, "game")
-
-    @discord.ui.button(label="Work", emoji="⛏️", style=discord.ButtonStyle.primary)
-    async def work_button(self, interaction: discord.Interaction, button) -> None:
-        await self._flip(interaction, "work")
 
     async def on_timeout(self) -> None:
         if self.message:

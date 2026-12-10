@@ -307,3 +307,33 @@ CREATE TABLE IF NOT EXISTS command_sync (
     scope TEXT PRIMARY KEY,
     hash TEXT NOT NULL
 );
+
+-- Every finished roll, slots, blackjack and heist game for the last 30 days,
+-- for sessions and the 7-day trend in /stats.
+CREATE TABLE IF NOT EXISTS game_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    game TEXT NOT NULL,
+    bet INTEGER NOT NULL,
+    net INTEGER NOT NULL,
+    played_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS game_log_by_user ON game_log (user_id, played_at);
+
+-- Each player's gambling records since `since` (when tracking began for them).
+-- streak: +n for n wins in a row, -n for n losses in a row.
+CREATE TABLE IF NOT EXISTS game_records (
+    user_id INTEGER PRIMARY KEY,
+    since TIMESTAMP NOT NULL,
+    games INTEGER DEFAULT 0,
+    wagered INTEGER DEFAULT 0,
+    streak INTEGER DEFAULT 0,
+    best_win_streak INTEGER DEFAULT 0,
+    worst_loss_streak INTEGER DEFAULT 0,
+    biggest_win INTEGER DEFAULT 0,
+    biggest_win_game TEXT,
+    biggest_win_at TIMESTAMP,
+    biggest_loss INTEGER DEFAULT 0,
+    biggest_loss_game TEXT,
+    biggest_loss_at TIMESTAMP
+);

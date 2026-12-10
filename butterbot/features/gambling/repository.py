@@ -7,6 +7,7 @@ stats, all in one transaction. Open bets left by a restart are refunded.
 
 from butterbot.core.database import DatabaseManager
 from butterbot.features.economy.repository import EconomyRepository
+from butterbot.features.gambling.records import GameRecords, Progress
 from butterbot.features.gambling.rules import GameEventType
 
 ROLL_HISTORY = 10
@@ -20,6 +21,7 @@ class GamblingRepository:
     def __init__(self, db: DatabaseManager, economy: EconomyRepository) -> None:
         self.db = db
         self.economy = economy
+        self.records = GameRecords(db)
 
     @property
     def _conn(self):
@@ -70,22 +72,26 @@ class GamblingRepository:
         win: bool | None,
         stat_amount: int,
         roll: tuple[int, int, str, int] | None = None,
-    ) -> int:
-        """Pay out and record the game. Returns the wallet after.
+    ) -> tuple[int, Progress]:
+        """Pay out and record the game. Returns the wallet after, and what the
+        game did to the player's streak, session and records.
 
         `roll` is (player, dealer, result, bet) for the roll history.
         """
         async with self.db.transaction():
             async with self._conn.execute(
-                "DELETE FROM open_bets WHERE id = ? RETURNING id", (bet_id,)
+                "DELETE FROM open_bets WHERE id = ? RETURNING game, amount", (bet_id,)
             ) as cursor:
-                if await cursor.fetchone() is None:
-                    raise BetAlreadySettled(bet_id)
+                row = await cursor.fetchone()
+            if row is None:
+                raise BetAlreadySettled(bet_id)
+            game, staked = row[0], row[1]
             wallet = await self.economy.credit_wallet(user_id, payout)
             await self._record(user_id, event, win, stat_amount)
             if roll is not None:
                 await self._log_roll(user_id, *roll)
-        return wallet
+            progress = await self.records.record(user_id, game, staked, payout - staked)
+        return wallet, progress
 
     async def refund_open_bets(self) -> int:
         """Give back every stake that was never settled. Returns how many."""
