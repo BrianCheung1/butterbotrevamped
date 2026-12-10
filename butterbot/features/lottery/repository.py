@@ -19,6 +19,21 @@ class TicketLimit(EconomyError):
         )
 
 
+class NoFreeTickets(EconomyError):
+    def __init__(self) -> None:
+        super().__init__(
+            "You don't have any saved free tickets. Claim `/daily` to get one."
+        )
+
+
+class FreeTicketLimit(EconomyError):
+    def __init__(self) -> None:
+        super().__init__(
+            f"You've used the most free tickets allowed ({rules.MAX_FREE_PER_DRAW}) "
+            "in tonight's draw. The rest stay saved for another night."
+        )
+
+
 @dataclass(frozen=True)
 class Entry:
     user_id: int
@@ -91,16 +106,51 @@ class LotteryRepository:
             )
         return owned + count, wallet
 
-    async def give_free_ticket(self, user_id: int, draw_date: str) -> bool:
-        """The /daily ticket: one per player per draw. False if they had it."""
+    async def saved_tickets(self, user_id: int) -> int:
+        row = await self._one(
+            "SELECT saved FROM lottery_saved_tickets WHERE user_id = ?", (user_id,)
+        )
+        return row[0] if row else 0
+
+    async def save_free_ticket(self, user_id: int, date: str) -> bool:
+        """The /daily ticket, saved for later: one a day. False if today's was
+        already given."""
         async with self.db.transaction():
             cursor = await self._conn.execute(
-                "INSERT INTO lottery_tickets (draw_date, user_id, tickets, free_tickets) "
-                "VALUES (?, ?, 0, 1) ON CONFLICT(draw_date, user_id) "
-                "DO UPDATE SET free_tickets = 1 WHERE free_tickets = 0",
-                (draw_date, user_id),
+                "INSERT INTO lottery_saved_tickets (user_id, saved, last_given) "
+                "VALUES (?, 1, ?) ON CONFLICT(user_id) DO UPDATE SET "
+                "saved = saved + 1, last_given = excluded.last_given "
+                "WHERE last_given IS NULL OR last_given != excluded.last_given",
+                (user_id, date),
             )
         return cursor.rowcount > 0
+
+    async def use_free_tickets(self, user_id: int, count: int, draw_date: str) -> int:
+        """Put up to `count` saved free tickets into this draw. Returns how many
+        went in."""
+        async with self.db.transaction():
+            saved = await self.saved_tickets(user_id)
+            if saved < 1:
+                raise NoFreeTickets()
+            row = await self._one(
+                "SELECT free_tickets FROM lottery_tickets "
+                "WHERE draw_date = ? AND user_id = ?",
+                (draw_date, user_id),
+            )
+            count = rules.can_use_free(saved, row[0] if row else 0, count)
+            if count <= 0:
+                raise FreeTicketLimit()
+            await self._conn.execute(
+                "UPDATE lottery_saved_tickets SET saved = saved - ? WHERE user_id = ?",
+                (count, user_id),
+            )
+            await self._conn.execute(
+                "INSERT INTO lottery_tickets (draw_date, user_id, tickets, free_tickets) "
+                "VALUES (?, ?, 0, ?) ON CONFLICT(draw_date, user_id) "
+                "DO UPDATE SET free_tickets = free_tickets + excluded.free_tickets",
+                (draw_date, user_id, count),
+            )
+        return count
 
     async def jackpot(self) -> int:
         row = await self._one("SELECT amount FROM lottery_jackpot WHERE id = 1")

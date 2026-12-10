@@ -284,7 +284,7 @@ CREATE TABLE IF NOT EXISTS lottery_tickets (
     draw_date TEXT NOT NULL,
     user_id INTEGER NOT NULL,
     tickets INTEGER NOT NULL,  -- bought
-    free_tickets INTEGER NOT NULL DEFAULT 0,  -- from /daily
+    free_tickets INTEGER NOT NULL DEFAULT 0,  -- saved /daily tickets used
     PRIMARY KEY (draw_date, user_id)
 );
 
@@ -296,6 +296,14 @@ CREATE TABLE IF NOT EXISTS lottery_draws (
     players INTEGER NOT NULL,
     drawn_at TIMESTAMP NOT NULL,
     jackpot INTEGER NOT NULL DEFAULT 0  -- jackpot won with it, 0 if not
+);
+
+-- Free tickets from /daily, saved until the player uses them in /lottery.
+-- last_given is the UTC date of the last one, so it's one a day.
+CREATE TABLE IF NOT EXISTS lottery_saved_tickets (
+    user_id INTEGER PRIMARY KEY,
+    saved INTEGER NOT NULL DEFAULT 0,
+    last_given TEXT
 );
 
 -- The lottery jackpot, carried from draw to draw until someone wins it.

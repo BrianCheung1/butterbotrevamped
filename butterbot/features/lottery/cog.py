@@ -12,7 +12,7 @@ from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.hints import explain
 from butterbot.features.lottery import rules
 from butterbot.features.lottery.service import LotteryService, LotteryStatus
-from butterbot.features.lottery.views import TICKET, draw_embed, lottery_embed
+from butterbot.features.lottery.views import FREE, TICKET, draw_embed, lottery_embed
 
 logger = setup_logger("Lottery")
 
@@ -54,6 +54,14 @@ class LotteryPanel(discord.ui.View):
         self.buy_one.disabled = left < 1 or afford < 1
         self.buy_ten.disabled = left < 10 or afford < 10
         self.buy_some.disabled = left < 1 or afford < 1
+        free_left = rules.can_use_free(
+            self.status.saved, self.status.mine.free, rules.MAX_FREE_PER_DRAW
+        )
+        self.use_one.disabled = free_left < 1
+        self.use_all.disabled = free_left < 2
+        self.use_all.label = (
+            f"Use {free_left} free" if free_left > 1 else "Use all free"
+        )
 
     def embed(self, notice: str | None = None) -> discord.Embed:
         return lottery_embed(self.user, self.status, notice)
@@ -84,6 +92,18 @@ class LotteryPanel(discord.ui.View):
         self._sync()
         await interaction.response.edit_message(embed=self.embed(notice), view=self)
 
+    async def use_free(self, interaction: discord.Interaction, count: int) -> None:
+        user_id = self.user.id
+        try:
+            used = await self.service.use_free(user_id, count)
+            logger.info(f"[LOTTERY] {user_id} used {used} free ticket(s)")
+            notice = f"✅ You've put **{used}** free ticket(s) into tonight's draw."
+        except EconomyError as e:
+            notice = f"❌ {e}"
+        self.status = await self.service.status(user_id)
+        self._sync()
+        await interaction.response.edit_message(embed=self.embed(notice), view=self)
+
     @discord.ui.button(label="Buy 1", emoji=TICKET, style=discord.ButtonStyle.primary)
     async def buy_one(self, interaction: discord.Interaction, button) -> None:
         await self.buy(interaction, 1)
@@ -95,6 +115,18 @@ class LotteryPanel(discord.ui.View):
     @discord.ui.button(label="Buy…", style=discord.ButtonStyle.secondary)
     async def buy_some(self, interaction: discord.Interaction, button) -> None:
         await interaction.response.send_modal(TicketModal(self))
+
+    @discord.ui.button(
+        label="Use 1 free", emoji=FREE, style=discord.ButtonStyle.success, row=1
+    )
+    async def use_one(self, interaction: discord.Interaction, button) -> None:
+        await self.use_free(interaction, 1)
+
+    @discord.ui.button(
+        label="Use all free", emoji=FREE, style=discord.ButtonStyle.success, row=1
+    )
+    async def use_all(self, interaction: discord.Interaction, button) -> None:
+        await self.use_free(interaction, rules.MAX_FREE_PER_DRAW)
 
     async def on_timeout(self) -> None:
         for child in self.children:
@@ -125,7 +157,7 @@ class Lottery(commands.Cog):
             busy=lambda user_id: user_id in self.bot.active_blackjack_players,
         )
         notice = (
-            f"{TICKET} You claimed `/daily` today, so here's your free ticket."
+            f"{FREE} You claimed `/daily` today, so a free ticket was saved for you."
             if caught_up
             else None
         )

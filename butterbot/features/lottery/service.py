@@ -21,6 +21,7 @@ class LotteryStatus:
     jackpot: int
     draws_at: datetime
     last: Draw | None
+    saved: int = 0  # free tickets saved for later
 
     @property
     def mine(self) -> Entry:
@@ -79,6 +80,7 @@ class LotteryService:
             jackpot=await self.repo.jackpot(),
             draws_at=next_reset(now),
             last=await self.repo.last_draw(),
+            saved=await self.repo.saved_tickets(user_id),
         )
 
     async def buy(self, user_id: int, count: int) -> tuple[int, int]:
@@ -86,9 +88,15 @@ class LotteryService:
         return await self.repo.buy(user_id, count, rules.draw_date(self.clock()))
 
     async def daily_ticket(self, user_id: int) -> LotteryStatus:
-        """Give the free /daily ticket for today's draw; returns the draw's status."""
-        await self.repo.give_free_ticket(user_id, rules.draw_date(self.clock()))
+        """Save the free /daily ticket for later; returns the draw's status."""
+        await self.repo.save_free_ticket(user_id, rules.draw_date(self.clock()))
         return await self.status(user_id)
+
+    async def use_free(self, user_id: int, count: int) -> int:
+        """Put saved free tickets into today's draw; returns how many went in."""
+        return await self.repo.use_free_tickets(
+            user_id, count, rules.draw_date(self.clock())
+        )
 
     async def catch_up_daily_ticket(self, user_id: int) -> bool:
         """Give today's free ticket to someone who claimed /daily without getting
@@ -98,7 +106,7 @@ class LotteryService:
         claimed = from_db_time(state.last_claim) if state.last_claim else None
         if claimed is None or claimed.date() != now.date():
             return False
-        return await self.repo.give_free_ticket(user_id, rules.draw_date(now))
+        return await self.repo.save_free_ticket(user_id, rules.draw_date(now))
 
     async def draw_due(self) -> list[DrawResult]:
         """Hold every draw whose day has ended, including ones missed while the

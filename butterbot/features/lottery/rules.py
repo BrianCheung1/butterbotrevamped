@@ -9,8 +9,9 @@ buy. The other 10% leaves the economy.
 On top of that, each draw has a 1 in JACKPOT_ODDS chance that the winner also
 takes the jackpot. If not, nobody gets it and it grows for the next night.
 
-Each player gets one free ticket with /daily. Free tickets can win but put
-nothing into the prize.
+Each /daily gives one free ticket, saved until the player uses it in /lottery
+(up to MAX_FREE_PER_DRAW in one draw). Free tickets can win but put nothing into
+the prize.
 
 Why it's worth joining: a paid ticket's average return is
 bonus / tickets - 10% of its price. The bonus grows with the number of
@@ -26,7 +27,8 @@ import random
 from datetime import datetime
 
 TICKET_PRICE = 1_000
-MAX_TICKETS = 100  # bought per player per draw; the free ticket is extra
+MAX_TICKETS = 100  # bought per player per draw; free tickets are extra
+MAX_FREE_PER_DRAW = 10  # saved free tickets a player can use in one draw
 HOUSE_CUT_PERCENT = 10
 BONUS_PER_BUYER = 5_000  # the bot adds this for each player who bought a ticket
 BONUS_MAX = 25_000
@@ -71,6 +73,11 @@ def jackpot_hit(rng: random.Random) -> bool:
 
 def next_jackpot(jackpot: int, hit: bool) -> int:
     return JACKPOT_START if hit else jackpot + JACKPOT_GROWTH
+
+
+def can_use_free(saved: int, used: int, wanted: int) -> int:
+    """How many of `wanted` saved free tickets can go into this draw."""
+    return max(0, min(wanted, saved, MAX_FREE_PER_DRAW - used))
 
 
 def can_buy(owned: int, wanted: int) -> int:

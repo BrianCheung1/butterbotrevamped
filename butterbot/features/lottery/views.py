@@ -10,12 +10,13 @@ from butterbot.features.lottery.service import DrawResult, LotteryStatus
 
 TICKET = "🎟️"
 JACKPOT = "💎"
+FREE = "🎫"
 
 
 def how_it_works() -> str:
     return (
-        f"Tickets cost **{money(rules.TICKET_PRICE)}**, and `/daily` gives you one "
-        "free. At midnight UTC one ticket wins the **prize**: "
+        f"Tickets cost **{money(rules.TICKET_PRICE)}**, and every `/daily` saves you "
+        "a free one to use whenever you like. At midnight UTC one ticket wins the **prize**: "
         f"{100 - rules.HOUSE_CUT_PERCENT}% of the ticket money, plus "
         f"**{money(rules.BONUS_PER_BUYER)} from the bot for each player who buys** "
         f"once {rules.BONUS_MIN_BUYERS} or more do (up to {money(rules.BONUS_MAX)}). "
@@ -23,7 +24,8 @@ def how_it_works() -> str:
         f"**1 in {rules.JACKPOT_ODDS}** chance at the {JACKPOT} jackpot. If no one "
         f"hits it, it grows by {money(rules.JACKPOT_GROWTH)}.\n"
         f"-# More tickets, better odds. Buy up to {rules.MAX_TICKETS} a day. "
-        "Free tickets can win but don't add to the prize."
+        f"Use up to {rules.MAX_FREE_PER_DRAW} free tickets a night. They can win but "
+        "don't add to the prize."
     )
 
 
@@ -41,6 +43,12 @@ def prize_text(status: LotteryStatus) -> str:
     elif rules.bonus(status.buyers + 1) > rules.bonus(status.buyers):
         text += f"\n-# +{money(rules.BONUS_PER_BUYER)} for each new player who buys"
     return text
+
+
+def saved_text(status: LotteryStatus) -> str:
+    if status.saved:
+        return f"**{status.saved}**\n-# Use them with the buttons below"
+    return "None\n-# Claim `/daily` to save one a day"
 
 
 def last_draw_text(last: Draw) -> str:
@@ -77,9 +85,10 @@ def lottery_embed(
         value=(
             f"{tickets_text(mine)} • {status.chance:.1%} chance to win"
             if mine.tickets
-            else "None yet. Claim `/daily` for a free one!"
+            else "None yet. Buy one, or use a free one!"
         ),
     )
+    embed.add_field(name=f"{FREE} Saved free tickets", value=saved_text(status))
     if status.last:
         embed.add_field(
             name="🗓️ Last draw", value=last_draw_text(status.last), inline=False
@@ -136,8 +145,8 @@ def draw_embed(result: DrawResult) -> discord.Embed:
 def daily_line(status: LotteryStatus) -> str:
     """For the /daily card: the free ticket, and what tonight's draw is worth."""
     return (
-        f"{TICKET} Free ticket added for tonight's draw • Prize "
+        f"{FREE} Free ticket saved (you have **{status.saved}**) • Tonight's prize "
         f"**{money(status.prize)}** • {JACKPOT} Jackpot **{money(status.jackpot)}**\n"
-        f"-# Buy tickets with `/lottery`: once {rules.BONUS_MIN_BUYERS}+ players "
+        f"-# Use it or buy more in `/lottery`: once {rules.BONUS_MIN_BUYERS}+ players "
         f"buy, each adds {money(rules.BONUS_PER_BUYER)} to the prize"
     )
