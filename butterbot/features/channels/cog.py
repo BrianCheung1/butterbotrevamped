@@ -8,6 +8,7 @@ from butterbot.core import embeds
 from butterbot.core.checks import is_owner, is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
 from butterbot.features.channels import rules
+from butterbot.features.channels.examples import example_embeds
 from butterbot.features.channels.rules import ChannelType
 from butterbot.features.channels.service import ChannelService
 
@@ -53,12 +54,12 @@ def is_public(channel) -> bool:
 
 def status(kind: ChannelType, channel_id: int | None, here_id: int, guild) -> str:
     if channel_id is None:
-        return "⚪ Off"
+        return "⚪ Not connected"
     if channel_id == here_id:
-        return "✅ Here"
+        return "🟢 Connected here"
     if guild.get_channel_or_thread(channel_id) is None:
-        return "❌ Deleted channel"
-    return f"📍 <#{channel_id}>"
+        return "❌ Its channel was deleted"
+    return f"🟢 Connected in <#{channel_id}>"
 
 
 def panel_embed(
@@ -73,7 +74,7 @@ def panel_embed(
     embed = embeds.info(
         "📋 Notifications",
         description="\n".join(lines),
-        footer="Buttons: post here or stop • Menus: any other channel",
+        footer="Buttons: connect here or disconnect • Menus: any other channel",
     )
     for kind in kinds:
         channel_id = settings[kind.key]
@@ -97,8 +98,10 @@ class ChannelsPanel(discord.ui.View):
         settings: dict[str, int | None],
         owner_id: int,
         kinds: tuple[ChannelType, ...] = rules.visible_types(owner=False),
+        bot=None,  # for examples that read live data (the leaderboards)
     ) -> None:
         super().__init__(timeout=600)
+        self.bot = bot
         self.service, self.guild, self.here = service, guild, here
         self.settings, self.owner_id, self.kinds = settings, owner_id, kinds
         self.picking: ChannelType | None = None
@@ -129,6 +132,11 @@ class ChannelsPanel(discord.ui.View):
         )
         self.channel_menu.callback = self._choose_channel
         self.add_item(self.channel_menu)
+        self.examples = discord.ui.Button(
+            label="Show examples", emoji="👀", row=menu_row + 2
+        )
+        self.examples.callback = self._show_examples
+        self.add_item(self.examples)
         self._sync()
 
     def _sync(self) -> None:
@@ -167,25 +175,37 @@ class ChannelsPanel(discord.ui.View):
         await self.service.repo.set(self.guild.id, kind.key, channel.id)
         self.settings[kind.key] = channel.id
         logger.info(f"Set {kind.key} to {channel.id} in {self.guild.id}")
-        if kind.owner_only:
-            await self._say_hello(kind, channel)
+        await self._say_hello(kind, channel)
         moved = f" (moved from <#{before}>)" if before and before != channel.id else ""
         return f"✅ {kind.emoji} **{kind.name}** now posts in {channel.mention}{moved}."
 
-    async def _say_hello(self, kind: ChannelType, channel) -> None:
-        """A first post, so the owner can see the channel works."""
+    async def _examples(self, kind: ChannelType) -> list[discord.Embed]:
         try:
-            await channel.send(
-                embed=embeds.success(
-                    f"{kind.name} connected",
-                    # What it posts, without the notes about setting it up.
-                    description=kind.description.split(" Until")[0].split(" Only you")[
-                        0
-                    ],
-                )
-            )
+            return await example_embeds(kind.key, self.bot, self.guild)
+        except Exception:  # an example is never worth failing the panel over
+            logger.exception(f"Couldn't build the {kind.key} examples")
+            return []
+
+    async def _say_hello(self, kind: ChannelType, channel) -> None:
+        """A first post, so everyone can see the channel works and what it'll
+        get: a "connected" card and example notifications."""
+        about = kind.description.split(" Until")[0].split(" Only you")[0]
+        hello = embeds.success(
+            f"{kind.emoji} {kind.name} connected",
+            description=f"{about}\n-# Here's what it looks like:",
+        )
+        try:
+            await channel.send(embeds=[hello, *await self._examples(kind)][:10])
         except discord.HTTPException as e:
             logger.warning(f"Couldn't post the first {kind.key} message: {e}")
+
+    async def _show_examples(self, interaction: discord.Interaction) -> None:
+        """Every notification on this panel, as an example, only for you."""
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        found = []
+        for kind in self.kinds:
+            found += await self._examples(kind)
+        await interaction.followup.send(embeds=found[:10], ephemeral=True)
 
     def _toggler(self, kind: ChannelType):
         async def toggle(interaction: discord.Interaction) -> None:
@@ -247,6 +267,7 @@ class Channels(commands.Cog):
             interaction.user.id,
             # The error log is only for the bot owner; mods never see it.
             rules.visible_types(owner=is_owner(interaction.user.id, self.bot)),
+            bot=self.bot,
         )
         await interaction.response.send_message(
             embed=panel.embed(), view=panel, ephemeral=True

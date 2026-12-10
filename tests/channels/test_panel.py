@@ -18,6 +18,10 @@ class FakeChannel:
     def __init__(self, id, bot_perms=ALL, public=False):
         self.id, self.mention = id, f"<#{id}>"
         self.bot_perms, self.public = bot_perms, public
+        self.sent = []
+
+    async def send(self, **kwargs):
+        self.sent.append(kwargs)
 
     def permissions_for(self, who):
         if who is EVERYONE:
@@ -76,9 +80,11 @@ def test_panel_embed_shows_each_status():
     }
     embed = panel_embed(guild, here, settings)
     values = [f.value for f in embed.fields]
-    assert values[0].startswith("✅ Here")
-    assert values[1].startswith("📍 <#20>")
-    assert values[2].startswith("❌ Deleted channel")
+    assert values[0].startswith("🟢 Connected here")
+    assert values[1].startswith("🟢 Connected in <#20>")
+    assert values[2].startswith("❌ Its channel was deleted")
+    off = panel_embed(guild, here, dict.fromkeys(settings))
+    assert off.fields[0].value.startswith("⚪ Not connected")
     assert "⚠️ Everyone can see this channel" in values[3]
     assert all(t.description in v for t, v in zip(rules.TYPES, values))
 
@@ -138,3 +144,25 @@ async def test_picker_refuses_a_channel_the_bot_cant_post_in(setup, monkeypatch)
     await panel._choose_channel(i := FakeInteraction())
     assert await repo.get(1, "patchnotes_channel_id") is None
     assert "I need **Send Messages, Embed Links**" in i.edits[0]["embed"].description
+
+
+async def test_connecting_posts_a_connected_card_and_an_example(setup):
+    repo, panel = setup
+    await panel.toggles["interest_channel_id"].callback(FakeInteraction())
+    [post] = panel.here.sent
+    hello, example = post["embeds"]
+    assert hello.title.endswith("🏦 Bank interest connected")
+    assert "Here's what it looks like" in hello.description
+    assert example.footer.text == "📋 Example Bank interest notification"
+
+
+async def test_every_type_has_an_example():
+    from butterbot.features.channels.examples import example_embeds
+
+    guild = SimpleNamespace(me=None)
+    for kind in rules.TYPES:
+        if kind.key == "mod_log_channel_id":
+            continue  # needs the bot's member in a real server
+        found = await example_embeds(kind.key, None, guild)
+        assert found, kind.key
+        assert all(e.footer.text.startswith("📋 Example") for e in found)
