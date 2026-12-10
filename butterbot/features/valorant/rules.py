@@ -1,0 +1,349 @@
+"""Valorant numbers and parsing, with no Discord or HTTP code.
+
+Inputs are the HenrikDev API payloads (v1 stored-matches, v2 match, v2/v3 mmr)."""
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+
+DEFAULT_REGION = "na"
+DEFAULT_HOURS = 12
+
+RANK_ORDER = {
+    "radiant": 28,
+    "immortal 3": 27, "immortal 2": 26, "immortal 1": 25,
+    "ascendant 3": 24, "ascendant 2": 23, "ascendant 1": 22,
+    "diamond 3": 21, "diamond 2": 20, "diamond 1": 19,
+    "platinum 3": 18, "platinum 2": 17, "platinum 1": 16,
+    "gold 3": 15, "gold 2": 14, "gold 1": 13,
+    "silver 3": 12, "silver 2": 11, "silver 1": 10,
+    "bronze 3": 9, "bronze 2": 8, "bronze 1": 7,
+    "iron 3": 6, "iron 2": 5, "iron 1": 4,
+    "unrated": 0,
+}  # fmt: skip
+
+ROMAN = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6, "VII": 7, "VIII": 8,
+         "IX": 9, "X": 10}  # fmt: skip
+
+
+# ---------------- Basics ----------------
+
+
+def parse_time(value: str) -> datetime:
+    """An API timestamp ('2026-01-01T12:00:00.000Z') as an aware UTC datetime."""
+    moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def rank_value(rank: str) -> int:
+    return RANK_ORDER.get((rank or "").lower(), -1)
+
+
+def season_key(code: str) -> tuple[int, int]:
+    """'e8a3' or 'e9aII' -> (episode, act), for picking the latest. (0, 0) if odd."""
+    code = (code or "").lower()
+    if not code.startswith("e") or "a" not in code[1:]:
+        return (0, 0)
+    episode, _, act = code[1:].partition("a")
+    try:
+        ep = int(episode)
+    except ValueError:
+        return (0, 0)
+    act_num = int(act) if act.isdigit() else ROMAN.get(act.upper(), 0)
+    return (ep, act_num)
+
+
+@dataclass(frozen=True)
+class Rank:
+    name: str
+    rr: int
+    games_needed: int = 0
+    shields: int = 0
+
+
+def parse_rank(mmr: dict) -> Rank:
+    """The current rank from a v3 mmr payload ({"data": {"current": ...}})."""
+    current = ((mmr or {}).get("data") or {}).get("current") or {}
+    if not current:
+        raise ValueError("MMR data has no current rank")
+    games_needed = current.get("games_needed_for_rating", 0) or 0
+    shields = current.get("rank_protection_shields", 0) or 0
+    if games_needed > 0:
+        return Rank("Unrated", 0, games_needed, shields)
+    tier = current.get("tier") or {}
+    return Rank(tier.get("name", "Unknown"), current.get("rr", 0) or 0, 0, shields)
+
+
+def is_stale(last_updated: str | None, now: datetime, hours: int = 2) -> bool:
+    """Whether a saved player is due a refresh. SQLite stores 'YYYY-MM-DD HH:MM:SS' UTC."""
+    if not last_updated:
+        return True
+    try:
+        moment = parse_time(last_updated.replace(" ", "T"))
+    except ValueError:
+        return True
+    return now - moment >= timedelta(hours=hours)
+
+
+def sort_leaderboard(players: list[dict]) -> list[dict]:
+    """Rated players, best rank then most RR first."""
+    rated = [p for p in players if (p.get("rank") or "").lower() != "unrated"]
+    return sorted(rated, key=lambda p: (rank_value(p["rank"]), p["elo"]), reverse=True)
+
+
+# ---------------- MMR history ----------------
+
+
+def merge_history(recent: dict | None, stored: dict | None) -> list[dict]:
+    """v2 mmr-history + v2 stored-mmr-history, one entry per match, newest first."""
+    recent_rows = ((recent or {}).get("data") or {}).get("history") or []
+    stored_rows = (stored or {}).get("data") or []
+    seen, merged = set(), []
+    for row in [*recent_rows, *stored_rows]:
+        match_id = row.get("match_id")
+        if match_id and match_id not in seen and row.get("date"):
+            seen.add(match_id)
+            merged.append(row)
+    merged.sort(key=lambda r: parse_time(r["date"]), reverse=True)
+    return merged
+
+
+@dataclass(frozen=True)
+class MMRSummary:
+    matches: list[dict]
+    wins: int
+    losses: int
+    draws: int
+    start_elo: int
+    start_rank: str
+    rr_change: int
+    first_at: datetime
+    last_at: datetime
+
+    @property
+    def win_rate(self) -> float:
+        return self.wins / len(self.matches) if self.matches else 0.0
+
+
+def summarize_mmr(history: list[dict], since: datetime) -> MMRSummary | None:
+    """RR movement inside the window, or None if no matches were played in it."""
+    inside = [m for m in history if parse_time(m["date"]) >= since]
+    if not inside:
+        return None
+    before = next((m for m in history if parse_time(m["date"]) < since), None)
+    start_elo = before["elo"] if before else inside[-1]["elo"]
+    start_rank = (
+        (before.get("tier") or {}).get("name", "Unknown") if before else "Unknown"
+    )
+    changes = [m.get("last_change", 0) for m in inside]
+    return MMRSummary(
+        matches=inside,
+        wins=sum(c > 0 for c in changes),
+        losses=sum(c < 0 for c in changes),
+        draws=sum(c == 0 for c in changes),
+        start_elo=start_elo,
+        start_rank=start_rank,
+        rr_change=inside[0]["elo"] - start_elo,
+        first_at=parse_time(inside[-1]["date"]),
+        last_at=parse_time(inside[0]["date"]),
+    )
+
+
+# ---------------- Matches ----------------
+
+
+def ratio(part: float, whole: float) -> float:
+    return part / whole if whole else 0.0
+
+
+def hs_percent(head: int, body: int, leg: int) -> float:
+    return ratio(head, head + body + leg) * 100
+
+
+def kd(kills: int, deaths: int) -> float:
+    return kills / deaths if deaths else float(kills)
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """A match from one player's side."""
+
+    team_score: int
+    enemy_score: int
+
+    @property
+    def rounds(self) -> int:
+        return self.team_score + self.enemy_score
+
+    @property
+    def result(self) -> str:
+        if self.team_score > self.enemy_score:
+            return "win"
+        if self.team_score < self.enemy_score:
+            return "loss"
+        return "draw"
+
+
+def outcome(match: dict) -> Outcome:
+    """Scores from a v1 stored match: teams {"red": n, "blue": n}, stats.team."""
+    teams = {k.lower(): v or 0 for k, v in (match.get("teams") or {}).items()}
+    mine = ((match.get("stats") or {}).get("team") or "").lower()
+    enemy = "red" if mine == "blue" else "blue"
+    return Outcome(teams.get(mine, 0), teams.get(enemy, 0))
+
+
+def filter_matches(
+    matches: list[dict],
+    mode: str | None = None,
+    season: str | None = None,
+    since: datetime | None = None,
+) -> list[dict]:
+    out = []
+    for m in matches:
+        meta = m.get("meta") or {}
+        if mode and meta.get("mode") != mode:
+            continue
+        if season and (meta.get("season") or {}).get("short") != season:
+            continue
+        if since and (
+            not meta.get("started_at") or parse_time(meta["started_at"]) < since
+        ):
+            continue
+        out.append(m)
+    return out
+
+
+def latest_season(matches: list[dict]) -> str | None:
+    codes = {
+        (m.get("meta") or {}).get("season", {}).get("short")
+        for m in matches
+        if (m.get("meta") or {}).get("season")
+    }
+    codes.discard(None)
+    return max(codes, key=season_key) if codes else None
+
+
+@dataclass
+class Totals:
+    matches: int = 0
+    wins: int = 0
+    losses: int = 0
+    draws: int = 0
+    kills: int = 0
+    deaths: int = 0
+    assists: int = 0
+    head: int = 0
+    body: int = 0
+    leg: int = 0
+    score: int = 0
+    rounds: int = 0
+    maps: dict = field(default_factory=lambda: defaultdict(lambda: [0, 0, 0]))
+
+    @property
+    def win_rate(self) -> float:
+        return ratio(self.wins, self.matches) * 100
+
+    @property
+    def kd(self) -> float:
+        return kd(self.kills, self.deaths)
+
+    @property
+    def hs(self) -> float:
+        return hs_percent(self.head, self.body, self.leg)
+
+    @property
+    def acs(self) -> float:
+        return ratio(self.score, self.rounds)
+
+
+def totals(matches: list[dict]) -> Totals:
+    """Record, K/D/A, HS%, ACS and per-map W/L/D over v1 stored matches."""
+    t = Totals()
+    for m in matches:
+        stats = m.get("stats") or {}
+        shots = stats.get("shots") or {}
+        o = outcome(m)
+        t.matches += 1
+        t.kills += stats.get("kills", 0)
+        t.deaths += stats.get("deaths", 0)
+        t.assists += stats.get("assists", 0)
+        t.head += shots.get("head", 0)
+        t.body += shots.get("body", 0)
+        t.leg += shots.get("leg", 0)
+        t.score += stats.get("score", 0)
+        t.rounds += o.rounds
+        index = ("win", "loss", "draw").index(o.result)
+        t.wins += index == 0
+        t.losses += index == 1
+        t.draws += index == 2
+        map_name = ((m.get("meta") or {}).get("map") or {}).get("name", "Unknown")
+        t.maps[map_name][index] += 1
+    return t
+
+
+# ---------------- Match details (v2 /match) ----------------
+
+
+def match_players(details: dict) -> list[dict]:
+    players = ((details or {}).get("data") or {}).get("players") or []
+    if isinstance(players, dict):
+        players = players.get("all_players") or []
+    return players
+
+
+def match_scores(details: dict) -> tuple[int, int]:
+    """(red rounds won, blue rounds won)."""
+    teams = ((details or {}).get("data") or {}).get("teams") or {}
+    red = (teams.get("red") or {}).get("rounds_won", 0) or 0
+    blue = (teams.get("blue") or {}).get("rounds_won", 0) or 0
+    return red, blue
+
+
+@dataclass(frozen=True)
+class MatchDetail:
+    acs: dict[str, int]  # puuid -> ACS
+    first_bloods: dict[str, int]
+    first_deaths: dict[str, int]
+
+    def placement(self, puuid: str) -> int | None:
+        """1-10 by ACS across both teams."""
+        order = sorted(self.acs, key=self.acs.get, reverse=True)
+        return order.index(puuid) + 1 if puuid in order else None
+
+
+def match_detail(details: dict) -> MatchDetail:
+    """ACS per player and first bloods/deaths per player from a v2 match."""
+    rounds_played = sum(match_scores(details)) or 1
+    acs = {
+        p["puuid"]: round(((p.get("stats") or {}).get("score", 0)) / rounds_played)
+        for p in match_players(details)
+        if p.get("puuid")
+    }
+    fb, fd = defaultdict(int), defaultdict(int)
+    for rnd in ((details or {}).get("data") or {}).get("rounds") or []:
+        kills = [
+            k
+            for ps in rnd.get("player_stats") or []
+            for k in ps.get("kill_events") or []
+        ]
+        if not kills:
+            continue
+        first = min(kills, key=lambda k: k.get("kill_time_in_round", float("inf")))
+        if first.get("killer_puuid"):
+            fb[first["killer_puuid"]] += 1
+        if first.get("victim_puuid"):
+            fd[first["victim_puuid"]] += 1
+    return MatchDetail(acs, dict(fb), dict(fd))
+
+
+# ---------------- Players ----------------
+
+
+def parse_players(text: str) -> list[tuple[str, str]]:
+    """'name#tag, other#tag' -> [(name, tag), ...], lower-cased, bad entries skipped."""
+    out = []
+    for part in text.split(","):
+        name, sep, tag = part.strip().partition("#")
+        if sep and name.strip() and tag.strip() and "#" not in tag:
+            out.append((name.strip().lower(), tag.strip().lower()))
+    return list(dict.fromkeys(out))

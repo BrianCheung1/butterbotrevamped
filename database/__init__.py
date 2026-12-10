@@ -9,7 +9,6 @@ from .bank_db import BankDatabaseManager
 from .game_db import GameDatabaseManager
 from .inventory_db import InventoryDatabaseManager
 from .movies_db import MoviesDatabaseManager
-from .players_db import PlayersDatabaseManager
 from .user_db import UserDatabaseManager
 
 logger = setup_logger("DatabaseManager")
@@ -35,7 +34,6 @@ class DatabaseManager:
         self.inventory_db = InventoryDatabaseManager(connection, self)
 
         # Valorant Database
-        self.players_db = PlayersDatabaseManager(connection, self)
 
         # Movies Database
         self.movies_db = MoviesDatabaseManager(connection, self)

@@ -1,5 +1,6 @@
 """Posting to the channels servers have chosen: broadcasts and the mod log."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import discord
@@ -28,9 +29,12 @@ class ChannelService:
         bot: discord.Client,
         key: str,
         embed: discord.Embed,
-        view: discord.ui.View | None = None,
+        view: discord.ui.View | Callable[[], discord.ui.View] | None = None,
     ) -> BroadcastStats:
-        """Send the embed to the chosen channel of every server that set one."""
+        """Send the embed to the chosen channel of every server that set one.
+
+        Pass a function as `view` to give each server its own view (buttons
+        that keep state, such as pages, must not be shared between messages)."""
         stats = BroadcastStats()
         for guild in bot.guilds:
             channel_id = await self.repo.get(guild.id, key)
@@ -41,7 +45,10 @@ class ChannelService:
                 channel = await bot.fetch_channel(channel_id)  # works for threads
                 if isinstance(channel, discord.Thread) and channel.archived:
                     await channel.edit(archived=False)
-                await channel.send(embed=embed, view=view)
+                own = view() if callable(view) else view
+                message = await channel.send(embed=embed, view=own)
+                if own is not None and hasattr(own, "message"):
+                    own.message = message
                 stats.sent += 1
             except discord.NotFound:
                 logger.warning(f"{key} channel {channel_id} is gone in {guild.id}")
@@ -72,7 +79,10 @@ class ChannelService:
 
 
 async def broadcast_embed_to_guilds(
-    bot, key: str, embed: discord.Embed, view: discord.ui.View | None = None
+    bot,
+    key: str,
+    embed: discord.Embed,
+    view: discord.ui.View | Callable[[], discord.ui.View] | None = None,
 ) -> BroadcastStats:
     return await bot.channels.broadcast(bot, key, embed, view)
 

@@ -11,7 +11,7 @@ class PaginatedView(discord.ui.View):
     def __init__(
         self,
         data: list,
-        interaction: discord.Interaction,
+        interaction: discord.Interaction | None,
         entries_per_page: int = 10,
         timeout: float = 300,
         pre_built_embeds: list[discord.Embed] | None = None,
@@ -19,7 +19,8 @@ class PaginatedView(discord.ui.View):
         super().__init__(timeout=timeout)
         self.data = data
         self.pre_built_embeds = pre_built_embeds
-        self.interaction = interaction
+        self.interaction = interaction  # None: anyone can page
+        self.message: discord.Message | None = None  # set when sent without one
         self.page = 0
         self.entries_per_page = entries_per_page
 
@@ -38,11 +39,21 @@ class PaginatedView(discord.ui.View):
         """Disable buttons on timeout."""
         for child in self.children:
             child.disabled = True
-        if self.interaction:
-            try:
+        try:
+            if self.interaction:
                 await self.interaction.edit_original_response(view=self)
-            except discord.HTTPException:
-                pass
+            elif self.message:
+                await self.message.edit(view=self)
+        except discord.HTTPException:
+            pass
+
+    async def _allowed(self, interaction: discord.Interaction) -> bool:
+        if self.interaction is None or interaction.user == self.interaction.user:
+            return True
+        await interaction.response.send_message(
+            "You're not allowed to control this pagination.", ephemeral=True
+        )
+        return False
 
     def generate_embed(self) -> discord.Embed:
         """
@@ -60,10 +71,7 @@ class PaginatedView(discord.ui.View):
     async def prev_button(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ):
-        if interaction.user != self.interaction.user:
-            await interaction.response.send_message(
-                "You're not allowed to control this pagination.", ephemeral=True
-            )
+        if not await self._allowed(interaction):
             return
         self.page = max(self.page - 1, 0)
         self.prev_button.disabled = self.page == 0
@@ -74,10 +82,7 @@ class PaginatedView(discord.ui.View):
     async def next_button(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ):
-        if interaction.user != self.interaction.user:
-            await interaction.response.send_message(
-                "You're not allowed to control this pagination.", ephemeral=True
-            )
+        if not await self._allowed(interaction):
             return
         self.page = min(self.page + 1, self.max_page)
         self.next_button.disabled = self.page == self.max_page
