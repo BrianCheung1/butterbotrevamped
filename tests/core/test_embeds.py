@@ -153,7 +153,7 @@ def test_clip_fits_a_field():
 
 
 def test_help_groups_commands_by_feature():
-    from cogs.help import category_of
+    from butterbot.features.info.help import category_of
 
     class Cmd:
         def __init__(self, module):

@@ -6,8 +6,8 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from butterbot.core.embeds import Color, make
+from butterbot.features.channels.service import broadcast_embed_to_guilds
 from logger import setup_logger
-from utils.channels import broadcast_embed_to_guilds
 from utils.valorant_data_manager import RateLimitError
 from utils.valorant_helpers import (
     build_leaderboard_from_cache,

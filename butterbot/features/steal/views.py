@@ -6,8 +6,8 @@ import discord
 
 from butterbot.core import embeds
 from butterbot.core.embeds import Icon, money
+from butterbot.core.pagination import PaginatedView
 from butterbot.features.steal.repository import StealOutcome
-from utils.pagination import PaginatedView
 
 
 def steal_embed(

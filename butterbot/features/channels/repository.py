@@ -1,0 +1,51 @@
+"""Which channel each server uses for each purpose (the guild_settings table)."""
+
+from butterbot.features.channels.rules import TYPES, channel_type
+from database import DatabaseManager
+
+
+class GuildSettingsRepository:
+    def __init__(self, db: DatabaseManager) -> None:
+        self.db = db
+
+    @property
+    def _conn(self):
+        return self.db.connection
+
+    async def get(self, guild_id: int, key: str) -> int | None:
+        column = channel_type(key).key  # only known columns reach the SQL
+        async with self._conn.execute(
+            f"SELECT {column} FROM guild_settings WHERE guild_id = ?", (guild_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+        return row[0] if row else None
+
+    async def all(self, guild_id: int) -> dict[str, int | None]:
+        """Every known channel type for the server, None where unset."""
+        async with self._conn.execute(
+            "SELECT * FROM guild_settings WHERE guild_id = ?", (guild_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+            names = [d[0] for d in cursor.description] if row else []
+        saved = dict(zip(names, row)) if row else {}
+        return {t.key: saved.get(t.key) for t in TYPES}
+
+    async def set(self, guild_id: int, key: str, channel_id: int) -> None:
+        column = channel_type(key).key
+        async with self.db.transaction():
+            await self._conn.execute(
+                f"INSERT INTO guild_settings (guild_id, {column}) VALUES (?, ?) "
+                f"ON CONFLICT(guild_id) DO UPDATE SET {column} = excluded.{column}",
+                (guild_id, channel_id),
+            )
+
+    async def remove(self, guild_id: int, key: str) -> bool:
+        """Unset a channel. False if it wasn't set."""
+        column = channel_type(key).key
+        async with self.db.transaction():
+            cursor = await self._conn.execute(
+                f"UPDATE guild_settings SET {column} = NULL "
+                f"WHERE guild_id = ? AND {column} IS NOT NULL",
+                (guild_id,),
+            )
+        return cursor.rowcount > 0

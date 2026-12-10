@@ -6,8 +6,8 @@ from discord import app_commands
 from discord.ext import commands
 
 from butterbot.core.embeds import Color, make
+from butterbot.core.pagination import PaginatedView
 from logger import setup_logger
-from utils.pagination import PaginatedView
 from utils.valorant_data_manager import (
     APIUnavailableError,
     PlayerNotFoundError,

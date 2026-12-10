@@ -22,6 +22,20 @@ def discover() -> list[str]:
     return sorted(old) + sorted(features)
 
 
+def features() -> list[str]:
+    """The feature folders that have a cog, such as 'economy'."""
+    return sorted(
+        name
+        for name in os.listdir(FEATURES)
+        if os.path.isfile(os.path.join(FEATURES, name, "cog.py"))
+    )
+
+
 def module_name(cog: str) -> str:
-    """A name typed in /load or /unload: 'economy.give' or 'butterbot.features.x.cog'."""
-    return cog if cog.startswith("butterbot.") else f"cogs.{cog}"
+    """A name typed in /load, /unload or /reload: a feature ('economy'), an old
+    cog module ('movies.movies') or a full module path ('butterbot.features.x.cog')."""
+    if cog.startswith(("butterbot.", "cogs.")):
+        return cog
+    if cog in features():
+        return f"butterbot.features.{cog}.cog"
+    return f"cogs.{cog}"

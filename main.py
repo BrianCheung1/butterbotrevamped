@@ -8,12 +8,15 @@ from dotenv import load_dotenv
 
 from butterbot.core.extensions import discover
 from butterbot.core.uptime import Uptime
+from butterbot.features.channels.repository import GuildSettingsRepository
+from butterbot.features.channels.service import ChannelService
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.economy.service import EconomyService
 from butterbot.features.gambling.repository import GamblingRepository
 from butterbot.features.gambling.service import GamblingService
 from butterbot.features.heist.repository import HeistRepository
 from butterbot.features.heist.service import HeistService
+from butterbot.features.logs.repository import MessageLogRepository
 from butterbot.features.patchnotes.repository import PatchNoteRepository
 from butterbot.features.patchnotes.service import PatchNoteService
 from butterbot.features.stats.repository import StatsRepository
@@ -119,6 +122,8 @@ class MyBot(commands.Bot):
         self.heist = HeistService(HeistRepository(self.database, economy_repo, bets))
         self.stats = StatsRepository(self.database)
         self.patchnotes = PatchNoteService(PatchNoteRepository(self.database))
+        self.channels = ChannelService(GuildSettingsRepository(self.database))
+        self.message_logs = MessageLogRepository(self.database)
         refunded = await self.gambling.refund_open_bets()
         if refunded:
             self.logger.info(
@@ -176,7 +181,6 @@ class MyBot(commands.Bot):
         cached_players = await load_cached_players_from_db(self.database.players_db)
         await self.valorant_players.batch_set(cached_players)
         self.logger.info(f"Loaded {len(cached_players)} Valorant players into cache.")
-
 
     async def close(self) -> None:
         """

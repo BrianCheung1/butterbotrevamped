@@ -1,10 +1,7 @@
-"""/help: an overview page plus one page per category, picked from a menu."""
-
-from collections import defaultdict
+"""/help: an overview page plus one page per feature, picked from a menu."""
 
 import discord
 from discord import app_commands
-from discord.ext import commands
 
 from butterbot.core.embeds import make
 
@@ -21,9 +18,8 @@ CATEGORIES = {
     "valorant": ("🎯", "Valorant", "Ranks, matches and leaderboards"),
     "emotes": ("😀", "Emotes", "Copy and remove emotes"),
     "moderation": ("🔇", "Moderation", "Mute and unmute"),
-    "guild": ("⚙️", "Server Settings", "Choose which channels the bot posts in"),
-    "development": ("🧰", "Bot Info", "Ping, invite and bot stats"),
-    "help": ("📖", "Help", "This menu"),
+    "channels": ("⚙️", "Server Settings", "Choose which channels the bot posts in"),
+    "info": ("🧰", "Bot Info", "Help, ping, invite and bot stats"),
 }
 
 
@@ -113,34 +109,3 @@ class HelpView(discord.ui.View):
                 await self.message.edit(view=self)
             except discord.HTTPException:
                 pass
-
-
-class Help(commands.Cog):
-    def __init__(self, bot):
-        self.bot = bot
-
-    def groups(self) -> dict[str, list]:
-        grouped = defaultdict(list)
-        for cmd in self.bot.tree.walk_commands():
-            if isinstance(cmd, app_commands.Command):
-                grouped[category_of(cmd)].append(cmd)
-        order = list(CATEGORIES)
-        return dict(
-            sorted(
-                grouped.items(),
-                key=lambda kv: order.index(kv[0]) if kv[0] in order else len(order),
-            )
-        )
-
-    @app_commands.command(name="help", description="Browse the bot's commands")
-    @app_commands.allowed_installs(guilds=True, users=True)
-    @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
-    async def help_command(self, interaction: discord.Interaction):
-        groups = self.groups()
-        view = HelpView(interaction.user.id, groups)
-        await interaction.response.send_message(embed=overview_embed(groups), view=view)
-        view.message = await interaction.original_response()
-
-
-async def setup(bot):
-    await bot.add_cog(Help(bot))
