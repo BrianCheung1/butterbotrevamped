@@ -10,6 +10,7 @@ import random
 from dataclasses import dataclass, field
 
 from butterbot.core.logger import setup_logger
+from butterbot.features.economy.rules import parse_number
 from butterbot.features.heist import rules
 from butterbot.features.heist.errors import (
     AlreadyInHeist,
@@ -70,7 +71,7 @@ class HeistService:
         """Take the bet and add the player. Returns the bet."""
         async with self._join_lock, heist.lock:
             self.check_can_join(heist, user_id)
-            bet = rules.parse_bet(bet_text)
+            bet = parse_number(bet_text)
             if bet is None:
                 raise BadBet()
             if bet <= 0:

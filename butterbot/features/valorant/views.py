@@ -6,12 +6,12 @@ from butterbot.core.embeds import (
     Color,
     Icon,
     clip,
-    error_embed,
     make,
     progress_bar,
     relative,
 )
 from butterbot.core.pagination import PaginatedView
+from butterbot.core.views import OwnedView
 from butterbot.features.valorant import rules
 from butterbot.features.valorant.service import MMRReport, StatsReport
 
@@ -265,13 +265,17 @@ def match_pages(report: StatsReport) -> list[discord.Embed]:
     return pages
 
 
-class StatsView(discord.ui.View):
+class StatsView(OwnedView):
     """Overview / Matches / Last game tabs on one /valorant stats message."""
 
     def __init__(
         self, report: StatsReport, owner_id: int | None, loading: bool = False
     ) -> None:
-        super().__init__(timeout=TIMEOUT)
+        super().__init__(
+            owner_id,
+            hint="Run `/valorant stats` to look for yourself.",
+            timeout=TIMEOUT,
+        )
         self.owner_id = owner_id
         self.message: discord.Message | None = None
         self.tab = "overview"
@@ -363,15 +367,6 @@ class StatsView(discord.ui.View):
     async def _redraw(self, interaction: discord.Interaction) -> None:
         self._build()
         await interaction.response.edit_message(embed=self.embed(), view=self)
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if self.owner_id is None or interaction.user.id == self.owner_id:
-            return True
-        await interaction.response.send_message(
-            embed=error_embed("Run `/valorant stats` to look for yourself."),
-            ephemeral=True,
-        )
-        return False
 
     async def on_timeout(self) -> None:
         if not self.message:

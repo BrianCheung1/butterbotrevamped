@@ -9,6 +9,7 @@ from butterbot.core import embeds
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Color, Icon, money, signed
 from butterbot.core.logger import setup_logger
+from butterbot.core.views import OwnedView
 from butterbot.features.economy import rules, titles
 from butterbot.features.economy.errors import EconomyError, NothingAvailable
 from butterbot.features.economy.repository import BankAccount, Moved
@@ -237,8 +238,10 @@ class AmountModal(discord.ui.Modal):
         await self.panel.move(interaction, self.action, self.amount.value)
 
 
-class BankPanel(discord.ui.View):
+class BankPanel(OwnedView):
     """Deposit and withdraw buttons on a /bank message, for its owner."""
+
+    remove_on_timeout = True
 
     def __init__(
         self,
@@ -248,7 +251,7 @@ class BankPanel(discord.ui.View):
         bank: BankAccount,
         busy: Callable[[int], bool] = lambda user_id: False,
     ) -> None:
-        super().__init__(timeout=300)
+        super().__init__(user.id, hint="Run `/bank` to open your own.", timeout=300)
         self.service, self.user, self.busy = service, user, busy
         self.wallet, self.bank = wallet, bank
         self.message: discord.Message | None = None
@@ -263,14 +266,6 @@ class BankPanel(discord.ui.View):
 
     def embed(self, notice: str | None = None, change: int = 0) -> discord.Embed:
         return bank_embed(self.user, self.wallet, self.bank, notice, change=change)
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id == self.user.id:
-            return True
-        await interaction.response.send_message(
-            embed=embeds.error_embed("Run `/bank` to open your own."), ephemeral=True
-        )
-        return False
 
     async def move(self, interaction: discord.Interaction, action: str, text: str):
         """Deposit or withdraw a typed amount, then show the result on the panel."""
@@ -323,13 +318,6 @@ class BankPanel(discord.ui.View):
     @discord.ui.button(label="Withdraw all", style=discord.ButtonStyle.secondary)
     async def withdraw_all(self, interaction: discord.Interaction, button) -> None:
         await self.move(interaction, "withdraw", "all")
-
-    async def on_timeout(self) -> None:
-        if self.message:
-            try:
-                await self.message.edit(view=None)
-            except discord.HTTPException:
-                pass
 
 
 # ---------------- /title ----------------

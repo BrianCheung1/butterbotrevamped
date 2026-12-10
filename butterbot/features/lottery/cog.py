@@ -9,9 +9,11 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core import embeds
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
+from butterbot.core.notice import Notice
+from butterbot.core.scheduling import keep_running
+from butterbot.core.views import OwnedView
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.hints import explain
 from butterbot.features.lottery import rules
@@ -38,28 +40,30 @@ async def nothing_changed() -> None:
 
 async def buy_notice(
     service: LotteryService, user_id: int, count: int, busy: bool
-) -> str:
+) -> Notice:
     """Buy tickets; what to tell the player."""
     if busy:
-        return "❌ You're in a Blackjack game! Finish that first."
+        return Notice.failure("You're in a Blackjack game! Finish that first.")
     if count < 1:
-        return f"❌ Type a number of tickets from 1 to {rules.MAX_TICKETS}."
+        return Notice.failure(
+            f"Type a number of tickets from 1 to {rules.MAX_TICKETS}."
+        )
     try:
         bought, _ = await service.buy(user_id, count)
     except EconomyError as e:
-        return f"❌ {await explain(service.repo.economy, user_id, e)}"
+        return Notice.failure(await explain(service.repo.economy, user_id, e))
     logger.info(f"[LOTTERY] {user_id} bought {count}, now {bought}")
-    return f"✅ You've bought **{bought}** ticket(s) for tonight's draw."
+    return Notice.success(f"You've bought **{bought}** ticket(s) for tonight's draw.")
 
 
-async def free_notice(service: LotteryService, user_id: int, count: int) -> str:
+async def free_notice(service: LotteryService, user_id: int, count: int) -> Notice:
     """Use saved free tickets; what to tell the player."""
     try:
         used = await service.use_free(user_id, count)
     except EconomyError as e:
-        return f"❌ {e}"
+        return Notice.failure(str(e))
     logger.info(f"[LOTTERY] {user_id} used {used} free ticket(s)")
-    return f"✅ You've put **{used}** free ticket(s) into tonight's draw."
+    return Notice.success(f"You've put **{used}** free ticket(s) into tonight's draw.")
 
 
 class TicketModal(discord.ui.Modal, title="Buy lottery tickets"):
@@ -78,7 +82,7 @@ class TicketModal(discord.ui.Modal, title="Buy lottery tickets"):
         await self.on_count(interaction, int(text) if text.isdigit() else 0)
 
 
-class LotteryPanel(discord.ui.View):
+class LotteryPanel(OwnedView):
     """One player's private panel: their tickets, chance and saved tickets."""
 
     def __init__(
@@ -89,7 +93,9 @@ class LotteryPanel(discord.ui.View):
         busy=lambda user_id: False,
         on_change: Changed = nothing_changed,
     ) -> None:
-        super().__init__(timeout=300)
+        super().__init__(
+            user.id, hint="Run `/lottery` to buy your own tickets.", timeout=300
+        )
         self.service, self.user, self.status, self.busy = service, user, status, busy
         self.on_change = on_change
         self._sync()
@@ -109,23 +115,14 @@ class LotteryPanel(discord.ui.View):
             f"Use {free_left} free" if free_left > 1 else "Use all free"
         )
 
-    def embed(self, notice: str | None = None) -> discord.Embed:
+    def embed(self, notice: Notice | None = None) -> discord.Embed:
         return lottery_embed(self.user, self.status, notice)
 
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id == self.user.id:
-            return True
-        await interaction.response.send_message(
-            embed=embeds.error_embed("Run `/lottery` to buy your own tickets."),
-            ephemeral=True,
-        )
-        return False
-
-    async def _show(self, interaction: discord.Interaction, notice: str) -> None:
+    async def _show(self, interaction: discord.Interaction, notice: Notice) -> None:
         self.status = await self.service.status(self.user.id)
         self._sync()
         await interaction.response.edit_message(embed=self.embed(notice), view=self)
-        if notice.startswith("✅"):
+        if notice.succeeded:
             await self.on_change()
 
     async def buy(self, interaction: discord.Interaction, count: int) -> None:
@@ -162,10 +159,6 @@ class LotteryPanel(discord.ui.View):
     )
     async def use_all(self, interaction: discord.Interaction, button) -> None:
         await self.use_free(interaction, rules.MAX_FREE_PER_DRAW)
-
-    async def on_timeout(self) -> None:
-        for child in self.children:
-            child.disabled = True
 
 
 class PublicPanel(discord.ui.View):
@@ -290,7 +283,9 @@ class Lottery(commands.Cog):
         user = interaction.user
         notice = None
         if await self.service.catch_up_daily_ticket(user.id):
-            notice = f"{FREE} You claimed `/daily` today, so a free ticket was saved for you."
+            notice = Notice.info(
+                f"{FREE} You claimed `/daily` today, so a free ticket was saved for you."
+            )
         if buy:
             notice = await buy_notice(self.service, user.id, buy, self._busy(user.id))
         elif free:
@@ -305,7 +300,7 @@ class Lottery(commands.Cog):
         await interaction.response.send_message(
             embed=panel.embed(notice), view=panel, ephemeral=True
         )
-        if notice and notice.startswith("✅"):
+        if notice and notice.succeeded:
             await self.refresh()
 
     async def refresh(self) -> None:
@@ -335,6 +330,7 @@ class Lottery(commands.Cog):
         self.live.clear()
 
     @tasks.loop(minutes=1)
+    @keep_running
     async def close_idle_panels(self) -> None:
         if self.live and utcnow() - self.last_change >= IDLE_FOR:
             await self.close_all()
@@ -362,6 +358,7 @@ class Lottery(commands.Cog):
     # Runs just after midnight so the day's tickets are all in, and on start
     # (the loop's first run) to hold draws missed while the bot was offline.
     @tasks.loop(time=datetime.time(0, 0, 5, tzinfo=datetime.UTC))
+    @keep_running
     async def midnight_draw(self) -> None:
         await self.hold_draws()
 

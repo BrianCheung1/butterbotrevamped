@@ -7,6 +7,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from butterbot.core.logger import setup_logger
+from butterbot.core.scheduling import keep_running
 from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.stats.views import (
     OVERVIEW,
@@ -144,6 +145,7 @@ class Leaderboard(commands.Cog):
         return LeaderboardView(boards, kind, guild, load, interaction, timeout=timeout)
 
     @tasks.loop(time=datetime.time(0, 0, tzinfo=datetime.UTC))
+    @keep_running
     async def daily_post(self) -> None:
         for guild in self.bot.guilds:
             channel_id = await self.bot.channels.repo.get(

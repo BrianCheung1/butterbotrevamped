@@ -50,3 +50,33 @@ async def refusal_embed(
     economy: EconomyRepository, user_id: int, error: EconomyError
 ) -> discord.Embed:
     return error_embed(await explain(economy, user_id, error))
+
+
+async def refuse(
+    economy: EconomyRepository, interaction: discord.Interaction, error: Exception
+) -> bool:
+    """Answer a command that raised an EconomyError with its refusal (and a
+    money hint), replacing the reply if there is one. False for any other
+    error, which the bot's global handler deals with."""
+    original = getattr(error, "original", error)
+    if not isinstance(original, EconomyError):
+        return False
+    interaction.extras["error_handled"] = True
+    embed = await refusal_embed(economy, interaction.user.id, original)
+    if interaction.response.is_done():
+        await interaction.edit_original_response(content=None, embed=embed, view=None)
+    else:
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+    return True
+
+
+class EconomyRefusals:
+    """Cog mixin: EconomyErrors from its commands become private refusals.
+
+    class Gambling(EconomyRefusals, commands.Cog): ...
+    """
+
+    async def cog_app_command_error(
+        self, interaction: discord.Interaction, error: Exception
+    ) -> None:
+        await refuse(self.bot.economy.repo, interaction, error)

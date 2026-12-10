@@ -13,56 +13,9 @@ from butterbot.features.lottery.cog import Lottery, LotteryPanel, PublicPanel
 from butterbot.features.lottery.repository import LotteryRepository
 from butterbot.features.lottery.service import LotteryService
 from butterbot.features.lottery.views import public_embed
+from tests.fakes import FakeChannel, FakeInteraction, FakeUser
 
 DAY = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
-
-
-def user(user_id: int):
-    return SimpleNamespace(
-        id=user_id,
-        display_name=f"Player{user_id}",
-        display_avatar=SimpleNamespace(url="https://x"),
-    )
-
-
-class FakeMessage:
-    def __init__(self, message_id: int):
-        self.id = message_id
-        self.edits = []
-        self.deleted = False
-
-    async def edit(self, **kwargs):
-        self.edits.append(kwargs)
-
-    async def delete(self):
-        self.deleted = True
-
-
-class FakeChannel:
-    def __init__(self, channel_id: int):
-        self.id = channel_id
-        self.messages = {}
-
-    def get_partial_message(self, message_id: int):
-        return self.messages.setdefault(message_id, FakeMessage(message_id))
-
-
-class FakeInteraction:
-    next_id = 100
-
-    def __init__(self, who, channel):
-        self.user = who
-        self.channel = channel
-        self.channel_id = channel.id
-        self.sent = []
-        self.response = SimpleNamespace(send_message=self._send)
-
-    async def _send(self, **kwargs):
-        self.sent.append(kwargs)
-
-    async def original_response(self):
-        FakeInteraction.next_id += 1
-        return SimpleNamespace(id=FakeInteraction.next_id)
 
 
 @pytest.fixture
@@ -111,13 +64,13 @@ async def test_empty_activity_and_closed_footer(setup):
 async def test_the_command_posts_a_public_panel_and_replaces_the_old_one(setup):
     cog, _, _ = setup
     channel = FakeChannel(5)
-    first = FakeInteraction(user(1), channel)
+    first = FakeInteraction(FakeUser(1), channel)
     await cog.lottery.callback(cog, first)
     [sent] = first.sent
     assert isinstance(sent["view"], PublicPanel) and "ephemeral" not in sent
     old = cog.live[5].message
 
-    await cog.lottery.callback(cog, FakeInteraction(user(2), channel))
+    await cog.lottery.callback(cog, FakeInteraction(FakeUser(2), channel))
     assert old.deleted and cog.live[5].message is not old
     assert len(cog.live) == 1
 
@@ -125,10 +78,10 @@ async def test_the_command_posts_a_public_panel_and_replaces_the_old_one(setup):
 async def test_buttons_answer_privately_and_update_public_panels(setup):
     cog, service, _ = setup
     channel = FakeChannel(5)
-    await cog.lottery.callback(cog, FakeInteraction(user(1), channel))
+    await cog.lottery.callback(cog, FakeInteraction(FakeUser(1), channel))
     panel = cog.live[5].message
 
-    press = FakeInteraction(user(2), channel)
+    press = FakeInteraction(FakeUser(2), channel)
     await cog.act(press, buy=10)
     [reply] = press.sent
     assert reply["ephemeral"] and isinstance(reply["view"], LotteryPanel)
@@ -138,7 +91,7 @@ async def test_buttons_answer_privately_and_update_public_panels(setup):
     [edit] = panel.edits  # the public panel shows the purchase
     assert "Someone bought **10**" in fields(edit["embed"])["📣 Recent activity"]
 
-    press = FakeInteraction(user(2), channel)
+    press = FakeInteraction(FakeUser(2), channel)
     await cog.act(press, free=10)  # no saved free tickets: nothing changes
     assert press.sent[0]["embed"].description.startswith("❌")
     assert len(panel.edits) == 1
@@ -147,26 +100,20 @@ async def test_buttons_answer_privately_and_update_public_panels(setup):
 async def test_the_private_panel_updates_public_panels_too(setup):
     cog, _, _ = setup
     channel = FakeChannel(5)
-    await cog.lottery.callback(cog, FakeInteraction(user(1), channel))
-    press = FakeInteraction(user(1), channel)
+    await cog.lottery.callback(cog, FakeInteraction(FakeUser(1), channel))
+    press = FakeInteraction(FakeUser(1), channel)
     await cog.act(press)  # "My tickets"
     private = press.sent[0]["view"]
 
-    click = SimpleNamespace(
-        user=user(1), response=SimpleNamespace(edit_message=_ignore)
-    )
+    click = FakeInteraction(FakeUser(1))
     await private.buy_one.callback(click)
     assert len(cog.live[5].message.edits) == 1
-
-
-async def _ignore(**kwargs):
-    pass
 
 
 async def test_idle_panels_close_and_stop_updating(setup, monkeypatch):
     cog, _, _ = setup
     channel = FakeChannel(5)
-    await cog.lottery.callback(cog, FakeInteraction(user(1), channel))
+    await cog.lottery.callback(cog, FakeInteraction(FakeUser(1), channel))
     panel = cog.live[5].message
 
     later = cog.last_change + timedelta(minutes=10)

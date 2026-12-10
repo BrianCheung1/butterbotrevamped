@@ -3,11 +3,7 @@
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.stats.views import game_stats_embed, work_stats_embed
-
-
-class FakeUser:
-    display_name = "Tester"
-    accent_color = None
+from tests.fakes import FakeInteraction, FakeUser
 
 
 async def test_work_stats_with_no_tools_dont_crash(db):
@@ -76,20 +72,6 @@ class FakeGuild:
         return FakeMember(user_id)
 
 
-class Pick:
-    """An interaction choosing `value` from the board menu."""
-
-    def __init__(self, value):
-        from types import SimpleNamespace
-
-        self.data = {"values": [value]}
-        self.edits = []
-        self.response = SimpleNamespace(edit_message=self._edit)
-
-    async def _edit(self, **kwargs):
-        self.edits.append(kwargs)
-
-
 async def test_leaderboard_overview_then_a_board_and_back():
     from types import SimpleNamespace
 
@@ -124,13 +106,13 @@ async def test_leaderboard_overview_then_a_board_and_back():
     assert "No one yet" in fields["🏦 Bank balance"]
     assert view.first_button not in view.children  # no pages on the overview
 
-    await view._switch(pick := Pick("mining_level"))
+    await view._switch(pick := FakeInteraction(values=["mining_level"]))
     embed = pick.edits[0]["embed"]
     assert "Top miners" in embed.title and "Level **9**" in embed.description
     assert embed.description.startswith("-# Level up with /mine")
     assert view.max_page == 2 and view.first_button in view.children
 
-    await view._switch(pick := Pick(OVERVIEW))
+    await view._switch(pick := FakeInteraction(values=[OVERVIEW]))
     assert pick.edits[0]["embed"].title == "🏆 Leaderboards"
     assert view.first_button not in view.children
 

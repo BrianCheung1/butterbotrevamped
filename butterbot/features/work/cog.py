@@ -6,8 +6,7 @@ from discord.ext import commands
 
 from butterbot.core import embeds
 from butterbot.core.embeds import Icon, error_embed
-from butterbot.features.economy.errors import EconomyError
-from butterbot.features.economy.hints import refusal_embed
+from butterbot.features.economy.hints import EconomyRefusals
 from butterbot.features.work import rules
 from butterbot.features.work.rules import WorkType
 from butterbot.features.work.service import WorkService
@@ -24,26 +23,11 @@ from butterbot.features.work.views import (
 IN_BLACKJACK = "You're in a Blackjack game! Finish that first."
 
 
-class Work(commands.Cog):
+class Work(EconomyRefusals, commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.service: WorkService = bot.work
         self.sessions = WorkSessions()
-
-    async def cog_app_command_error(
-        self, interaction: discord.Interaction, error: app_commands.AppCommandError
-    ) -> None:
-        original = getattr(error, "original", error)
-        if not isinstance(original, EconomyError):
-            return
-        interaction.extras["error_handled"] = True
-        embed = await refusal_embed(
-            self.bot.economy.repo, interaction.user.id, original
-        )
-        if interaction.response.is_done():
-            await interaction.followup.send(embed=embed)
-        else:
-            await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # ---------------- Work ----------------
 

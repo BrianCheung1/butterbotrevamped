@@ -9,6 +9,7 @@ import discord
 from butterbot.core import embeds
 from butterbot.core.embeds import BLANK, Color, Icon, error_embed, money, signed
 from butterbot.core.logger import setup_logger
+from butterbot.core.views import OwnedView
 from butterbot.features.economy.errors import EconomyError, InsufficientFunds
 from butterbot.features.economy.hints import refusal_embed
 from butterbot.features.gambling import rules
@@ -190,7 +191,7 @@ def blackjack_rules_embed() -> discord.Embed:
     )
 
 
-class PlayAgainView(discord.ui.View):
+class PlayAgainView(OwnedView):
     """'Roll again' / 'Spin again' for the player who made the bet."""
 
     def __init__(
@@ -203,7 +204,7 @@ class PlayAgainView(discord.ui.View):
         label: str,
         info: Callable[[], discord.Embed] | None = None,
     ) -> None:
-        super().__init__(timeout=300)
+        super().__init__(None, timeout=300)
         # The amount as typed: "50%" is half of the wallet again next time.
         self.user_id, self.game, self.amount = user_id, game, amount
         self.play, self.service = play, service
@@ -211,15 +212,6 @@ class PlayAgainView(discord.ui.View):
         self.play_again.label = label
         if info is not None:
             self.add_item(rules_button(info))
-
-    async def on_timeout(self) -> None:
-        for child in self.children:
-            child.disabled = True
-        if self.message:
-            try:
-                await self.message.edit(view=self)
-            except discord.HTTPException:
-                pass
 
     @discord.ui.button(label="Play again", style=discord.ButtonStyle.green)
     async def play_again(
@@ -328,7 +320,7 @@ def blackjack_result_embed(
     return embed
 
 
-class BlackjackView(discord.ui.View):
+class BlackjackView(OwnedView):
     def __init__(
         self,
         table: BlackjackTable,
@@ -336,7 +328,7 @@ class BlackjackView(discord.ui.View):
         on_end: Callable[[], None],
         play_again: Callable[[], "PlayAgainView"] | None = None,
     ) -> None:
-        super().__init__(timeout=180)
+        super().__init__(table.user_id, hint="Run `/blackjack` to play.", timeout=180)
         self.table, self.service, self.on_end = table, service, on_end
         self.play_again = play_again
         self.message: discord.Message | None = None
@@ -347,16 +339,6 @@ class BlackjackView(discord.ui.View):
         rules_btn.row = 1
         self.add_item(rules_btn)
         self.update_buttons()
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id != self.table.user_id:
-            await interaction.response.send_message(
-                embed=error_embed("This isn't your game. Run `/blackjack` to play."),
-                ephemeral=True,
-            )
-            return False
-        self.last_interaction = interaction
-        return True
 
     def update_buttons(self) -> None:
         game = self.table.game
@@ -471,3 +453,9 @@ class BlackjackView(discord.ui.View):
                 await self.message.edit(content=None, embed=embed, view=None)
         except discord.HTTPException as e:
             logger.warning(f"Could not show blackjack timeout: {e}")
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if not await super().interaction_check(interaction):
+            return False
+        self.last_interaction = interaction
+        return True

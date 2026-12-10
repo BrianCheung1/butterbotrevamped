@@ -8,6 +8,7 @@ import pytest
 from butterbot.features.channels.repository import GuildSettingsRepository
 from butterbot.features.channels.rules import UnknownChannelType
 from butterbot.features.channels.service import ChannelService
+from tests.fakes import FakeChannel
 
 
 @pytest.fixture
@@ -35,17 +36,6 @@ async def test_all_lists_every_type_for_a_new_server(repo):
 async def test_unknown_type_is_refused(repo):
     with pytest.raises(UnknownChannelType):
         await repo.set(1, "guild_id; DROP TABLE guild_settings", 1)
-
-
-class FakeChannel:
-    def __init__(self, fail=None):
-        self.sent = []
-        self.fail = fail
-
-    async def send(self, **kwargs):
-        if self.fail:
-            raise self.fail
-        self.sent.append(kwargs)
 
 
 def _http_error(cls):

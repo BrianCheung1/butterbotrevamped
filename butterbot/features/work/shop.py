@@ -7,6 +7,7 @@ import discord
 from butterbot.core import embeds
 from butterbot.core.embeds import Icon, error_embed, money
 from butterbot.core.logger import setup_logger
+from butterbot.core.views import OwnedView
 from butterbot.features.economy import rules as economy_rules
 from butterbot.features.economy import titles
 from butterbot.features.economy.errors import EconomyError
@@ -92,21 +93,15 @@ def buyable(state: ShopState, category: str) -> list[tuple[str, dict]]:
     ]
 
 
-class EquipNowView(discord.ui.View):
+class EquipNowView(OwnedView):
     """Shown under a tool purchase: equip it without typing /equip."""
 
+    remove_on_timeout = True
+
     def __init__(self, service: WorkService, user_id: int, key: str) -> None:
-        super().__init__(timeout=TIMEOUT)
+        super().__init__(user_id, timeout=TIMEOUT)
         self.service, self.user_id, self.key = service, user_id, key
         self.message: discord.Message | None = None
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id == self.user_id:
-            return True
-        await interaction.response.send_message(
-            embed=error_embed("This is someone else's purchase."), ephemeral=True
-        )
-        return False
 
     @discord.ui.button(label="Equip now", emoji="🛠️", style=discord.ButtonStyle.success)
     async def equip_now(self, interaction: discord.Interaction, button) -> None:
@@ -123,15 +118,10 @@ class EquipNowView(discord.ui.View):
         await interaction.followup.send(embed=equip_embed(key), ephemeral=True)
         self.stop()
 
-    async def on_timeout(self) -> None:
-        if self.message:
-            try:
-                await self.message.edit(view=None)
-            except discord.HTTPException:
-                pass
 
+class ShopView(OwnedView):
+    remove_on_timeout = True
 
-class ShopView(discord.ui.View):
     def __init__(
         self,
         service: WorkService,
@@ -140,7 +130,9 @@ class ShopView(discord.ui.View):
         category: str = "pickaxe",
         busy: Callable[[int], str | None] | None = None,
     ) -> None:
-        super().__init__(timeout=TIMEOUT)
+        super().__init__(
+            user.id, hint="Run `/shop` to open your own shop.", timeout=TIMEOUT
+        )
         self.service, self.user, self.state = service, user, state
         self.category = category
         # Returns why the player can't buy right now (e.g. mid-blackjack), or None.
@@ -212,14 +204,6 @@ class ShopView(discord.ui.View):
         self.add_item(cancel)
 
     # ---------------- Callbacks ----------------
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id == self.user.id:
-            return True
-        await interaction.response.send_message(
-            embed=error_embed("Run `/shop` to open your own shop."), ephemeral=True
-        )
-        return False
 
     async def _pick_category(self, interaction: discord.Interaction) -> None:
         self.category = interaction.data["values"][0]
@@ -294,11 +278,7 @@ class ShopView(discord.ui.View):
             await interaction.followup.send(embed=embed)
 
     async def on_timeout(self) -> None:
-        if self.message:
-            try:
-                await self.message.edit(content=None, view=None)
-            except discord.HTTPException:
-                pass
+        await self.close(content=None)
 
 
 class EquipPickerView(discord.ui.View):

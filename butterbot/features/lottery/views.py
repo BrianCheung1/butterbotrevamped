@@ -4,6 +4,7 @@ import discord
 
 from butterbot.core import embeds
 from butterbot.core.embeds import Color, Icon, money
+from butterbot.core.notice import Notice
 from butterbot.features.lottery import rules
 from butterbot.features.lottery.repository import Activity, Draw
 from butterbot.features.lottery.service import DrawResult, LotteryStatus
@@ -66,19 +67,16 @@ def last_draw_text(last: Draw) -> str:
 
 
 def lottery_embed(
-    user: discord.abc.User, status: LotteryStatus, notice: str | None = None
+    user: discord.abc.User, status: LotteryStatus, notice: Notice | None = None
 ) -> discord.Embed:
     """A player's private panel: what just happened, their tickets, chance,
     saved free tickets and wallet. The jackpot and the rest are on the public
     panel."""
-    if notice and notice.startswith("❌"):
-        color = Color.FAILURE
-    elif notice and notice.startswith("✅"):
-        color = Color.SUCCESS
-    else:
-        color = Color.INFO
     embed = embeds.make(
-        f"{TICKET} Your lottery tickets", description=notice, color=color, user=user
+        f"{TICKET} Your lottery tickets",
+        description=notice.text if notice else None,
+        color=notice.color if notice else Color.INFO,
+        user=user,
     )
     mine = status.mine
     embed.add_field(

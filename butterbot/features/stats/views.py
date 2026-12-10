@@ -9,6 +9,7 @@ from butterbot.core import embeds
 from butterbot.core.clock import from_db_time, utcnow
 from butterbot.core.embeds import Icon, money, money_short, signed
 from butterbot.core.pagination import PaginatedView
+from butterbot.core.views import OwnedView
 from butterbot.features.economy import titles
 from butterbot.features.economy.rules import INTEREST_RATE
 from butterbot.features.gambling.records import daily_nets
@@ -267,8 +268,6 @@ class LeaderboardView(PaginatedView):
         )
 
     async def _switch(self, interaction: discord.Interaction) -> None:
-        if not await self._allowed(interaction):
-            return
         self.kind = interaction.data["values"][0]
         self._mark()
         if self.kind == OVERVIEW:
@@ -486,8 +485,10 @@ STATS_TABS = {
 }
 
 
-class StatsView(discord.ui.View):
+class StatsView(OwnedView):
     """Games / Records / Heists & steals / Work buttons on a /stats message."""
+
+    remove_on_timeout = True
 
     def __init__(
         self,
@@ -495,7 +496,9 @@ class StatsView(discord.ui.View):
         show: str,
         build: Callable[[str], Awaitable[discord.Embed]],
     ) -> None:
-        super().__init__(timeout=300)
+        super().__init__(
+            owner_id, hint="Run `/stats` to look for yourself.", timeout=300
+        )
         self.owner_id, self.show, self.build = owner_id, show, build
         self.message: discord.Message | None = None
         self.tabs: dict[str, discord.ui.Button] = {}
@@ -521,19 +524,3 @@ class StatsView(discord.ui.View):
             )
 
         return flip
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id == self.owner_id:
-            return True
-        await interaction.response.send_message(
-            embed=embeds.error_embed("Run `/stats` to look for yourself."),
-            ephemeral=True,
-        )
-        return False
-
-    async def on_timeout(self) -> None:
-        if self.message:
-            try:
-                await self.message.edit(view=None)
-            except discord.HTTPException:
-                pass

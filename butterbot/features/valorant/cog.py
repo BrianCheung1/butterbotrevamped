@@ -14,6 +14,7 @@ from butterbot.core import embeds
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
+from butterbot.core.scheduling import keep_running
 from butterbot.features.valorant import rules, views
 from butterbot.features.valorant.api import (
     ApiUnavailable,
@@ -444,25 +445,20 @@ class Valorant(commands.Cog):
     # ---------------- Loops ----------------
 
     @tasks.loop(time=clock_time(0, 0, tzinfo=UTC))
+    @keep_running
     async def daily_leaderboard(self) -> None:
-        # Errors are caught so one bad night doesn't stop the loop for good.
-        try:
-            board = await self.service.leaderboard()
-            await self.bot.channels.broadcast(
-                self.bot,
-                LEADERBOARD_CHANNEL,
-                views.LeaderboardView(board).generate_embed(),
-                view=lambda: views.LeaderboardView(board, timeout=86400),
-            )
-        except Exception:
-            logger.exception("Daily Valorant leaderboard failed")
+        board = await self.service.leaderboard()
+        await self.bot.channels.broadcast(
+            self.bot,
+            LEADERBOARD_CHANNEL,
+            views.LeaderboardView(board).generate_embed(),
+            view=lambda: views.LeaderboardView(board, timeout=86400),
+        )
 
     @tasks.loop(hours=6)
+    @keep_running
     async def refresh_ranks(self) -> None:
-        try:
-            await self.service.refresh(pause=REFRESH_PAUSE)
-        except Exception:
-            logger.exception("Valorant rank refresh failed")
+        await self.service.refresh(pause=REFRESH_PAUSE)
 
     @daily_leaderboard.before_loop
     @refresh_ranks.before_loop

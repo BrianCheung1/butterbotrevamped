@@ -3,7 +3,8 @@
 import discord
 from discord import app_commands
 
-from butterbot.core.embeds import error_embed, make
+from butterbot.core.embeds import make
+from butterbot.core.views import OwnedView
 
 OVERVIEW = "overview"  # Discord needs a non-empty option value
 CATEGORIES = {
@@ -77,9 +78,9 @@ def category_embed(key: str, cmds: list) -> discord.Embed:
     return embed
 
 
-class HelpView(discord.ui.View):
+class HelpView(OwnedView):
     def __init__(self, owner_id: int, groups: dict[str, list]) -> None:
-        super().__init__(timeout=180)
+        super().__init__(owner_id, hint="Run `/help` to open your own.", timeout=180)
         self.owner_id = owner_id
         self.groups = groups
         self.message: discord.Message | None = None
@@ -93,17 +94,6 @@ class HelpView(discord.ui.View):
             )
         self.pick.options = options[:25]
 
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id != self.owner_id:
-            await interaction.response.send_message(
-                embed=error_embed(
-                    "This menu isn't yours. Run `/help` to open your own."
-                ),
-                ephemeral=True,
-            )
-            return False
-        return True
-
     @discord.ui.select(placeholder="Choose a category...")
     async def pick(self, interaction: discord.Interaction, select) -> None:
         key = select.values[0]
@@ -113,12 +103,3 @@ class HelpView(discord.ui.View):
             else category_embed(key, self.groups[key])
         )
         await interaction.response.edit_message(embed=embed, view=self)
-
-    async def on_timeout(self) -> None:
-        for child in self.children:
-            child.disabled = True
-        if self.message:
-            try:
-                await self.message.edit(view=self)
-            except discord.HTTPException:
-                pass

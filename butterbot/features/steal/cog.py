@@ -5,8 +5,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from butterbot.core.embeds import error_embed
-from butterbot.features.economy.errors import EconomyError
-from butterbot.features.economy.hints import refusal_embed
+from butterbot.features.economy.hints import EconomyRefusals
 from butterbot.features.steal.panel import StealPanel
 from butterbot.features.steal.service import StealService
 from butterbot.features.steal.views import (
@@ -17,25 +16,10 @@ from butterbot.features.steal.views import (
 IN_BLACKJACK = "You're in a Blackjack game! Finish that first."
 
 
-class Steal(commands.Cog):
+class Steal(EconomyRefusals, commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.service: StealService = bot.steal
-
-    async def cog_app_command_error(
-        self, interaction: discord.Interaction, error: app_commands.AppCommandError
-    ) -> None:
-        original = getattr(error, "original", error)
-        if not isinstance(original, EconomyError):
-            return
-        interaction.extras["error_handled"] = True
-        embed = await refusal_embed(
-            self.bot.economy.repo, interaction.user.id, original
-        )
-        if interaction.response.is_done():
-            await interaction.edit_original_response(content=None, embed=embed)
-        else:
-            await interaction.response.send_message(embed=embed, ephemeral=True)
 
     async def _refuse(self, interaction: discord.Interaction, message: str) -> None:
         await interaction.response.send_message(

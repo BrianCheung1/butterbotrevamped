@@ -6,7 +6,7 @@ from discord.ext import commands
 
 from butterbot.core.embeds import error_embed
 from butterbot.features.economy.errors import EconomyError
-from butterbot.features.economy.hints import refusal_embed
+from butterbot.features.economy.hints import EconomyRefusals
 from butterbot.features.gambling.service import GamblingService
 from butterbot.features.gambling.views import (
     BlackjackView,
@@ -24,27 +24,10 @@ AMOUNT_HELP = "How much to bet: 5000, 5k, 50% or all. Leave empty for your last 
 IN_BLACKJACK = "You're in a Blackjack game! Finish that first."
 
 
-class Gambling(commands.Cog):
+class Gambling(EconomyRefusals, commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.service: GamblingService = bot.gambling
-
-    async def cog_app_command_error(
-        self, interaction: discord.Interaction, error: app_commands.AppCommandError
-    ) -> None:
-        original = getattr(error, "original", error)
-        if not isinstance(original, EconomyError):
-            return
-        interaction.extras["error_handled"] = True
-        embed = await refusal_embed(
-            self.bot.economy.repo, interaction.user.id, original
-        )
-        if interaction.response.is_done():
-            await interaction.edit_original_response(
-                content=None, embed=embed, view=None
-            )
-        else:
-            await interaction.response.send_message(embed=embed, ephemeral=True)
 
     def _in_blackjack(self, user_id: int) -> bool:
         return user_id in self.bot.active_blackjack_players

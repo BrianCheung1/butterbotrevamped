@@ -9,6 +9,7 @@ import discord
 
 from butterbot.core import embeds
 from butterbot.core.embeds import BLANK, Color, Icon, money, signed
+from butterbot.core.views import OwnedView
 from butterbot.features.economy.titles import PREFIX as TITLE_PREFIX
 from butterbot.features.work import rules
 from butterbot.features.work.rules import WorkType
@@ -141,7 +142,7 @@ class WorkSessions:
         self.failures.pop(user_id, None)
 
 
-class WorkAgainView(discord.ui.View):
+class WorkAgainView(OwnedView):
     """The Mine Again / Fish Again button, with a colour captcha every 20-30 clicks."""
 
     COLORS = [
@@ -158,7 +159,7 @@ class WorkAgainView(discord.ui.View):
         kind: WorkType,
         rng: random.Random | None = None,
     ) -> None:
-        super().__init__(timeout=rules.SESSION_TIMEOUT)
+        super().__init__(user_id, timeout=rules.SESSION_TIMEOUT)
         self.service = service
         self.sessions = sessions
         self.user_id = user_id
@@ -177,15 +178,6 @@ class WorkAgainView(discord.ui.View):
         self.work_btn.callback = self.work_again
         self.add_item(self.work_btn)
         self.color_btns: list[discord.ui.Button] = []
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id != self.user_id:
-            await interaction.response.send_message(
-                embed=embeds.error_embed("These buttons aren't yours."),
-                ephemeral=True,
-            )
-            return False
-        return True
 
     async def work_again(self, interaction: discord.Interaction) -> None:
         async with self.lock:

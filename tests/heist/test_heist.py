@@ -67,11 +67,13 @@ def test_small_bets_dont_count_toward_the_crew():
     assert rules.crew_size([1_000, 2_000]) == 2
 
 
-def test_parse_bet():
-    assert rules.parse_bet(" 5,000 ") == 5000
-    assert rules.parse_bet("1_000") == 1000
-    assert rules.parse_bet("²") is None
-    assert rules.parse_bet("12abc") is None
+def test_bets_are_read_like_every_other_amount():
+    from butterbot.features.economy.rules import parse_number
+
+    assert parse_number(" 5,000 ") == 5000
+    assert parse_number("1_000") == 1000
+    assert parse_number("²") is None
+    assert parse_number("12abc") is None
 
 
 async def test_bet_is_taken_when_joining(db, economy, bets):

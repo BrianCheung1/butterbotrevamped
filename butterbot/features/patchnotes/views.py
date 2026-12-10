@@ -9,6 +9,7 @@ import discord
 from butterbot.core import embeds
 from butterbot.core.checks import is_owner_check
 from butterbot.core.logger import setup_logger
+from butterbot.core.views import OwnedView
 from butterbot.features.patchnotes import rules
 from butterbot.features.patchnotes.repository import (
     Draft,
@@ -230,11 +231,11 @@ class EditDraftModal(discord.ui.Modal, title="Edit patch notes"):
         )
 
 
-class HistoryView(discord.ui.View):
+class HistoryView(OwnedView):
     """Pages through saved patch notes, newest first."""
 
     def __init__(self, notes: list[Note], owner: discord.abc.User) -> None:
-        super().__init__(timeout=60)
+        super().__init__(owner.id, hint="Run `/patchnotes` yourself.", timeout=60)
         self.notes = list(reversed(notes))
         self.owner = owner
         self.page = 0
@@ -250,17 +251,6 @@ class HistoryView(discord.ui.View):
         self.prev_button.disabled = self.page == 0
         self.next_button.disabled = self.page >= len(self.notes) - 1
 
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id != self.owner.id:
-            await interaction.response.send_message(
-                embed=embeds.error_embed(
-                    "These buttons aren't yours. Run `/patchnotes` yourself."
-                ),
-                ephemeral=True,
-            )
-            return False
-        return True
-
     @discord.ui.button(label="⬅ Previous", style=discord.ButtonStyle.gray)
     async def prev_button(self, interaction: discord.Interaction, button) -> None:
         self.page = max(self.page - 1, 0)
@@ -272,12 +262,3 @@ class HistoryView(discord.ui.View):
         self.page = min(self.page + 1, len(self.notes) - 1)
         self._update()
         await interaction.response.edit_message(embed=self.embed(), view=self)
-
-    async def on_timeout(self) -> None:
-        for child in self.children:
-            child.disabled = True
-        if self.message:
-            try:
-                await self.message.edit(view=self)
-            except discord.HTTPException:
-                pass
