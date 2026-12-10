@@ -58,25 +58,21 @@ def test_interest_line():
 async def test_typed_deposit_then_withdraw_all(service):
     panel = await panel_for(service, 50_000)
     await panel.move(i := FakeInteraction(), "deposit", "20k")
-    # The 1% fee comes out of what leaves the wallet.
-    assert i.notice == "📥 Deposited **$19,800** ($200 fee)."
-    assert (panel.wallet, panel.bank.balance) == (30_000, 19_800)
+    assert i.notice == "📥 Deposited **$20,000**."
+    assert (panel.wallet, panel.bank.balance) == (30_000, 20_000)
     fields = {f.name: f.value for f in i.edits[-1]["embed"].fields}
     assert "(−$20,000)" in fields["💰 Wallet"]
 
     await panel.withdraw_all.callback(i := FakeInteraction())
-    assert i.notice == "📤 Withdrew **$19,800**."  # withdrawing is free
-    assert (panel.wallet, panel.bank.balance) == (49_800, 0)
+    assert i.notice == "📤 Withdrew **$20,000**."
+    assert (panel.wallet, panel.bank.balance) == (50_000, 0)
     assert panel.withdraw_all.disabled and not panel.deposit_all.disabled
 
 
 async def test_deposit_stops_at_the_cap(service):
     panel = await panel_for(service, 1_500_000)
     await panel.deposit_all.callback(i := FakeInteraction())
-    assert i.notice == (
-        "📥 Deposited **$1,000,000** ($10,101 fee). Your bank is full at $1,000,000."
-    )
-    assert panel.wallet == 1_500_000 - 1_010_101
+    assert i.notice == "📥 Deposited **$1,000,000**. Your bank is full at $1,000,000."
     assert panel.deposit_all.disabled and panel.deposit_button.disabled
 
 

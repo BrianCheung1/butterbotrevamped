@@ -1,4 +1,4 @@
-"""The bank's numbers: doubling space, upgrade payback, interest and the deposit fee."""
+"""The bank's numbers: doubling space, upgrade payback, and interest."""
 
 import pytest
 
@@ -29,21 +29,6 @@ def test_each_upgrade_pays_for_itself_in_50_days_of_interest():
 
 def test_a_full_starter_bank_earns_about_a_daily():
     assert rules.interest(rules.BANK_START_CAP) == 5_000
-
-
-@pytest.mark.parametrize("room", [0, 1, 99, 100, 990, 123_457, 1_000_000])
-@pytest.mark.parametrize("asked", [1, 99, 100, 1_000, 1_000_000, 5_000_000])
-def test_deposit_takes_the_fee_and_never_overfills(asked, room):
-    taken, fee, landed = rules.split_deposit(asked, room)
-    assert taken <= asked and landed <= room
-    assert fee == taken // 100 and landed == taken - fee
-    if taken < asked:  # stopped by the space: one more coin wouldn't fit
-        assert (taken + 1) - rules.deposit_fee(taken + 1) > room
-
-
-def test_small_deposits_are_free():
-    assert rules.split_deposit(99, 1_000) == (99, 0, 99)
-    assert rules.split_deposit(100, 1_000) == (100, 1, 99)
 
 
 async def test_existing_banks_grow_to_their_level_and_never_shrink(db):
