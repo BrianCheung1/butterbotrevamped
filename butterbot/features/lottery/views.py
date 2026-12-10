@@ -110,8 +110,18 @@ def activity_line(a: Activity) -> str:
     return f"{' and '.join(parts)} • {when}"
 
 
+def winners_list(winners: list[tuple[str, int, int]]) -> str:
+    return "\n".join(
+        f"<@{user_id}> won **{money(amount)}** • {date}"
+        for date, user_id, amount in winners
+    )
+
+
 def public_embed(
-    status: LotteryStatus, activity: list[Activity], closed: bool = False
+    status: LotteryStatus,
+    activity: list[Activity],
+    closed: bool = False,
+    winners: list[tuple[str, int, int]] = (),
 ) -> discord.Embed:
     """The panel everyone in the channel sees."""
     embed = embeds.info(
@@ -141,6 +151,10 @@ def public_embed(
     if status.last:
         embed.add_field(
             name="🗓️ Last draw", value=last_draw_text(status.last), inline=False
+        )
+    if winners:
+        embed.add_field(
+            name="🏆 Past jackpots", value=winners_list(winners), inline=False
         )
     if closed:
         embed.set_footer(

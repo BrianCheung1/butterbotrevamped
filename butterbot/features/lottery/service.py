@@ -121,6 +121,9 @@ class LotteryService:
             user_id, count, rules.draw_date(now), now
         )
 
+    async def jackpot_winners(self) -> list[tuple[str, int, int]]:
+        return await self.repo.jackpot_winners()
+
     async def activity(self) -> list[Activity]:
         """The latest purchases and free tickets used in today's draw."""
         return await self.repo.activity(rules.draw_date(self.clock()))

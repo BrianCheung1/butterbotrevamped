@@ -5,6 +5,15 @@ from datetime import timedelta
 from butterbot.core.clock import utcnow
 from butterbot.core.database import DatabaseManager
 from butterbot.features.gambling.records import TREND_DAYS, GameRecords
+from butterbot.features.lottery.rules import TICKET_PRICE
+
+# Each player's lottery spending and winnings, from the tickets and winners.
+LOTTERY_NET = (
+    "SELECT user_id, SUM(spent) AS spent, SUM(won) AS won FROM ("
+    f"SELECT user_id, tickets * {TICKET_PRICE} AS spent, 0 AS won "
+    "FROM lottery_tickets UNION ALL "
+    "SELECT user_id, 0, amount FROM lottery_winners) GROUP BY user_id"
+)
 
 LEADERBOARDS = {
     "balance": (
@@ -24,10 +33,12 @@ LEADERBOARDS = {
         "SELECT g.user_id, "
         "g.rolls_total_won - g.rolls_total_lost + g.blackjacks_total_won "
         "- g.blackjacks_total_lost + g.slots_total_won - g.slots_total_lost "
-        "+ COALESCE(h.total_loot_gained - h.total_loot_lost, 0) AS profit "
+        "+ COALESCE(h.total_loot_gained - h.total_loot_lost, 0) "
+        "+ COALESCE(l.won - l.spent, 0) AS profit "
         "FROM user_game_stats g LEFT JOIN user_heist_stats h USING (user_id) "
+        f"LEFT JOIN ({LOTTERY_NET}) l USING (user_id) "
         "WHERE g.rolls_played + g.blackjacks_played + g.slots_played "
-        "+ COALESCE(h.heists_joined, 0) > 0 "
+        "+ COALESCE(h.heists_joined, 0) + COALESCE(l.spent + l.won, 0) > 0 "
         "ORDER BY profit DESC"
     ),
     "biggest_win": (
@@ -37,6 +48,10 @@ LEADERBOARDS = {
     "best_win_streak": (
         "SELECT user_id, best_win_streak FROM game_records "
         "WHERE best_win_streak > 0 ORDER BY best_win_streak DESC"
+    ),
+    "lottery_winnings": (
+        "SELECT user_id, SUM(amount) AS won, COUNT(*) AS jackpots "
+        "FROM lottery_winners GROUP BY user_id ORDER BY won DESC"
     ),
     "bank_balance": (
         "SELECT user_id, bank_balance FROM user_bank_stats "
@@ -72,6 +87,31 @@ class StatsRepository:
 
     async def steal_stats(self, user_id: int) -> dict:
         return await self._row("user_steal_stats", user_id)
+
+    async def lottery_stats(self, user_id: int) -> dict:
+        """Tickets bought and used, draws entered, spending and jackpots won."""
+        async with self.db.connection.execute(
+            "SELECT COALESCE(SUM(tickets), 0), COALESCE(SUM(free_tickets), 0), "
+            "COUNT(*) FROM lottery_tickets WHERE user_id = ?",
+            (user_id,),
+        ) as cursor:
+            bought, free, draws = await cursor.fetchone()
+        async with self.db.connection.execute(
+            "SELECT COUNT(*), COALESCE(SUM(amount), 0), COALESCE(MAX(amount), 0), "
+            "MAX(draw_date) FROM lottery_winners WHERE user_id = ?",
+            (user_id,),
+        ) as cursor:
+            jackpots, won, biggest, last_win = await cursor.fetchone()
+        return {
+            "tickets_bought": bought,
+            "free_tickets_used": free,
+            "draws_entered": draws,
+            "spent": bought * TICKET_PRICE,
+            "jackpots_won": jackpots,
+            "total_won": won,
+            "biggest_win": biggest,
+            "last_win_date": last_win,
+        }
 
     async def records(self, user_id: int) -> dict:
         """Records, plus the last TREND_DAYS days of (played_at, net) as `recent`."""

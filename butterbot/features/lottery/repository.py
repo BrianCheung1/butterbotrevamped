@@ -252,6 +252,15 @@ class LotteryRepository:
         winners = tuple(sorted(shares.items(), key=lambda w: -w[1]))
         return Draw(draw_date, jackpot, winners, tickets, len(entries), now)
 
+    async def jackpot_winners(self, limit: int = 3) -> list[tuple[str, int, int]]:
+        """The latest jackpot wins, newest first: (draw_date, user_id, amount)."""
+        async with self._conn.execute(
+            "SELECT draw_date, user_id, amount FROM lottery_winners "
+            "ORDER BY draw_date DESC, amount DESC LIMIT ?",
+            (limit,),
+        ) as cursor:
+            return [tuple(r) for r in await cursor.fetchall()]
+
     async def last_draw(self) -> Draw | None:
         row = await self._one(
             "SELECT draw_date, winner_id, pot, tickets, players, drawn_at, jackpot "

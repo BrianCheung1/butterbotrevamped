@@ -113,6 +113,8 @@ def _value(kind: str, row: dict) -> str:
     if kind == "biggest_win":
         game = GAME_NAMES.get(row["biggest_win_game"], "")
         return f"**{signed(row['biggest_win'])}** {game}".rstrip()
+    if kind == "lottery_winnings":
+        return f"**{money(row['won'])}** • {row['jackpots']} jackpot(s)"
     if kind == "best_win_streak":
         return f"**{row['best_win_streak']}** wins in a row"
     return f"**{money(row['bank_balance'])}**"
@@ -140,7 +142,7 @@ BOARD_CHOICES = {
     "fishing_level": ("Fishing level", "🎣", "Level up with /fish. Ties go to more XP."),
     "gambling_profit": (
         "Gambling profit", Icon.DICE,
-        "Winnings minus losses across roll, slots, blackjack and heists.",
+        "Winnings minus losses across roll, slots, blackjack, heists and the lottery.",
     ),
     "biggest_win": (
         "Biggest win", Icon.WIN, "The most won in a single game or heist.",
@@ -148,6 +150,9 @@ BOARD_CHOICES = {
     "best_win_streak": (
         "Longest win streak", Icon.STREAK,
         "Most games won in a row. A tie doesn't break a streak.",
+    ),
+    "lottery_winnings": (
+        "Lottery winnings", "🎟️", "Total won from lottery jackpots. Try /lottery.",
     ),
 }  # fmt: skip
 
@@ -437,12 +442,46 @@ def heist_steal_embed(
     return embed
 
 
+def lottery_stats_embed(user: discord.abc.User, stats: dict) -> discord.Embed:
+    embed = embeds.info("🎟️ Lottery", user=user)
+    if not stats.get("draws_entered"):
+        embed.description = "No lottery tickets yet. Try `/lottery`!"
+        return embed
+    bought, free = stats["tickets_bought"], stats["free_tickets_used"]
+    embed.add_field(
+        name="🎟️ Tickets",
+        value=(
+            f"**{bought:,}** bought • {free:,} free\n"
+            f"In {stats['draws_entered']:,} draw(s)"
+        ),
+    )
+    jackpots = stats["jackpots_won"]
+    last = stats.get("last_win_date")
+    embed.add_field(
+        name="💎 Jackpots",
+        value=(
+            f"**{jackpots}** won\nBiggest {money(stats['biggest_win'])}"
+            + (f"\nLast on {last}" if last else "")
+            if jackpots
+            else "None yet"
+        ),
+    )
+    won, spent = stats["total_won"], stats["spent"]
+    embed.add_field(
+        name="💰 Money",
+        value=f"Won {money(won)} • Spent {money(spent)}\nNet **{signed(won - spent)}**",
+        inline=False,
+    )
+    return embed
+
+
 # ---------------- The /stats message ----------------
 
 STATS_TABS = {
     "game": ("Games", Icon.DICE),
     "records": ("Records", Icon.WIN),
     "heist": ("Heists & steals", Icon.HEIST),
+    "lottery": ("Lottery", "🎟️"),
     "work": ("Work", "⛏️"),
 }
 

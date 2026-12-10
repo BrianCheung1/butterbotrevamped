@@ -250,7 +250,12 @@ class Lottery(commands.Cog):
 
     async def _public_embed(self, closed: bool = False) -> discord.Embed:
         status = await self.service.status(0)
-        return public_embed(status, await self.service.activity(), closed)
+        return public_embed(
+            status,
+            await self.service.activity(),
+            closed,
+            await self.service.jackpot_winners(),
+        )
 
     @app_commands.command(
         name="lottery", description="See tonight's jackpot and buy tickets."

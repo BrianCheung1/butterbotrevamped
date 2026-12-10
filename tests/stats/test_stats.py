@@ -143,7 +143,7 @@ async def test_stats_view_disables_the_page_on_screen():
 
     view = StatsView(1, "work", build)
     assert [k for k, b in view.tabs.items() if b.disabled] == ["work"]
-    assert list(view.tabs) == ["game", "records", "heist", "work"]
+    assert list(view.tabs) == ["game", "records", "heist", "lottery", "work"]
 
 
 async def test_records_page_and_new_leaderboards(db):
