@@ -21,6 +21,7 @@ from butterbot.features.economy import views
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.hints import refusal_embed
 from butterbot.features.economy.service import EconomyService
+from butterbot.features.lottery import views as lottery_views
 
 logger = setup_logger("Economy")
 
@@ -164,9 +165,14 @@ class Economy(commands.Cog):
         logger.info(
             f"[DAILY] {interaction.user.id}: {claim.total}, streak {claim.streak}"
         )
-        await interaction.response.send_message(
-            embed=views.daily_embed(interaction.user, claim)
-        )
+        embed = views.daily_embed(interaction.user, claim)
+        lottery = getattr(self.bot, "lottery", None)
+        if lottery is not None:
+            status = await lottery.daily_ticket(interaction.user.id)
+            embed.add_field(
+                name="🎟️ Lottery", value=lottery_views.daily_line(status), inline=False
+            )
+        await interaction.response.send_message(embed=embed)
 
     @tasks.loop(hours=1)
     async def streak_reminders(self):

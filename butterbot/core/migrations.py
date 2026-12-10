@@ -25,6 +25,8 @@ UNUSED_COLUMNS = {
 # leaves an existing table alone, so these are added here.
 ADDED_COLUMNS = {
     "guild_settings": {"error_log_channel_id": "INTEGER"},
+    "lottery_tickets": {"free_tickets": "INTEGER NOT NULL DEFAULT 0"},
+    "lottery_draws": {"jackpot": "INTEGER NOT NULL DEFAULT 0"},
 }
 
 
@@ -51,6 +53,8 @@ async def add_missing_columns(conn: aiosqlite.Connection) -> list[str]:
     added = []
     for table, wanted in ADDED_COLUMNS.items():
         present = await columns(conn, table)
+        if not present:
+            continue  # no such table yet: schema.sql creates it with the column
         for column, kind in wanted.items():
             if column not in present:
                 await conn.execute(

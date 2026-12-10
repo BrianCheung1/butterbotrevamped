@@ -1,4 +1,5 @@
-"""Lottery actions: what the panel shows, buying tickets, and the midnight draw."""
+"""Lottery actions: what the panel shows, buying tickets, the /daily ticket,
+and the midnight draw."""
 
 import random
 from collections.abc import Callable
@@ -8,26 +9,48 @@ from datetime import datetime
 from butterbot.core.clock import utcnow
 from butterbot.features.economy.rules import next_reset
 from butterbot.features.lottery import rules
-from butterbot.features.lottery.repository import Draw, LotteryRepository
+from butterbot.features.lottery.repository import Draw, Entry, LotteryRepository
 
 
 @dataclass(frozen=True)
 class LotteryStatus:
     draw_date: str
-    tickets: int  # sold for this draw, by everyone
-    players: int
-    mine: int
+    entries: list[Entry]
+    user_id: int
     wallet: int
+    jackpot: int
     draws_at: datetime
     last: Draw | None
 
     @property
-    def pot(self) -> int:
-        return rules.pot(self.tickets)
+    def mine(self) -> Entry:
+        return next(
+            (e for e in self.entries if e.user_id == self.user_id),
+            Entry(self.user_id, 0, 0),
+        )
+
+    @property
+    def tickets(self) -> int:
+        return sum(e.tickets for e in self.entries)
+
+    @property
+    def players(self) -> int:
+        return len(self.entries)
+
+    @property
+    def prize(self) -> int:
+        return rules.prize(sum(e.paid for e in self.entries))
 
     @property
     def chance(self) -> float:
-        return rules.chance(self.mine, self.tickets)
+        return rules.chance(self.mine.tickets, self.tickets)
+
+
+@dataclass(frozen=True)
+class DrawResult:
+    draw: Draw
+    top: list[Entry]  # the biggest ticket holders, most first
+    jackpot_now: int  # what the next draw's jackpot is
 
 
 class LotteryService:
@@ -44,23 +67,26 @@ class LotteryService:
     async def status(self, user_id: int) -> LotteryStatus:
         now = self.clock()
         date = rules.draw_date(now)
-        entries = await self.repo.entries(date)
-        mine = next((t for u, t in entries if u == user_id), 0)
         return LotteryStatus(
             draw_date=date,
-            tickets=sum(t for _, t in entries),
-            players=len(entries),
-            mine=mine,
+            entries=await self.repo.entries(date),
+            user_id=user_id,
             wallet=await self.repo.economy.wallet(user_id),
+            jackpot=await self.repo.jackpot(),
             draws_at=next_reset(now),
             last=await self.repo.last_draw(),
         )
 
     async def buy(self, user_id: int, count: int) -> tuple[int, int]:
-        """(tickets held for today's draw, wallet after)."""
+        """(tickets bought for today's draw, wallet after)."""
         return await self.repo.buy(user_id, count, rules.draw_date(self.clock()))
 
-    async def draw_due(self) -> list[Draw]:
+    async def daily_ticket(self, user_id: int) -> LotteryStatus:
+        """Give the free /daily ticket for today's draw; returns the draw's status."""
+        await self.repo.give_free_ticket(user_id, rules.draw_date(self.clock()))
+        return await self.status(user_id)
+
+    async def draw_due(self) -> list[DrawResult]:
         """Hold every draw whose day has ended, including ones missed while the
         bot was offline. Safe to call any time: each draw happens once."""
         now = self.clock()
@@ -69,8 +95,12 @@ class LotteryService:
             entries = await self.repo.entries(date)
             if not entries:
                 continue
-            winner = rules.pick_winner(entries, self.rng)
-            draw = await self.repo.settle(date, winner, entries, now)
+            winner = rules.pick_winner(
+                [(e.user_id, e.tickets) for e in entries], self.rng
+            )
+            hit = rules.jackpot_hit(self.rng)
+            draw = await self.repo.settle(date, winner, entries, hit, now)
             if draw is not None:
-                held.append(draw)
+                top = sorted(entries, key=lambda e: e.tickets, reverse=True)[:3]
+                held.append(DrawResult(draw, top, await self.repo.jackpot()))
         return held
