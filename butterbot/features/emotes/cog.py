@@ -11,7 +11,13 @@ from butterbot.core import embeds
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
 from butterbot.features.emotes import rules
-from butterbot.features.emotes.views import REQUEST_TIMEOUT, ApprovalView, request_embed
+from butterbot.features.emotes.views import (
+    REQUEST_TIMEOUT,
+    ApprovalView,
+    DeleteEmojiView,
+    delete_emoji,
+    request_embed,
+)
 
 logger = setup_logger("Emotes")
 USER_AGENT = (
@@ -89,14 +95,29 @@ class Emotes(commands.Cog):
         ][:25]
 
     @group.command(name="delete", description="Delete an emoji from this server.")
-    @app_commands.describe(emote="The emoji you want to delete")
+    @app_commands.describe(
+        emote="The emoji to delete (leave empty to pick from a menu with images)"
+    )
     @app_commands.autocomplete(emote=emoji_autocomplete)
-    async def delete_emote(self, interaction: discord.Interaction, emote: str) -> None:
+    async def delete_emote(
+        self, interaction: discord.Interaction, emote: str | None = None
+    ) -> None:
         if not interaction.user.guild_permissions.manage_emojis_and_stickers:
             await interaction.response.send_message(
                 embed=embeds.error_embed("You need Manage Emojis to delete emojis."),
                 ephemeral=True,
             )
+            return
+        if not emote:
+            if not interaction.guild.emojis:
+                await interaction.response.send_message(
+                    embed=embeds.error_embed("This server has no emojis."),
+                    ephemeral=True,
+                )
+                return
+            view = DeleteEmojiView(interaction.user.id, list(interaction.guild.emojis))
+            await interaction.response.send_message(embed=view.embed(), view=view)
+            view.message = await interaction.original_response()
             return
         emoji = None
         if emote.isdigit():
@@ -109,19 +130,20 @@ class Emotes(commands.Cog):
                 ephemeral=True,
             )
             return
+        await interaction.response.defer()  # reading the image takes a moment
         try:
-            await emoji.delete(reason=f"Deleted by {interaction.user}")
+            embed, image = await delete_emoji(emoji, interaction.user)
         except discord.HTTPException as e:
-            await interaction.response.send_message(
+            await interaction.delete_original_response()
+            await interaction.followup.send(
                 embed=embeds.error_embed(f"Couldn't delete it: {e.text or e}"),
                 ephemeral=True,
             )
             return
-        await interaction.response.send_message(
-            embed=embeds.success(
-                "Emoji deleted", description=f"`:{emoji.name}:` was removed."
-            )
-        )
+        if image:
+            await interaction.followup.send(embed=embed, file=image)
+        else:
+            await interaction.followup.send(embed=embed)
 
 
 async def setup(bot) -> None:

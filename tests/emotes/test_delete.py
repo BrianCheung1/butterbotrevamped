@@ -1,0 +1,61 @@
+"""/emote delete: the picker with emoji images, and the deleted emoji's image."""
+
+import discord
+
+from butterbot.features.emotes import views
+
+
+def emoji(i: int, animated: bool = False) -> discord.PartialEmoji:
+    return discord.PartialEmoji(name=f"e{i:02}", id=1000 + i, animated=animated)
+
+
+class FakeEmoji:
+    def __init__(self, data: bytes | None = b"PNG", animated: bool = False) -> None:
+        self.name, self.id, self.animated = "pog", 42, animated
+        self.data, self.deleted = data, False
+
+    async def read(self) -> bytes:
+        if self.data is None:
+            raise discord.HTTPException(
+                type("R", (), {"status": 404, "reason": ""})(), ""
+            )
+        return self.data
+
+    async def delete(self, reason=None) -> None:
+        self.deleted = True
+
+
+class User:
+    mention = "<@1>"
+
+
+async def test_picker_shows_emoji_images_in_pages():
+    view = views.DeleteEmojiView(1, [emoji(i) for i in range(30)])
+    pick = view.children[0]
+    assert isinstance(pick, discord.ui.Select) and len(pick.options) == 25
+    assert pick.options[0].emoji.id == 1000  # each option shows the emoji's image
+    assert [c.label for c in view.children[1:]] == ["Previous", "Next"]
+    assert "Page 1/2" in view.embed().footer.text
+
+
+async def test_picking_shows_the_emoji_before_deleting():
+    view = views.DeleteEmojiView(1, [emoji(1, animated=True)])
+    view.chosen = view.emojis[0]
+    view._build()
+    embed = view.embed()
+    assert embed.title.endswith("Delete :e01:?")
+    assert embed.thumbnail.url.endswith("1001.gif")
+    assert [c.label for c in view.children] == ["Delete", "Cancel"]
+
+
+async def test_deleted_embed_carries_the_emoji_image():
+    target = FakeEmoji()
+    embed, image = await views.delete_emoji(target, User())
+    assert target.deleted and image.filename == "42.png"
+    assert embed.thumbnail.url == "attachment://42.png"
+
+
+async def test_deleted_embed_without_image_when_it_cant_be_read():
+    target = FakeEmoji(data=None)
+    embed, image = await views.delete_emoji(target, User())
+    assert target.deleted and image is None and embed.thumbnail.url is None
