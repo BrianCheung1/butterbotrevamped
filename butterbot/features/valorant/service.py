@@ -269,6 +269,9 @@ class ValorantService:
         details = {r["meta"]["id"]: d for r in recent if (d := rules.record_detail(r))}
         latest = sync.latest
         shown = rules.account_name(mmr) or (name, tag)
+        rank = self._parse_rank(mmr)
+        if not background:
+            await self._remember(shown[0], shown[1], rank)
         return StatsReport(
             name=shown[0],
             tag=shown[1],
@@ -280,13 +283,23 @@ class ValorantService:
             details=details,
             latest_details=rules.game_scoreboard(latest) if latest else None,
             latest_detail=rules.game_detail(latest) if latest else None,
-            rank=self._parse_rank(mmr),
+            rank=rank,
             source=sync.source,
             expected=sync.expected,
             details_expected=sync.details_expected,
             failed=sync.failed,
             expected_exact=sync.exact,
         )
+
+    async def _remember(self, name: str, tag: str, rank: rules.Rank | None) -> None:
+        """Save a looked-up player (for autocomplete and the leaderboard), as
+        /valorant mmr does. Needs their rank; never fails the lookup."""
+        if self.repo is None or rank is None:
+            return
+        try:
+            await self.repo.save(name, tag, rank.name, rank.rr)
+        except Exception as e:
+            logger.warning(f"[VALORANT] couldn't save {name}#{tag}: {e}")
 
     @staticmethod
     def _parse_rank(mmr: dict | None) -> rules.Rank | None:
@@ -555,6 +568,7 @@ class ValorantService:
             raw, skipped = {}, True
         details = {mid: rules.match_detail(d) for mid, d in raw.items() if d}
         shown = rules.account_name(mmr) or (name, tag)
+        await self._remember(shown[0], shown[1], self._parse_rank(mmr))
         return StatsReport(
             name=shown[0],
             tag=shown[1],

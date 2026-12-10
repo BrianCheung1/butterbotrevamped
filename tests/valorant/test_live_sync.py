@@ -228,6 +228,16 @@ async def test_repeat_lookup_fetches_only_the_new_game(games_repo):
     assert report.complete and report.totals.matches == 26
 
 
+async def test_a_looked_up_player_is_saved_for_autocomplete(db, games_repo):
+    from butterbot.features.valorant.repository import PlayerRepository
+
+    players = PlayerRepository(db)
+    svc = ValorantService(FakeApi(season_games()), players, games_repo)
+    await svc.stats("me", "NA1", "na", "act", T0)
+    assert await players.search_names("m") == ["me"]
+    assert await players.search_tags("me", "") == ["na1"]
+
+
 async def test_last_24_hours(games_repo):
     api = FakeApi(season_games())
     report = await load_all(api, games_repo, period="day")
