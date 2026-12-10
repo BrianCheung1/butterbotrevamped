@@ -94,4 +94,55 @@ async def test_stats_view_disables_the_page_on_screen():
         return None
 
     view = StatsView(1, "work", build)
-    assert view.work_button.disabled and not view.games_button.disabled
+    assert [k for k, b in view.tabs.items() if b.disabled] == ["work"]
+    assert list(view.tabs) == ["game", "records", "heist", "work"]
+
+
+async def test_records_page_and_new_leaderboards(db):
+    import random
+    from datetime import UTC, datetime
+
+    from butterbot.features.gambling.repository import GamblingRepository
+    from butterbot.features.gambling.service import GamblingService
+    from butterbot.features.stats.views import (
+        heist_steal_embed,
+        records_embed,
+        sparkline,
+    )
+
+    repo = StatsRepository(db)
+    empty = records_embed(FakeUser(), await repo.records(1), {}, {})
+    assert "No games played" in empty.description
+
+    economy = EconomyRepository(db)
+    service = GamblingService(
+        GamblingRepository(db, economy), economy, random.Random(3)
+    )
+    await economy.set_wallet(1, 100_000)
+    for _ in range(8):
+        await service.play_roll(1, 1_000)
+    embed = records_embed(
+        FakeUser(),
+        await repo.records(1),
+        await repo.game_stats(1),
+        await repo.heist_stats(1),
+        now=datetime.now(UTC),
+    )
+    names = [f.name for f in embed.fields]
+    assert names[:2] == ["Biggest win", "Biggest loss"]
+    assert "Favourite game" in names and "Last 7 days" in names
+    assert "🎲 Roll (100%)" in embed.fields[names.index("Favourite game")].value
+
+    profit = await repo.leaderboard("gambling_profit")
+    stats = await repo.game_stats(1)
+    assert profit == [
+        {"user_id": 1, "profit": stats["rolls_total_won"] - stats["rolls_total_lost"]}
+    ]
+    assert (await repo.leaderboard("biggest_win"))[0]["biggest_win_game"] == "roll"
+    assert isinstance(await repo.leaderboard("best_win_streak"), list)
+
+    heist = heist_steal_embed(
+        FakeUser(), await repo.heist_stats(1), await repo.steal_stats(1)
+    )
+    assert "**0** joined" in heist.fields[0].value
+    assert sparkline([1, 1]) == "▁▁" and sparkline([0, 7]) == "▁█"

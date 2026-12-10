@@ -17,6 +17,7 @@ from butterbot.features.economy.errors import (
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.gambling import rules
 from butterbot.features.gambling.blackjack import BlackjackGame
+from butterbot.features.gambling.records import Progress
 from butterbot.features.gambling.repository import GamblingRepository
 from butterbot.features.gambling.rules import GameEventType
 
@@ -37,6 +38,7 @@ class Round:
     net: int
     balance: int
     stats: dict
+    progress: Progress = field(default_factory=Progress)
 
     @property
     def prev_balance(self) -> int:
@@ -134,12 +136,12 @@ class GamblingService:
         net = rules.roll_net(player, dealer, bet)
         result = rules.roll_result(player, dealer)
         win = {"win": True, "loss": False, "tie": None}[result]
-        balance = await self.repo.settle(
+        balance, progress = await self.repo.settle(
             bet_id, user_id, bet + net, GameEventType.ROLL, win, bet,
             roll=(player, dealer, result, bet),
         )  # fmt: skip
         return RollRound(
-            bet, net, balance, await self.repo.stats(user_id),
+            bet, net, balance, await self.repo.stats(user_id), progress,
             player, dealer, await self.repo.roll_history(user_id),
         )  # fmt: skip
 
@@ -148,10 +150,11 @@ class GamblingService:
         outcome = rules.judge_slots(rules.spin(self.rng))
         net = outcome.net(bet)
         stat_amount = bet * outcome.multiplier if outcome.won else bet
-        balance = await self.repo.settle(
+        balance, progress = await self.repo.settle(
             bet_id, user_id, bet + net, GameEventType.SLOTS, outcome.won, stat_amount
         )
-        return SlotsRound(bet, net, balance, await self.repo.stats(user_id), outcome)
+        stats = await self.repo.stats(user_id)
+        return SlotsRound(bet, net, balance, stats, progress, outcome)
 
     # ---------------- Blackjack ----------------
 
@@ -171,11 +174,12 @@ class GamblingService:
         game = table.game
         net = game.net
         win = True if net > 0 else False if net < 0 else None
-        balance = await self.repo.settle(
+        balance, progress = await self.repo.settle(
             table.bet_id, table.user_id, game.staked + net,
             GameEventType.BLACKJACK, win, abs(net),
         )  # fmt: skip
-        return Round(game.staked, net, balance, await self.repo.stats(table.user_id))
+        stats = await self.repo.stats(table.user_id)
+        return Round(game.staked, net, balance, stats, progress)
 
     async def refund_open_bets(self) -> int:
         return await self.repo.refund_open_bets()

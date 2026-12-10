@@ -12,6 +12,8 @@ from butterbot.features.stats.views import (
     LeaderboardView,
     StatsView,
     game_stats_embed,
+    heist_steal_embed,
+    records_embed,
     work_stats_embed,
 )
 
@@ -35,12 +37,14 @@ class Stats(commands.Cog):
     )
     @app_commands.describe(
         user="The user to check stats for",
-        stat_type="Which stats to view (game or work)",
+        stat_type="Which page to open first",
     )
     @app_commands.choices(
         stat_type=[
-            app_commands.Choice(name="Game Stats", value="game"),
-            app_commands.Choice(name="Work Stats", value="work"),
+            app_commands.Choice(name="Games", value="game"),
+            app_commands.Choice(name="Records", value="records"),
+            app_commands.Choice(name="Heists & steals", value="heist"),
+            app_commands.Choice(name="Work", value="work"),
         ]
     )
     @app_commands.allowed_installs(guilds=True, users=True)
@@ -54,6 +58,19 @@ class Stats(commands.Cog):
         user = user or interaction.user
 
         async def build(show: str) -> discord.Embed:
+            if show == "records":
+                return records_embed(
+                    user,
+                    await self.repo.records(user.id),
+                    await self.repo.game_stats(user.id),
+                    await self.repo.heist_stats(user.id),
+                )
+            if show == "heist":
+                return heist_steal_embed(
+                    user,
+                    await self.repo.heist_stats(user.id),
+                    await self.repo.steal_stats(user.id),
+                )
             if show == "work":
                 return work_stats_embed(
                     user,
@@ -84,6 +101,9 @@ class Leaderboard(commands.Cog):
             app_commands.Choice(name="Mining Level", value="mining_level"),
             app_commands.Choice(name="Fishing Level", value="fishing_level"),
             app_commands.Choice(name="Bank Balance", value="bank_balance"),
+            app_commands.Choice(name="Gambling Profit", value="gambling_profit"),
+            app_commands.Choice(name="Biggest Win", value="biggest_win"),
+            app_commands.Choice(name="Longest Win Streak", value="best_win_streak"),
         ]
     )
     @app_commands.describe(leaderboard_type="Which board to open (default: balance)")

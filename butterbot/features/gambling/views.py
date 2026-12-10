@@ -11,6 +11,7 @@ from butterbot.core.embeds import BLANK, Color, Icon, error_embed, money, signed
 from butterbot.core.logger import setup_logger
 from butterbot.features.economy.errors import EconomyError, InsufficientFunds
 from butterbot.features.gambling import rules
+from butterbot.features.gambling.records import Progress
 from butterbot.features.gambling.repository import BetAlreadySettled
 from butterbot.features.gambling.service import (
     BlackjackTable,
@@ -29,11 +30,39 @@ OUTCOME = {
 }
 
 
+RECORD_CALLOUTS = {
+    "biggest_win": "🏆 **New biggest win!**",
+    "biggest_loss": "💀 **New biggest loss.**",
+    "best_win_streak": "🔥 **New longest win streak!**",
+}
+
+
+def streak_text(streak: int) -> str:
+    if streak >= 2:
+        return f"🔥 {streak} wins in a row"
+    if streak <= -2:
+        return f"🧊 {-streak} losses in a row"
+    return ""
+
+
+def progress_lines(p: Progress) -> str:
+    """The streak and session line, then any records broken."""
+    parts = [streak_text(p.streak)]
+    if p.session_games >= 2:
+        parts.append(f"Session: {signed(p.session_net)} over {p.session_games} games")
+    lines = [" • ".join(x for x in parts if x)]
+    lines += [RECORD_CALLOUTS[r] for r in p.new_records]
+    return "\n".join(x for x in lines if x)
+
+
 def _round_embed(
     title: str, rnd: Round, user: discord.abc.User | None, detail: str
 ) -> discord.Embed:
     """Result first, then the board, then the money block."""
     text, color, icon = OUTCOME[rnd.win]
+    extra = progress_lines(rnd.progress)
+    if extra:
+        detail = f"{detail}\n{extra}" if detail else extra
     embed = embeds.make(
         title,
         description=f"## {icon} {text} {signed(rnd.net)}\n{detail}",
