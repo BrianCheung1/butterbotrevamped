@@ -44,9 +44,9 @@ GLOBAL_COMMANDS = {
     "steal status",
     "steal user",
     "unmute",
-    "valorant-leaderboard",
-    "valorant-mmr",
-    "valorant-stats",
+    "valorant leaderboard",
+    "valorant mmr",
+    "valorant stats",
 }  # fmt: skip
 
 # Owner and moderator commands, registered only in the development server.

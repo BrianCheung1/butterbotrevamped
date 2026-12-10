@@ -1,0 +1,212 @@
+"""The API client (with a fake HTTP session), the players table and the refresh."""
+
+import asyncio
+from datetime import UTC, datetime
+
+import pytest
+
+from butterbot.features.valorant import api as api_module
+from butterbot.features.valorant.api import (
+    ApiUnavailable,
+    HenrikClient,
+    PlayerNotFound,
+    RateLimited,
+    TTLCache,
+    ValorantNotConfigured,
+)
+from butterbot.features.valorant.repository import PlayerRepository
+from butterbot.features.valorant.service import ValorantService
+
+
+class FakeResponse:
+    def __init__(self, status, body=None, headers=None):
+        self.status = status
+        self.body = body or {}
+        self.headers = headers or {}
+
+    async def json(self):
+        return self.body
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class FakeSession:
+    """Answers by URL path suffix; records every request."""
+
+    def __init__(self, answers):
+        self.answers = answers
+        self.requests = []
+
+    def get(self, url, headers=None):
+        self.requests.append((url, headers))
+        for suffix, answer in self.answers.items():
+            if url.endswith(suffix):
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+        return FakeResponse(404)
+
+    async def close(self):
+        pass
+
+
+def mmr_body(rank="Gold 2", rr=40):
+    return {"data": {"current": {"tier": {"name": rank}, "rr": rr}}}
+
+
+def client(answers, key="k"):
+    session = FakeSession(answers)
+    return HenrikClient(api_key=key, session=session), session
+
+
+async def test_ok_response_is_cached():
+    api, session = client({"/bob/1": FakeResponse(200, mmr_body())})
+    assert (await api.mmr("bob", "1", "na")) == mmr_body()
+    await api.mmr("BOB", "1", "na")
+    assert len(session.requests) == 1
+    assert session.requests[0][1] == {"Authorization": "k"}
+
+
+async def test_concurrent_requests_share_one_call():
+    api, session = client({"/bob/1": FakeResponse(200, mmr_body())})
+    await asyncio.gather(*(api.mmr("bob", "1", "na") for _ in range(5)))
+    assert len(session.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "response, error",
+    [
+        (FakeResponse(404), PlayerNotFound),
+        (FakeResponse(429, headers={"Retry-After": "7"}), RateLimited),
+        (FakeResponse(500), ApiUnavailable),
+        (TimeoutError(), ApiUnavailable),
+    ],
+)
+async def test_errors(response, error):
+    api, _ = client({"/bob/1": response})
+    with pytest.raises(error):
+        await api.mmr("bob", "1", "na")
+
+
+async def test_rate_limit_reads_retry_after():
+    api, _ = client({"/bob/1": FakeResponse(429, headers={"Retry-After": "7"})})
+    with pytest.raises(RateLimited) as caught:
+        await api.mmr("bob", "1", "na")
+    assert caught.value.retry_after == 7
+
+
+async def test_no_key_makes_no_request():
+    api, session = client({}, key="")
+    with pytest.raises(ValorantNotConfigured):
+        await api.mmr("bob", "1", "na")
+    assert session.requests == []
+
+
+async def test_stale_cache_is_used_when_the_api_is_down(monkeypatch):
+    api, session = client({"/bob/1": FakeResponse(200, mmr_body())})
+    await api.mmr("bob", "1", "na")
+    for key in list(api.cache._items):  # expire everything
+        _, value = api.cache._items[key]
+        api.cache._items[key] = (0, value)
+    session.answers["/bob/1"] = TimeoutError()
+    assert (await api.mmr("bob", "1", "na")) == mmr_body()
+
+
+async def test_forget_drops_only_that_player():
+    api, _ = client({"/bob/1": FakeResponse(200, mmr_body()),
+                     "/abob/1": FakeResponse(200, mmr_body())})  # fmt: skip
+    await api.mmr("bob", "1", "na")
+    await api.mmr("abob", "1", "na")
+    api.forget("Bob", "1")
+    assert list(api.cache._items) == ["mmr:na:abob:1"]
+
+
+def test_ttl_cache_drops_oldest_and_expires():
+    now = [0.0]
+    cache = TTLCache(size=2, clock=lambda: now[0])
+    cache.set("a", 1, ttl=10)
+    cache.set("b", 2, ttl=10)
+    cache.set("c", 3, ttl=10)
+    assert cache.get("a") is None and len(cache) == 2
+    now[0] = 11
+    assert cache.get("b") is None
+    assert cache.get("b", allow_stale=True) == 2
+
+
+async def test_matches_by_id_keeps_ids_aligned():
+    api, _ = client({"/match/x": FakeResponse(200, {"id": "x"}),
+                     "/match/y": FakeResponse(500)})  # fmt: skip
+    assert await api.matches_by_id(["x", None, "y", "x"]) == {
+        "x": {"id": "x"},
+        "y": None,
+    }
+
+
+# ---------------- Repository ----------------
+
+
+@pytest.fixture
+async def repo(db):
+    return PlayerRepository(db)
+
+
+async def test_repository_upsert_search_and_delete(repo):
+    await repo.save("Bob", "NA1", "Gold 1", 10)
+    await repo.save("bob", "na1", "Gold 2", 20)
+    await repo.save("bobby", "2", "Iron 1", 5)
+    rows = await repo.all()
+    assert {(r["name"], r["tag"], r["rank"]) for r in rows} == {
+        ("bob", "na1", "Gold 2"),
+        ("bobby", "2", "Iron 1"),
+    }
+    assert await repo.search_names("BO") == ["bob", "bobby"]
+    assert await repo.search_names("%") == []
+    assert await repo.search_tags("bob", "n") == ["na1"]
+    assert await repo.delete_many([("bob", "na1"), ("nobody", "x")]) == [("bob", "na1")]
+    assert await repo.delete("bob", "na1") is False
+
+
+# ---------------- Refresh ----------------
+
+
+async def test_refresh_removes_only_players_the_api_does_not_know(repo, monkeypatch):
+    for name in ("good", "gone", "flaky"):
+        await repo.save(name, "1", "Iron 1", 0)
+    api, _ = client({
+        "/good/1": FakeResponse(200, mmr_body("Gold 3", 77)),
+        "/gone/1": FakeResponse(404),
+        "/flaky/1": FakeResponse(503),
+    })  # fmt: skip
+    later = datetime(2099, 1, 1, tzinfo=UTC)
+    result = await ValorantService(api, repo).refresh(now=later)
+    assert (result.updated, result.removed, result.kept) == (1, 1, 1)
+    rows = {r["name"]: r for r in await repo.all()}
+    assert set(rows) == {"good", "flaky"}
+    assert (rows["good"]["rank"], rows["good"]["elo"]) == ("Gold 3", 77)
+
+
+async def test_refresh_skips_fresh_players(repo):
+    await repo.save("fresh", "1", "Iron 1", 0)
+    api, session = client({})
+    result = await ValorantService(api, repo).refresh()
+    assert result.skipped == 1 and session.requests == []
+
+
+async def test_refresh_stops_when_rate_limited(repo, monkeypatch):
+    monkeypatch.setattr("butterbot.features.valorant.service.REFRESH_BATCH", 1)
+    for name in ("a", "b"):
+        await repo.save(name, "1", "Iron 1", 0)
+    api, session = client({"/1": FakeResponse(429)})
+    result = await ValorantService(api, repo).refresh(
+        now=datetime(2099, 1, 1, tzinfo=UTC)
+    )
+    assert result.rate_limited and len(session.requests) == 1
+    assert len(await repo.all()) == 2
+
+
+def test_api_module_has_no_import_time_side_effects():
+    assert api_module.HenrikClient(api_key="").configured is False

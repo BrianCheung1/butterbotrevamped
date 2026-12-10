@@ -26,9 +26,6 @@ from butterbot.features.work.repository import WorkRepository
 from butterbot.features.work.service import WorkService
 from database import DatabaseManager
 from logger import setup_logger
-from utils.valorant_data_manager import ValorantDataManager
-from utils.valorant_helpers import load_cached_players_from_db
-from utils.valorant_player_cache import PlayerCacheManager
 
 load_dotenv()
 
@@ -59,8 +56,6 @@ class MyBot(commands.Bot):
         self._db_connection: aiosqlite.Connection | None = None
         self.invite_link = os.getenv("INVITE_LINK")
         self.active_blackjack_players: set[int] = set()
-        self.valorant_players = PlayerCacheManager()
-        self.valorant_data = ValorantDataManager(self)
         self.start_time = datetime.now()
 
     async def setup_hook(self) -> None:
@@ -175,12 +170,6 @@ class MyBot(commands.Bot):
         # Set presence — needs the gateway, so it belongs here.
         activity = discord.Game(name="Butterbot")
         await self.change_presence(status=discord.Status.online, activity=activity)
-
-        # Warm up in-memory caches that require data from the DB / external APIs.
-        # These are fast reads so it's fine to redo them on reconnect.
-        cached_players = await load_cached_players_from_db(self.database.players_db)
-        await self.valorant_players.batch_set(cached_players)
-        self.logger.info(f"Loaded {len(cached_players)} Valorant players into cache.")
 
     async def close(self) -> None:
         """
