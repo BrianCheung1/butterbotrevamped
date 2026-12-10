@@ -106,6 +106,6 @@ async def test_give_checks_the_sender(service):
 
 async def test_deposit_and_withdraw_by_percent_keep_the_total(service):
     await service.set_wallet(1, 1_000)
-    await service.deposit(1, None, "75%")
-    moved = await service.withdraw(1, None, "100%")
+    await service.deposit(1, "75%")
+    moved = await service.withdraw(1, "all")
     assert (moved.amount, moved.wallet, moved.bank) == (750, 1_000, 0)

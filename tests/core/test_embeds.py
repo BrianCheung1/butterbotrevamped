@@ -5,9 +5,9 @@ from datetime import UTC, datetime, timedelta
 
 from butterbot.core import embeds
 from butterbot.core.embeds import Color
-from butterbot.features.economy.repository import BankAccount, Moved
+from butterbot.features.economy.repository import BankAccount
 from butterbot.features.economy.service import DailyClaim
-from butterbot.features.economy.views import daily_embed, give_embed, transfer_embed
+from butterbot.features.economy.views import bank_embed, daily_embed, give_embed
 from butterbot.features.heist.service import Heist, HeistResult
 from butterbot.features.heist.views import lobby_embed, results_embed
 from butterbot.features.steal.repository import StealOutcome
@@ -73,15 +73,10 @@ def test_error_embed_drops_a_duplicate_cross():
 
 
 def test_deposit_shows_both_balances_before_and_after():
-    embed = transfer_embed(
-        FakeUser(),
-        "Deposit",
-        Moved(amount=200, wallet=300, bank=700),
-        BankAccount(700, 1000, 2),
-    )
+    embed = bank_embed(FakeUser(), 300, BankAccount(700, 1000, 2), change=200)
     values = fields(embed)
     assert values["💰 Wallet"] == "**$300** (−$200)"
-    assert "(+$200)" in values["🏦 Bank"]
+    assert "(+$200)" in values["🏦 Bank (Level 2)"]
 
 
 def test_give_shows_both_wallets():

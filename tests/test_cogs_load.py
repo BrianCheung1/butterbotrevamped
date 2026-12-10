@@ -12,9 +12,7 @@ from main import MyBot
 
 GLOBAL_COMMANDS = {
     "balance",
-    "bank balance",
-    "bank deposit",
-    "bank withdraw",
+    "bank",
     "blackjack",
     "bot-stats",
     "daily",

@@ -75,21 +75,15 @@ class EconomyService:
         rules.check_affordable(amount, await self.repo.wallet(from_id))
         return await self.repo.transfer(from_id, to_id, amount)
 
-    async def deposit(
-        self, user_id: int, amount: int | None, percent: str | None
-    ) -> Moved:
+    async def deposit(self, user_id: int, text: str) -> Moved:
+        """Deposit a typed amount (5k, 50%, all) of the wallet, up to the cap."""
         wallet = await self.repo.wallet(user_id)
-        return await self.repo.deposit(
-            user_id, rules.resolve_amount(amount, percent, wallet)
-        )
+        return await self.repo.deposit(user_id, rules.parse_amount(text, wallet))
 
-    async def withdraw(
-        self, user_id: int, amount: int | None, percent: str | None
-    ) -> Moved:
+    async def withdraw(self, user_id: int, text: str) -> Moved:
+        """Withdraw a typed amount (5k, 50%, all) of the bank balance."""
         bank = await self.repo.bank(user_id)
-        return await self.repo.withdraw(
-            user_id, rules.resolve_amount(amount, percent, bank.balance)
-        )
+        return await self.repo.withdraw(user_id, rules.parse_amount(text, bank.balance))
 
     async def claim_daily(self, user_id: int) -> DailyClaim:
         now = self.clock()
