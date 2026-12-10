@@ -1,4 +1,4 @@
-"""/steal and /steal-status. Money moves through StealService."""
+"""/steal user and /steal status. Money moves through StealService."""
 
 import discord
 from discord import app_commands
@@ -13,6 +13,8 @@ IN_BLACKJACK = "You're in a Blackjack game! Finish that first."
 
 
 class Steal(commands.Cog):
+    group = app_commands.Group(name="steal", description="Rob other players")
+
     def __init__(self, bot) -> None:
         self.bot = bot
         self.service: StealService = bot.steal
@@ -38,7 +40,7 @@ class Steal(commands.Cog):
             embed=error_embed(message), ephemeral=True
         )
 
-    @app_commands.command(name="steal", description="Steal from another user")
+    @group.command(name="user", description="Steal from another user")
     async def steal(self, interaction: discord.Interaction, user: discord.User) -> None:
         thief_id = interaction.user.id
         if user.id == thief_id:
@@ -60,7 +62,7 @@ class Steal(commands.Cog):
             embed=steal_embed(interaction.user, user, outcome)
         )
 
-    @app_commands.command(name="steal-status", description="Check steal cooldowns")
+    @group.command(name="status", description="See who is protected from stealing")
     async def steal_status(self, interaction: discord.Interaction) -> None:
         if interaction.guild is None:
             return await self._refuse(interaction, "This only works in a server.")

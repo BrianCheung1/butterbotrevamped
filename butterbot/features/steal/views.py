@@ -1,4 +1,4 @@
-"""Embeds for /steal and /steal-status."""
+"""Embeds for /steal user and /steal status."""
 
 from datetime import datetime
 

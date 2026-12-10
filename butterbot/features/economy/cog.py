@@ -30,6 +30,8 @@ PERCENT_CHOICES = [app_commands.Choice(name=p, value=p) for p in PERCENTS]
 
 
 class Economy(commands.Cog):
+    bank = app_commands.Group(name="bank", description="Your bank account")
+
     def __init__(self, bot) -> None:
         self.bot = bot
         self.economy: EconomyService = bot.economy
@@ -176,7 +178,7 @@ class Economy(commands.Cog):
 
     # ---------------- Bank ----------------
 
-    @app_commands.command(name="bank-balance", description="Check your bank balance.")
+    @bank.command(name="balance", description="Check your bank balance.")
     async def bank_balance(
         self, interaction: discord.Interaction, user: discord.User | None = None
     ):
@@ -186,7 +188,7 @@ class Economy(commands.Cog):
             embed=views.profile_embed(user, profile)
         )
 
-    @app_commands.command(name="deposit", description="Deposit money into your bank.")
+    @bank.command(name="deposit", description="Deposit money into your bank.")
     @app_commands.describe(
         amount="Amount to deposit (choose one option or specify your own amount)",
         action="Deposit option (all, half, 25%)",
@@ -210,7 +212,7 @@ class Economy(commands.Cog):
             embed=views.transfer_embed(interaction.user, "Deposit", moved, bank)
         )
 
-    @app_commands.command(name="withdraw", description="Withdraw money from your bank.")
+    @bank.command(name="withdraw", description="Withdraw money from your bank.")
     @app_commands.describe(
         amount="Amount to withdraw (choose one option or specify your own amount)",
         action="Withdrawal option (all, half, 25%)",
