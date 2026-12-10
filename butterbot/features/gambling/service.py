@@ -7,12 +7,26 @@ at the end (settle), so spending money mid-game can't cancel a loss.
 import random
 from dataclasses import dataclass, field
 
+from butterbot.core.embeds import money as fmt
 from butterbot.features.economy import rules as money
+from butterbot.features.economy.errors import (
+    EconomyError,
+    LastBetTooBig,
+    NothingAvailable,
+)
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.gambling import rules
 from butterbot.features.gambling.blackjack import BlackjackGame
 from butterbot.features.gambling.repository import GamblingRepository
 from butterbot.features.gambling.rules import GameEventType
+
+DEFAULT_BET = 1_000  # a first game with no amount typed
+
+
+def plain(message: str) -> str:
+    """An error message as plain text, short enough for a choice label."""
+    text = message.replace("**", "").replace("`", "")
+    return text if len(text) <= 100 else text[:99] + "…"
 
 
 @dataclass
@@ -65,15 +79,50 @@ class GamblingService:
         self.economy = economy
         self.rng = rng or random.SystemRandom()
 
-    async def resolve_bet(
-        self, user_id: int, amount: int | None, percent: str | None, game: str
-    ) -> int:
+    async def resolve_bet(self, user_id: int, text: str | None, game: str) -> int:
+        """The bet for a typed amount, or the default when none was typed:
+        the player's last bet on this game, else DEFAULT_BET (or the whole
+        wallet when that's less)."""
         wallet = await self.economy.wallet(user_id)
-        return money.resolve_amount(amount, percent, wallet, option=game)
+        if text is not None and text.strip():
+            return money.parse_amount(text, wallet)
+        last = await self.repo.last_bet(user_id, game)
+        if last is None:
+            if wallet <= 0:
+                raise NothingAvailable()
+            return min(DEFAULT_BET, wallet)
+        if last > wallet:
+            raise LastBetTooBig(last, wallet)
+        return money.check_affordable(last, wallet)
 
-    async def check_bet(self, user_id: int, amount: int) -> int:
-        """For Play Again: the same amount checks as a new command."""
-        return money.check_affordable(amount, await self.economy.wallet(user_id))
+    async def suggestions(
+        self, user_id: int, game: str, typed: str
+    ) -> list[tuple[str, str]]:
+        """(label, value) choices for the amount box: what was typed, then the
+        last bet, 25%, 50% and all in, each with what it comes to now."""
+        wallet = await self.economy.wallet(user_id)
+        out: list[tuple[str, str]] = []
+        typed = typed.strip()
+        if typed:
+            try:
+                amount = money.parse_amount(typed, wallet)
+                out.append((f"Bet {fmt(amount)}", typed))
+            except EconomyError as e:
+                out.append((plain(e.message), typed))
+        if wallet <= 0:
+            return out or [("Your wallet is empty", "0")]
+        last = await self.repo.last_bet(user_id, game)
+        if last is not None and last <= wallet:
+            out.append((f"🔁 Last bet — {fmt(last)}", str(last)))
+        elif last is None:
+            first = min(DEFAULT_BET, wallet)
+            out.append((f"Default — {fmt(first)}", str(first)))
+        for percent in (25, 50):
+            amount = wallet * percent // 100
+            if amount > 0:
+                out.append((f"{percent}% — {fmt(amount)}", f"{percent}%"))
+        out.append((f"💰 All in — {fmt(wallet)}", "all"))
+        return out[:25]
 
     # ---------------- Roll and slots ----------------
 

@@ -35,7 +35,21 @@ class GamblingRepository:
                 (user_id, game, amount),
             ) as cursor:
                 bet_id = (await cursor.fetchone())[0]
+            await self._conn.execute(
+                "INSERT INTO last_bets (user_id, game, amount) VALUES (?, ?, ?) "
+                "ON CONFLICT (user_id, game) DO UPDATE SET amount = excluded.amount",
+                (user_id, game, amount),
+            )
         return bet_id, wallet
+
+    async def last_bet(self, user_id: int, game: str) -> int | None:
+        """What the player last bet on `game`, or None if they never have."""
+        async with self._conn.execute(
+            "SELECT amount FROM last_bets WHERE user_id = ? AND game = ?",
+            (user_id, game),
+        ) as cursor:
+            row = await cursor.fetchone()
+        return row[0] if row else None
 
     async def add_to_bet(self, bet_id: int, user_id: int, amount: int) -> int:
         """Take more stake for an open bet (double down, split). Returns wallet after."""

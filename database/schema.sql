@@ -39,6 +39,14 @@ CREATE TABLE IF NOT EXISTS roll_history (
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
+-- Each player's last bet on each game: the default when they leave the amount out.
+CREATE TABLE IF NOT EXISTS last_bets (
+    user_id INTEGER NOT NULL,
+    game TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    PRIMARY KEY (user_id, game)
+);
+
 -- User Heist Stats Table
 CREATE TABLE IF NOT EXISTS user_heist_stats (
     user_id INTEGER PRIMARY KEY,

@@ -115,17 +115,16 @@ class PlayAgainView(discord.ui.View):
     def __init__(
         self,
         user_id: int,
-        amount: int | None,
-        percent: str | None,
-        play: Callable[
-            [discord.Interaction, int, int | None, str | None], Awaitable[None]
-        ],
+        game: str,
+        amount: str | None,
+        play: Callable[[discord.Interaction, int, str | None], Awaitable[None]],
         service: GamblingService,
         label: str,
         info: Callable[[], discord.Embed] | None = None,
     ) -> None:
         super().__init__(timeout=300)
-        self.user_id, self.amount, self.percent = user_id, amount, percent
+        # The amount as typed: "50%" is half of the wallet again next time.
+        self.user_id, self.game, self.amount = user_id, game, amount
         self.play, self.service = play, service
         self.message: discord.Message | None = None
         self.play_again.label = label
@@ -163,13 +162,8 @@ class PlayAgainView(discord.ui.View):
         await interaction.response.defer()
         self.stop()
         try:
-            if self.percent:
-                bet = await self.service.resolve_bet(
-                    self.user_id, None, self.percent, ""
-                )
-            else:
-                bet = await self.service.check_bet(self.user_id, self.amount)
-            await self.play(interaction, bet, self.amount, self.percent)
+            bet = await self.service.resolve_bet(self.user_id, self.amount, self.game)
+            await self.play(interaction, bet, self.amount)
         except EconomyError as e:
             await interaction.edit_original_response(
                 content=None, embed=error_embed(e.message), view=None
