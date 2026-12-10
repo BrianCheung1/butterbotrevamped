@@ -118,7 +118,7 @@ SLOTS_ODDS = {
 }  # fmt: skip
 
 
-def slots_paytable_embed() -> discord.Embed:
+def slots_rules_embed() -> discord.Embed:
     fruits = " ".join(rules.SPECIAL_EMOJIS)
     lines = [
         f"**Three in a line** (row, column or diagonal) • ×{rules.LINE_MULTIPLIER} "
@@ -129,9 +129,11 @@ def slots_paytable_embed() -> discord.Embed:
         for count, mult in rules.FRUIT_REWARDS.items()
     ]
     return embeds.info(
-        f"{Icon.SLOTS} Slots paytable",
+        f"{Icon.SLOTS} How to play: Slots",
         description=(
-            f"Special fruits: {fruits}\n\n" + "\n".join(lines) + "\n\n"
+            "Each spin fills a 3×3 board with fruit. You win with three of a "
+            "kind in a line, or enough special fruits anywhere on the board.\n\n"
+            f"**Paytable** • special fruits: {fruits}\n" + "\n".join(lines) + "\n\n"
             "A spin pays the better of its line and its fruit count. "
             "Winnings are on top of your bet coming back.\n"
             "-# You win about 1 spin in 3; slots returns about 96% of bets over time."
@@ -179,7 +181,7 @@ def blackjack_rules_embed() -> discord.Embed:
             "for blackjack before you play.\n"
             "**A tie** gives your bet back.\n\n"
             "**Hit:** take a card. **Stand:** keep your hand.\n"
-            "**Double Down:** double your bet for exactly one more card.\n"
+            "**Double down:** double your bet for exactly one more card.\n"
             "**Split:** turn a pair into two hands, each with its own bet "
             "(up to 4 hands; split Aces get one card each).\n"
             "**Fold:** give up before your first move and get half your bet back.\n\n"
@@ -189,7 +191,7 @@ def blackjack_rules_embed() -> discord.Embed:
 
 
 class PlayAgainView(discord.ui.View):
-    """'Roll Again' / 'Spin Again' for the player who made the bet."""
+    """'Roll again' / 'Spin again' for the player who made the bet."""
 
     def __init__(
         self,
@@ -200,7 +202,6 @@ class PlayAgainView(discord.ui.View):
         service: GamblingService,
         label: str,
         info: Callable[[], discord.Embed] | None = None,
-        info_label: tuple[str, str] = ("How to play", "❔"),
     ) -> None:
         super().__init__(timeout=300)
         # The amount as typed: "50%" is half of the wallet again next time.
@@ -209,7 +210,7 @@ class PlayAgainView(discord.ui.View):
         self.message: discord.Message | None = None
         self.play_again.label = label
         if info is not None:
-            self.add_item(rules_button(info, *info_label))
+            self.add_item(rules_button(info))
 
     async def on_timeout(self) -> None:
         for child in self.children:
@@ -220,7 +221,7 @@ class PlayAgainView(discord.ui.View):
             except discord.HTTPException:
                 pass
 
-    @discord.ui.button(label="Play Again", style=discord.ButtonStyle.green)
+    @discord.ui.button(label="Play again", style=discord.ButtonStyle.green)
     async def play_again(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ):
@@ -342,7 +343,7 @@ class BlackjackView(discord.ui.View):
         self.last_interaction: discord.Interaction | None = None
         # Button clicks run concurrently; one move at a time keeps the game consistent.
         self._lock = asyncio.Lock()
-        rules_btn = rules_button(blackjack_rules_embed, "Rules")
+        rules_btn = rules_button(blackjack_rules_embed)
         rules_btn.row = 1
         self.add_item(rules_btn)
         self.update_buttons()
@@ -362,7 +363,7 @@ class BlackjackView(discord.ui.View):
         allowed = {
             "Hit": game.can_hit(),
             "Stand": True,
-            "Double Down": game.can_double(),
+            "Double down": game.can_double(),
             "Split": game.can_split(),
             "Fold": game.can_fold(),
         }
@@ -433,7 +434,7 @@ class BlackjackView(discord.ui.View):
     async def stand(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self._move(interaction, "stand")
 
-    @discord.ui.button(label="Double Down", style=discord.ButtonStyle.success, row=1)
+    @discord.ui.button(label="Double down", style=discord.ButtonStyle.success, row=1)
     async def double_down(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ):

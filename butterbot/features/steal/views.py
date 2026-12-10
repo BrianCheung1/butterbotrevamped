@@ -1,4 +1,4 @@
-"""Embeds for /steal user and /steal status."""
+"""Embeds for /steal, and the list of protected players."""
 
 from datetime import datetime
 
@@ -7,7 +7,7 @@ import discord
 from butterbot.core import embeds
 from butterbot.core.embeds import Icon, money
 from butterbot.core.pagination import PaginatedView
-from butterbot.features.steal.config import FAIL_PENALTY
+from butterbot.features.steal.config import FAIL_PENALTY, MIN_BALANCE_TO_STEAL
 from butterbot.features.steal.repository import StealOutcome
 
 
@@ -69,21 +69,61 @@ class StealStatusView(PaginatedView):
     def __init__(
         self, rows: list[tuple[discord.Member, datetime]], interaction
     ) -> None:
-        super().__init__(rows, interaction)
+        super().__init__(rows, interaction, owner_hint="Run `/steal` to see the list.")
 
     def generate_embed(self) -> discord.Embed:
         start = self.page * self.entries_per_page
-        lines = []
-        for i, (member, ready) in enumerate(
-            self.data[start : start + self.entries_per_page], start=start
-        ):
-            relative = discord.utils.format_dt(ready, style="R")
-            absolute = discord.utils.format_dt(ready, style="F")
-            lines.append(
-                f"{i + 1}. {member.mention} can be stolen from {relative} ({absolute})."
+        lines = [
+            f"{i + 1}. {member.mention} • safe until "
+            f"{discord.utils.format_dt(ready, style='R')}"
+            for i, (member, ready) in enumerate(
+                self.data[start : start + self.entries_per_page], start=start
             )
-        return discord.Embed(
-            title=f"🕒 Steal Cooldowns (Page {self.page + 1}/{self.max_page + 1})",
-            description="\n".join(lines) or "No active cooldowns.",
-            color=discord.Color.orange(),
+        ]
+        anyone = (
+            f"Anyone else with {money(MIN_BALANCE_TO_STEAL)}+ in their wallet "
+            "can be robbed with `/steal player:`."
         )
+        if lines:
+            about = "Robbed recently, so they can't be stolen from yet.\n-# " + anyone
+            body = about + "\n\n" + "\n".join(lines)
+        else:
+            body = "Nobody is protected right now.\n-# " + anyone
+        return embeds.info(
+            "🛡️ Protected players",
+            description=body,
+            footer=f"Page {self.page + 1}/{self.max_page + 1}",
+        )
+
+
+async def protected_rows(service, guild: discord.Guild) -> list:
+    """(member, safe until) for this server's protected players."""
+    return [
+        (member, ready)
+        for user_id, ready in await service.protected()
+        if (member := guild.get_member(user_id)) and not member.bot
+    ]
+
+
+class ProtectedButton(discord.ui.View):
+    """A 🛡️ Protected players button under a steal result."""
+
+    def __init__(self, service) -> None:
+        super().__init__(timeout=300)
+        self.service = service
+        self.message: discord.Message | None = None
+
+    @discord.ui.button(label="Protected players", emoji="🛡️")
+    async def show(self, interaction: discord.Interaction, button) -> None:
+        rows = await protected_rows(self.service, interaction.guild)
+        view = StealStatusView(rows, interaction)
+        await interaction.response.send_message(
+            embed=view.generate_embed(), view=view, ephemeral=True
+        )
+
+    async def on_timeout(self) -> None:
+        if self.message:
+            try:
+                await self.message.edit(view=None)
+            except discord.HTTPException:
+                pass

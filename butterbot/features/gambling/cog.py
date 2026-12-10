@@ -17,7 +17,7 @@ from butterbot.features.gambling.views import (
     roll_embed,
     roll_rules_embed,
     slots_embed,
-    slots_paytable_embed,
+    slots_rules_embed,
 )
 
 AMOUNT_HELP = "How much to bet: 5000, 5k, 50% or all. Leave empty for your last bet"
@@ -73,7 +73,7 @@ class Gambling(commands.Cog):
         rnd = await self.service.play_roll(interaction.user.id, bet)
         view = PlayAgainView(
             interaction.user.id, "roll", amount, self._roll, self.service,
-            "Roll Again", info=roll_rules_embed,
+            "Roll again", info=roll_rules_embed,
         )  # fmt: skip
         view.message = await interaction.edit_original_response(
             content=None, embed=roll_embed(rnd, interaction.user), view=view
@@ -83,7 +83,7 @@ class Gambling(commands.Cog):
         rnd = await self.service.play_slots(interaction.user.id, bet)
         view = PlayAgainView(
             interaction.user.id, "slots", amount, self._slots, self.service,
-            "Spin Again", info=slots_paytable_embed, info_label=("Paytable", "📜"),
+            "Spin again", info=slots_rules_embed,
         )  # fmt: skip
         view.message = await interaction.edit_original_response(
             content=None,
@@ -137,7 +137,7 @@ class Gambling(commands.Cog):
 
     async def _blackjack(self, interaction, bet, amount) -> None:
         user_id = interaction.user.id
-        if self._in_blackjack(user_id):  # e.g. Play Again pressed twice
+        if self._in_blackjack(user_id):  # e.g. Play again pressed twice
             raise EconomyError("You're already in a Blackjack game!")
         self.bot.active_blackjack_players.add(user_id)
         try:
@@ -152,7 +152,7 @@ class Gambling(commands.Cog):
         def again() -> PlayAgainView:
             return PlayAgainView(
                 user_id, "blackjack", amount, self._blackjack, self.service,
-                "Play Again", info=blackjack_rules_embed,
+                "Play again", info=blackjack_rules_embed,
             )  # fmt: skip
 
         if table.game.done:  # opening blackjack

@@ -9,17 +9,17 @@ OVERVIEW = "overview"  # Discord needs a non-empty option value
 CATEGORIES = {
     "economy": ("💰", "Economy", "Wallet, bank, daily rewards and giving money"),
     "gambling": ("🎲", "Gambling", "Dice, slots and blackjack"),
-    "work": ("⛏️", "Work & Shop", "Mining, fishing, tools and buffs"),
+    "work": ("⛏️", "Work & shop", "Mining, fishing, tools and buffs"),
     "steal": ("🕵️", "Steal", "Rob other players"),
     "heist": ("🦹", "Heist", "Team up to rob the bank"),
     "stats": ("📊", "Stats", "Your stats and the leaderboards"),
-    "patchnotes": ("🛠️", "Patch Notes", "What changed in each update"),
+    "patchnotes": ("🛠️", "Patch notes", "What changed in each update"),
     "movies": ("🎬", "Movies", "The server's movie list"),
     "valorant": ("🎯", "Valorant", "Ranks, matches and leaderboards"),
     "emotes": ("😀", "Emotes", "Copy and remove emotes"),
     "moderation": ("🔇", "Moderation", "Mute and unmute"),
-    "channels": ("⚙️", "Server Settings", "Choose which channels the bot posts in"),
-    "info": ("🧰", "Bot Info", "Help, ping, invite and bot stats"),
+    "channels": ("⚙️", "Server settings", "Choose which channels the bot posts in"),
+    "info": ("🧰", "Bot info", "Help, ping, invite and bot stats"),
 }
 
 

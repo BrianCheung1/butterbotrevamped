@@ -39,10 +39,10 @@ class Stats(commands.Cog):
     )
     @app_commands.describe(
         user="The user to check stats for",
-        stat_type="Which page to open first",
+        page="Which page to open first",
     )
     @app_commands.choices(
-        stat_type=[
+        page=[
             app_commands.Choice(name="Games", value="game"),
             app_commands.Choice(name="Records", value="records"),
             app_commands.Choice(name="Heists & steals", value="heist"),
@@ -55,7 +55,7 @@ class Stats(commands.Cog):
         self,
         interaction: discord.Interaction,
         user: discord.User | None = None,
-        stat_type: app_commands.Choice[str] | None = None,
+        page: app_commands.Choice[str] | None = None,
     ) -> None:
         user = user or interaction.user
 
@@ -81,7 +81,7 @@ class Stats(commands.Cog):
                 )
             return game_stats_embed(user, await self.repo.game_stats(user.id))
 
-        show = stat_type.value if stat_type is not None else "game"
+        show = page.value if page is not None else "game"
         view = StatsView(interaction.user.id, show, build)
         await interaction.response.send_message(embed=await build(show), view=view)
         view.message = await interaction.original_response()
@@ -98,26 +98,26 @@ class Leaderboard(commands.Cog):
 
     @app_commands.command(name="leaderboard", description="View the leaderboard")
     @app_commands.choices(
-        leaderboard_type=[
+        board=[
             app_commands.Choice(name="Balance", value="balance"),
-            app_commands.Choice(name="Mining Level", value="mining_level"),
-            app_commands.Choice(name="Fishing Level", value="fishing_level"),
-            app_commands.Choice(name="Bank Balance", value="bank_balance"),
-            app_commands.Choice(name="Gambling Profit", value="gambling_profit"),
-            app_commands.Choice(name="Biggest Win", value="biggest_win"),
-            app_commands.Choice(name="Longest Win Streak", value="best_win_streak"),
+            app_commands.Choice(name="Mining level", value="mining_level"),
+            app_commands.Choice(name="Fishing level", value="fishing_level"),
+            app_commands.Choice(name="Bank balance", value="bank_balance"),
+            app_commands.Choice(name="Gambling profit", value="gambling_profit"),
+            app_commands.Choice(name="Biggest win", value="biggest_win"),
+            app_commands.Choice(name="Longest win streak", value="best_win_streak"),
         ]
     )
     @app_commands.describe(
-        leaderboard_type="Open one board directly (default: an overview of all)"
+        board="Open one board directly (default: an overview of all)"
     )
     async def leaderboard(
         self,
         interaction: discord.Interaction,
-        leaderboard_type: app_commands.Choice[str] | None = None,
+        board: app_commands.Choice[str] | None = None,
     ) -> None:
         await interaction.response.defer()
-        kind = leaderboard_type.value if leaderboard_type else OVERVIEW
+        kind = board.value if board else OVERVIEW
         view = await self._board(kind, interaction.guild, interaction)
         view.message = await interaction.followup.send(
             embed=view.generate_embed(), view=view, wait=True

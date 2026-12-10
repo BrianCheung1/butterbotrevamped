@@ -37,13 +37,9 @@ async def test_play_again_has_a_how_to_play_button(db):
 
     async def play(*args): ...
 
-    view = PlayAgainView(1, "roll", None, play, service, "Roll Again", roll_rules_embed)
+    view = PlayAgainView(1, "roll", None, play, service, "Roll again", roll_rules_embed)
     labels = [c.label for c in view.children]
-    assert labels == ["Roll Again", "How to play"]
-    slots = PlayAgainView(
-        1, "slots", None, play, service, "Spin", roll_rules_embed, ("Paytable", "📜")
-    )
-    assert [c.label for c in slots.children] == ["Spin", "Paytable"]
+    assert labels == ["Roll again", "How to play"]
 
 
 async def test_blackjack_rules_button_stays_usable(db):
@@ -52,7 +48,7 @@ async def test_blackjack_rules_button_stays_usable(db):
     deck = ["9", "5", "7", "6", "10", "8"]  # drawn from the end: no blackjacks
     table = BlackjackTable(1, 1, BlackjackGame(100, random.Random(1), deck))
     view = BlackjackView(table, service, lambda: None)
-    rules_btn = next(c for c in view.children if c.label == "Rules")
+    rules_btn = next(c for c in view.children if c.label == "How to play")
     assert not rules_btn.disabled and rules_btn.row == 1
 
 
@@ -66,3 +62,25 @@ def test_new_players_get_a_starting_point():
 def test_heist_lobby_explains_the_crew_bonus():
     lobby = lobby_embed(Heist(creator_id=1), datetime.now(UTC))
     assert "$1,000+" in lobby.description and "4%" in lobby.description
+
+
+async def test_steal_protected_list_explains_itself():
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from butterbot.features.steal.views import StealStatusView
+
+    empty = StealStatusView([], None).generate_embed()
+    assert empty.title == "🛡️ Protected players"
+    assert empty.description.startswith("Nobody is protected right now.")
+    assert "/steal player:" in empty.description
+    member = SimpleNamespace(mention="<@5>")
+    page = StealStatusView([(member, datetime.now(UTC))], None).generate_embed()
+    assert "1. <@5> • safe until <t:" in page.description
+
+
+def test_every_game_calls_its_button_how_to_play():
+    from butterbot.features.gambling.views import slots_rules_embed
+
+    assert slots_rules_embed().title.endswith("How to play: Slots")
+    assert "**Paytable**" in slots_rules_embed().description

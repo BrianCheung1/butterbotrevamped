@@ -1,4 +1,4 @@
-"""/patchnote view, /patchnote-check, and the startup check that drafts new notes."""
+"""/patchnotes, /patchnote-check, and the startup check that drafts new notes."""
 
 import asyncio
 import os
@@ -29,15 +29,6 @@ DRAFT_BUTTONS = (PostDraft, EditDraft, SkipDraft)
 
 
 class PatchNotes(commands.Cog):
-    group = app_commands.Group(
-        name="patchnote",
-        description="What changed in each update",
-        allowed_installs=app_commands.AppInstallationType(guild=True, user=True),
-        allowed_contexts=app_commands.AppCommandContext(
-            guild=True, dm_channel=True, private_channel=True
-        ),
-    )
-
     def __init__(self, bot) -> None:
         self.bot = bot
         self.service: PatchNoteService = bot.patchnotes
@@ -112,7 +103,11 @@ class PatchNotes(commands.Cog):
             embed = embeds.failure("Patch notes check failed", description=str(e))
         await interaction.followup.send(embed=embed, ephemeral=True)
 
-    @group.command(name="view", description="View saved patch notes")
+    @app_commands.command(
+        name="patchnotes", description="Read what changed in each update"
+    )
+    @app_commands.allowed_installs(guilds=True, users=True)
+    @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
     @app_commands.describe(
         patch_number="(Optional) Patch number to view (1 is the oldest)"
     )

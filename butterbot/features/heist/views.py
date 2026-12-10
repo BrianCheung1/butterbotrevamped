@@ -30,7 +30,7 @@ def lobby_embed(
         embed = embeds.info(
             f"{Icon.HEIST} A heist is being planned!",
             description=(
-                f"Press **Join Heist** and name your bet.\n"
+                f"Press **Join heist** and name your bet.\n"
                 f"{Icon.TIME} Starts {embeds.relative(starts_at)}\n"
                 f"-# 💡 Each crew member betting {money(rules.CREW_MIN_BET)}+ "
                 f"raises everyone's escape chance by {rules.PER_CREW:.0%} "
@@ -105,7 +105,7 @@ class HeistView(discord.ui.View):
         # Returns why a player can't join right now (e.g. mid-blackjack), or None.
         self.busy = busy or (lambda _user_id: None)
 
-    @discord.ui.button(label="Join Heist", emoji="💰", style=discord.ButtonStyle.green)
+    @discord.ui.button(label="Join heist", emoji="💰", style=discord.ButtonStyle.green)
     async def join_button(self, interaction: discord.Interaction, button) -> None:
         reason = self.busy(interaction.user.id)
         if reason:
@@ -128,9 +128,9 @@ class HeistView(discord.ui.View):
         self.stop()
 
 
-class HeistBetModal(discord.ui.Modal, title="Enter Your Heist Bet"):
+class HeistBetModal(discord.ui.Modal, title="Your heist bet"):
     bet_input = discord.ui.TextInput(
-        label="Bet Amount",
+        label="Bet amount",
         placeholder="e.g. 5000, 5,000 or 5k",
         required=True,
         max_length=10,
