@@ -168,6 +168,12 @@ class HenrikClient:
             return
         self._quota = (remaining, time.monotonic() + reset)
 
+    def quota_resets_in(self) -> float:
+        """Seconds until HenrikDev's minute resets; 0 if unknown or already reset."""
+        if self._quota is None:
+            return 0.0
+        return max(0.0, self._quota[1] - time.monotonic())
+
     def quota_left(self) -> int | None:
         """Requests HenrikDev says are left this minute; None if unknown or reset.
         A live page costs 1 plus 1 per match HenrikDev hasn't cached (up to 11)."""

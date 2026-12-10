@@ -181,3 +181,39 @@ async def test_paging_stops_while_quota_is_low(matches_repo):
     api.calls = []
     report = await stats(api, matches_repo)
     assert report.totals.matches == 25
+
+
+async def test_stats_message_finishes_loading_by_itself(matches_repo, monkeypatch):
+    from butterbot.features.valorant import cog as cog_module
+
+    monkeypatch.setattr(service_module, "MAX_PAGES", 2)
+
+    async def no_wait(_seconds):
+        return None
+
+    monkeypatch.setattr(cog_module.asyncio, "sleep", no_wait)
+    api = LiveApi(history())
+    api.quota_resets_in = lambda: 0
+    svc = ValorantService(api, None, matches_repo)
+    first = await svc.stats("bob", "na1", "na", "act", NOW)
+    assert first.totals.matches == 20 and first.complete_from
+
+    edits = []
+
+    class Message:
+        async def edit(self, **kwargs):
+            edits.append(kwargs["embed"])
+
+    view = views.StatsView(first, 1, loading=True)
+    assert "updates by itself" in view.embed().footer.text
+    view.tab = "matches"
+    view.message = Message()
+    cog = object.__new__(cog_module.Valorant)
+    cog.api, cog.service = api, svc
+    monkeypatch.setattr(
+        svc, "stats", lambda *a: ValorantService.stats(svc, *a, now=NOW)
+    )
+    await cog._finish_loading(view, "bob", "na1", "na", "act")
+    assert view.report.totals.matches == 25 and not view.loading
+    assert view.tab == "matches" and len(view.matches) == 4  # 25 matches, 8 a page
+    assert len(edits) == 1  # the rest loaded in one pass

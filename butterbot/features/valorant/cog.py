@@ -1,6 +1,7 @@
 """/valorant stats|mmr|leaderboard, the dev remove commands, and the two loops:
 the midnight leaderboard post and the 6-hour rank refresh."""
 
+import asyncio
 import os
 from datetime import UTC
 from datetime import time as clock_time
@@ -27,6 +28,7 @@ from butterbot.features.valorant.service import NoMatches, ValorantService
 DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
 LEADERBOARD_CHANNEL = "leaderboard_announcements_channel_id"
 REFRESH_PAUSE = 60  # seconds between refresh batches, to leave room for commands
+FINISH_ROUNDS = 6  # background passes to load the rest of a big /valorant stats
 
 logger = setup_logger("Valorant")
 
@@ -85,6 +87,7 @@ class Valorant(commands.Cog):
         self.bot = bot
         self.api = HenrikClient()
         self.repo = PlayerRepository(bot.database)
+        self._loading: set[asyncio.Task] = set()
         self.service = ValorantService(
             self.api, self.repo, MatchRepository(bot.database)
         )
@@ -97,6 +100,8 @@ class Valorant(commands.Cog):
         self.refresh_ranks.start()
 
     async def cog_unload(self) -> None:
+        for task in self._loading:
+            task.cancel()
         self.daily_leaderboard.cancel()
         self.refresh_ranks.cancel()
         await self.api.close()
@@ -166,10 +171,52 @@ class Valorant(commands.Cog):
             f"{report.totals.matches} matches, {len(report.details)} detailed"
             + (" (details rate limited)" if report.details_skipped else "")
         )
-        view = views.StatsView(report, interaction.user.id)
+        loading = bool(report.complete_from) and report.source == "live"
+        view = views.StatsView(report, interaction.user.id, loading=loading)
         view.message = await interaction.followup.send(
             embed=view.embed(), view=view, wait=True
         )
+        if loading:
+            task = asyncio.create_task(
+                self._finish_loading(view, name, tag, region, period)
+            )
+            self._loading.add(task)
+            task.add_done_callback(self._loading.discard)
+
+    async def _finish_loading(self, view, name, tag, region, period) -> None:
+        """A big first lookup stops before the API limit. Wait for the limit to
+        reset, load more, and edit the message, until the period is complete."""
+        report = view.report
+        for round_ in range(FINISH_ROUNDS):
+            await asyncio.sleep(min(max(self.api.quota_resets_in() + 1, 5), 65))
+            try:
+                report = await self.service.stats(name, tag, region, period)
+            except ValorantError as e:
+                logger.info(f"[VALORANT] finishing {name}#{tag}: {type(e).__name__}")
+                break
+            done = not report.complete_from or report.source != "live"
+            last = done or round_ == FINISH_ROUNDS - 1
+            view.update(report, loading=not last)
+            try:
+                if view.is_finished():  # the buttons timed out; refresh the numbers
+                    await view.message.edit(embed=views.stats_overview(report))
+                else:
+                    await view.message.edit(embed=view.embed(), view=view)
+            except discord.HTTPException as e:
+                logger.info(f"[VALORANT] couldn't update {name}#{tag}: {e}")
+                return
+            if done:
+                logger.info(
+                    f"[VALORANT] {name}#{tag} finished loading: "
+                    f"{report.totals.matches} matches"
+                )
+                return
+        if view.loading:  # gave up: show the "run it again" note instead
+            view.update(report, loading=False)
+            try:
+                await view.message.edit(embed=view.embed(), view=view)
+            except discord.HTTPException:
+                pass
 
     @group.command(name="mmr", description="A player's rank and recent RR changes")
     @app_commands.describe(

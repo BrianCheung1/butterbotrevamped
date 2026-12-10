@@ -97,7 +97,7 @@ def _scope(report: StatsReport) -> str:
     return rules.period_label(report.period)
 
 
-def _detail_note(report: StatsReport) -> str:
+def _detail_note(report: StatsReport, loading: bool = False) -> str:
     notes = []
     if report.source == "saved":
         notes.append("The Valorant API is busy, so these are saved matches only.")
@@ -108,7 +108,10 @@ def _detail_note(report: StatsReport) -> str:
         )
     if report.complete_from and report.source != "stored":
         notes.append(
-            f"Loaded back to {report.complete_from:%b %d}. "
+            f"⏳ Loaded back to {report.complete_from:%b %d}. Loading older matches; "
+            "this message updates by itself."
+            if loading
+            else f"Loaded back to {report.complete_from:%b %d}. "
             "Run it again in a minute to load older matches."
         )
     if report.details_skipped:
@@ -122,7 +125,7 @@ def _detail_note(report: StatsReport) -> str:
     return " ".join(notes)
 
 
-def stats_overview(report: StatsReport) -> discord.Embed:
+def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
     t = report.totals
     description = f"**{_scope(report)}** • {t.matches} Competitive matches"
     rank = _rank_line(report.rank)
@@ -132,7 +135,7 @@ def stats_overview(report: StatsReport) -> discord.Embed:
         f"{Icon.STATS} {player(report.name, report.tag)}",
         description=description,
         color=Color.INFO,
-        footer=_detail_note(report) or None,
+        footer=_detail_note(report, loading) or None,
     )
     embed.add_field(
         name="🏆 Record",
@@ -206,15 +209,25 @@ def match_pages(report: StatsReport) -> list[discord.Embed]:
 class StatsView(discord.ui.View):
     """Overview / Matches / Last game tabs on one /valorant stats message."""
 
-    def __init__(self, report: StatsReport, owner_id: int | None) -> None:
+    def __init__(
+        self, report: StatsReport, owner_id: int | None, loading: bool = False
+    ) -> None:
         super().__init__(timeout=TIMEOUT)
-        self.report = report
         self.owner_id = owner_id
         self.message: discord.Message | None = None
         self.tab = "overview"
         self.page = 0
+        self.board: discord.Embed | None = None
+        self.update(report, loading)
+
+    def update(self, report: StatsReport, loading: bool = False) -> None:
+        """New numbers (e.g. older matches finished loading); keeps the tab."""
+        self.report, self.loading = report, loading
         self.matches = match_pages(report)
-        self.board = scoreboard_embed(report.latest_details, report.puuid)
+        self.board = scoreboard_embed(report.latest_details, report.puuid) or self.board
+        self.page = min(self.page, len(self.matches) - 1)
+        if self.tab == "last" and not self.board:
+            self.tab = "overview"
         self._build()
 
     def embed(self) -> discord.Embed:
@@ -222,7 +235,7 @@ class StatsView(discord.ui.View):
             return self.matches[self.page]
         if self.tab == "last" and self.board:
             return self.board
-        return stats_overview(self.report)
+        return stats_overview(self.report, self.loading)
 
     def _button(self, label, emoji, tab, row=0) -> discord.ui.Button:
         button = discord.ui.Button(
