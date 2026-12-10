@@ -59,6 +59,14 @@ class Draw:
         return sum(amount for _, amount in self.winners)
 
 
+@dataclass(frozen=True)
+class Activity:
+    user_id: int
+    paid: int  # tickets bought
+    free: int  # free tickets used
+    at: datetime
+
+
 class LotteryRepository:
     def __init__(self, db: DatabaseManager, economy: EconomyRepository) -> None:
         self.db = db
@@ -80,7 +88,28 @@ class LotteryRepository:
         ) as cursor:
             return [Entry(*r) for r in await cursor.fetchall()]
 
-    async def buy(self, user_id: int, count: int, draw_date: str) -> tuple[int, int]:
+    async def _log(
+        self, draw_date: str, user_id: int, paid: int, free: int, at: datetime
+    ) -> None:
+        await self._conn.execute(
+            "INSERT INTO lottery_activity (draw_date, user_id, paid, free, at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (draw_date, user_id, paid, free, to_db_time(at)),
+        )
+
+    async def activity(self, draw_date: str, limit: int = 5) -> list[Activity]:
+        """The latest purchases and free tickets used for this draw, newest first."""
+        async with self._conn.execute(
+            "SELECT user_id, paid, free, at FROM lottery_activity "
+            "WHERE draw_date = ? ORDER BY id DESC LIMIT ?",
+            (draw_date, limit),
+        ) as cursor:
+            rows = await cursor.fetchall()
+        return [Activity(u, p, f, from_db_time(at)) for u, p, f, at in rows]
+
+    async def buy(
+        self, user_id: int, count: int, draw_date: str, now: datetime
+    ) -> tuple[int, int]:
         """Buy up to `count` tickets, stopping at the limit. Returns
         (tickets bought for this draw, wallet after)."""
         await self.economy._ensure(user_id)
@@ -98,6 +127,7 @@ class LotteryRepository:
                 user_id, count * rules.TICKET_PRICE
             )
             await self._add_to_jackpot(rules.jackpot_cut(count))
+            await self._log(draw_date, user_id, count, 0, now)
             await self._conn.execute(
                 "INSERT INTO lottery_tickets (draw_date, user_id, tickets) "
                 "VALUES (?, ?, ?) ON CONFLICT(draw_date, user_id) "
@@ -125,7 +155,9 @@ class LotteryRepository:
             )
         return cursor.rowcount > 0
 
-    async def use_free_tickets(self, user_id: int, count: int, draw_date: str) -> int:
+    async def use_free_tickets(
+        self, user_id: int, count: int, draw_date: str, now: datetime
+    ) -> int:
         """Put up to `count` saved free tickets into this draw. Returns how many
         went in."""
         async with self.db.transaction():
@@ -150,6 +182,7 @@ class LotteryRepository:
                 "DO UPDATE SET free_tickets = free_tickets + excluded.free_tickets",
                 (draw_date, user_id, count),
             )
+            await self._log(draw_date, user_id, 0, count, now)
         return count
 
     async def jackpot(self) -> int:
@@ -218,6 +251,15 @@ class LotteryRepository:
                 )
         winners = tuple(sorted(shares.items(), key=lambda w: -w[1]))
         return Draw(draw_date, jackpot, winners, tickets, len(entries), now)
+
+    async def jackpot_winners(self, limit: int = 3) -> list[tuple[str, int, int]]:
+        """The latest jackpot wins, newest first: (draw_date, user_id, amount)."""
+        async with self._conn.execute(
+            "SELECT draw_date, user_id, amount FROM lottery_winners "
+            "ORDER BY draw_date DESC, amount DESC LIMIT ?",
+            (limit,),
+        ) as cursor:
+            return [tuple(r) for r in await cursor.fetchall()]
 
     async def last_draw(self) -> Draw | None:
         row = await self._one(

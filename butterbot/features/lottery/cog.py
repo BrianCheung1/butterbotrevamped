@@ -1,22 +1,65 @@
-"""/lottery: a panel to buy tickets, and the draw at midnight UTC."""
+"""/lottery: a public panel showing the jackpot and who's playing, private
+panels to buy tickets, and the draw at midnight UTC."""
 
 import datetime
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
 from butterbot.core import embeds
+from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.hints import explain
 from butterbot.features.lottery import rules
 from butterbot.features.lottery.service import LotteryService, LotteryStatus
-from butterbot.features.lottery.views import FREE, TICKET, draw_embed, lottery_embed
+from butterbot.features.lottery.views import (
+    FREE,
+    TICKET,
+    draw_embed,
+    lottery_embed,
+    public_embed,
+)
 
 logger = setup_logger("Lottery")
 
 ANNOUNCE_IN = "leaderboard_announcements_channel_id"
+IDLE_FOR = datetime.timedelta(minutes=15)  # a public panel stops updating after
+
+Changed = Callable[[], Awaitable[None]]
+
+
+async def nothing_changed() -> None:
+    pass
+
+
+async def buy_notice(
+    service: LotteryService, user_id: int, count: int, busy: bool
+) -> str:
+    """Buy tickets; what to tell the player."""
+    if busy:
+        return "❌ You're in a Blackjack game! Finish that first."
+    if count < 1:
+        return f"❌ Type a number of tickets from 1 to {rules.MAX_TICKETS}."
+    try:
+        bought, _ = await service.buy(user_id, count)
+    except EconomyError as e:
+        return f"❌ {await explain(service.repo.economy, user_id, e)}"
+    logger.info(f"[LOTTERY] {user_id} bought {count}, now {bought}")
+    return f"✅ You've bought **{bought}** ticket(s) for tonight's draw."
+
+
+async def free_notice(service: LotteryService, user_id: int, count: int) -> str:
+    """Use saved free tickets; what to tell the player."""
+    try:
+        used = await service.use_free(user_id, count)
+    except EconomyError as e:
+        return f"❌ {e}"
+    logger.info(f"[LOTTERY] {user_id} used {used} free ticket(s)")
+    return f"✅ You've put **{used}** free ticket(s) into tonight's draw."
 
 
 class TicketModal(discord.ui.Modal, title="Buy lottery tickets"):
@@ -26,26 +69,29 @@ class TicketModal(discord.ui.Modal, title="Buy lottery tickets"):
         max_length=3,
     )
 
-    def __init__(self, panel: "LotteryPanel") -> None:
+    def __init__(self, on_count) -> None:
         super().__init__()
-        self.panel = panel
+        self.on_count = on_count
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         text = self.count.value.strip()
-        count = int(text) if text.isdigit() else 0
-        await self.panel.buy(interaction, count)
+        await self.on_count(interaction, int(text) if text.isdigit() else 0)
 
 
 class LotteryPanel(discord.ui.View):
+    """One player's private panel: their tickets, chance and saved tickets."""
+
     def __init__(
         self,
         service: LotteryService,
         user: discord.abc.User,
         status: LotteryStatus,
         busy=lambda user_id: False,
+        on_change: Changed = nothing_changed,
     ) -> None:
         super().__init__(timeout=300)
         self.service, self.user, self.status, self.busy = service, user, status, busy
+        self.on_change = on_change
         self._sync()
 
     def _sync(self) -> None:
@@ -75,34 +121,23 @@ class LotteryPanel(discord.ui.View):
         )
         return False
 
-    async def buy(self, interaction: discord.Interaction, count: int) -> None:
-        user_id = self.user.id
-        if self.busy(user_id):
-            notice = "❌ You're in a Blackjack game! Finish that first."
-        elif count < 1:
-            notice = f"❌ Type a number of tickets from 1 to {rules.MAX_TICKETS}."
-        else:
-            try:
-                bought, _ = await self.service.buy(user_id, count)
-                logger.info(f"[LOTTERY] {user_id} bought {count}, now {bought}")
-                notice = f"✅ You've bought **{bought}** ticket(s) for tonight's draw."
-            except EconomyError as e:
-                notice = f"❌ {await explain(self.service.repo.economy, user_id, e)}"
-        self.status = await self.service.status(user_id)
+    async def _show(self, interaction: discord.Interaction, notice: str) -> None:
+        self.status = await self.service.status(self.user.id)
         self._sync()
         await interaction.response.edit_message(embed=self.embed(notice), view=self)
+        if notice.startswith("✅"):
+            await self.on_change()
+
+    async def buy(self, interaction: discord.Interaction, count: int) -> None:
+        busy = self.busy(self.user.id)
+        await self._show(
+            interaction, await buy_notice(self.service, self.user.id, count, busy)
+        )
 
     async def use_free(self, interaction: discord.Interaction, count: int) -> None:
-        user_id = self.user.id
-        try:
-            used = await self.service.use_free(user_id, count)
-            logger.info(f"[LOTTERY] {user_id} used {used} free ticket(s)")
-            notice = f"✅ You've put **{used}** free ticket(s) into tonight's draw."
-        except EconomyError as e:
-            notice = f"❌ {e}"
-        self.status = await self.service.status(user_id)
-        self._sync()
-        await interaction.response.edit_message(embed=self.embed(notice), view=self)
+        await self._show(
+            interaction, await free_notice(self.service, self.user.id, count)
+        )
 
     @discord.ui.button(label="Buy 1", emoji=TICKET, style=discord.ButtonStyle.primary)
     async def buy_one(self, interaction: discord.Interaction, button) -> None:
@@ -114,7 +149,7 @@ class LotteryPanel(discord.ui.View):
 
     @discord.ui.button(label="Buy…", style=discord.ButtonStyle.secondary)
     async def buy_some(self, interaction: discord.Interaction, button) -> None:
-        await interaction.response.send_modal(TicketModal(self))
+        await interaction.response.send_modal(TicketModal(self.buy))
 
     @discord.ui.button(
         label="Use 1 free", emoji=FREE, style=discord.ButtonStyle.success, row=1
@@ -133,37 +168,176 @@ class LotteryPanel(discord.ui.View):
             child.disabled = True
 
 
+class PublicPanel(discord.ui.View):
+    """The panel everyone sees. Its buttons work for anyone, and answer only
+    the person who pressed them. Persistent, so it still works after a restart."""
+
+    def __init__(self, cog: "Lottery") -> None:
+        super().__init__(timeout=None)
+        self.cog = cog
+
+    @discord.ui.button(
+        label="Buy 1",
+        emoji=TICKET,
+        style=discord.ButtonStyle.primary,
+        custom_id="lottery:buy1",
+    )
+    async def buy_one(self, interaction: discord.Interaction, button) -> None:
+        await self.cog.act(interaction, buy=1)
+
+    @discord.ui.button(
+        label="Buy 10",
+        emoji=TICKET,
+        style=discord.ButtonStyle.primary,
+        custom_id="lottery:buy10",
+    )
+    async def buy_ten(self, interaction: discord.Interaction, button) -> None:
+        await self.cog.act(interaction, buy=10)
+
+    @discord.ui.button(
+        label="Buy…", style=discord.ButtonStyle.secondary, custom_id="lottery:buy"
+    )
+    async def buy_some(self, interaction: discord.Interaction, button) -> None:
+        async def bought(modal_interaction, count: int) -> None:
+            await self.cog.act(modal_interaction, buy=max(count, 0) or -1)
+
+        await interaction.response.send_modal(TicketModal(bought))
+
+    @discord.ui.button(
+        label="Use free tickets",
+        emoji=FREE,
+        style=discord.ButtonStyle.success,
+        custom_id="lottery:free",
+    )
+    async def use_free(self, interaction: discord.Interaction, button) -> None:
+        await self.cog.act(interaction, free=rules.MAX_FREE_PER_DRAW)
+
+    @discord.ui.button(
+        label="My tickets",
+        emoji="🎯",
+        style=discord.ButtonStyle.secondary,
+        custom_id="lottery:mine",
+    )
+    async def mine(self, interaction: discord.Interaction, button) -> None:
+        await self.cog.act(interaction)
+
+
+@dataclass
+class Live:
+    """A public panel that's still being updated."""
+
+    message: discord.Message | discord.PartialMessage
+
+
 class Lottery(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.service: LotteryService = bot.lottery
+        self.live: dict[int, Live] = {}  # channel id -> its public panel
+        self.last_change = utcnow()
 
     async def cog_load(self) -> None:
+        self.bot.add_view(PublicPanel(self))  # old panels' buttons keep working
         self.midnight_draw.start()
+        self.close_idle_panels.start()
 
     async def cog_unload(self) -> None:
         self.midnight_draw.cancel()
+        self.close_idle_panels.cancel()
+
+    def _busy(self, user_id: int) -> bool:
+        return user_id in self.bot.active_blackjack_players
+
+    async def _public_embed(self, closed: bool = False) -> discord.Embed:
+        status = await self.service.status(0)
+        return public_embed(
+            status,
+            await self.service.activity(),
+            closed,
+            await self.service.jackpot_winners(),
+        )
 
     @app_commands.command(
-        name="lottery", description="Buy tickets for tonight's jackpot draw."
+        name="lottery", description="See tonight's jackpot and buy tickets."
     )
     async def lottery(self, interaction: discord.Interaction) -> None:
-        caught_up = await self.service.catch_up_daily_ticket(interaction.user.id)
-        status = await self.service.status(interaction.user.id)
+        await interaction.response.send_message(
+            embed=await self._public_embed(), view=PublicPanel(self)
+        )
+        sent = await interaction.original_response()
+        channel_id = interaction.channel_id or 0
+        old = self.live.pop(channel_id, None)
+        if old is not None:  # one live panel per channel: replace the old one
+            try:
+                await old.message.delete()
+            except discord.HTTPException:
+                pass
+        # Edit through the channel when we can: the interaction's own token
+        # stops working after 15 minutes.
+        channel = interaction.channel
+        message = (
+            channel.get_partial_message(sent.id)
+            if hasattr(channel, "get_partial_message")
+            else sent
+        )
+        self.live[channel_id] = Live(message)
+        self.last_change = utcnow()
+
+    async def act(
+        self, interaction: discord.Interaction, buy: int = 0, free: int = 0
+    ) -> None:
+        """A public panel button: do it, then answer with a private panel."""
+        user = interaction.user
+        notice = None
+        if await self.service.catch_up_daily_ticket(user.id):
+            notice = f"{FREE} You claimed `/daily` today, so a free ticket was saved for you."
+        if buy:
+            notice = await buy_notice(self.service, user.id, buy, self._busy(user.id))
+        elif free:
+            notice = await free_notice(self.service, user.id, free)
         panel = LotteryPanel(
             self.service,
-            interaction.user,
-            status,
-            busy=lambda user_id: user_id in self.bot.active_blackjack_players,
-        )
-        notice = (
-            f"{FREE} You claimed `/daily` today, so a free ticket was saved for you."
-            if caught_up
-            else None
+            user,
+            await self.service.status(user.id),
+            busy=self._busy,
+            on_change=self.refresh,
         )
         await interaction.response.send_message(
             embed=panel.embed(notice), view=panel, ephemeral=True
         )
+        if notice and notice.startswith("✅"):
+            await self.refresh()
+
+    async def refresh(self) -> None:
+        """Show the latest numbers on every live public panel."""
+        self.last_change = utcnow()
+        if not self.live:
+            return
+        embed = await self._public_embed()
+        for channel_id, live in list(self.live.items()):
+            try:
+                await live.message.edit(embed=embed)
+            except discord.HTTPException as e:
+                logger.warning(f"Lottery panel in {channel_id} can't update: {e}")
+                self.live.pop(channel_id, None)
+
+    async def close_all(self) -> None:
+        """Stop updating the public panels: freeze their numbers and take the
+        buttons off."""
+        if not self.live:
+            return
+        embed = await self._public_embed(closed=True)
+        for live in self.live.values():
+            try:
+                await live.message.edit(embed=embed, view=None)
+            except discord.HTTPException:
+                pass
+        self.live.clear()
+
+    @tasks.loop(minutes=1)
+    async def close_idle_panels(self) -> None:
+        if self.live and utcnow() - self.last_change >= IDLE_FOR:
+            await self.close_all()
 
     async def hold_draws(self) -> None:
         for result in await self.service.draw_due():
@@ -176,6 +350,7 @@ class Lottery(commands.Cog):
             await self.bot.channels.broadcast(self.bot, ANNOUNCE_IN, embed)
             for user_id, _ in draw.winners:
                 await self._tell_winner(user_id, embed)
+            await self.refresh()  # a new day: fresh numbers on the panels
 
     async def _tell_winner(self, user_id: int, embed: discord.Embed) -> None:
         try:

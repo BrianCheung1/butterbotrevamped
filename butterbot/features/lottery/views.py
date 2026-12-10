@@ -3,9 +3,9 @@
 import discord
 
 from butterbot.core import embeds
-from butterbot.core.embeds import Icon, money
+from butterbot.core.embeds import Color, Icon, money
 from butterbot.features.lottery import rules
-from butterbot.features.lottery.repository import Draw
+from butterbot.features.lottery.repository import Activity, Draw
 from butterbot.features.lottery.service import DrawResult, LotteryStatus
 
 TICKET = "🎟️"
@@ -68,35 +68,100 @@ def last_draw_text(last: Draw) -> str:
 def lottery_embed(
     user: discord.abc.User, status: LotteryStatus, notice: str | None = None
 ) -> discord.Embed:
-    lines = [notice, ""] if notice else []
-    lines.append(how_it_works())
+    """A player's private panel: what just happened, their tickets, chance,
+    saved free tickets and wallet. The jackpot and the rest are on the public
+    panel."""
+    if notice and notice.startswith("❌"):
+        color = Color.FAILURE
+    elif notice and notice.startswith("✅"):
+        color = Color.SUCCESS
+    else:
+        color = Color.INFO
+    embed = embeds.make(
+        f"{TICKET} Your lottery tickets", description=notice, color=color, user=user
+    )
+    mine = status.mine
+    embed.add_field(
+        name="🎯 Tonight",
+        value=(
+            f"{tickets_text(mine)}\n{percent(status.chance)} chance to hit"
+            if mine.tickets
+            else "No tickets yet.\nBuy one, or use a free one!"
+        ),
+    )
+    embed.add_field(
+        name="🛒 Bought today",
+        value=f"**{mine.paid}** / {rules.MAX_TICKETS}\n"
+        f"-# {money(rules.TICKET_PRICE)} each",
+    )
+    embed.add_field(name=f"{FREE} Saved free tickets", value=saved_text(status))
+    embed.add_field(name=f"{Icon.WALLET} Wallet", value=f"**{money(status.wallet)}**")
+    return embed
+
+
+def activity_line(a: Activity) -> str:
+    """One purchase, without saying who: players see the action, not names."""
+    when = embeds.relative(a.at)
+    parts = []
+    if a.paid:
+        parts.append(f"{TICKET} Someone bought **{a.paid}** ticket(s)")
+    if a.free:
+        parts.append(f"{FREE} Someone used **{a.free}** free ticket(s)")
+    return f"{' and '.join(parts)} • {when}"
+
+
+def winners_list(winners: list[tuple[str, int, int]]) -> str:
+    return "\n".join(
+        f"<@{user_id}> won **{money(amount)}** • {date}"
+        for date, user_id, amount in winners
+    )
+
+
+def public_embed(
+    status: LotteryStatus,
+    activity: list[Activity],
+    closed: bool = False,
+    winners: list[tuple[str, int, int]] = (),
+) -> discord.Embed:
+    """The panel everyone in the channel sees."""
     embed = embeds.info(
-        f"{TICKET} Daily lottery", description="\n".join(lines), user=user
+        f"{TICKET} Daily lottery",
+        description=(
+            f"Each ticket has a **1 in {rules.WIN_ODDS}** chance to hit the "
+            f"{JACKPOT} jackpot at midnight UTC. Most nights nobody hits and it "
+            "rolls over, growing with every ticket bought.\n"
+            "-# Press a button below: only you see your tickets and purchases."
+        ),
     )
     embed.add_field(name=f"{JACKPOT} Jackpot", value=jackpot_text(status))
-    embed.add_field(name=f"{Icon.TIME} Draw", value=embeds.relative(status.draws_at))
     embed.add_field(
         name=f"{TICKET} Tonight",
         value=(
             f"{status.tickets:,} ticket(s) from {status.players} player(s)\n"
-            f"-# {percent(status.chance_anyone)} chance someone hits"
+            f"{percent(status.chance_anyone)} chance someone hits"
         ),
     )
-    mine = status.mine
+    embed.add_field(name=f"{Icon.TIME} Draw", value=embeds.relative(status.draws_at))
     embed.add_field(
-        name="🎯 Yours",
-        value=(
-            f"{tickets_text(mine)} • {percent(status.chance)} chance to hit"
-            if mine.tickets
-            else "None yet. Buy one, or use a free one!"
-        ),
+        name="📣 Recent activity",
+        value="\n".join(activity_line(a) for a in activity)
+        or "Nobody has joined tonight's draw yet. Be the first!",
+        inline=False,
     )
-    embed.add_field(name=f"{FREE} Saved free tickets", value=saved_text(status))
     if status.last:
         embed.add_field(
             name="🗓️ Last draw", value=last_draw_text(status.last), inline=False
         )
-    embed.set_footer(text=f"Wallet {money(status.wallet)}")
+    if winners:
+        embed.add_field(
+            name="🏆 Past jackpots", value=winners_list(winners), inline=False
+        )
+    if closed:
+        embed.set_footer(
+            text="This panel has stopped updating. Run /lottery for the latest."
+        )
+    else:
+        embed.set_footer(text="Updates live as people buy")
     return embed
 
 

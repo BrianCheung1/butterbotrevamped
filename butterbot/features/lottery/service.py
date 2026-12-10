@@ -9,7 +9,12 @@ from datetime import datetime
 from butterbot.core.clock import from_db_time, utcnow
 from butterbot.features.economy.rules import next_reset
 from butterbot.features.lottery import rules
-from butterbot.features.lottery.repository import Draw, Entry, LotteryRepository
+from butterbot.features.lottery.repository import (
+    Activity,
+    Draw,
+    Entry,
+    LotteryRepository,
+)
 
 
 @dataclass(frozen=True)
@@ -101,7 +106,8 @@ class LotteryService:
 
     async def buy(self, user_id: int, count: int) -> tuple[int, int]:
         """(tickets bought for today's draw, wallet after)."""
-        return await self.repo.buy(user_id, count, rules.draw_date(self.clock()))
+        now = self.clock()
+        return await self.repo.buy(user_id, count, rules.draw_date(now), now)
 
     async def daily_ticket(self, user_id: int) -> LotteryStatus:
         """Save the free /daily ticket for later; returns the draw's status."""
@@ -110,9 +116,17 @@ class LotteryService:
 
     async def use_free(self, user_id: int, count: int) -> int:
         """Put saved free tickets into today's draw; returns how many went in."""
+        now = self.clock()
         return await self.repo.use_free_tickets(
-            user_id, count, rules.draw_date(self.clock())
+            user_id, count, rules.draw_date(now), now
         )
+
+    async def jackpot_winners(self) -> list[tuple[str, int, int]]:
+        return await self.repo.jackpot_winners()
+
+    async def activity(self) -> list[Activity]:
+        """The latest purchases and free tickets used in today's draw."""
+        return await self.repo.activity(rules.draw_date(self.clock()))
 
     async def catch_up_daily_ticket(self, user_id: int) -> bool:
         """Give today's free ticket to someone who claimed /daily without getting

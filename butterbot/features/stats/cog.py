@@ -15,6 +15,7 @@ from butterbot.features.stats.views import (
     game_stats_embed,
     heist_steal_embed,
     load_all,
+    lottery_stats_embed,
     records_embed,
     work_stats_embed,
 )
@@ -46,6 +47,7 @@ class Stats(commands.Cog):
             app_commands.Choice(name="Games", value="game"),
             app_commands.Choice(name="Records", value="records"),
             app_commands.Choice(name="Heists & steals", value="heist"),
+            app_commands.Choice(name="Lottery", value="lottery"),
             app_commands.Choice(name="Work", value="work"),
         ]
     )
@@ -73,6 +75,8 @@ class Stats(commands.Cog):
                     await self.repo.heist_stats(user.id),
                     await self.repo.steal_stats(user.id),
                 )
+            if show == "lottery":
+                return lottery_stats_embed(user, await self.repo.lottery_stats(user.id))
             if show == "work":
                 return work_stats_embed(
                     user,
@@ -106,6 +110,7 @@ class Leaderboard(commands.Cog):
             app_commands.Choice(name="Gambling profit", value="gambling_profit"),
             app_commands.Choice(name="Biggest win", value="biggest_win"),
             app_commands.Choice(name="Longest win streak", value="best_win_streak"),
+            app_commands.Choice(name="Lottery winnings", value="lottery_winnings"),
         ]
     )
     @app_commands.describe(

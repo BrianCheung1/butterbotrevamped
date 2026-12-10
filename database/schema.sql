@@ -306,6 +306,18 @@ CREATE TABLE IF NOT EXISTS lottery_winners (
     PRIMARY KEY (draw_date, user_id)
 );
 
+-- Each purchase or use of free tickets, for the public panel's activity list.
+CREATE TABLE IF NOT EXISTS lottery_activity (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    draw_date TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    paid INTEGER NOT NULL,  -- tickets bought
+    free INTEGER NOT NULL,  -- saved free tickets used
+    at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS lottery_activity_by_draw
+    ON lottery_activity (draw_date, id);
+
 -- Free tickets from /daily, saved until the player uses them in /lottery.
 -- last_given is the UTC date of the last one, so it's one a day.
 CREATE TABLE IF NOT EXISTS lottery_saved_tickets (

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from butterbot.core.embeds import Color
 from butterbot.features.economy.errors import InsufficientFunds
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.lottery import rules
@@ -24,7 +25,7 @@ from butterbot.features.lottery.views import (
     draw_embed,
     how_it_works,
     last_draw_text,
-    lottery_embed,
+    public_embed,
 )
 
 DAY = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
@@ -208,7 +209,7 @@ async def test_most_nights_nobody_hits_and_the_jackpot_rolls_over(setup):
         5_000,
         True,
     )
-    fields = {f.name: f.value for f in lottery_embed(USER, status).fields}
+    fields = {f.name: f.value for f in public_embed(status, []).fields}
     assert "$65,000 rolled over\n+ $5,000 from 10 ticket(s)" in fields["💎 Jackpot"]
     assert "Nobody hit the **$65,000** jackpot" in draw_embed(result).description
     assert "rolled over" in last_draw_text(status.last)
@@ -283,15 +284,24 @@ async def test_panel_buys_and_updates(setup):
     await panel.buy_ten.callback(i := FakeInteraction())
     embed = i.edits[-1]["embed"]
     assert embed.description.startswith("✅ You've bought **10** ticket(s)")
+    assert embed.color == Color.SUCCESS
     fields = {f.name: f.value for f in embed.fields}
-    assert fields["💎 Jackpot"].startswith(
-        "**$55,000**\n$50,000 to start\n+ $5,000 from 10 ticket(s) tonight"
-    )
-    assert fields["🎯 Yours"].startswith("**11** ticket(s) (1 free) • 2.18%")
+    # Only the player's own numbers: the jackpot is on the public panel.
+    assert list(fields) == [
+        "🎯 Tonight",
+        "🛒 Bought today",
+        "🎫 Saved free tickets",
+        "💰 Wallet",
+    ]
+    assert fields["🎯 Tonight"] == "**11** ticket(s) (1 free)\n2.18% chance to hit"
+    assert fields["🛒 Bought today"].startswith("**10** / 100")
     assert fields["🎫 Saved free tickets"].startswith("None")
+    assert fields["💰 Wallet"] == "**$190,000**"
 
     await panel.buy(i := FakeInteraction(), 0)
-    assert i.edits[-1]["embed"].description.startswith("❌ Type a number")
+    embed = i.edits[-1]["embed"]
+    assert embed.description.startswith("❌ Type a number")
+    assert embed.color == Color.FAILURE
 
 
 async def test_daily_line_when_already_claimed(setup):
