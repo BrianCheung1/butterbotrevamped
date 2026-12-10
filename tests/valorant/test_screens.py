@@ -54,7 +54,8 @@ def test_periods_and_labels():
 
 @pytest.mark.parametrize(
     "code, label",
-    [("e9a2", "Episode 9 Act 2"), ("E10A1", "Episode 10 Act 1"), ("x", "x"),
+    [("e9a2", "Episode 9 Act 2"), ("E10A1", "V25 Act 1"), ("e11a6", "V26 Act 6"),
+     ("x", "x"),
      (None, "")],
 )  # fmt: skip
 def test_act_label(code, label):

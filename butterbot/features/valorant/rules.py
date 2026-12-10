@@ -379,13 +379,21 @@ def select_period(
     return filter_matches(competitive, since=now - timedelta(hours=hours)), None
 
 
+# From 2025 Riot names seasons by year: the API's episode 10 is V25, 11 is V26.
+FIRST_YEAR_EPISODE = 10
+
+
 def act_label(code: str | None) -> str:
-    """'e9a2' -> 'Episode 9 Act 2'; unknown codes come back as they are."""
+    """'e11a6' -> 'V26 Act 6', 'e9a2' -> 'Episode 9 Act 2'; unknown codes come
+    back as they are."""
     if not code:
         return ""
     head, _, act = code.lower().partition("a")
     if head.startswith("e") and head[1:].isdigit() and act.isdigit():
-        return f"Episode {int(head[1:])} Act {int(act)}"
+        episode, act = int(head[1:]), int(act)
+        if episode >= FIRST_YEAR_EPISODE:
+            return f"V{episode - FIRST_YEAR_EPISODE + 25} Act {act}"
+        return f"Episode {episode} Act {act}"
     return code
 
 
