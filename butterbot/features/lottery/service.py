@@ -39,22 +39,19 @@ class LotteryStatus:
         return len(self.entries)
 
     @property
-    def buyers(self) -> int:
-        return sum(1 for e in self.entries if e.paid)
-
-    @property
-    def prize(self) -> int:
-        return rules.prize(sum(e.paid for e in self.entries), self.buyers)
-
-    @property
     def chance(self) -> float:
-        return rules.chance(self.mine.tickets, self.tickets)
+        """The chance one of my tickets hits tonight."""
+        return rules.chance(self.mine.tickets)
+
+    @property
+    def chance_anyone(self) -> float:
+        """The chance anyone hits tonight."""
+        return rules.chance(self.tickets)
 
 
 @dataclass(frozen=True)
 class DrawResult:
     draw: Draw
-    top: list[Entry]  # the biggest ticket holders, most first
     jackpot_now: int  # what the next draw's jackpot is
 
 
@@ -117,12 +114,10 @@ class LotteryService:
             entries = await self.repo.entries(date)
             if not entries:
                 continue
-            winner = rules.pick_winner(
+            hits = rules.winning_tickets(
                 [(e.user_id, e.tickets) for e in entries], self.rng
             )
-            hit = rules.jackpot_hit(self.rng)
-            draw = await self.repo.settle(date, winner, entries, hit, now)
+            draw = await self.repo.settle(date, entries, hits, now)
             if draw is not None:
-                top = sorted(entries, key=lambda e: e.tickets, reverse=True)[:3]
-                held.append(DrawResult(draw, top, await self.repo.jackpot()))
+                held.append(DrawResult(draw, await self.repo.jackpot()))
         return held

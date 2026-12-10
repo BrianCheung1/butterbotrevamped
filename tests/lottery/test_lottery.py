@@ -1,5 +1,5 @@
-"""The daily lottery: tickets and the limit, the free /daily ticket, the prize,
-the jackpot, and draws held once."""
+"""The daily jackpot lottery: tickets and the limit, saved free tickets, the
+jackpot growing and rolling over, and draws held once."""
 
 import random
 from datetime import UTC, datetime, timedelta
@@ -30,17 +30,16 @@ DAY = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
 
 
 class Rigged(random.Random):
-    """Picks the first player and decides whether the jackpot hits."""
+    """Decides which ticket rolls hit: the ones whose roll number (counting
+    from 0, in player order) is in `hits`."""
 
-    def __init__(self, jackpot: bool):
+    def __init__(self, hits=()):
         super().__init__(0)
-        self.jackpot = jackpot
-
-    def choices(self, population, weights=None, k=1):
-        return [population[0]]
+        self.hits, self.rolls = set(hits), 0
 
     def randrange(self, n):
-        return 0 if self.jackpot else 1
+        roll, self.rolls = self.rolls, self.rolls + 1
+        return 0 if roll in self.hits else 1
 
 
 @pytest.fixture
@@ -48,7 +47,7 @@ async def setup(db):
     economy = EconomyRepository(db)
     now = [DAY]
     repo = LotteryRepository(db, economy)
-    service = LotteryService(repo, Rigged(jackpot=False), lambda: now[0])
+    service = LotteryService(repo, Rigged(), lambda: now[0])
     for user_id in (1, 2, 3):
         await economy.set_wallet(user_id, 200_000)
     return service, economy, now
@@ -57,62 +56,41 @@ async def setup(db):
 # ---------------- The numbers ----------------
 
 
-def test_prize_is_90_percent_of_ticket_money_plus_5k_per_buyer_once_two_buy():
-    assert rules.prize(0, 0) == 0
-    assert rules.prize(10, 1) == 9_000  # alone: no bonus
-    assert rules.prize(10, 2) == 9_000 + 10_000
-    assert rules.prize(50, 5) == 45_000 + 25_000
-    assert rules.prize(70, 7) == 63_000 + 25_000  # the bonus stops at $25k
+def test_each_ticket_adds_half_its_price_to_the_jackpot():
+    assert rules.jackpot_cut(1) == 500
+    assert rules.jackpot_cut(100) == 50_000
 
 
-def average(mine: int, others: list[int], free: int = 0) -> float:
-    """A buyer's average result: chance to win times the prize, minus the cost."""
-    paid = mine + sum(others)
-    won = rules.prize(paid, 1 + len(others)) * mine / (paid + free)
-    return won - mine * rules.TICKET_PRICE
-
-
-def test_buying_alone_always_loses_a_little():
-    for tickets in (1, 10, 100):
-        assert average(tickets, []) == -tickets * 100  # 10% of the price
-
-
-def test_several_players_buying_a_few_each_come_out_ahead():
-    assert average(10, [10, 10, 10, 10]) > 0
-    assert average(10, [10, 10, 10, 10], free=5) > 0
-
-
-def test_once_the_lottery_is_busy_it_takes_more_than_it_adds():
-    assert average(100, [100] * 9) < 0
-
-
-def test_jackpot_odds_and_growth():
+def test_odds():
+    assert rules.chance(0) == 0
+    assert rules.chance(1) == pytest.approx(1 / 500)
+    assert rules.chance(50) == pytest.approx(0.095, abs=0.001)
     rng = random.Random(0)
-    hits = sum(rules.jackpot_hit(rng) for _ in range(20_000))
-    assert 800 < hits < 1_200  # about 1 in 20
-    assert rules.next_jackpot(70_000, hit=False) == 80_000
-    assert rules.next_jackpot(70_000, hit=True) == rules.JACKPOT_START
+    hits = sum(len(rules.winning_tickets([(1, 100)], rng)) for _ in range(2_000))
+    assert 300 < hits < 430  # about 18% of draws with 100 tickets
+
+
+def sink_per_ticket() -> float:
+    """Money a paid ticket takes out of the economy on average: the half that
+    doesn't go into the jackpot, less what the bot adds back through resets."""
+    destroyed = rules.TICKET_PRICE - rules.jackpot_cut(1)
+    added_back = rules.JACKPOT_START / rules.WIN_ODDS
+    return destroyed - added_back
+
+
+def test_the_lottery_is_a_money_sink():
+    assert sink_per_ticket() == 400
+
+
+def test_a_split_jackpot_pays_out_all_of_it():
+    assert rules.split(100_001, {1: 1, 2: 2}) == {1: 33_333, 2: 66_668}
+    assert rules.split(50_000, {}) == {}
 
 
 def test_how_it_works_uses_the_real_numbers():
     text = how_it_works()
-    for part in (
-        "$1,000",
-        "$5,000",
-        "$25,000",
-        "90%",
-        "1 in 20",
-        "$10,000",
-        "/daily",
-        "10 free",
-    ):
+    for part in ("$1,000", "1 in 500", "50%", "/daily", "10 a night", "split"):
         assert part in text
-
-
-def test_winner_is_weighted_by_tickets():
-    rng = random.Random(0)
-    wins = [rules.pick_winner([(1, 99), (2, 1)], rng) for _ in range(1000)]
-    assert wins.count(1) > 950
 
 
 # ---------------- Tickets ----------------
@@ -150,7 +128,7 @@ async def test_daily_saves_a_free_ticket_and_they_stack(setup):
     assert "Free ticket saved" in line and "you have **12**" in line
 
 
-async def test_using_free_tickets_enters_them_without_adding_to_the_prize(setup):
+async def test_using_free_tickets_enters_them_without_growing_the_jackpot(setup):
     service, economy, now = setup
     with pytest.raises(NoFreeTickets):
         await service.use_free(1, 1)
@@ -163,11 +141,13 @@ async def test_using_free_tickets_enters_them_without_adding_to_the_prize(setup)
     with pytest.raises(FreeTicketLimit):
         await service.use_free(1, 1)
     status = await service.status(1)
-    assert (status.mine.free, status.saved, status.prize) == (10, 2, 0)
+    assert (status.mine.free, status.saved) == (10, 2)
+    assert status.jackpot == rules.JACKPOT_START
     await service.buy(1, 100)  # free tickets don't use up the buying limit
     status = await service.status(1)
     assert (status.mine.paid, status.mine.tickets) == (100, 110)
     assert await economy.wallet(1) == 100_000
+    assert (await service.status(1)).jackpot == rules.JACKPOT_START + 50_000
 
 
 async def test_claiming_daily_before_the_lottery_still_gets_the_ticket(setup):
@@ -181,75 +161,77 @@ async def test_claiming_daily_before_the_lottery_still_gets_the_ticket(setup):
     assert await service.catch_up_daily_ticket(1) is False
 
 
-async def test_status_shows_prize_jackpot_odds_and_draw_time(setup):
+async def test_status_shows_jackpot_odds_and_draw_time(setup):
     service, _, _ = setup
     await service.buy(1, 30)
     await service.buy(2, 10)
     status = await service.status(1)
     assert (status.tickets, status.players, status.mine.tickets) == (40, 2, 30)
-    assert (status.buyers, status.prize) == (2, 36_000 + 10_000)
-    assert status.jackpot == rules.JACKPOT_START
-    assert status.chance == 0.75
+    assert status.jackpot == rules.JACKPOT_START + 20_000
+    assert status.chance == pytest.approx(rules.chance(30))
+    assert status.chance_anyone == pytest.approx(rules.chance(40))
     assert status.draws_at == datetime(2026, 12, 11, tzinfo=UTC)
 
 
 # ---------------- Draws ----------------
 
 
-async def test_a_draw_always_has_a_winner_and_the_jackpot_grows(setup):
+async def test_most_nights_nobody_hits_and_the_jackpot_rolls_over(setup):
     service, economy, now = setup
     await service.buy(1, 30)
     await service.daily_ticket(2)
-    await service.use_free(2, 1)  # a free ticket can win too
+    await service.use_free(2, 1)
     assert await service.draw_due() == []  # the day isn't over yet
 
     now[0] = DAY + timedelta(days=1, minutes=1)
     [result] = await service.draw_due()
     draw = result.draw
-    assert (draw.winner_id, draw.prize, draw.jackpot) == (
-        1,
-        27_000,
-        0,
-    )  # bought alone: no bonus
-    assert (draw.tickets, draw.players) == (31, 2)
-    assert await economy.wallet(1) == 170_000 + 27_000
-    assert result.jackpot_now == rules.JACKPOT_START + rules.JACKPOT_GROWTH
-    assert [e.user_id for e in result.top] == [1, 2]
-
+    assert (draw.winners, draw.jackpot, draw.tickets, draw.players) == (
+        (),
+        65_000,
+        31,
+        2,
+    )
+    assert await economy.wallet(1) == 170_000  # nobody paid
+    assert result.jackpot_now == 65_000  # rolls over
     assert await service.draw_due() == []  # never drawn twice
+
+    await service.buy(1, 10)  # tomorrow's tickets grow it further
     status = await service.status(1)
-    assert (status.tickets, status.last.winner_id) == (0, 1)  # a fresh draw
-    assert status.jackpot == 60_000
+    assert (status.tickets, status.jackpot) == (10, 70_000)
+    assert "Nobody hit the **$65,000** jackpot" in draw_embed(result).description
+    assert "rolled over" in last_draw_text(status.last)
 
 
 async def test_hitting_the_jackpot_pays_it_and_resets_it(setup, db):
     _, economy, now = setup
     service = LotteryService(
-        LotteryRepository(db, economy), Rigged(jackpot=True), lambda: now[0]
+        LotteryRepository(db, economy), Rigged(hits={3}), lambda: now[0]
     )
     await service.buy(1, 10)
+    await service.buy(2, 10)
     now[0] = DAY + timedelta(days=1)
     [result] = await service.draw_due()
-    assert result.draw.jackpot == rules.JACKPOT_START
-    assert result.draw.total == 9_000 + 50_000
-    assert await economy.wallet(1) == 190_000 + result.draw.total
+    assert result.draw.winners == ((1, 60_000),)  # roll 3 is player 1's ticket
+    assert await economy.wallet(1) == 190_000 + 60_000
     assert result.jackpot_now == rules.JACKPOT_START
     embed = draw_embed(result)
-    assert "JACKPOT" in embed.title and "**$59,000**" in embed.description
+    assert "JACKPOT" in embed.title and "**$60,000**" in embed.description
+    last = (await service.status(1)).last
+    assert last.winners == ((1, 60_000),) and "<@1>" in last_draw_text(last)
 
 
-async def test_a_night_with_only_free_tickets_has_no_prize(setup):
-    service, economy, now = setup
-    await service.daily_ticket(1)
-    await service.use_free(1, 1)
+async def test_several_hits_split_the_jackpot(setup, db):
+    _, economy, now = setup
+    service = LotteryService(
+        LotteryRepository(db, economy), Rigged(hits={0, 1, 10}), lambda: now[0]
+    )
+    await service.buy(1, 10)
+    await service.buy(2, 10)
     now[0] = DAY + timedelta(days=1)
     [result] = await service.draw_due()
-    assert result.draw.total == 0
-    assert await economy.wallet(1) == 200_000
-    assert result.jackpot_now == rules.JACKPOT_START + rules.JACKPOT_GROWTH
-    embed = draw_embed(result)
-    assert embed.title.endswith("No lottery winner tonight")
-    assert "No prize" in last_draw_text(result.draw)
+    assert result.draw.winners == ((1, 40_000), (2, 20_000))
+    assert "split" in draw_embed(result).description
 
 
 async def test_draws_missed_while_offline_are_held_later(setup):
@@ -260,8 +242,7 @@ async def test_draws_missed_while_offline_are_held_later(setup):
     now[0] = DAY + timedelta(days=3)  # offline for two midnights
     results = await service.draw_due()
     assert [r.draw.draw_date for r in results] == ["2026-12-10", "2026-12-11"]
-    assert [r.draw.winner_id for r in results] == [1, 2]
-    assert results[-1].jackpot_now == rules.JACKPOT_START + 2 * rules.JACKPOT_GROWTH
+    assert results[-1].jackpot_now == rules.JACKPOT_START + 5_000
 
 
 # ---------------- The panel ----------------
@@ -292,10 +273,9 @@ async def test_panel_buys_and_updates(setup):
     embed = i.edits[-1]["embed"]
     assert embed.description.startswith("✅ You've bought **10** ticket(s)")
     fields = {f.name: f.value for f in embed.fields}
-    assert fields["🏆 Tonight's prize"].startswith("**$9,000**")
-    assert "The bot adds $10,000 once 2 players buy" in fields["🏆 Tonight's prize"]
-    assert fields["💎 Jackpot"].startswith("**$50,000**")
-    assert fields["🎯 Yours"].startswith("**11** ticket(s) (1 free) • 100.0%")
+    assert fields["💎 Jackpot"].startswith("**$55,000**")
+    assert fields["🎯 Yours"].startswith("**11** ticket(s) (1 free) • 2.18%")
+    assert fields["🎫 Saved free tickets"].startswith("None")
 
     await panel.buy(i := FakeInteraction(), 0)
     assert i.edits[-1]["embed"].description.startswith("❌ Type a number")

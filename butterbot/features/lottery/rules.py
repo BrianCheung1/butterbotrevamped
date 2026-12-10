@@ -1,26 +1,21 @@
 """The daily lottery's rules, with no Discord or database code.
 
-Tickets bought on a UTC day go into that day's draw, held at the next
-midnight UTC. One ticket, picked by weight, wins the nightly prize: 90% of what
-the tickets cost, plus a bonus from the bot of BONUS_PER_BUYER for each player
-who bought a ticket (up to BONUS_MAX), once at least BONUS_MIN_BUYERS players
-buy. The other 10% leaves the economy.
+A jackpot lottery. Each ticket has a 1 in WIN_ODDS chance to hit at midnight
+UTC. Anyone who hits takes the jackpot (split by winning tickets if more than
+one hits). Most nights nobody does, and the jackpot rolls over.
 
-On top of that, each draw has a 1 in JACKPOT_ODDS chance that the winner also
-takes the jackpot. If not, nobody gets it and it grows for the next night.
+JACKPOT_SHARE_PERCENT of every ticket's price goes into the jackpot, so it
+grows each day people play. The rest leaves the economy. When the jackpot is
+won it resets to JACKPOT_START, the only money the bot puts in.
+
+Why it's a money sink: each paid ticket removes
+TICKET_PRICE * (100 - JACKPOT_SHARE_PERCENT)% ($500), while the bot only adds
+JACKPOT_START / WIN_ODDS per ticket on average ($100) through the resets. So
+every ticket sold takes about $400 out of the economy, however busy it gets.
 
 Each /daily gives one free ticket, saved until the player uses it in /lottery
-(up to MAX_FREE_PER_DRAW in one draw). Free tickets can win but put nothing into
-the prize.
-
-Why it's worth joining: a paid ticket's average return is
-bonus / tickets - 10% of its price. The bonus grows with the number of
-players buying, not with tickets, so several players buying a few tickets each
-come out ahead. Someone buying alone gets no bonus, so they always lose 10%
-(they still get the jackpot roll): buying alone isn't free money. That
-stops the richest player farming the bonus, and every new buyer raises the
-prize for everyone. Once lots of tickets are sold the lottery takes more than
-it adds, so it balances itself as it gets popular.
+(up to MAX_FREE_PER_DRAW in one draw). Free tickets can hit too but add nothing
+to the jackpot. They create no money: they only change who wins it.
 """
 
 import random
@@ -29,13 +24,9 @@ from datetime import datetime
 TICKET_PRICE = 1_000
 MAX_TICKETS = 100  # bought per player per draw; free tickets are extra
 MAX_FREE_PER_DRAW = 10  # saved free tickets a player can use in one draw
-HOUSE_CUT_PERCENT = 10
-BONUS_PER_BUYER = 5_000  # the bot adds this for each player who bought a ticket
-BONUS_MAX = 25_000
-BONUS_MIN_BUYERS = 2  # no bonus for a player buying alone
-JACKPOT_START = 50_000
-JACKPOT_GROWTH = 10_000  # added each draw the jackpot isn't won
-JACKPOT_ODDS = 20  # 1 in 20 draws
+WIN_ODDS = 500  # each ticket has a 1 in 500 chance
+JACKPOT_SHARE_PERCENT = 50  # of each ticket's price; the rest leaves the economy
+JACKPOT_START = 50_000  # what the jackpot resets to once it's won
 
 
 def draw_date(now: datetime) -> str:
@@ -43,36 +34,37 @@ def draw_date(now: datetime) -> str:
     return now.date().isoformat()
 
 
-def bonus(buyers: int) -> int:
-    """The bot's part of the prize: more for each player who bought a ticket,
-    once enough players buy."""
-    if buyers < BONUS_MIN_BUYERS:
-        return 0
-    return min(BONUS_PER_BUYER * buyers, BONUS_MAX)
+def jackpot_cut(tickets: int) -> int:
+    """How much buying these tickets adds to the jackpot."""
+    return tickets * TICKET_PRICE * JACKPOT_SHARE_PERCENT // 100
 
 
-def prize(paid_tickets: int, buyers: int) -> int:
-    """Tonight's prize: 90% of the ticket money plus the bot's bonus."""
-    money = paid_tickets * TICKET_PRICE * (100 - HOUSE_CUT_PERCENT) // 100
-    return money + bonus(buyers)
+def chance(tickets: int) -> float:
+    """The chance at least one of these tickets hits."""
+    return 1 - (1 - 1 / WIN_ODDS) ** tickets
 
 
-def chance(mine: int, total: int) -> float:
-    return mine / total if total else 0.0
+def winning_tickets(
+    entries: list[tuple[int, int]], rng: random.Random
+) -> dict[int, int]:
+    """Roll every ticket. {user_id: tickets that hit}, only for those who hit."""
+    hits = {}
+    for user_id, tickets in entries:
+        won = sum(1 for _ in range(tickets) if rng.randrange(WIN_ODDS) == 0)
+        if won:
+            hits[user_id] = won
+    return hits
 
 
-def pick_winner(entries: list[tuple[int, int]], rng: random.Random) -> int:
-    """A user id from (user_id, tickets) pairs, weighted by tickets."""
-    users = [user_id for user_id, _ in entries]
-    return rng.choices(users, weights=[tickets for _, tickets in entries])[0]
-
-
-def jackpot_hit(rng: random.Random) -> bool:
-    return rng.randrange(JACKPOT_ODDS) == 0
-
-
-def next_jackpot(jackpot: int, hit: bool) -> int:
-    return JACKPOT_START if hit else jackpot + JACKPOT_GROWTH
+def split(jackpot: int, hits: dict[int, int]) -> dict[int, int]:
+    """Share the jackpot by winning tickets. The leftover from rounding goes to
+    whoever hit the most."""
+    total = sum(hits.values())
+    shares = {user_id: jackpot * n // total for user_id, n in hits.items()}
+    if shares:
+        top = max(hits, key=hits.get)
+        shares[top] += jackpot - sum(shares.values())
+    return shares
 
 
 def can_use_free(saved: int, used: int, wanted: int) -> int:

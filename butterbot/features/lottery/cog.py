@@ -145,7 +145,7 @@ class Lottery(commands.Cog):
         self.midnight_draw.cancel()
 
     @app_commands.command(
-        name="lottery", description="Buy tickets for tonight's lottery draw."
+        name="lottery", description="Buy tickets for tonight's jackpot draw."
     )
     async def lottery(self, interaction: discord.Interaction) -> None:
         caught_up = await self.service.catch_up_daily_ticket(interaction.user.id)
@@ -169,13 +169,13 @@ class Lottery(commands.Cog):
         for result in await self.service.draw_due():
             draw = result.draw
             logger.info(
-                f"[LOTTERY] {draw.draw_date}: {draw.winner_id} won {draw.prize} "
-                f"+ jackpot {draw.jackpot} ({draw.tickets} tickets)"
+                f"[LOTTERY] {draw.draw_date}: jackpot {draw.jackpot}, "
+                f"winners {draw.winners} ({draw.tickets} tickets)"
             )
             embed = draw_embed(result)
             await self.bot.channels.broadcast(self.bot, ANNOUNCE_IN, embed)
-            if draw.total:  # nothing to tell when nobody bought and no jackpot
-                await self._tell_winner(draw.winner_id, embed)
+            for user_id, _ in draw.winners:
+                await self._tell_winner(user_id, embed)
 
     async def _tell_winner(self, user_id: int, embed: discord.Embed) -> None:
         try:

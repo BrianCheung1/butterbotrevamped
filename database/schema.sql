@@ -290,12 +290,20 @@ CREATE TABLE IF NOT EXISTS lottery_tickets (
 
 CREATE TABLE IF NOT EXISTS lottery_draws (
     draw_date TEXT PRIMARY KEY,
-    winner_id INTEGER NOT NULL,
-    pot INTEGER NOT NULL,
+    winner_id INTEGER NOT NULL,  -- the biggest winner, 0 if nobody hit
+    pot INTEGER NOT NULL,  -- the jackpot at the draw
     tickets INTEGER NOT NULL,
     players INTEGER NOT NULL,
     drawn_at TIMESTAMP NOT NULL,
-    jackpot INTEGER NOT NULL DEFAULT 0  -- jackpot won with it, 0 if not
+    jackpot INTEGER NOT NULL DEFAULT 0  -- paid out, 0 if nobody hit
+);
+
+-- Who won each draw's jackpot, and how much (it's split if several hit).
+CREATE TABLE IF NOT EXISTS lottery_winners (
+    draw_date TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    PRIMARY KEY (draw_date, user_id)
 );
 
 -- Free tickets from /daily, saved until the player uses them in /lottery.

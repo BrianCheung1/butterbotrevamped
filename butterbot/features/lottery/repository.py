@@ -48,16 +48,15 @@ class Entry:
 @dataclass(frozen=True)
 class Draw:
     draw_date: str
-    winner_id: int
-    prize: int  # the nightly prize
+    jackpot: int  # the jackpot at the draw
+    winners: tuple[tuple[int, int], ...]  # (user_id, amount won); empty if none
     tickets: int
     players: int
     drawn_at: datetime
-    jackpot: int = 0  # won on top of the prize; 0 if it wasn't hit
 
     @property
-    def total(self) -> int:
-        return self.prize + self.jackpot
+    def paid_out(self) -> int:
+        return sum(amount for _, amount in self.winners)
 
 
 class LotteryRepository:
@@ -98,6 +97,7 @@ class LotteryRepository:
             wallet = await self.economy.debit_wallet(
                 user_id, count * rules.TICKET_PRICE
             )
+            await self._add_to_jackpot(rules.jackpot_cut(count))
             await self._conn.execute(
                 "INSERT INTO lottery_tickets (draw_date, user_id, tickets) "
                 "VALUES (?, ?, ?) ON CONFLICT(draw_date, user_id) "
@@ -166,47 +166,58 @@ class LotteryRepository:
         ) as cursor:
             return [r[0] for r in await cursor.fetchall()]
 
+    async def _add_to_jackpot(self, amount: int) -> None:
+        await self._conn.execute(
+            "INSERT INTO lottery_jackpot (id, amount) VALUES (1, ?) "
+            "ON CONFLICT(id) DO UPDATE SET amount = amount + ?",
+            (rules.JACKPOT_START + amount, amount),
+        )
+
     async def settle(
         self,
         draw_date: str,
-        winner_id: int,
         entries: list[Entry],
-        jackpot_hit: bool,
+        hits: dict[int, int],
         now: datetime,
     ) -> Draw | None:
-        """Pay the winner, record the draw and move the jackpot on, once.
-        None if this date was already drawn."""
-        won_prize = rules.prize(
-            sum(e.paid for e in entries), sum(1 for e in entries if e.paid)
-        )
+        """Record the draw, pay anyone who hit and reset the jackpot if it was
+        won, once. None if this date was already drawn."""
         tickets = sum(e.tickets for e in entries)
         async with self.db.transaction():
             jackpot = await self.jackpot()
-            won_jackpot = jackpot if jackpot_hit else 0
+            shares = rules.split(jackpot, hits)
+            top = max(shares, key=shares.get) if shares else 0
+            # pot holds the jackpot at the draw; jackpot what was paid out.
             cursor = await self._conn.execute(
                 "INSERT OR IGNORE INTO lottery_draws (draw_date, winner_id, pot, "
                 "tickets, players, drawn_at, jackpot) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
                     draw_date,
-                    winner_id,
-                    won_prize,
+                    top,
+                    jackpot,
                     tickets,
                     len(entries),
                     to_db_time(now),
-                    won_jackpot,
+                    sum(shares.values()),
                 ),
             )
             if cursor.rowcount == 0:
                 return None
-            await self.economy.credit_wallet(winner_id, won_prize + won_jackpot)
-            await self._conn.execute(
-                "INSERT INTO lottery_jackpot (id, amount) VALUES (1, ?) "
-                "ON CONFLICT(id) DO UPDATE SET amount = excluded.amount",
-                (rules.next_jackpot(jackpot, jackpot_hit),),
-            )
-        return Draw(
-            draw_date, winner_id, won_prize, tickets, len(entries), now, won_jackpot
-        )
+            for user_id, amount in shares.items():
+                await self.economy.credit_wallet(user_id, amount)
+                await self._conn.execute(
+                    "INSERT INTO lottery_winners (draw_date, user_id, amount) "
+                    "VALUES (?, ?, ?)",
+                    (draw_date, user_id, amount),
+                )
+            if shares:
+                await self._conn.execute(
+                    "INSERT INTO lottery_jackpot (id, amount) VALUES (1, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET amount = excluded.amount",
+                    (rules.JACKPOT_START,),
+                )
+        winners = tuple(sorted(shares.items(), key=lambda w: -w[1]))
+        return Draw(draw_date, jackpot, winners, tickets, len(entries), now)
 
     async def last_draw(self) -> Draw | None:
         row = await self._one(
@@ -215,4 +226,13 @@ class LotteryRepository:
         )
         if row is None:
             return None
-        return Draw(*row[:5], from_db_time(row[5]), row[6])
+        date, winner_id, pot, tickets, players, drawn_at, paid = row
+        async with self._conn.execute(
+            "SELECT user_id, amount FROM lottery_winners WHERE draw_date = ? "
+            "ORDER BY amount DESC",
+            (date,),
+        ) as cursor:
+            winners = tuple(tuple(r) for r in await cursor.fetchall())
+        if not winners and winner_id and paid:  # a draw from the old pot lottery
+            winners = ((winner_id, pot + paid),)
+        return Draw(date, pot, winners, tickets, players, from_db_time(drawn_at))

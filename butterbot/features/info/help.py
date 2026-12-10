@@ -12,7 +12,7 @@ CATEGORIES = {
     "work": ("⛏️", "Work & shop", "Mining, fishing, tools and bank upgrades"),
     "steal": ("🕵️", "Steal", "Rob other players"),
     "heist": ("🦹", "Heist", "Team up to rob the bank"),
-    "lottery": ("🎟️", "Lottery", "A daily draw: one ticket wins the pot"),
+    "lottery": ("🎟️", "Lottery", "A nightly jackpot that grows until someone hits"),
     "stats": ("📊", "Stats", "Your stats and the leaderboards"),
     "patchnotes": ("🛠️", "Patch notes", "What changed in each update"),
     "movies": ("🎬", "Movies", "The server's movie list"),
