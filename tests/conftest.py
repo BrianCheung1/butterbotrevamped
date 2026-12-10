@@ -8,7 +8,9 @@ os.environ.setdefault("OWNER_ID", "1")
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-os.chdir(ROOT)  # cog discovery walks "cogs" relative to the working directory
+os.chdir(
+    ROOT
+)  # cog discovery reads butterbot/features relative to the working directory
 
 
 import aiosqlite  # noqa: E402

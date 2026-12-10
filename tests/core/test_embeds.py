@@ -160,4 +160,5 @@ def test_help_groups_commands_by_feature():
             self.binding = type("Cog", (), {"__module__": module})()
 
     assert category_of(Cmd("butterbot.features.economy.cog")) == "economy"
-    assert category_of(Cmd("cogs.movies.movie")) == "movies"
+    assert category_of(Cmd("butterbot.features.movies.cog")) == "movies"
+    assert category_of(Cmd("somewhere.else")) == "other"

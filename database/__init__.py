@@ -8,7 +8,6 @@ from logger import setup_logger
 from .bank_db import BankDatabaseManager
 from .game_db import GameDatabaseManager
 from .inventory_db import InventoryDatabaseManager
-from .movies_db import MoviesDatabaseManager
 from .user_db import UserDatabaseManager
 
 logger = setup_logger("DatabaseManager")
@@ -36,7 +35,6 @@ class DatabaseManager:
         # Valorant Database
 
         # Movies Database
-        self.movies_db = MoviesDatabaseManager(connection, self)
 
     @asynccontextmanager
     async def transaction(self):

@@ -1,8 +1,6 @@
 # Runtime dependencies. Install with: pip install -r requirements.txt
 aiohttp==3.11.18
 aiosqlite==0.21.0
-# 2023.5.1 is the last release with web lookups; later ones need a local IMDb dataset.
-cinemagoer==2023.5.1
 colorama==0.4.6
 discord.py==2.5.2
 pillow==13.0.0
