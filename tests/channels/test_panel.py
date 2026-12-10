@@ -108,7 +108,7 @@ async def test_toggle_turns_on_here_then_off(setup):
     await button.callback(i := FakeInteraction())
     assert await repo.get(1, "patchnotes_channel_id") is None
     assert button.style == discord.ButtonStyle.secondary
-    assert "is off" in i.edits[0]["embed"].description
+    assert "disconnected" in i.edits[0]["embed"].description
 
 
 async def test_toggle_moves_a_notification_here(setup):
@@ -146,14 +146,32 @@ async def test_picker_refuses_a_channel_the_bot_cant_post_in(setup, monkeypatch)
     assert "I need **Send Messages, Embed Links**" in i.edits[0]["embed"].description
 
 
-async def test_connecting_posts_a_connected_card_and_an_example(setup):
+async def test_connecting_is_private_and_posts_nothing_in_the_channel(setup):
     repo, panel = setup
-    await panel.toggles["interest_channel_id"].callback(FakeInteraction())
-    [post] = panel.here.sent
-    hello, example = post["embeds"]
-    assert hello.title.endswith("🏦 Bank interest connected")
-    assert "Here's what it looks like" in hello.description
-    assert example.footer.text == "📋 Example Bank interest notification"
+    await panel.toggles["interest_channel_id"].callback(i := FakeInteraction())
+    assert panel.here.sent == []
+    notice = i.edits[0]["embed"].description
+    assert notice.startswith("🟢 🏦 **Bank interest** connected in <#10>")
+
+
+async def test_show_examples_is_private(setup):
+    _, panel = setup
+    sent = []
+
+    async def defer(**kwargs):
+        sent.append(("defer", kwargs))
+
+    async def followup(**kwargs):
+        sent.append(("followup", kwargs))
+
+    i = SimpleNamespace(
+        response=SimpleNamespace(defer=defer), followup=SimpleNamespace(send=followup)
+    )
+    await panel._show_examples(i)
+    assert sent[0] == ("defer", {"ephemeral": True, "thinking": True})
+    kind, reply = sent[1]
+    assert reply["ephemeral"] and reply["embeds"]
+    assert all(e.footer.text.startswith("📋 Example") for e in reply["embeds"])
 
 
 async def test_every_type_has_an_example():

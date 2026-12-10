@@ -175,9 +175,9 @@ class ChannelsPanel(discord.ui.View):
         await self.service.repo.set(self.guild.id, kind.key, channel.id)
         self.settings[kind.key] = channel.id
         logger.info(f"Set {kind.key} to {channel.id} in {self.guild.id}")
-        await self._say_hello(kind, channel)
         moved = f" (moved from <#{before}>)" if before and before != channel.id else ""
-        return f"✅ {kind.emoji} **{kind.name}** now posts in {channel.mention}{moved}."
+        # Only shown on this private panel: nothing is posted in the channel.
+        return f"🟢 {kind.emoji} **{kind.name}** connected in {channel.mention}{moved}."
 
     async def _examples(self, kind: ChannelType) -> list[discord.Embed]:
         try:
@@ -185,19 +185,6 @@ class ChannelsPanel(discord.ui.View):
         except Exception:  # an example is never worth failing the panel over
             logger.exception(f"Couldn't build the {kind.key} examples")
             return []
-
-    async def _say_hello(self, kind: ChannelType, channel) -> None:
-        """A first post, so everyone can see the channel works and what it'll
-        get: a "connected" card and example notifications."""
-        about = kind.description.split(" Until")[0].split(" Only you")[0]
-        hello = embeds.success(
-            f"{kind.emoji} {kind.name} connected",
-            description=f"{about}\n-# Here's what it looks like:",
-        )
-        try:
-            await channel.send(embeds=[hello, *await self._examples(kind)][:10])
-        except discord.HTTPException as e:
-            logger.warning(f"Couldn't post the first {kind.key} message: {e}")
 
     async def _show_examples(self, interaction: discord.Interaction) -> None:
         """Every notification on this panel, as an example, only for you."""
@@ -213,7 +200,7 @@ class ChannelsPanel(discord.ui.View):
                 await self.service.repo.remove(self.guild.id, kind.key)
                 self.settings[kind.key] = None
                 logger.info(f"Removed {kind.key} in {self.guild.id}")
-                notice = f"⚪ {kind.emoji} **{kind.name}** is off."
+                notice = f"⚪ {kind.emoji} **{kind.name}** disconnected."
             else:
                 notice = await self._move(kind, self.here)
             await self._show(interaction, notice)
