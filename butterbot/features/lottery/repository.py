@@ -126,7 +126,9 @@ class LotteryRepository:
     ) -> Draw | None:
         """Pay the winner, record the draw and move the jackpot on, once.
         None if this date was already drawn."""
-        won_prize = rules.prize(sum(e.paid for e in entries))
+        won_prize = rules.prize(
+            sum(e.paid for e in entries), sum(1 for e in entries if e.paid)
+        )
         tickets = sum(e.tickets for e in entries)
         async with self.db.transaction():
             jackpot = await self.jackpot()

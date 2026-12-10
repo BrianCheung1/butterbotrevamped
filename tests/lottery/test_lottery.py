@@ -13,7 +13,12 @@ from butterbot.features.lottery import rules
 from butterbot.features.lottery.cog import LotteryPanel
 from butterbot.features.lottery.repository import Entry, LotteryRepository, TicketLimit
 from butterbot.features.lottery.service import LotteryService
-from butterbot.features.lottery.views import daily_line, draw_embed, how_it_works
+from butterbot.features.lottery.views import (
+    daily_line,
+    draw_embed,
+    how_it_works,
+    last_draw_text,
+)
 
 DAY = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
 
@@ -46,18 +51,32 @@ async def setup(db):
 # ---------------- The numbers ----------------
 
 
-def test_prize_is_the_bonus_plus_90_percent_of_ticket_money():
-    assert rules.prize(0) == 25_000
-    assert rules.prize(10) == 25_000 + 9_000
+def test_prize_is_90_percent_of_ticket_money_plus_5k_per_buyer():
+    assert rules.prize(0, 0) == 0
+    assert rules.prize(10, 1) == 9_000 + 5_000
+    assert rules.prize(50, 5) == 45_000 + 25_000
+    assert rules.prize(70, 7) == 63_000 + 25_000  # the bonus stops at $25k
 
 
-def test_tickets_pay_on_average_until_250_are_sold():
-    def average_return(sold):
-        return rules.prize(sold) / sold - rules.TICKET_PRICE
+def average(mine: int, others: list[int], free: int = 0) -> float:
+    """A buyer's average result: chance to win times the prize, minus the cost."""
+    paid = mine + sum(others)
+    won = rules.prize(paid, 1 + len(others)) * mine / (paid + free)
+    return won - mine * rules.TICKET_PRICE
 
-    assert average_return(10) > 0
-    assert average_return(249) > 0
-    assert average_return(251) < 0
+
+def test_one_player_buying_the_most_alone_doesnt_profit():
+    assert average(100, []) < 0  # was +$15,000 a day with a flat $25k bonus
+    assert average(100, [], free=5) < 0
+
+
+def test_several_players_buying_a_few_each_come_out_ahead():
+    assert average(10, [10, 10, 10, 10]) > 0
+    assert average(10, [10, 10, 10, 10], free=5) > 0
+
+
+def test_once_the_lottery_is_busy_it_takes_more_than_it_adds():
+    assert average(100, [100] * 9) < 0
 
 
 def test_jackpot_odds_and_growth():
@@ -70,7 +89,7 @@ def test_jackpot_odds_and_growth():
 
 def test_how_it_works_uses_the_real_numbers():
     text = how_it_works()
-    for part in ("$1,000", "$25,000", "90%", "1 in 20", "$10,000", "/daily"):
+    for part in ("$1,000", "$5,000", "$25,000", "90%", "1 in 20", "$10,000", "/daily"):
         assert part in text
 
 
@@ -105,14 +124,14 @@ async def test_daily_gives_one_free_ticket_that_adds_nothing_to_the_prize(setup)
     service, economy, _ = setup
     status = await service.daily_ticket(1)
     assert status.mine == Entry(1, 0, 1)
-    assert status.prize == rules.BONUS_PRIZE
+    assert status.prize == 0  # free tickets add nothing
     assert (await service.daily_ticket(1)).mine.free == 1  # only one a day
     await service.buy(1, 100)  # the free ticket doesn't use up the limit
     status = await service.status(1)
     assert (status.mine.paid, status.mine.tickets) == (100, 101)
     assert await economy.wallet(1) == 100_000
     line = daily_line(status)
-    assert "Free lottery ticket added" in line and "$115,000" in line
+    assert "Free ticket added" in line and "**$95,000**" in line
 
 
 async def test_status_shows_prize_jackpot_odds_and_draw_time(setup):
@@ -121,7 +140,7 @@ async def test_status_shows_prize_jackpot_odds_and_draw_time(setup):
     await service.buy(2, 10)
     status = await service.status(1)
     assert (status.tickets, status.players, status.mine.tickets) == (40, 2, 30)
-    assert status.prize == 25_000 + 36_000
+    assert (status.buyers, status.prize) == (2, 36_000 + 10_000)
     assert status.jackpot == rules.JACKPOT_START
     assert status.chance == 0.75
     assert status.draws_at == datetime(2026, 12, 11, tzinfo=UTC)
@@ -139,9 +158,9 @@ async def test_a_draw_always_has_a_winner_and_the_jackpot_grows(setup):
     now[0] = DAY + timedelta(days=1, minutes=1)
     [result] = await service.draw_due()
     draw = result.draw
-    assert (draw.winner_id, draw.prize, draw.jackpot) == (1, 25_000 + 27_000, 0)
+    assert (draw.winner_id, draw.prize, draw.jackpot) == (1, 27_000 + 5_000, 0)
     assert (draw.tickets, draw.players) == (31, 2)
-    assert await economy.wallet(1) == 170_000 + 52_000
+    assert await economy.wallet(1) == 170_000 + 32_000
     assert result.jackpot_now == rules.JACKPOT_START + rules.JACKPOT_GROWTH
     assert [e.user_id for e in result.top] == [1, 2]
 
@@ -160,11 +179,24 @@ async def test_hitting_the_jackpot_pays_it_and_resets_it(setup, db):
     now[0] = DAY + timedelta(days=1)
     [result] = await service.draw_due()
     assert result.draw.jackpot == rules.JACKPOT_START
-    assert result.draw.total == 25_000 + 9_000 + 50_000
+    assert result.draw.total == 9_000 + 5_000 + 50_000
     assert await economy.wallet(1) == 190_000 + result.draw.total
     assert result.jackpot_now == rules.JACKPOT_START
     embed = draw_embed(result)
-    assert "JACKPOT" in embed.title and "**$84,000**" in embed.description
+    assert "JACKPOT" in embed.title and "**$64,000**" in embed.description
+
+
+async def test_a_night_with_only_free_tickets_has_no_prize(setup):
+    service, economy, now = setup
+    await service.daily_ticket(1)
+    now[0] = DAY + timedelta(days=1)
+    [result] = await service.draw_due()
+    assert result.draw.total == 0
+    assert await economy.wallet(1) == 200_000
+    assert result.jackpot_now == rules.JACKPOT_START + rules.JACKPOT_GROWTH
+    embed = draw_embed(result)
+    assert embed.title.endswith("No lottery winner tonight")
+    assert "No prize" in last_draw_text(result.draw)
 
 
 async def test_draws_missed_while_offline_are_held_later(setup):
@@ -203,7 +235,8 @@ async def test_panel_buys_and_updates(setup):
     embed = i.edits[-1]["embed"]
     assert embed.description.startswith("✅ You've bought **10** ticket(s)")
     fields = {f.name: f.value for f in embed.fields}
-    assert fields["🏆 Tonight's prize"] == "**$34,000**"
+    assert fields["🏆 Tonight's prize"].startswith("**$14,000**")
+    assert "+$5,000 for each new player who buys" in fields["🏆 Tonight's prize"]
     assert fields["💎 Jackpot"].startswith("**$50,000**")
     assert fields["🎯 Yours"].startswith("**11** ticket(s) (1 free) • 100.0%")
 

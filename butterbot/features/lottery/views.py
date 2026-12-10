@@ -5,6 +5,7 @@ import discord
 from butterbot.core import embeds
 from butterbot.core.embeds import Icon, money
 from butterbot.features.lottery import rules
+from butterbot.features.lottery.repository import Draw
 from butterbot.features.lottery.service import DrawResult, LotteryStatus
 
 TICKET = "🎟️"
@@ -15,17 +16,34 @@ def how_it_works() -> str:
     return (
         f"Tickets cost **{money(rules.TICKET_PRICE)}**, and `/daily` gives you one "
         "free. At midnight UTC one ticket wins the **prize**: "
-        f"{money(rules.BONUS_PRIZE)} from the bot plus "
-        f"{100 - rules.HOUSE_CUT_PERCENT}% of the ticket money. The winner also "
-        f"has a **1 in {rules.JACKPOT_ODDS}** chance at the {JACKPOT} jackpot. "
-        f"If no one hits it, it grows by {money(rules.JACKPOT_GROWTH)}.\n"
-        f"-# More tickets, better odds. Buy up to {rules.MAX_TICKETS} a day."
+        f"{100 - rules.HOUSE_CUT_PERCENT}% of the ticket money, plus "
+        f"**{money(rules.BONUS_PER_BUYER)} from the bot for each player who buys** "
+        f"(up to {money(rules.BONUS_MAX)}). The winner also has a "
+        f"**1 in {rules.JACKPOT_ODDS}** chance at the {JACKPOT} jackpot. If no one "
+        f"hits it, it grows by {money(rules.JACKPOT_GROWTH)}.\n"
+        f"-# More tickets, better odds. Buy up to {rules.MAX_TICKETS} a day. "
+        "Free tickets can win but don't add to the prize."
     )
 
 
 def tickets_text(entry) -> str:
     free = f" ({entry.free} free)" if entry.free else ""
     return f"**{entry.tickets}** ticket(s){free}"
+
+
+def prize_text(status: LotteryStatus) -> str:
+    """Tonight's prize, and how the next buyer would raise it."""
+    text = f"**{money(status.prize)}**"
+    if rules.bonus(status.buyers + 1) > rules.bonus(status.buyers):
+        text += f"\n-# +{money(rules.BONUS_PER_BUYER)} for each new player who buys"
+    return text
+
+
+def last_draw_text(last: Draw) -> str:
+    if last.total == 0:
+        return "No prize: nobody bought tickets, and the jackpot wasn't hit."
+    jackpot = f" + {JACKPOT} {money(last.jackpot)}" if last.jackpot else ""
+    return f"<@{last.winner_id}> won **{money(last.prize)}**{jackpot}"
 
 
 def lottery_embed(
@@ -36,9 +54,7 @@ def lottery_embed(
     embed = embeds.info(
         f"{TICKET} Daily lottery", description="\n".join(lines), user=user
     )
-    embed.add_field(
-        name=f"{Icon.WIN} Tonight's prize", value=f"**{money(status.prize)}**"
-    )
+    embed.add_field(name=f"{Icon.WIN} Tonight's prize", value=prize_text(status))
     embed.add_field(
         name=f"{JACKPOT} Jackpot",
         value=f"**{money(status.jackpot)}**\n-# 1 in {rules.JACKPOT_ODDS} chance",
@@ -46,7 +62,10 @@ def lottery_embed(
     embed.add_field(name=f"{Icon.TIME} Draw", value=embeds.relative(status.draws_at))
     embed.add_field(
         name=f"{TICKET} Tickets",
-        value=f"{status.tickets:,} from {status.players} player(s)",
+        value=(
+            f"{status.tickets:,} from {status.players} player(s)\n"
+            f"-# {status.buyers} player(s) bought tickets"
+        ),
     )
     mine = status.mine
     embed.add_field(
@@ -58,12 +77,8 @@ def lottery_embed(
         ),
     )
     if status.last:
-        last = status.last
-        jackpot = f" + {JACKPOT} {money(last.jackpot)}" if last.jackpot else ""
         embed.add_field(
-            name="🗓️ Last draw",
-            value=f"<@{last.winner_id}> won **{money(last.prize)}**{jackpot}",
-            inline=False,
+            name="🗓️ Last draw", value=last_draw_text(status.last), inline=False
         )
     embed.set_footer(text=f"Wallet {money(status.wallet)}")
     return embed
@@ -77,15 +92,25 @@ def draw_embed(result: DrawResult) -> discord.Embed:
             f"<@{draw.winner_id}> won **{money(draw.total)}**: the "
             f"{money(draw.prize)} prize **and** the {money(draw.jackpot)} jackpot!"
         )
+        embed = embeds.success(title, description=won)
+    elif draw.prize:
+        embed = embeds.success(
+            f"{TICKET} Lottery winner",
+            description=f"<@{draw.winner_id}> won **{money(draw.prize)}**!",
+        )
     else:
-        title = f"{TICKET} Lottery winner"
-        won = f"<@{draw.winner_id}> won **{money(draw.prize)}**!"
-    embed = embeds.success(title, description=won)
+        embed = embeds.info(
+            f"{TICKET} No lottery winner tonight",
+            description=(
+                "Nobody bought tickets, so there was no prize, and the jackpot "
+                "wasn't hit."
+            ),
+        )
     embed.add_field(
         name=f"{TICKET} Tickets",
         value=f"{draw.tickets:,} from {draw.players} player(s)",
     )
-    if result.top:
+    if result.top and draw.prize:
         embed.add_field(
             name="🎯 Most tickets",
             value="\n".join(f"<@{e.user_id}> • {e.tickets}" for e in result.top),
@@ -94,8 +119,9 @@ def draw_embed(result: DrawResult) -> discord.Embed:
     embed.add_field(
         name="Tonight's draw",
         value=(
-            f"Prize from **{money(rules.BONUS_PRIZE)}** • {JACKPOT} jackpot "
-            f"**{money(result.jackpot_now)}**{jackpot_note}\n"
+            f"{JACKPOT} Jackpot **{money(result.jackpot_now)}**{jackpot_note}\n"
+            f"Each player who buys a ticket adds {money(rules.BONUS_PER_BUYER)} "
+            "to the prize.\n"
             "-# Claim `/daily` for a free ticket, or buy more with `/lottery`"
         ),
         inline=False,
@@ -106,7 +132,8 @@ def draw_embed(result: DrawResult) -> discord.Embed:
 def daily_line(status: LotteryStatus) -> str:
     """For the /daily card: the free ticket, and what tonight's draw is worth."""
     return (
-        f"{TICKET} Free lottery ticket added • Tonight's prize "
+        f"{TICKET} Free ticket added for tonight's draw • Prize "
         f"**{money(status.prize)}** • {JACKPOT} Jackpot **{money(status.jackpot)}**\n"
-        "-# Buy more with `/lottery`"
+        f"-# Buy tickets with `/lottery`: each player who buys adds "
+        f"{money(rules.BONUS_PER_BUYER)} to the prize"
     )

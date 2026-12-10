@@ -38,8 +38,12 @@ class LotteryStatus:
         return len(self.entries)
 
     @property
+    def buyers(self) -> int:
+        return sum(1 for e in self.entries if e.paid)
+
+    @property
     def prize(self) -> int:
-        return rules.prize(sum(e.paid for e in self.entries))
+        return rules.prize(sum(e.paid for e in self.entries), self.buyers)
 
     @property
     def chance(self) -> float:

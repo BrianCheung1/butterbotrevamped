@@ -136,7 +136,8 @@ class Lottery(commands.Cog):
             )
             embed = draw_embed(result)
             await self.bot.channels.broadcast(self.bot, ANNOUNCE_IN, embed)
-            await self._tell_winner(draw.winner_id, embed)
+            if draw.total:  # nothing to tell when nobody bought and no jackpot
+                await self._tell_winner(draw.winner_id, embed)
 
     async def _tell_winner(self, user_id: int, embed: discord.Embed) -> None:
         try:
