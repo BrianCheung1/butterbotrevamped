@@ -12,7 +12,7 @@ from logger import setup_logger
 logger = setup_logger("ValorantAPI")
 
 API_BASE = "https://api.henrikdev.xyz/valorant"
-MAX_PER_MINUTE = 60
+MAX_PER_MINUTE = 30  # HenrikDev Basic key
 MAX_CONCURRENT = 5
 CACHE_SIZE = 500
 

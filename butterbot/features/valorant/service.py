@@ -17,7 +17,7 @@ from logger import setup_logger
 
 logger = setup_logger("Valorant")
 
-DETAILED_MATCHES = 50  # matches whose full details feed first bloods / placements
+DETAILED_MATCHES = 15  # match details per /valorant stats (rate limit is 30/min)
 REFRESH_AFTER_HOURS = 2
 REFRESH_BATCH = 5
 
