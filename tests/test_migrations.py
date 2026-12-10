@@ -1,0 +1,57 @@
+"""Removing unused tables and columns, without losing anything in use."""
+
+import pathlib
+
+import aiosqlite
+
+from butterbot.core.migrations import UNUSED_COLUMNS, columns, drop_unused_columns
+
+SCHEMA = pathlib.Path(__file__).resolve().parents[1] / "database" / "schema.sql"
+
+
+async def test_old_columns_are_dropped_and_data_kept(tmp_path):
+    async with aiosqlite.connect(tmp_path / "old.db") as db:
+        # An old database: the removed columns and tables still there.
+        await db.executescript(
+            """
+            CREATE TABLE user_game_stats (
+                user_id INTEGER PRIMARY KEY, rolls_played INTEGER DEFAULT 0,
+                wordles_won INTEGER DEFAULT 0, wordles_lost INTEGER DEFAULT 0,
+                wordles_played INTEGER DEFAULT 0, roulettes_won INTEGER DEFAULT 0,
+                roulettes_lost INTEGER DEFAULT 0, roulettes_played INTEGER DEFAULT 0,
+                roulettes_total_won INTEGER DEFAULT 0,
+                roulettes_total_lost INTEGER DEFAULT 0, duel_stats TEXT DEFAULT '{}');
+            CREATE TABLE guild_settings (
+                guild_id INTEGER PRIMARY KEY, interest_channel_id INTEGER,
+                steam_games_channel_id INTEGER, osrs_margin_channel_id INTEGER,
+                osrs_below_avg_channel_id INTEGER);
+            CREATE TABLE user_player_stats (user_id INTEGER PRIMARY KEY);
+            CREATE TABLE steam_games (id INTEGER);
+            INSERT INTO user_game_stats (user_id, rolls_played) VALUES (1, 17);
+            INSERT INTO guild_settings (guild_id, interest_channel_id) VALUES (9, 55);
+            """
+        )
+        await db.executescript(SCHEMA.read_text(encoding="utf-8"))
+        dropped = await drop_unused_columns(db)
+        assert len(dropped) == sum(len(c) for c in UNUSED_COLUMNS.values())
+        assert await drop_unused_columns(db) == []  # safe on every start
+        assert await columns(db, "user_game_stats") >= {"user_id", "rolls_played"}
+        assert not await columns(db, "user_game_stats") & set(
+            UNUSED_COLUMNS["user_game_stats"]
+        )
+        async with db.execute("SELECT rolls_played FROM user_game_stats") as cur:
+            assert (await cur.fetchone())[0] == 17
+        async with db.execute("SELECT * FROM guild_settings") as cur:
+            assert await cur.fetchall() == [(9, 55)]
+        async with db.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        ) as cur:
+            tables = {row[0] for row in await cur.fetchall()}
+        assert "user_player_stats" not in tables and "steam_games" not in tables
+        assert "command_usage" in tables
+
+
+async def test_a_fresh_database_has_nothing_to_drop(tmp_path):
+    async with aiosqlite.connect(tmp_path / "new.db") as db:
+        await db.executescript(SCHEMA.read_text(encoding="utf-8"))
+        assert await drop_unused_columns(db) == []

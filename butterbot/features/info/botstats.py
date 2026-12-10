@@ -15,6 +15,7 @@ import discord
 
 from butterbot.core import embeds
 from butterbot.core.embeds import Icon, compact, money
+from butterbot.features.info.repository import UsageTotals
 
 PROCESS_STARTED = time.monotonic()
 ROOT = Path(__file__).resolve().parents[3]
@@ -293,21 +294,36 @@ def data_embed(bot, data: DataStats) -> discord.Embed:
     return embed
 
 
-def commands_embed(bot, groups: dict[str, list]) -> discord.Embed:
+def _rate(errors: int, runs: int) -> str:
+    return f"{errors:,}" + (f" ({errors / runs * 100:.1f}%)" if runs else "")
+
+
+def commands_embed(
+    bot, groups: dict[str, list], all_time: UsageTotals | None = None
+) -> discord.Embed:
     embed = _header(bot, "Commands")
     uses: Counter = getattr(bot, "command_uses", Counter())
     errors = getattr(bot, "command_errors", 0)
     total = sum(len(cmds) for cmds in groups.values())
     ran = sum(uses.values())
     embed.add_field(name="⌨️ Commands", value=f"{total} in {len(groups)} features")
-    embed.add_field(name="▶️ Run since start", value=f"{ran:,}")
+    if all_time is not None:
+        embed.add_field(
+            name="▶️ Run",
+            value=f"{all_time.uses:,} all time\n{ran:,} since start",
+        )
+        embed.add_field(
+            name="❌ Errors",
+            value=f"{_rate(all_time.errors, all_time.uses)} all time\n"
+            f"{_rate(errors, ran)} since start",
+        )
+        top, label = all_time.top, "all time"
+    else:
+        embed.add_field(name="▶️ Run since start", value=f"{ran:,}")
+        embed.add_field(name="❌ Errors since start", value=_rate(errors, ran))
+        top, label = uses.most_common(10), "since start"
     embed.add_field(
-        name="❌ Errors since start",
-        value=f"{errors:,}" + (f" ({errors / ran * 100:.1f}%)" if ran else ""),
-    )
-    top = uses.most_common(10)
-    embed.add_field(
-        name="🔥 Most used since start",
+        name=f"🔥 Most used ({label})",
         value="\n".join(f"`/{name}` • {count:,}" for name, count in top)
         or "Nothing yet.",
         inline=False,

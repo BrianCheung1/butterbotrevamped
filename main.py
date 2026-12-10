@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 from butterbot.core.database import DatabaseManager
 from butterbot.core.extensions import discover
 from butterbot.core.logger import setup_logger
+from butterbot.core.migrations import drop_unused_columns
 from butterbot.core.uptime import Uptime
 from butterbot.features.channels.repository import GuildSettingsRepository
 from butterbot.features.channels.service import ChannelService
@@ -19,6 +20,7 @@ from butterbot.features.gambling.repository import GamblingRepository
 from butterbot.features.gambling.service import GamblingService
 from butterbot.features.heist.repository import HeistRepository
 from butterbot.features.heist.service import HeistService
+from butterbot.features.info.repository import CommandUsageRepository
 from butterbot.features.logs.repository import MessageLogRepository
 from butterbot.features.patchnotes.repository import PatchNoteRepository
 from butterbot.features.patchnotes.service import PatchNoteService
@@ -88,6 +90,9 @@ class MyBot(commands.Bot):
             with open(SCHEMA_PATH, encoding="utf-8") as f:
                 await db.executescript(f.read())
             await db.commit()
+            dropped = await drop_unused_columns(db)
+            if dropped:
+                self.logger.info(f"Dropped unused columns: {', '.join(dropped)}")
 
         # Apply performance pragmas before handing the connection to the manager.
         # WAL mode allows concurrent reads during writes and is safer for bots
@@ -122,6 +127,7 @@ class MyBot(commands.Bot):
         self.patchnotes = PatchNoteService(PatchNoteRepository(self.database))
         self.channels = ChannelService(GuildSettingsRepository(self.database))
         self.message_logs = MessageLogRepository(self.database)
+        self.command_usage = CommandUsageRepository(self.database)
         relevelled = await self.work.recalculate_levels()
         if relevelled:
             self.logger.info(f"Updated work levels for {relevelled} players.")

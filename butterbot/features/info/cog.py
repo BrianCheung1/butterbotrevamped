@@ -78,11 +78,15 @@ class Info(commands.Cog):
         data = await botstats.collect_data(
             bot.database.connection, getattr(bot, "db_path", None)
         )
+        usage = getattr(bot, "command_usage", None)
+        all_time = await usage.totals() if usage else None
         pages = {
             "overview": botstats.overview_embed(bot),
             "system": botstats.system_embed(bot, version),
             "data": botstats.data_embed(bot, data),
-            "commands": botstats.commands_embed(bot, command_groups(bot.tree)),
+            "commands": botstats.commands_embed(
+                bot, command_groups(bot.tree), all_time
+            ),
         }
         view = botstats.BotStatsView(interaction.user.id, pages)
         view.message = await interaction.followup.send(
