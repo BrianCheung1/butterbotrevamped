@@ -1,4 +1,4 @@
-"""/patchnotes view, /patchnote-check, and the startup check that drafts new notes."""
+"""/patchnote view, /patchnote-check, and the startup check that drafts new notes."""
 
 import os
 
@@ -26,7 +26,7 @@ DRAFT_BUTTONS = (PostDraft, EditDraft, SkipDraft)
 
 class PatchNotes(commands.Cog):
     group = app_commands.Group(
-        name="patchnotes",
+        name="patchnote",
         description="What changed in each update",
         allowed_installs=app_commands.AppInstallationType(guild=True, user=True),
         allowed_contexts=app_commands.AppCommandContext(

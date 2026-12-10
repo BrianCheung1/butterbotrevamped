@@ -38,7 +38,7 @@ GLOBAL_COMMANDS = {
     "osrs-decant",
     "osrs-flips",
     "osrs-price",
-    "patchnotes view",
+    "patchnote view",
     "ping",
     "roll",
     "shop",
