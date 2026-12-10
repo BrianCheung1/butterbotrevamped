@@ -1,14 +1,10 @@
-:: Move to the Scripts directory inside env
 @echo off
-cd /d "%~dp0env\Scripts"
-
-:: Activate the environment
-call activate
-
-:: Go up two directories (out of Scripts\ and env\)
-cd ../..
-
-:: Run your main bot file
-py main.py
-
+:: Start ButterBot with the project's virtual environment (.venv).
+cd /d "%~dp0"
+if not exist ".venv\Scripts\python.exe" (
+    echo No .venv found. Create it first: py -3.13 -m venv .venv
+    pause
+    exit /b 1
+)
+".venv\Scripts\python.exe" main.py
 pause

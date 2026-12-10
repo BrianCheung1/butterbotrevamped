@@ -1,3 +1,5 @@
+"""A paged embed with Previous/Next buttons. Subclasses build each page in generate_embed()."""
+
 import discord
 
 

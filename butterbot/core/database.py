@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 
 import aiosqlite
 
-from logger import setup_logger
+from butterbot.core.logger import setup_logger
 
 logger = setup_logger("DatabaseManager")
 

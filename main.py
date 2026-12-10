@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 
 from butterbot.core.database import DatabaseManager
 from butterbot.core.extensions import discover
+from butterbot.core.logger import setup_logger
 from butterbot.core.uptime import Uptime
 from butterbot.features.channels.repository import GuildSettingsRepository
 from butterbot.features.channels.service import ChannelService
@@ -25,7 +26,6 @@ from butterbot.features.steal.repository import StealRepository
 from butterbot.features.steal.service import StealService
 from butterbot.features.work.repository import WorkRepository
 from butterbot.features.work.service import WorkService
-from logger import setup_logger
 
 load_dotenv()
 

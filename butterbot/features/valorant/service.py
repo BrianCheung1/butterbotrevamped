@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from butterbot.core.clock import utcnow
+from butterbot.core.logger import setup_logger
 from butterbot.features.valorant import rules
 from butterbot.features.valorant.api import (
     HenrikClient,
@@ -13,7 +14,6 @@ from butterbot.features.valorant.api import (
     ValorantError,
 )
 from butterbot.features.valorant.repository import PlayerRepository
-from logger import setup_logger
 
 logger = setup_logger("Valorant")
 

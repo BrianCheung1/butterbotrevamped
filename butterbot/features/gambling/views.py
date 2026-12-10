@@ -8,6 +8,7 @@ import discord
 
 from butterbot.core import embeds
 from butterbot.core.embeds import BLANK, Color, Icon, error_embed, money, signed
+from butterbot.core.logger import setup_logger
 from butterbot.features.economy.errors import EconomyError, InsufficientFunds
 from butterbot.features.gambling import rules
 from butterbot.features.gambling.repository import BetAlreadySettled
@@ -18,7 +19,6 @@ from butterbot.features.gambling.service import (
     Round,
     SlotsRound,
 )
-from logger import setup_logger
 
 logger = setup_logger("Gambling")
 

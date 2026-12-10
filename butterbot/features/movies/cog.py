@@ -5,6 +5,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from butterbot.core import embeds
+from butterbot.core.logger import setup_logger
 from butterbot.features.movies.api import (
     MovieNotFound,
     MoviesError,
@@ -18,7 +19,6 @@ from butterbot.features.movies.views import (
     PickerView,
     results_embed,
 )
-from logger import setup_logger
 
 logger = setup_logger("Movies")
 

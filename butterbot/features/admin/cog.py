@@ -11,8 +11,8 @@ from discord.ext.commands.errors import ExtensionNotLoaded
 from butterbot.core import embeds
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.extensions import discover, features, module_name
+from butterbot.core.logger import setup_logger
 from butterbot.features.admin.events import CommandEvents
-from logger import setup_logger
 
 DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
 DEV_GUILD = discord.Object(DEV_GUILD_ID)

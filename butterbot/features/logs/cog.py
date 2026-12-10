@@ -11,11 +11,11 @@ import discord
 from discord.ext import commands
 
 from butterbot.core.clock import utcnow
+from butterbot.core.logger import setup_logger
 from butterbot.features.channels.service import ChannelService
 from butterbot.features.logs import views
 from butterbot.features.logs.cache import CachedMessage, MessageCache
 from butterbot.features.logs.repository import MessageLogRepository
-from logger import setup_logger
 
 logger = setup_logger("MessageLogger")
 

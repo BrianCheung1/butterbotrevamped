@@ -1,3 +1,5 @@
+"""Coloured console logging plus a plain-text discord.log file, shared by every module."""
+
 import logging
 
 import colorama

@@ -7,7 +7,7 @@ import time
 import aiohttp
 
 from butterbot.core.cache import TTLCache
-from logger import setup_logger
+from butterbot.core.logger import setup_logger
 
 logger = setup_logger("ValorantAPI")
 

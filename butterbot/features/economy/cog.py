@@ -14,13 +14,12 @@ from discord.ext import commands, tasks
 
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.embeds import error_embed
+from butterbot.core.logger import setup_logger
 from butterbot.core.uptime import HEARTBEAT_EVERY
-from butterbot.features.channels.service import broadcast_embed_to_guilds
 from butterbot.features.economy import views
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.rules import PERCENTS
 from butterbot.features.economy.service import EconomyService
-from logger import setup_logger
 
 logger = setup_logger("Economy")
 
@@ -240,7 +239,7 @@ class Economy(commands.Cog):
     async def daily_interest(self):
         count = await self.economy.apply_interest()
         logger.info(f"💸 Daily interest applied for {count} users.")
-        await broadcast_embed_to_guilds(
+        await self.bot.channels.broadcast(
             self.bot, "interest_channel_id", views.interest_embed(count)
         )
 
