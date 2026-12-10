@@ -14,6 +14,7 @@ logger = setup_logger("ValorantAPI")
 API_BASE = "https://api.henrikdev.xyz/valorant"
 MAX_PER_MINUTE = 30  # HenrikDev Basic key
 MAX_CONCURRENT = 5
+LIVE_PAGE_SIZE = 10  # the most /v4/matches returns per request
 CACHE_SIZE = 500
 
 TTL = {
@@ -69,6 +70,15 @@ class RateLimiter:
             await asyncio.sleep(delay)
 
 
+def _retry_after(headers) -> float:
+    for name in ("Retry-After", "x-ratelimit-reset"):
+        try:
+            return float(headers[name])
+        except (KeyError, TypeError, ValueError):
+            continue
+    return 60.0
+
+
 def _key(*parts: str) -> str:
     return ":".join(p.lower() for p in parts)
 
@@ -82,6 +92,8 @@ class HenrikClient:
         self.limiter = RateLimiter()
         self._semaphore = asyncio.Semaphore(MAX_CONCURRENT)
         self._inflight: dict[str, asyncio.Future] = {}
+        # What HenrikDev last said is left this minute: (remaining, resets at).
+        self._quota: tuple[int, float] | None = None
 
     @property
     def configured(self) -> bool:
@@ -132,16 +144,13 @@ class HenrikClient:
                 async with self._get_session().get(
                     f"{API_BASE}{path}", headers={"Authorization": self.api_key}
                 ) as response:
+                    self._read_quota(response.headers)
                     if response.status == 200:
                         return await response.json()
                     if response.status == 404:
                         raise PlayerNotFound(key)
                     if response.status == 429:
-                        try:
-                            retry = float(response.headers.get("Retry-After", 60))
-                        except ValueError:
-                            retry = 60.0
-                        raise RateLimited(retry)
+                        raise RateLimited(_retry_after(response.headers))
                     logger.error(f"Valorant API {response.status} for {path}")
                     raise ApiUnavailable(f"status {response.status}")
             except (aiohttp.ClientError, TimeoutError) as e:
@@ -150,6 +159,21 @@ class HenrikClient:
                     logger.warning(f"Valorant API unreachable, using stale {key}")
                     return stale
                 raise ApiUnavailable(str(e) or type(e).__name__) from e
+
+    def _read_quota(self, headers) -> None:
+        try:
+            remaining = int(headers.get("x-ratelimit-remaining"))
+            reset = float(headers.get("x-ratelimit-reset", 60))
+        except (TypeError, ValueError):
+            return
+        self._quota = (remaining, time.monotonic() + reset)
+
+    def quota_left(self) -> int | None:
+        """Requests HenrikDev says are left this minute; None if unknown or reset.
+        A live page costs 1 plus 1 per match HenrikDev hasn't cached (up to 11)."""
+        if self._quota is None or time.monotonic() >= self._quota[1]:
+            return None
+        return self._quota[0]
 
     # ---------------- Endpoints ----------------
 
@@ -180,6 +204,20 @@ class HenrikClient:
             _key("matches", region, name, tag),
             TTL["matches"],
         )
+
+    async def live_matches(
+        self, name: str, tag: str, region: str, start: int = 0
+    ) -> list[dict]:
+        """One page of Competitive matches straight from Riot, newest first.
+        Not cached: a page is about 5 MB, so callers keep only what they need."""
+        if not self.configured:
+            raise ValorantNotConfigured("VAL_KEY is not set")
+        payload = await self._request(
+            f"/v4/matches/{region}/pc/{name}/{tag}"
+            f"?mode=competitive&size={LIVE_PAGE_SIZE}&start={start}",
+            _key("live", region, name, tag, str(start)),
+        )
+        return payload.get("data") or []
 
     async def match(self, match_id: str) -> dict:
         return await self._get(

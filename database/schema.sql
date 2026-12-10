@@ -153,6 +153,23 @@ CREATE TABLE IF NOT EXISTS players (
     PRIMARY KEY (name, tag)
 );
 
+-- Competitive matches fetched live, one small JSON record per player and match.
+CREATE TABLE IF NOT EXISTS valorant_matches (
+    puuid TEXT NOT NULL,
+    match_id TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    season TEXT,
+    data TEXT NOT NULL,
+    PRIMARY KEY (puuid, match_id)
+);
+
+-- Every Competitive match from complete_from up to the newest is saved.
+CREATE TABLE IF NOT EXISTS valorant_sync (
+    puuid TEXT PRIMARY KEY,
+    complete_from TEXT NOT NULL,
+    reached_end INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS movies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     guild_id TEXT NOT NULL,
@@ -208,6 +225,7 @@ CREATE INDEX IF NOT EXISTS idx_game_stats_user_id ON user_game_stats(user_id);
 CREATE INDEX IF NOT EXISTS idx_roll_history_user_id_timestamp ON roll_history(user_id, timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_message_logs_created_at ON message_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_players_name_tag ON players(name, tag);
+CREATE INDEX IF NOT EXISTS idx_valorant_matches_time ON valorant_matches(puuid, started_at);
 CREATE INDEX IF NOT EXISTS idx_bank_stats_user_id ON user_bank_stats(user_id);
 CREATE INDEX IF NOT EXISTS idx_bank_stats_balance ON user_bank_stats(bank_balance DESC);
 CREATE INDEX IF NOT EXISTS idx_work_stats_user_id ON user_work_stats(user_id);

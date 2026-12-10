@@ -1,4 +1,8 @@
-"""Saved Valorant players (the players table). Names and tags are stored lower-case."""
+"""Saved Valorant players (the players table, names and tags lower-case) and
+the live matches saved per player (valorant_matches, valorant_sync)."""
+
+import json
+from dataclasses import dataclass
 
 from butterbot.core.database import DatabaseManager
 
@@ -76,6 +80,81 @@ class PlayerRepository:
             (name.strip().lower(), _like(prefix), limit),
         )
         return [r["tag"] for r in rows]
+
+
+@dataclass(frozen=True)
+class SyncState:
+    complete_from: str  # API timestamp; every match from here to the newest is saved
+    reached_end: bool  # the history goes no further back
+
+
+class MatchRepository:
+    def __init__(self, db: DatabaseManager) -> None:
+        self.db = db
+
+    @property
+    def _conn(self):
+        return self.db.connection
+
+    async def ids(self, puuid: str) -> set[str]:
+        async with self._conn.execute(
+            "SELECT match_id FROM valorant_matches WHERE puuid = ?", (puuid,)
+        ) as cursor:
+            return {row[0] for row in await cursor.fetchall()}
+
+    async def save(self, puuid: str, records: list[dict]) -> None:
+        rows = [
+            (
+                puuid,
+                r["meta"]["id"],
+                r["meta"]["started_at"],
+                (r["meta"].get("season") or {}).get("short"),
+                json.dumps(r, separators=(",", ":")),
+            )
+            for r in records
+        ]
+        if not rows:
+            return
+        async with self.db.transaction():
+            await self._conn.executemany(
+                "INSERT OR REPLACE INTO valorant_matches "
+                "(puuid, match_id, started_at, season, data) VALUES (?, ?, ?, ?, ?)",
+                rows,
+            )
+
+    async def load(self, puuid: str) -> list[dict]:
+        """Every saved match for the player, newest first."""
+        async with self._conn.execute(
+            "SELECT data FROM valorant_matches WHERE puuid = ? "
+            "ORDER BY started_at DESC",
+            (puuid,),
+        ) as cursor:
+            return [json.loads(row[0]) for row in await cursor.fetchall()]
+
+    async def count_from(self, puuid: str, start: str) -> int:
+        async with self._conn.execute(
+            "SELECT COUNT(*) FROM valorant_matches WHERE puuid = ? AND started_at >= ?",
+            (puuid, start),
+        ) as cursor:
+            return (await cursor.fetchone())[0]
+
+    async def sync_state(self, puuid: str) -> SyncState | None:
+        async with self._conn.execute(
+            "SELECT complete_from, reached_end FROM valorant_sync WHERE puuid = ?",
+            (puuid,),
+        ) as cursor:
+            row = await cursor.fetchone()
+        return SyncState(row[0], bool(row[1])) if row else None
+
+    async def set_sync(self, puuid: str, state: SyncState) -> None:
+        async with self.db.transaction():
+            await self._conn.execute(
+                "INSERT INTO valorant_sync (puuid, complete_from, reached_end) "
+                "VALUES (?, ?, ?) ON CONFLICT(puuid) DO UPDATE SET "
+                "complete_from = excluded.complete_from, "
+                "reached_end = excluded.reached_end",
+                (puuid, state.complete_from, int(state.reached_end)),
+            )
 
 
 def _like(prefix: str) -> str:

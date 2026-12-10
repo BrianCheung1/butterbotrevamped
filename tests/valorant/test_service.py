@@ -197,3 +197,15 @@ async def test_refresh_stops_when_rate_limited(repo, monkeypatch):
 
 def test_api_module_has_no_import_time_side_effects():
     assert api_module.HenrikClient(api_key="").configured is False
+
+
+async def test_quota_and_reset_come_from_the_headers():
+    headers = {"x-ratelimit-remaining": "12", "x-ratelimit-reset": "40"}
+    api, _ = client({"/bob/1": FakeResponse(200, mmr_body(), headers)})
+    assert api.quota_left() is None
+    await api.mmr("bob", "1", "na")
+    assert api.quota_left() == 12
+    api, _ = client({"/bob/1": FakeResponse(429, headers={"x-ratelimit-reset": "9"})})
+    with pytest.raises(RateLimited) as caught:
+        await api.mmr("bob", "1", "na")
+    assert caught.value.retry_after == 9

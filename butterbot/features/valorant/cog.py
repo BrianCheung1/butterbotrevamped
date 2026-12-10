@@ -21,7 +21,7 @@ from butterbot.features.valorant.api import (
     ValorantError,
     ValorantNotConfigured,
 )
-from butterbot.features.valorant.repository import PlayerRepository
+from butterbot.features.valorant.repository import MatchRepository, PlayerRepository
 from butterbot.features.valorant.service import NoMatches, ValorantService
 
 DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
@@ -85,7 +85,9 @@ class Valorant(commands.Cog):
         self.bot = bot
         self.api = HenrikClient()
         self.repo = PlayerRepository(bot.database)
-        self.service = ValorantService(self.api, self.repo)
+        self.service = ValorantService(
+            self.api, self.repo, MatchRepository(bot.database)
+        )
 
     async def cog_load(self) -> None:
         if not self.api.configured:

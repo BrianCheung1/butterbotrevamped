@@ -98,12 +98,28 @@ def _scope(report: StatsReport) -> str:
 
 
 def _detail_note(report: StatsReport) -> str:
+    notes = []
+    if report.source == "saved":
+        notes.append("The Valorant API is busy, so these are saved matches only.")
+    elif report.source == "stored":
+        notes.append(
+            "The Valorant API is busy, so these are HenrikDev's stored matches "
+            "and some games may be missing."
+        )
+    if report.complete_from and report.source != "stored":
+        notes.append(
+            f"Loaded back to {report.complete_from:%b %d}. "
+            "Run it again in a minute to load older matches."
+        )
     if report.details_skipped:
-        return "First bloods and placements skipped: the Valorant API is busy."
-    analysed = len(report.details)
-    if analysed and analysed < report.totals.matches:
-        return f"First bloods and placements are from the latest {analysed} matches."
-    return ""
+        notes.append("First bloods and placements skipped: the API is busy.")
+    else:
+        analysed = len(report.details)
+        if analysed and analysed < report.totals.matches:
+            notes.append(
+                f"First bloods and placements are from the latest {analysed} matches."
+            )
+    return " ".join(notes)
 
 
 def stats_overview(report: StatsReport) -> discord.Embed:

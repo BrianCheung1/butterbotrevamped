@@ -465,3 +465,169 @@ def parse_players(text: str) -> list[tuple[str, str]]:
         if sep and name.strip() and tag.strip() and "#" not in tag:
             out.append((name.strip().lower(), tag.strip().lower()))
     return list(dict.fromkeys(out))
+
+
+# ---------------- Live matches (v4 /matches) ----------------
+
+
+def _v4_first_kills(match: dict) -> tuple[dict[str, int], dict[str, int]]:
+    """(first bloods, first deaths) per puuid from a v4 match's kill list."""
+    first: dict[int, dict] = {}
+    for kill in match.get("kills") or []:
+        rnd = kill.get("round")
+        if rnd is None:
+            continue
+        best = first.get(rnd)
+        time_ms = kill.get("time_in_round_in_ms", float("inf"))
+        if best is None or time_ms < best.get("time_in_round_in_ms", float("inf")):
+            first[rnd] = kill
+    fb, fd = defaultdict(int), defaultdict(int)
+    for kill in first.values():
+        killer = (kill.get("killer") or {}).get("puuid")
+        victim = (kill.get("victim") or {}).get("puuid")
+        if killer:
+            fb[killer] += 1
+        if victim:
+            fd[victim] += 1
+    return dict(fb), dict(fd)
+
+
+def _v4_rounds(match: dict) -> dict[str, int]:
+    """Rounds won per team, lower-case: {"red": 13, "blue": 9}."""
+    return {
+        (t.get("team_id") or "").lower(): (t.get("rounds") or {}).get("won", 0) or 0
+        for t in match.get("teams") or []
+        if t.get("team_id")
+    }
+
+
+def v4_player(match: dict, puuid: str | None = None, name: str = "", tag: str = ""):
+    """The player in a v4 match, by puuid or else by name and tag (any case)."""
+    for p in match.get("players") or []:
+        if puuid and p.get("puuid") == puuid:
+            return p
+        if (
+            not puuid
+            and (p.get("name") or "").lower() == name.lower()
+            and (p.get("tag") or "").lower() == tag.lower()
+        ):
+            return p
+    return None
+
+
+def from_v4(match: dict, puuid: str) -> dict | None:
+    """One v4 match as a small record in the v1 stored-match shape (which the
+    totals already read), plus a "detail" with every player's ACS and the
+    first bloods/deaths. None if the player isn't in it."""
+    me = v4_player(match, puuid)
+    meta = match.get("metadata") or {}
+    if me is None or not meta.get("match_id") or not meta.get("started_at"):
+        return None
+    stats = me.get("stats") or {}
+    rounds = _v4_rounds(match)
+    played = sum(rounds.values()) or 1
+    fb, fd = _v4_first_kills(match)
+    return {
+        "meta": {
+            "id": meta["match_id"],
+            "mode": (meta.get("queue") or {}).get("name") or "Competitive",
+            "map": {"name": (meta.get("map") or {}).get("name", "Unknown")},
+            "season": {"short": (meta.get("season") or {}).get("short")},
+            "started_at": meta["started_at"],
+        },
+        "stats": {
+            "puuid": puuid,
+            "team": me.get("team_id"),
+            "kills": stats.get("kills", 0),
+            "deaths": stats.get("deaths", 0),
+            "assists": stats.get("assists", 0),
+            "score": stats.get("score", 0),
+            "shots": {
+                "head": stats.get("headshots", 0),
+                "body": stats.get("bodyshots", 0),
+                "leg": stats.get("legshots", 0),
+            },
+            "damage": {"made": (stats.get("damage") or {}).get("dealt", 0)},
+            "character": {"name": (me.get("agent") or {}).get("name", "Unknown")},
+            "tier": (me.get("tier") or {}).get("id"),
+        },
+        "teams": rounds,
+        "detail": {
+            "acs": {
+                p["puuid"]: round(((p.get("stats") or {}).get("score", 0)) / played)
+                for p in match.get("players") or []
+                if p.get("puuid")
+            },
+            "first_bloods": fb,
+            "first_deaths": fd,
+        },
+    }
+
+
+def record_detail(record: dict) -> MatchDetail | None:
+    detail = record.get("detail")
+    if not detail:
+        return None
+    return MatchDetail(
+        dict(detail.get("acs") or {}),
+        dict(detail.get("first_bloods") or {}),
+        dict(detail.get("first_deaths") or {}),
+    )
+
+
+def v4_scoreboard(match: dict) -> dict:
+    """A v4 match in the v2 /match shape the scoreboard embed reads."""
+    meta = match.get("metadata") or {}
+    rounds = _v4_rounds(match)
+    kill_rounds = defaultdict(list)
+    for kill in match.get("kills") or []:
+        kill_rounds[kill.get("round")].append(
+            {
+                "kill_time_in_round": kill.get("time_in_round_in_ms", 0),
+                "killer_puuid": (kill.get("killer") or {}).get("puuid"),
+                "victim_puuid": (kill.get("victim") or {}).get("puuid"),
+            }
+        )
+    players = []
+    for p in match.get("players") or []:
+        stats = p.get("stats") or {}
+        players.append(
+            {
+                "puuid": p.get("puuid"),
+                "name": p.get("name"),
+                "tag": p.get("tag"),
+                "team": p.get("team_id"),
+                "character": (p.get("agent") or {}).get("name", "Unknown"),
+                "currenttier_patched": (p.get("tier") or {}).get("name", "Unrated"),
+                "stats": {
+                    key: stats.get(key, 0)
+                    for key in (
+                        "score",
+                        "kills",
+                        "deaths",
+                        "assists",
+                        "headshots",
+                        "bodyshots",
+                        "legshots",
+                    )
+                },  # fmt: skip
+            }
+        )
+    return {
+        "data": {
+            "metadata": {
+                "map": (meta.get("map") or {}).get("name"),
+                "mode": (meta.get("queue") or {}).get("name"),
+                "started_at": meta.get("started_at"),
+            },
+            "teams": {
+                "red": {"rounds_won": rounds.get("red", 0)},
+                "blue": {"rounds_won": rounds.get("blue", 0)},
+            },
+            "players": {"all_players": players},
+            "rounds": [
+                {"player_stats": [{"kill_events": kills}]}
+                for _, kills in sorted(kill_rounds.items(), key=lambda kv: kv[0] or 0)
+            ],
+        }
+    }
