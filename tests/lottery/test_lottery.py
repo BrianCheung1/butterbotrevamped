@@ -134,6 +134,17 @@ async def test_daily_gives_one_free_ticket_that_adds_nothing_to_the_prize(setup)
     assert "Free ticket added" in line and "**$95,000**" in line
 
 
+async def test_claiming_daily_before_the_lottery_still_gets_the_ticket(setup):
+    service, economy, now = setup
+    assert await service.catch_up_daily_ticket(1) is False  # hasn't claimed
+    await economy.claim_daily(1, 2_000, 1, None, DAY - timedelta(hours=2))
+    assert await service.catch_up_daily_ticket(1) is True
+    assert await service.catch_up_daily_ticket(1) is False  # only once
+    assert (await service.status(1)).mine.free == 1
+    now[0] = DAY + timedelta(days=1)  # yesterday's claim doesn't count today
+    assert await service.catch_up_daily_ticket(1) is False
+
+
 async def test_status_shows_prize_jackpot_odds_and_draw_time(setup):
     service, _, _ = setup
     await service.buy(1, 30)

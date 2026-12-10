@@ -116,6 +116,7 @@ class Lottery(commands.Cog):
         name="lottery", description="Buy tickets for tonight's lottery draw."
     )
     async def lottery(self, interaction: discord.Interaction) -> None:
+        caught_up = await self.service.catch_up_daily_ticket(interaction.user.id)
         status = await self.service.status(interaction.user.id)
         panel = LotteryPanel(
             self.service,
@@ -123,8 +124,13 @@ class Lottery(commands.Cog):
             status,
             busy=lambda user_id: user_id in self.bot.active_blackjack_players,
         )
+        notice = (
+            f"{TICKET} You claimed `/daily` today, so here's your free ticket."
+            if caught_up
+            else None
+        )
         await interaction.response.send_message(
-            embed=panel.embed(), view=panel, ephemeral=True
+            embed=panel.embed(notice), view=panel, ephemeral=True
         )
 
     async def hold_draws(self) -> None:

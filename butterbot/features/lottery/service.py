@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
-from butterbot.core.clock import utcnow
+from butterbot.core.clock import from_db_time, utcnow
 from butterbot.features.economy.rules import next_reset
 from butterbot.features.lottery import rules
 from butterbot.features.lottery.repository import Draw, Entry, LotteryRepository
@@ -89,6 +89,16 @@ class LotteryService:
         """Give the free /daily ticket for today's draw; returns the draw's status."""
         await self.repo.give_free_ticket(user_id, rules.draw_date(self.clock()))
         return await self.status(user_id)
+
+    async def catch_up_daily_ticket(self, user_id: int) -> bool:
+        """Give today's free ticket to someone who claimed /daily without getting
+        it (before the lottery existed, say). True if one was given."""
+        now = self.clock()
+        state = await self.repo.economy.daily_state(user_id)
+        claimed = from_db_time(state.last_claim) if state.last_claim else None
+        if claimed is None or claimed.date() != now.date():
+            return False
+        return await self.repo.give_free_ticket(user_id, rules.draw_date(now))
 
     async def draw_due(self) -> list[DrawResult]:
         """Hold every draw whose day has ended, including ones missed while the
