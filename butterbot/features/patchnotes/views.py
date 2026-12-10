@@ -71,11 +71,22 @@ def _repo(interaction: discord.Interaction) -> PatchNoteRepository:
     return interaction.client.patchnotes.repo
 
 
+def _closed(
+    interaction: discord.Interaction, status: str, posted: bool = False
+) -> discord.Embed:
+    """The draft's own embed, marked posted or skipped."""
+    found = interaction.message.embeds if interaction.message else []
+    embed = found[0] if found else embeds.info("Patch notes draft")
+    embed.color = embeds.Color.SUCCESS if posted else embeds.Color.NEUTRAL
+    embed.set_footer(text=status)
+    return embed
+
+
 async def _owner_only(interaction: discord.Interaction) -> bool:
     if is_owner_check(interaction):
         return True
     await interaction.response.send_message(
-        "Only the bot owner can do that.", ephemeral=True
+        embed=embeds.error_embed("Only the bot owner can do that."), ephemeral=True
     )
     return False
 
@@ -105,16 +116,23 @@ class PostDraft(
                 self.draft_id, interaction.user.id, interaction.user.name
             )
         except DraftClosed:
-            await interaction.response.send_message(CLOSED, ephemeral=True)
+            await interaction.response.send_message(
+                embed=embeds.error_embed(CLOSED), ephemeral=True
+            )
             return
         await interaction.response.edit_message(
-            content=f"✅ Posted as Patch #{note.number}.", view=None
+            embed=_closed(interaction, f"✅ Posted as Patch #{note.number}", True),
+            view=None,
         )
         stats = await interaction.client.channels.broadcast(
             interaction.client, "patchnotes_channel_id", announcement_embed(note)
         )
         await interaction.followup.send(
-            f"Sent to {stats.sent} server(s).", ephemeral=True
+            embed=embeds.success(
+                f"Patch #{note.number} posted",
+                description=f"Sent to {stats.sent} server(s).",
+            ),
+            ephemeral=True,
         )
 
 
@@ -141,10 +159,13 @@ class SkipDraft(
         try:
             await _repo(interaction).skip_draft(self.draft_id)
         except DraftClosed:
-            await interaction.response.send_message(CLOSED, ephemeral=True)
+            await interaction.response.send_message(
+                embed=embeds.error_embed(CLOSED), ephemeral=True
+            )
             return
         await interaction.response.edit_message(
-            content="⏭️ Skipped. These PRs won't be announced.", view=None
+            embed=_closed(interaction, "⏭️ Skipped: these PRs won't be announced"),
+            view=None,
         )
 
 
@@ -170,7 +191,9 @@ class EditDraft(
             return
         draft = await _repo(interaction).draft(self.draft_id)
         if draft is None or draft.status != "pending":
-            await interaction.response.send_message(CLOSED, ephemeral=True)
+            await interaction.response.send_message(
+                embed=embeds.error_embed(CLOSED), ephemeral=True
+            )
             return
         await interaction.response.send_modal(EditDraftModal(draft))
 
@@ -191,13 +214,16 @@ class EditDraftModal(discord.ui.Modal, title="Edit patch notes"):
         lines = rules.parse_text(self.text.value)
         if not lines:
             await interaction.response.send_message(
-                "A patch note needs at least one line.", ephemeral=True
+                embed=embeds.error_embed("A patch note needs at least one line."),
+                ephemeral=True,
             )
             return
         try:
             draft = await _repo(interaction).update_draft(self.draft.id, lines)
         except DraftClosed:
-            await interaction.response.send_message(CLOSED, ephemeral=True)
+            await interaction.response.send_message(
+                embed=embeds.error_embed(CLOSED), ephemeral=True
+            )
             return
         await interaction.response.edit_message(
             embed=draft_embed(draft), view=draft_view(draft.id)
@@ -227,7 +253,10 @@ class HistoryView(discord.ui.View):
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.owner.id:
             await interaction.response.send_message(
-                "You're not allowed to use these buttons.", ephemeral=True
+                embed=embeds.error_embed(
+                    "These buttons aren't yours. Run `/patchnote view` yourself."
+                ),
+                ephemeral=True,
             )
             return False
         return True

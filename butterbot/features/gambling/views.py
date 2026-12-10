@@ -156,7 +156,8 @@ class PlayAgainView(discord.ui.View):
     ):
         if interaction.user.id != self.user_id:
             await interaction.response.send_message(
-                "You can't use this button.", ephemeral=True
+                embed=error_embed("This isn't your game. Start your own to play."),
+                ephemeral=True,
             )
             return
         await interaction.response.defer()
@@ -280,7 +281,8 @@ class BlackjackView(discord.ui.View):
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.table.user_id:
             await interaction.response.send_message(
-                "This isn't your game!", ephemeral=True
+                embed=error_embed("This isn't your game. Run `/blackjack` to play."),
+                ephemeral=True,
             )
             return False
         self.last_interaction = interaction
@@ -315,7 +317,9 @@ class BlackjackView(discord.ui.View):
             }[move]
             if not allowed():
                 text = "You cannot hit!" if move == "hit" else "You can't do that now."
-                await interaction.response.send_message(text, ephemeral=True)
+                await interaction.response.send_message(
+                    embed=error_embed(text), ephemeral=True
+                )
                 return
             if costs:
                 try:

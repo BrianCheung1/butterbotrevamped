@@ -212,10 +212,13 @@ class ShopView(discord.ui.View):
             self._build()
             name = rules.item(key)["name"]
             price = money(rules.price_of(key, self.state))
+            embed = self.embed()
+            embed.description = (
+                f"🛒 **Buy {name} for {price}?** Press Confirm or Cancel.\n\n"
+                + (embed.description or "")
+            )
             await interaction.response.edit_message(
-                content=f"Buy **{name}** for **{price}**?",
-                embed=self.embed(),
-                view=self,
+                content=None, embed=embed, view=self
             )
             return
         await self._buy(interaction, key)

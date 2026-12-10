@@ -6,6 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core import embeds
 from butterbot.core.checks import OWNER_ID, is_owner_check
 from butterbot.core.logger import setup_logger
 from butterbot.features.patchnotes.service import PatchNoteService
@@ -76,11 +77,11 @@ class PatchNotes(commands.Cog):
     async def patchnote_check(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
         try:
-            summary = await self.run_check()
+            embed = embeds.info("Patch notes check", description=await self.run_check())
         except Exception as e:
             logger.exception("Patch notes check failed")
-            summary = f"Check failed: {e}"
-        await interaction.followup.send(summary, ephemeral=True)
+            embed = embeds.failure("Patch notes check failed", description=str(e))
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
     @group.command(name="view", description="View saved patch notes")
     @app_commands.describe(
@@ -91,12 +92,21 @@ class PatchNotes(commands.Cog):
     ) -> None:
         notes = await self.service.repo.notes()
         if not notes:
-            await interaction.response.send_message("No patch notes available yet.")
+            await interaction.response.send_message(
+                embed=embeds.info(
+                    "No patch notes yet", description="Nothing has been posted so far."
+                ),
+                ephemeral=True,
+            )
             return
         if patch_number is not None:
             if not 1 <= patch_number <= len(notes):
                 await interaction.response.send_message(
-                    f"Patch note #{patch_number} not found.", ephemeral=True
+                    embed=embeds.error_embed(
+                        f"There's no patch note #{patch_number}. "
+                        f"Pick 1 to {len(notes)}."
+                    ),
+                    ephemeral=True,
                 )
                 return
             await interaction.response.send_message(
