@@ -5,7 +5,7 @@ import discord
 from butterbot.core import embeds
 from butterbot.core.embeds import Icon, money
 from butterbot.features.lottery import rules
-from butterbot.features.lottery.repository import Draw
+from butterbot.features.lottery.repository import Activity, Draw
 from butterbot.features.lottery.service import DrawResult, LotteryStatus
 
 TICKET = "🎟️"
@@ -97,6 +97,57 @@ def lottery_embed(
             name="🗓️ Last draw", value=last_draw_text(status.last), inline=False
         )
     embed.set_footer(text=f"Wallet {money(status.wallet)}")
+    return embed
+
+
+def activity_line(a: Activity) -> str:
+    when = embeds.relative(a.at)
+    parts = []
+    if a.paid:
+        parts.append(f"{TICKET} <@{a.user_id}> bought **{a.paid}** ticket(s)")
+    if a.free:
+        parts.append(f"{FREE} <@{a.user_id}> used **{a.free}** free ticket(s)")
+    return f"{' and '.join(parts)} • {when}"
+
+
+def public_embed(
+    status: LotteryStatus, activity: list[Activity], closed: bool = False
+) -> discord.Embed:
+    """The panel everyone in the channel sees."""
+    embed = embeds.info(
+        f"{TICKET} Daily lottery",
+        description=(
+            f"Each ticket has a **1 in {rules.WIN_ODDS}** chance to hit the "
+            f"{JACKPOT} jackpot at midnight UTC. Most nights nobody hits and it "
+            "rolls over, growing with every ticket bought.\n"
+            "-# Press a button below: only you see your tickets and purchases."
+        ),
+    )
+    embed.add_field(name=f"{JACKPOT} Jackpot", value=jackpot_text(status))
+    embed.add_field(
+        name=f"{TICKET} Tonight",
+        value=(
+            f"{status.tickets:,} ticket(s) from {status.players} player(s)\n"
+            f"{percent(status.chance_anyone)} chance someone hits"
+        ),
+    )
+    embed.add_field(name=f"{Icon.TIME} Draw", value=embeds.relative(status.draws_at))
+    embed.add_field(
+        name="📣 Recent activity",
+        value="\n".join(activity_line(a) for a in activity)
+        or "Nobody has joined tonight's draw yet. Be the first!",
+        inline=False,
+    )
+    if status.last:
+        embed.add_field(
+            name="🗓️ Last draw", value=last_draw_text(status.last), inline=False
+        )
+    if closed:
+        embed.set_footer(
+            text="This panel has stopped updating. Run /lottery for the latest."
+        )
+    else:
+        embed.set_footer(text="Updates live as people buy")
     return embed
 
 
