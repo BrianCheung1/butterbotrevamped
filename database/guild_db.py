@@ -17,8 +17,6 @@ class GuildSettingsDatabaseManager:
             "patchnotes_channel_id": "patchnotes_channel_id",
             "leaderboard_announcements_channel_id": "leaderboard_announcements_channel_id",
             "mod_log_channel_id": "mod_log_channel_id",
-            "osrs_margin_channel_id": "osrs_margin_channel_id",
-            "osrs_below_avg_channel_id": "osrs_below_avg_channel_id",
         }
 
     def _validate_channel_type(self, channel_type: str) -> None:

@@ -38,7 +38,7 @@ ButterBot Revamped uses **SQLite** with a clean schema-based table setup. The ne
 
 ## 🧱 Modular Cogs System
 
-Every major feature (economy, casino, stats, Valorant, OSRS, movies, etc.) is separated into its own **Cog** for better readability, organization, and future expansion.
+Every major feature (economy, casino, stats, Valorant, movies, etc.) is separated into its own **Cog** for better readability, organization, and future expansion.
 
 ---
 
