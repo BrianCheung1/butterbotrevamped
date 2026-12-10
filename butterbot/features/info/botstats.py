@@ -143,7 +143,6 @@ class DataStats:
     valorant_games: int = 0
     movies: int = 0
     patch_notes: int = 0
-    messages_logged: int = 0
     downtime: timedelta = timedelta()
     downtimes: int = 0
 
@@ -189,7 +188,6 @@ async def collect_data(conn, db_path: str | None) -> DataStats:
     stats.valorant_games = stats.tables.get("valorant_games", 0)
     stats.movies = stats.tables.get("movies", 0)
     stats.patch_notes = stats.tables.get("patch_notes", 0)
-    stats.messages_logged = stats.tables.get("message_logs", 0)
     stats.downtimes = stats.tables.get("bot_downtime", 0)
     seconds = await v(
         "SELECT SUM(strftime('%s', ended_at) - strftime('%s', started_at)) "
@@ -292,18 +290,11 @@ def data_embed(bot, data: DataStats) -> discord.Embed:
         f"{data.valorant_games:,} games saved",
         "🎬 Movies": f"{data.movies:,}",
         "📝 Patch notes": f"{data.patch_notes:,}",
-        "📜 Messages logged": f"{data.messages_logged:,}",
         "📉 Downtime": f"{format_uptime(data.downtime)} over {data.downtimes:,} "
         "outages",
     }
     for name, value in fields.items():
         embed.add_field(name=name, value=value)
-    rows = " • ".join(f"{name} {count:,}" for name, count in data.tables.items())
-    embed.add_field(
-        name=f"📋 Rows in {len(data.tables)} tables",
-        value=embeds.clip(rows or "–", 1024),
-        inline=False,
-    )
     return embed
 
 
@@ -324,14 +315,6 @@ def commands_embed(bot, groups: dict[str, list]) -> discord.Embed:
         name="🔥 Most used since start",
         value="\n".join(f"`/{name}` • {count:,}" for name, count in top)
         or "Nothing yet.",
-        inline=False,
-    )
-    embed.add_field(
-        name="🧩 By feature",
-        value=embeds.clip(
-            "\n".join(f"**{feature}** {len(cmds)}" for feature, cmds in groups.items()),
-            1024,
-        ),
         inline=False,
     )
     api = getattr(bot.get_cog("Valorant"), "api", None)

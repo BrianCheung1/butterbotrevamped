@@ -68,7 +68,8 @@ async def test_collect_data_counts_every_table(db, tmp_path):
     assert data.downtime == timedelta(hours=1) and data.downtimes == 1
     assert data.file_size and data.file_size > 0
     embed = botstats.data_embed(fake_bot(), data)
-    assert "1,750" in values(embed) and "users 2" in values(embed)
+    assert "1,750" in values(embed)
+    assert "Rows in" not in values(embed) and "Messages logged" not in values(embed)
 
 
 async def test_tabs_build_and_switch():
@@ -85,6 +86,7 @@ async def test_tabs_build_and_switch():
     assert "`abc1234` on `main`" in values(pages["system"])
     commands = values(pages["commands"])
     assert "`/valorant stats` • 5" in commands and "1 (14.3%)" in commands
+    assert "By feature" not in commands
     view = botstats.BotStatsView(1, pages)
     assert [c.label for c in view.children] == [
         "Overview", "System", "Data", "Commands"
