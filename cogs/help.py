@@ -8,6 +8,7 @@ from discord.ext import commands
 
 from butterbot.core.embeds import make
 
+OVERVIEW = "overview"  # Discord needs a non-empty option value
 CATEGORIES = {
     "economy": ("💰", "Economy", "Wallet, bank, daily rewards and giving money"),
     "gambling": ("🎲", "Gambling", "Dice, slots and blackjack"),
@@ -77,7 +78,7 @@ class HelpView(discord.ui.View):
         self.owner_id = owner_id
         self.groups = groups
         self.message: discord.Message | None = None
-        options = [discord.SelectOption(label="Overview", value="", emoji="📖")]
+        options = [discord.SelectOption(label="Overview", value=OVERVIEW, emoji="📖")]
         for key in groups:
             icon, name, about = label(key)
             options.append(
@@ -99,9 +100,9 @@ class HelpView(discord.ui.View):
     async def pick(self, interaction: discord.Interaction, select) -> None:
         key = select.values[0]
         embed = (
-            category_embed(key, self.groups[key])
-            if key
-            else overview_embed(self.groups)
+            overview_embed(self.groups)
+            if key == OVERVIEW
+            else category_embed(key, self.groups[key])
         )
         await interaction.response.edit_message(embed=embed, view=self)
 
