@@ -1,8 +1,7 @@
 """/help, /ping, /invite and /bot-stats."""
 
-import platform
+import asyncio
 from collections import defaultdict
-from datetime import datetime, timedelta
 
 import discord
 from discord import app_commands
@@ -10,24 +9,14 @@ from discord.ext import commands
 
 from butterbot.core import embeds
 from butterbot.core.checks import is_owner_or_mod_check
+from butterbot.features.info import botstats
+from butterbot.features.info.botstats import format_uptime  # noqa: F401
 from butterbot.features.info.help import (
     CATEGORIES,
     HelpView,
     category_of,
     overview_embed,
 )
-
-
-def format_uptime(elapsed: timedelta) -> str:
-    """3d 4h 5m 6s, leaving out leading zero units."""
-    seconds = int(elapsed.total_seconds())
-    days, seconds = divmod(seconds, 86400)
-    hours, seconds = divmod(seconds, 3600)
-    minutes, seconds = divmod(seconds, 60)
-    parts = [(days, "d"), (hours, "h"), (minutes, "m"), (seconds, "s")]
-    while len(parts) > 1 and parts[0][0] == 0:
-        parts.pop(0)
-    return " ".join(f"{value}{unit}" for value, unit in parts)
 
 
 def command_groups(tree: app_commands.CommandTree) -> dict[str, list]:
@@ -83,25 +72,22 @@ class Info(commands.Cog):
     @app_commands.command(name="bot-stats", description="Show stats of the bot.")
     @app_commands.check(is_owner_or_mod_check)
     async def stats(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
         bot = self.bot
-        commands_count = sum(
-            isinstance(c, app_commands.Command) for c in bot.tree.walk_commands()
+        version = await asyncio.to_thread(botstats.version)
+        data = await botstats.collect_data(
+            bot.database.connection, getattr(bot, "db_path", None)
         )
-        embed = embeds.info(f"{embeds.Icon.STATS} {bot.user.display_name} stats")
-        embed.set_thumbnail(url=bot.user.display_avatar.url)
-        fields = {
-            "🏓 Ping": f"{bot.latency * 1000:.0f} ms",
-            "🌐 Servers": f"{len(bot.guilds):,}",
-            "👥 Members": f"{sum(g.member_count or 0 for g in bot.guilds):,}",
-            "⏱️ Uptime": format_uptime(datetime.now() - bot.start_time),
-            "🧩 Features": str(len(bot.cogs)),
-            "⌨️ Commands": str(commands_count),
-            "🐍 Python": platform.python_version(),
-            "📦 discord.py": discord.__version__,
+        pages = {
+            "overview": botstats.overview_embed(bot),
+            "system": botstats.system_embed(bot, version),
+            "data": botstats.data_embed(bot, data),
+            "commands": botstats.commands_embed(bot, command_groups(bot.tree)),
         }
-        for name, value in fields.items():
-            embed.add_field(name=name, value=value)
-        await interaction.response.send_message(embed=embed)
+        view = botstats.BotStatsView(interaction.user.id, pages)
+        view.message = await interaction.followup.send(
+            embed=view.embed(), view=view, wait=True
+        )
 
 
 async def setup(bot) -> None:
