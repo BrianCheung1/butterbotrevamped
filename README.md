@@ -188,4 +188,4 @@ PRs without the section are skipped.
 
 ## License
 
-MIT
+[MIT](LICENSE)
