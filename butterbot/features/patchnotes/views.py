@@ -7,6 +7,8 @@ they keep working after the bot restarts.
 import discord
 
 from butterbot.core import embeds
+from butterbot.core.checks import is_owner_check
+from butterbot.features.channels.service import broadcast_embed_to_guilds
 from butterbot.features.patchnotes import rules
 from butterbot.features.patchnotes.repository import (
     Draft,
@@ -15,8 +17,6 @@ from butterbot.features.patchnotes.repository import (
     PatchNoteRepository,
 )
 from logger import setup_logger
-from utils.channels import broadcast_embed_to_guilds
-from utils.checks import is_owner_check
 
 logger = setup_logger("PatchNotes")
 CLOSED = "This draft was already posted or skipped."
@@ -115,7 +115,7 @@ class PostDraft(
             interaction.client, "patchnotes_channel_id", announcement_embed(note)
         )
         await interaction.followup.send(
-            f"Sent to {stats.get('sent', 0)} server(s).", ephemeral=True
+            f"Sent to {stats.sent} server(s).", ephemeral=True
         )
 
 

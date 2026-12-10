@@ -99,8 +99,8 @@ class Leaderboard(commands.Cog):
     @tasks.loop(time=datetime.time(0, 0, tzinfo=datetime.UTC))
     async def daily_post(self) -> None:
         for guild in self.bot.guilds:
-            channel_id = await self.bot.database.guild_db.get_channel(
-                guild_id=guild.id, channel_type="leaderboard_announcements_channel_id"
+            channel_id = await self.bot.channels.repo.get(
+                guild.id, "leaderboard_announcements_channel_id"
             )
             channel = guild.get_channel(channel_id) if channel_id else None
             if channel is None:

@@ -4,9 +4,9 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.embeds import Color, make
 from logger import setup_logger
-from utils.checks import is_owner_or_mod_check
 from utils.valorant_helpers import name_autocomplete, tag_autocomplete
 
 logger = setup_logger("ValorantModeration")

@@ -1,0 +1,142 @@
+"""Mod log embeds: members, roles and messages."""
+
+import discord
+
+from butterbot.core.embeds import Color, clip, make
+
+
+def member_joined(member: discord.Member) -> discord.Embed:
+    embed = make(
+        "📥 Member joined",
+        description=f"{member.mention} (`{member.id}`) joined the server.",
+        color=Color.SUCCESS,
+        user=member,
+    )
+    embed.set_thumbnail(url=member.display_avatar.url)
+    embed.add_field(
+        name="Account created",
+        value=discord.utils.format_dt(member.created_at, style="R"),
+    )
+    embed.add_field(name="Members", value=f"{member.guild.member_count:,}")
+    return embed
+
+
+def member_left(member: discord.Member) -> discord.Embed:
+    return make(
+        "📤 Member left",
+        description=f"{member.mention} (`{member.id}`) left or was removed.",
+        color=Color.FAILURE,
+        user=member,
+    )
+
+
+def member_banned(user: discord.abc.User) -> discord.Embed:
+    return make(
+        "🔨 Member banned",
+        description=f"{user.mention} (`{user.id}`) was banned.",
+        color=Color.FAILURE,
+        user=user,
+    )
+
+
+def member_unbanned(user: discord.abc.User) -> discord.Embed:
+    return make(
+        "🛡️ Member unbanned",
+        description=f"{user.mention} (`{user.id}`) was unbanned.",
+        color=Color.SUCCESS,
+        user=user,
+    )
+
+
+def role_created(role: discord.Role) -> discord.Embed:
+    return make(
+        "➕ Role created",
+        description=f"Role **{role.name}** (`{role.id}`) was created.",
+        color=Color.SUCCESS,
+    )
+
+
+def role_deleted(role: discord.Role) -> discord.Embed:
+    return make(
+        "➖ Role deleted",
+        description=f"Role **{role.name}** (`{role.id}`) was deleted.",
+        color=Color.FAILURE,
+    )
+
+
+def role_changes(before: discord.Role, after: discord.Role) -> list[str]:
+    """What changed, one line each. Empty if nothing worth logging."""
+    changes = []
+    if before.name != after.name:
+        changes.append(f"**Name:** `{before.name}` → `{after.name}`")
+    if before.color != after.color:
+        changes.append(f"**Color:** `{before.color}` → `{after.color}`")
+    if before.permissions != after.permissions:
+        changes.append("**Permissions changed**")
+    if before.mentionable != after.mentionable:
+        changes.append(
+            f"**Mentionable:** `{before.mentionable}` → `{after.mentionable}`"
+        )
+    if before.hoist != after.hoist:
+        changes.append(f"**Displayed separately:** `{before.hoist}` → `{after.hoist}`")
+    return changes
+
+
+def role_updated(after: discord.Role, changes: list[str]) -> discord.Embed:
+    embed = make(
+        "✏️ Role updated",
+        description=f"Role **{after.name}** (`{after.id}`) was updated.",
+        color=Color.WARNING,
+    )
+    embed.add_field(name="Changes", value=clip("\n".join(changes)), inline=False)
+    return embed
+
+
+def message_edited(before: discord.Message, after: discord.Message) -> discord.Embed:
+    embed = make(
+        "📝 Message edited",
+        description=(
+            f"{before.author.mention} in {before.channel.mention} • "
+            f"[Jump to message]({after.jump_url})"
+        ),
+        color=Color.WARNING,
+        user=before.author,
+        footer=f"User ID: {before.author.id}",
+    )
+    embed.add_field(
+        name="Before", value=clip(before.content or "*No content*"), inline=False
+    )
+    embed.add_field(
+        name="After", value=clip(after.content or "*No content*"), inline=False
+    )
+    return embed
+
+
+def message_deleted(
+    message: discord.Message, content: str, attachments: list[str]
+) -> discord.Embed:
+    embed = make(
+        "🗑️ Message deleted",
+        description=f"{message.author.mention} in {message.channel.mention}",
+        color=Color.FAILURE,
+        user=message.author,
+        footer=f"User ID: {message.author.id}",
+    )
+    embed.add_field(name="Content", value=clip(content or "*No content*"), inline=False)
+    if attachments:
+        embed.add_field(
+            name=f"📎 Attachments ({len(attachments)})",
+            value=clip("\n".join(attachments)),
+            inline=False,
+        )
+    return embed
+
+
+def console_line(message: discord.Message, now: str) -> str:
+    """The line printed to the log file for each message."""
+    where = f"[{message.guild.name}][#{message.channel}]" if message.guild else "[DM]"
+    text = message.content.strip() or " ".join(
+        [a.url for a in message.attachments]
+        + [f"[Sticker: {s.name}]" for s in message.stickers]
+    )
+    return f"{where}[{now}] {message.author.display_name}: {text}"
