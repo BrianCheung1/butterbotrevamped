@@ -188,9 +188,13 @@ def blackjack_progress_embed(
     game = table.game
     embed = embeds.info(
         f"{Icon.CARDS} Blackjack",
-        description=f"🎟️ Bet: **{money(sum(game.bets))}**",
+        description=(
+            f"🎟️ {'Total bet' if len(game.hands) > 1 else 'Bet'}: "
+            f"**{money(sum(game.bets))}**"
+        ),
         user=user,
     )
+    split = len(game.hands) > 1
     for i, hand in enumerate(game.hands):
         status = ""
         if not opening:
@@ -199,9 +203,9 @@ def blackjack_progress_embed(
             elif game.finished[i]:
                 status = " ✓"
         name = f"Hand {i + 1}" if len(game.hands) > 1 else "Your hand"
-        field, value = _hand_field(
-            f"{name}{status}", hand, f"\nBet: {money(game.bets[i])}"
-        )
+        # Each hand's own bet only matters once there are several.
+        extra = f"\nBet: {money(game.bets[i])}" if split else ""
+        field, value = _hand_field(f"{name}{status}", hand, extra)
         embed.add_field(name=field, value=value, inline=True)
     up = game.dealer[0]
     shows = "A" if up == "A" else rules.hand_value([up])
