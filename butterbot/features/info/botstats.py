@@ -1,6 +1,5 @@
 """/bot-stats: everything about the running bot, on four tabs."""
 
-import asyncio
 import ctypes
 import os
 import platform
@@ -236,16 +235,12 @@ def overview_embed(bot) -> discord.Embed:
 def system_embed(bot, ver: Version) -> discord.Embed:
     embed = _header(bot, "System")
     memory = memory_used()
-    tasks = len(asyncio.all_tasks())
     fields = {
         "🐍 Python": f"{platform.python_version()} ({platform.python_implementation()})",
         "📦 discord.py": discord.__version__,
-        "💻 OS": f"{platform.system()} {platform.release()}",
         "🧠 Memory": size(memory) if memory is not None else "–",
         "⚙️ CPU": f"{cpu_share():.1f}% of a core (average)\n"
         f"{os.cpu_count() or '?'} cores on the host",
-        "🔁 Async tasks": f"{tasks:,}",
-        "📨 Message cache": f"{len(bot.cached_messages):,} messages",
         "🔊 Voice connections": str(len(bot.voice_clients)),
         "🏷️ Process": f"PID {os.getpid()}",
     }

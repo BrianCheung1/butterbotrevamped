@@ -83,7 +83,9 @@ async def test_tabs_build_and_switch():
     }
     assert "42 ms" in values(pages["overview"])
     assert "Apes (12)" in values(pages["overview"])
-    assert "`abc1234` on `main`" in values(pages["system"])
+    system = values(pages["system"])
+    assert "`abc1234` on `main`" in system
+    assert not any(gone in system for gone in ("OS", "Async tasks", "Message cache"))
     commands = values(pages["commands"])
     assert "`/valorant stats` • 5" in commands and "1 (14.3%)" in commands
     assert "By feature" not in commands
