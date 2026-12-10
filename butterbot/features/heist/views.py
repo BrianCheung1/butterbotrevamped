@@ -126,7 +126,7 @@ class HeistView(discord.ui.View):
 class HeistBetModal(discord.ui.Modal, title="Enter Your Heist Bet"):
     bet_input = discord.ui.TextInput(
         label="Bet Amount",
-        placeholder="A whole number, e.g. 5000 or 5,000",
+        placeholder="e.g. 5000, 5,000 or 5k",
         required=True,
         max_length=10,
     )

@@ -33,6 +33,15 @@ class InvalidAmount(EconomyError):
         super().__init__("Invalid amount. Please enter a value greater than 0.")
 
 
+class UnreadableAmount(EconomyError):
+    def __init__(self, text: str) -> None:
+        shown = text.strip().replace("`", "")[:20] or " "
+        super().__init__(
+            f"Couldn't read `{shown}` as an amount. "
+            "Try `5000`, `5k`, `2.5m`, `50%`, `half` or `all`."
+        )
+
+
 class InsufficientFunds(EconomyError):
     def __init__(self, available: int) -> None:
         super().__init__(
@@ -40,6 +49,14 @@ class InsufficientFunds(EconomyError):
             f"Current balance is {money(available)}."
         )
         self.available = available
+
+
+class LastBetTooBig(EconomyError):
+    def __init__(self, last: int, available: int) -> None:
+        super().__init__(
+            f"Your last bet was {money(last)} but your wallet has "
+            f"{money(available)}. Choose an amount."
+        )
 
 
 class BankFull(EconomyError):

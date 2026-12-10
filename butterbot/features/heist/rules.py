@@ -1,5 +1,7 @@
 """Heist odds and messages, with no Discord or database code."""
 
+from butterbot.features.economy.rules import parse_number
+
 COUNTDOWN = 60  # seconds to join
 
 WIN_MESSAGES = [
@@ -36,8 +38,5 @@ def crew_size(bets: list[int]) -> int:
 
 
 def parse_bet(text: str) -> int | None:
-    """A whole number, allowing 1,000 or 1_000 style separators."""
-    text = text.strip().replace(",", "").replace("_", "")
-    if not text.isascii() or not text.isdigit():
-        return None
-    return int(text)
+    """A whole amount: 5000, 5,000, 5k or 2.5m."""
+    return parse_number(text)

@@ -6,7 +6,6 @@ from discord.ext import commands
 
 from butterbot.core.embeds import error_embed
 from butterbot.features.economy.errors import EconomyError
-from butterbot.features.economy.rules import PERCENTS
 from butterbot.features.gambling.service import GamblingService
 from butterbot.features.gambling.views import (
     BlackjackView,
@@ -18,7 +17,7 @@ from butterbot.features.gambling.views import (
     slots_paytable_embed,
 )
 
-PERCENT_CHOICES = [app_commands.Choice(name=p, value=p) for p in PERCENTS]
+AMOUNT_HELP = "How much to bet: 5000, 5k, 50% or all. Leave empty for your last bet"
 IN_BLACKJACK = "You're in a Blackjack game! Finish that first."
 
 
@@ -46,104 +45,93 @@ class Gambling(commands.Cog):
     def _in_blackjack(self, user_id: int) -> bool:
         return user_id in self.bot.active_blackjack_players
 
+    # ---------------- The amount box ----------------
+
+    async def _suggest(
+        self, interaction: discord.Interaction, current: str, game: str
+    ) -> list[app_commands.Choice[str]]:
+        options = await self.service.suggestions(interaction.user.id, game, current)
+        return [app_commands.Choice(name=n, value=v) for n, v in options]
+
+    async def _bet(self, interaction, amount: str | None, game: str) -> int | None:
+        """Check the bet before anything is posted, so a refusal is private.
+        None when it was refused (the error is already sent)."""
+        if self._in_blackjack(interaction.user.id):
+            await interaction.response.send_message(
+                embed=error_embed(IN_BLACKJACK), ephemeral=True
+            )
+            return None
+        return await self.service.resolve_bet(interaction.user.id, amount, game)
+
     # ---------------- Roll and slots ----------------
 
-    async def _roll(self, interaction, bet, amount, percent) -> None:
+    async def _roll(self, interaction, bet, amount) -> None:
         rnd = await self.service.play_roll(interaction.user.id, bet)
         view = PlayAgainView(
-            interaction.user.id, amount, percent, self._roll, self.service, "Roll Again"
-        )
+            interaction.user.id, "roll", amount, self._roll, self.service,
+            "Roll Again",
+        )  # fmt: skip
         view.message = await interaction.edit_original_response(
             content=None, embed=roll_embed(rnd, interaction.user), view=view
         )
 
-    async def _slots(self, interaction, bet, amount, percent) -> None:
+    async def _slots(self, interaction, bet, amount) -> None:
         rnd = await self.service.play_slots(interaction.user.id, bet)
         view = PlayAgainView(
-            interaction.user.id,
-            amount,
-            percent,
-            self._slots,
-            self.service,
-            "Spin Again",
-            info=slots_paytable_embed,
-        )
+            interaction.user.id, "slots", amount, self._slots, self.service,
+            "Spin Again", info=slots_paytable_embed,
+        )  # fmt: skip
         view.message = await interaction.edit_original_response(
             content=None,
             embed=slots_embed(rnd, interaction.user),
             view=view,
         )
 
-    async def _start(self, interaction, amount, action, game: str, play) -> None:
-        if self._in_blackjack(interaction.user.id):
-            await interaction.response.send_message(
-                embed=error_embed(IN_BLACKJACK), ephemeral=True
-            )
+    async def _start(self, interaction, amount, game: str, play) -> None:
+        bet = await self._bet(interaction, amount, game)
+        if bet is None:
             return
         await interaction.response.defer()
-        percent = action.value if action else None
-        bet = await self.service.resolve_bet(interaction.user.id, amount, percent, game)
-        await play(interaction, bet, amount, percent)
+        await play(interaction, bet, amount)
 
     @app_commands.command(name="roll", description="Roll a dice against the dealer")
-    @app_commands.describe(
-        amount="The amount to bet", action="Choose a percentage of your balance"
-    )
-    @app_commands.choices(action=PERCENT_CHOICES)
+    @app_commands.describe(amount=AMOUNT_HELP)
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
-    async def roll(
-        self,
-        interaction: discord.Interaction,
-        amount: app_commands.Range[int, 1, None] | None = None,
-        action: app_commands.Choice[str] | None = None,
-    ):
-        await self._start(interaction, amount, action, "roll", self._roll)
+    async def roll(self, interaction: discord.Interaction, amount: str | None = None):
+        await self._start(interaction, amount, "roll", self._roll)
+
+    @roll.autocomplete("amount")
+    async def _roll_amounts(self, interaction: discord.Interaction, current: str):
+        return await self._suggest(interaction, current, "roll")
 
     @app_commands.command(name="slots", description="Play a game of slots")
-    @app_commands.describe(
-        amount="The amount to bet", action="Choose a percentage of your balance"
-    )
-    @app_commands.choices(action=PERCENT_CHOICES)
+    @app_commands.describe(amount=AMOUNT_HELP)
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
-    async def slots(
-        self,
-        interaction: discord.Interaction,
-        amount: app_commands.Range[int, 1, None] | None = None,
-        action: app_commands.Choice[str] | None = None,
-    ):
-        await self._start(interaction, amount, action, "slots", self._slots)
+    async def slots(self, interaction: discord.Interaction, amount: str | None = None):
+        await self._start(interaction, amount, "slots", self._slots)
+
+    @slots.autocomplete("amount")
+    async def _slots_amounts(self, interaction: discord.Interaction, current: str):
+        return await self._suggest(interaction, current, "slots")
 
     # ---------------- Blackjack ----------------
 
     @app_commands.command(name="blackjack", description="Play a game of blackjack")
-    @app_commands.describe(
-        amount="The amount to bet", action="Choose a percentage of your balance"
-    )
-    @app_commands.choices(action=PERCENT_CHOICES)
+    @app_commands.describe(amount=AMOUNT_HELP)
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
     async def blackjack(
-        self,
-        interaction: discord.Interaction,
-        amount: app_commands.Range[int, 1, None] | None = None,
-        action: app_commands.Choice[str] | None = None,
+        self, interaction: discord.Interaction, amount: str | None = None
     ):
-        if self._in_blackjack(interaction.user.id):
-            await interaction.response.send_message(
-                embed=error_embed("You're already in a Blackjack game!"),
-                ephemeral=True,
-            )
-            return
-        await interaction.response.defer()
-        percent = action.value if action else None
-        bet = await self.service.resolve_bet(
-            interaction.user.id, amount, percent, "blackjack"
-        )
-        await self._blackjack(interaction, bet, amount, percent)
+        await self._start(interaction, amount, "blackjack", self._blackjack)
 
-    async def _blackjack(self, interaction, bet, amount, percent) -> None:
+    @blackjack.autocomplete("amount")
+    async def _blackjack_amounts(self, interaction: discord.Interaction, current: str):
+        return await self._suggest(interaction, current, "blackjack")
+
+    async def _blackjack(self, interaction, bet, amount) -> None:
         user_id = interaction.user.id
         if self._in_blackjack(user_id):  # e.g. Play Again pressed twice
             raise EconomyError("You're already in a Blackjack game!")
@@ -159,8 +147,9 @@ class Gambling(commands.Cog):
 
         def again() -> PlayAgainView:
             return PlayAgainView(
-                user_id, amount, percent, self._blackjack, self.service, "Play Again"
-            )
+                user_id, "blackjack", amount, self._blackjack, self.service,
+                "Play Again",
+            )  # fmt: skip
 
         if table.game.done:  # opening blackjack
             try:

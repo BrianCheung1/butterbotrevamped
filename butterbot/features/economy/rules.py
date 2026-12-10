@@ -14,6 +14,7 @@ from butterbot.features.economy.errors import (
     InvalidAmount,
     NoAmount,
     NothingAvailable,
+    UnreadableAmount,
 )
 
 DAILY_BASE = 2_000
@@ -145,3 +146,49 @@ def resolve_amount(
 
 def interest(bank_balance: int) -> int:
     return int(bank_balance * INTEREST_RATE)
+
+
+# ---------------- Typed amounts: "5000", "5k", "2.5m", "50%", "half", "all" ----
+
+SUFFIXES = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000}
+WORDS = {"all": 100, "max": 100, "allin": 100, "all-in": 100, "half": 50}
+
+
+def parse_number(text: str) -> int | None:
+    """A whole amount like 5000, 5,000, 5k or 2.5m. None if it isn't one."""
+    text = text.strip().lower().replace(",", "").replace("_", "").replace(" ", "")
+    scale = 1
+    if text and text[-1] in SUFFIXES:
+        text, scale = text[:-1], SUFFIXES[text[-1]]
+    if not text.isascii() or not text.replace(".", "", 1).isdigit():
+        return None
+    if "." in text and scale == 1:
+        return None  # 5.5 coins isn't an amount
+    whole, _, frac = text.partition(".")
+    # Exact integer maths, so 2.5m is 2,500,000 and not 2,499,999.
+    value = int(whole or 0) * scale + int(frac or 0) * scale // 10 ** len(frac)
+    return value
+
+
+def parse_percent(text: str) -> int | None:
+    """50% or a word like half/all, as a whole percent 1-100. None otherwise."""
+    text = text.strip().lower().replace(" ", "")
+    if text in WORDS:
+        return WORDS[text]
+    if text.endswith("%") and text[:-1].isascii() and text[:-1].isdigit():
+        percent = int(text[:-1])
+        return percent if 1 <= percent <= 100 else None
+    return None
+
+
+def parse_amount(text: str, available: int) -> int:
+    """A typed amount, checked against `available`. Percentages round down."""
+    percent = parse_percent(text)
+    if percent is not None:
+        if available <= 0:
+            raise NothingAvailable()
+        return check_affordable(max(available * percent // 100, 1), available)
+    value = parse_number(text)
+    if value is None:
+        raise UnreadableAmount(text)
+    return check_affordable(value, available)
