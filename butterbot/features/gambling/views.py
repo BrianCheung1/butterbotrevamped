@@ -80,6 +80,35 @@ def slots_embed(rnd: SlotsRound, user: discord.abc.User | None = None) -> discor
     return embed
 
 
+# Odds of each prize, from tests/gambling/test_slots_odds.py's exact count.
+SLOTS_ODDS = {
+    "line": "1 in 11",
+    3: "1 in 5", 4: "1 in 21", 5: "1 in 148", 6: "1 in 1,553",
+    7: "1 in 25,362", 8: "1 in 710,147", 9: "1 in 44.7 million",
+}  # fmt: skip
+
+
+def slots_paytable_embed() -> discord.Embed:
+    fruits = " ".join(rules.SPECIAL_EMOJIS)
+    lines = [
+        f"**Three in a line** (row, column or diagonal) • ×{rules.LINE_MULTIPLIER} "
+        f"• {SLOTS_ODDS['line']}"
+    ]
+    lines += [
+        f"**{count} of one special fruit** anywhere • ×{mult:,} • {SLOTS_ODDS[count]}"
+        for count, mult in rules.FRUIT_REWARDS.items()
+    ]
+    return embeds.info(
+        f"{Icon.SLOTS} Slots paytable",
+        description=(
+            f"Special fruits: {fruits}\n\n" + "\n".join(lines) + "\n\n"
+            "A spin pays the better of its line and its fruit count. "
+            "Winnings are on top of your bet coming back.\n"
+            "-# You win about 1 spin in 3; slots returns about 96% of bets over time."
+        ),
+    )
+
+
 class PlayAgainView(discord.ui.View):
     """'Roll Again' / 'Spin Again' for the player who made the bet."""
 
@@ -93,12 +122,24 @@ class PlayAgainView(discord.ui.View):
         ],
         service: GamblingService,
         label: str,
+        info: Callable[[], discord.Embed] | None = None,
     ) -> None:
         super().__init__(timeout=300)
         self.user_id, self.amount, self.percent = user_id, amount, percent
         self.play, self.service = play, service
         self.message: discord.Message | None = None
         self.play_again.label = label
+        if info is not None:
+            # Anyone can read the rules; it's sent only to them.
+            button = discord.ui.Button(
+                label="Paytable", emoji="📜", style=discord.ButtonStyle.secondary
+            )
+
+            async def show(interaction: discord.Interaction) -> None:
+                await interaction.response.send_message(embed=info(), ephemeral=True)
+
+            button.callback = show
+            self.add_item(button)
 
     async def on_timeout(self) -> None:
         for child in self.children:
@@ -147,9 +188,13 @@ def blackjack_progress_embed(
     game = table.game
     embed = embeds.info(
         f"{Icon.CARDS} Blackjack",
-        description=f"🎟️ Bet: **{money(sum(game.bets))}**",
+        description=(
+            f"🎟️ {'Total bet' if len(game.hands) > 1 else 'Bet'}: "
+            f"**{money(sum(game.bets))}**"
+        ),
         user=user,
     )
+    split = len(game.hands) > 1
     for i, hand in enumerate(game.hands):
         status = ""
         if not opening:
@@ -158,24 +203,41 @@ def blackjack_progress_embed(
             elif game.finished[i]:
                 status = " ✓"
         name = f"Hand {i + 1}" if len(game.hands) > 1 else "Your hand"
-        field, value = _hand_field(
-            f"{name}{status}", hand, f"\nBet: {money(game.bets[i])}"
-        )
+        # Each hand's own bet only matters once there are several.
+        extra = f"\nBet: {money(game.bets[i])}" if split else ""
+        field, value = _hand_field(f"{name}{status}", hand, extra)
         embed.add_field(name=field, value=value, inline=True)
+    up = game.dealer[0]
+    shows = "A" if up == "A" else rules.hand_value([up])
     embed.add_field(
-        name=f"Dealer • {rules.hand_value([game.dealer[0]])}",
-        value=f"{rules.EMOJI_MAP.get(game.dealer[0])} ❓",
+        name=f"Dealer shows {shows}",
+        value=f"{rules.EMOJI_MAP.get(up)} ❓",
         inline=False,
     )
-    embed.set_footer(text="Hit, stand, double down, split or fold.")
+    embed.set_footer(
+        text="Dealer checked for blackjack • stands on hard 17, hits soft 17 • "
+        f"Fold returns {money(game.bets[0] - game.fold_cost)}"
+    )
     return embed
 
 
 def blackjack_result_embed(
-    table: BlackjackTable, rnd: Round, user: discord.abc.User | None = None
+    table: BlackjackTable,
+    rnd: Round,
+    user: discord.abc.User | None = None,
+    timed_out: bool = False,
 ) -> discord.Embed:
     game = table.game
-    detail = "You folded and got half your bet back." if game.folded else ""
+    if game.folded:
+        detail = f"You folded and got back **{money(rnd.bet + rnd.net)}**."
+    elif game.dealer_blackjack and not game.first_move_done[0]:
+        detail = "The dealer had blackjack."
+    elif len(game.hands) > 1:
+        detail = f"Split into {len(game.hands)} hands."
+    else:
+        detail = ""
+    if timed_out:
+        detail = f"{Icon.TIME} Out of time: your hands stood.\n{detail}"
     embed = _round_embed(f"{Icon.CARDS} Blackjack", rnd, user, detail)
     if game.folded:
         embed.color = Color.WARNING
@@ -279,6 +341,7 @@ class BlackjackView(discord.ui.View):
         try:
             rnd = await self.service.settle_blackjack(self.table)
         except BetAlreadySettled:
+            await interaction.response.edit_message(view=None)
             return
         finally:
             self.on_end()
@@ -315,16 +378,16 @@ class BlackjackView(discord.ui.View):
         async with self._lock:
             if self.table.game.done:
                 return
+            # Out of time: every hand stands and the game is settled normally.
+            self.table.game.stand_all()
             try:
-                lost = await self.service.forfeit_blackjack(self.table)
+                rnd = await self.service.settle_blackjack(self.table)
             except BetAlreadySettled:
                 return
             finally:
                 self.on_end()
-        embed = embeds.failure(
-            f"{Icon.TIME} Blackjack timed out",
-            description=f"You didn't move in time and lost **{money(lost)}**.",
-        )
+        user = self.last_interaction.user if self.last_interaction else None
+        embed = blackjack_result_embed(self.table, rnd, user, timed_out=True)
         try:
             if self.last_interaction:
                 await self.last_interaction.edit_original_response(

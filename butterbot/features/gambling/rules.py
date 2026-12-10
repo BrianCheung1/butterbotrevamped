@@ -39,8 +39,10 @@ def roll_net(player: int, dealer: int, bet: int) -> int:
 
 SLOT_EMOJIS = ["🍎", "🍊", "🍐", "🍋", "🍉", "🍇", "🍓", "🍒"]
 SPECIAL_EMOJIS = ["🍉", "🍒", "🍐"]
-# Matching special fruits anywhere on the board -> win multiplier.
-FRUIT_REWARDS = {3: 1, 4: 5, 5: 35, 6: 100, 7: 1000, 8: 10000, 9: 100000}
+# Matching special fruits anywhere on the board -> win multiplier. A spin pays
+# the better of this and a line. Tuned so slots returns about 96% of bets;
+# tests/gambling/test_slots_odds.py counts every board to check it.
+FRUIT_REWARDS = {3: 1, 4: 3, 5: 10, 6: 50, 7: 250, 8: 1000, 9: 10000}
 LINE_MULTIPLIER = 2
 
 WINNING_LINES = [
@@ -70,14 +72,21 @@ def spin(rng: random.Random) -> list[str]:
     return rng.choices(SLOT_EMOJIS, k=9)
 
 
+def has_line(board: list[str]) -> bool:
+    return any(board[i] == board[j] == board[k] for i, j, k in WINNING_LINES)
+
+
 def judge_slots(board: list[str]) -> SlotsOutcome:
-    if any(board[i] == board[j] == board[k] for i, j, k in WINNING_LINES):
-        return SlotsOutcome(board, "line", LINE_MULTIPLIER)
+    """Pays the better of a line and the special-fruit count."""
     counts = {emoji: board.count(emoji) for emoji in SPECIAL_EMOJIS}
     best = max(counts.values())
-    if best >= 3:
+    fruit_pay = FRUIT_REWARDS.get(best, 0)
+    line = has_line(board)
+    if fruit_pay > (LINE_MULTIPLIER if line else 0):
         fruit = next(e for e, c in counts.items() if c == best)
-        return SlotsOutcome(board, "fruits", FRUIT_REWARDS[best], fruit, best)
+        return SlotsOutcome(board, "fruits", fruit_pay, fruit, best)
+    if line:
+        return SlotsOutcome(board, "line", LINE_MULTIPLIER)
     return SlotsOutcome(board, "none", 1)
 
 
@@ -120,8 +129,8 @@ def card_rank_value(card: str) -> int:
     return 1 if card == "A" else int(card)
 
 
-def hand_value(hand: list[str]) -> int:
-    """Best total, counting aces as 11 unless that busts."""
+def _total(hand: list[str]) -> tuple[int, bool]:
+    """(best total, whether an ace still counts as 11)."""
     value = aces = 0
     for card in hand:
         if card in ("J", "Q", "K"):
@@ -134,11 +143,23 @@ def hand_value(hand: list[str]) -> int:
     while value > 21 and aces:
         value -= 10
         aces -= 1
-    return value
+    return value, aces > 0
+
+
+def hand_value(hand: list[str]) -> int:
+    """Best total, counting aces as 11 unless that busts."""
+    return _total(hand)[0]
+
+
+def is_soft(hand: list[str]) -> bool:
+    """An ace still counts as 11, so one more card can't bust the hand."""
+    return _total(hand)[1]
 
 
 def is_soft_17(hand: list[str]) -> bool:
-    return hand_value(hand) == 17 and "A" in hand
+    """A+6 is soft 17 and the dealer hits it; A+6+10 is a hard 17 and stands."""
+    value, soft = _total(hand)
+    return value == 17 and soft
 
 
 def is_blackjack(hand: list[str]) -> bool:
@@ -165,17 +186,24 @@ class HandResult:
     text: str
 
 
+def blackjack_payout(bet: int) -> int:
+    """3:2, in whole coins."""
+    return bet * 3 // 2
+
+
 def hand_outcome(player: list[str], dealer: list[str], bet: int) -> HandResult:
-    """How one hand did against the dealer's finished hand."""
+    """How one played hand did against the dealer's finished hand.
+
+    Opening blackjacks are settled before play starts, so a 21 here (including
+    two cards after a split) pays 1:1, and loses to a dealer blackjack.
+    """
     player_value, dealer_value = hand_value(player), hand_value(dealer)
     if player_value > 21:
         return HandResult(player, -bet, HandOutcome.BUST.value)
+    if is_blackjack(dealer):
+        return HandResult(player, -bet, HandOutcome.LOSS.value)
     if dealer_value > 21 or player_value > dealer_value:
-        if is_blackjack(player):
-            return HandResult(player, int(bet * 1.5), HandOutcome.BLACKJACK.value)
         return HandResult(player, bet, HandOutcome.WIN.value)
     if player_value < dealer_value:
         return HandResult(player, -bet, HandOutcome.LOSS.value)
-    if is_blackjack(player) and is_blackjack(dealer):
-        return HandResult(player, 0, HandOutcome.BLACKJACK_PUSH.value)
     return HandResult(player, 0, HandOutcome.PUSH.value)

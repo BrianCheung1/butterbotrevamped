@@ -7,17 +7,17 @@ from butterbot.features.economy import buffs as buff_rules
 from butterbot.features.economy.buffs import Buff
 from butterbot.features.steal.config import (
     BASE_SUCCESS_RATE,
-    EXTRA_WEALTH_CAP,
-    EXTRA_WEALTH_MULTIPLIER,
-    LARGE_BALANCE_MULTIPLIER,
-    LARGE_BALANCE_THRESHOLD,
-    STEAL_AMOUNT_RANGE,
+    FAIL_PENALTY,
+    MAX_SUCCESS_RATE,
+    MAX_TAKE,
     STEAL_COOLDOWN,
     STOLEN_FROM_COOLDOWN,
+    TAPER_FROM,
+    TAPER_RATE,
     THEFT_TIER_WEIGHTS,
     THEFT_TIERS,
-    WEALTH_FACTOR_CAP,
-    WEALTH_MULTIPLIER,
+    WEALTH_BONUS,
+    WEALTH_FOR_FULL_BONUS,
 )
 
 
@@ -25,28 +25,36 @@ def success_rate(
     target_balance: int, thief_buffs: dict[str, Buff], target_buffs: dict[str, Buff]
 ) -> tuple[float, float]:
     """(base rate, final rate). Richer targets are easier; buffs adjust it."""
-    wealth = min(target_balance / WEALTH_FACTOR_CAP, 1)
-    extra_wealth = min(target_balance / EXTRA_WEALTH_CAP, 1)
-    base = (
-        BASE_SUCCESS_RATE
-        + WEALTH_MULTIPLIER * wealth
-        + EXTRA_WEALTH_MULTIPLIER * extra_wealth
-    )
+    wealth = min(target_balance / WEALTH_FOR_FULL_BONUS, 1)
+    base = BASE_SUCCESS_RATE + WEALTH_BONUS * wealth
     final = buff_rules.apply(base, thief_buffs, "steal_success")
     final = buff_rules.apply(final, target_buffs, "steal_resistance")
-    return base, final
+    return base, min(final, MAX_SUCCESS_RATE)
 
 
-def amount_stolen(target_balance: int, rng: random.Random) -> int:
+def stealable(target_balance: int) -> float:
+    """The part of a wallet a steal takes its share from: all of it up to
+    TAPER_FROM, then TAPER_RATE of each coin above."""
+    if target_balance <= TAPER_FROM:
+        return target_balance
+    return TAPER_FROM + (target_balance - TAPER_FROM) * TAPER_RATE
+
+
+def max_take(thief_balance: int) -> int:
+    """The most a thief can try for: they must be able to pay the penalty."""
+    return int(thief_balance / FAIL_PENALTY)
+
+
+def amount_at_stake(target_balance: int, thief_balance: int, rng: random.Random) -> int:
+    """What this attempt goes for: won on success, and the basis of the penalty."""
     low, high = rng.choices(THEFT_TIERS, weights=THEFT_TIER_WEIGHTS, k=1)[0]
-    percent = rng.uniform(low, high)
-    if target_balance > LARGE_BALANCE_THRESHOLD:
-        percent *= LARGE_BALANCE_MULTIPLIER
-    return min(max(1, int(target_balance * percent)), target_balance)
+    take = int(stealable(target_balance) * rng.uniform(low, high))
+    return max(1, min(take, MAX_TAKE, max_take(thief_balance), target_balance))
 
 
-def amount_lost(thief_balance: int, rng: random.Random) -> int:
-    return min(int(thief_balance * rng.uniform(*STEAL_AMOUNT_RANGE)), thief_balance)
+def penalty(take: int, thief_balance: int) -> int:
+    """What getting caught costs, paid to the target."""
+    return min(int(take * FAIL_PENALTY), thief_balance)
 
 
 def thief_ready_at(last_attempt: datetime | None) -> datetime | None:

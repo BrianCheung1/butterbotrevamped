@@ -51,9 +51,27 @@ async def heist_stats(db, user_id):
 
 
 def test_win_chance():
-    assert rules.win_chance(1) == pytest.approx(0.35)
-    assert rules.win_chance(3) == pytest.approx(0.45)
-    assert rules.win_chance(10) == pytest.approx(0.55)
+    assert rules.win_chance(0) == pytest.approx(0.30)  # a crew of tiny bets
+    assert rules.win_chance(1) == pytest.approx(0.30)
+    assert rules.win_chance(3) == pytest.approx(0.38)
+    assert rules.win_chance(10) == pytest.approx(0.48)
+
+
+def test_heist_never_pays_on_average():
+    for crew in range(1, 21):
+        assert 2 * rules.win_chance(crew) - 1 < 0
+
+
+def test_small_bets_dont_count_toward_the_crew():
+    assert rules.crew_size([1, 1, 1, 1, 50_000]) == 1
+    assert rules.crew_size([1_000, 2_000]) == 2
+
+
+def test_parse_bet():
+    assert rules.parse_bet(" 5,000 ") == 5000
+    assert rules.parse_bet("1_000") == 1000
+    assert rules.parse_bet("²") is None
+    assert rules.parse_bet("12abc") is None
 
 
 async def test_bet_is_taken_when_joining(db, economy, bets):

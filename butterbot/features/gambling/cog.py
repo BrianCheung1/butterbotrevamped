@@ -15,6 +15,7 @@ from butterbot.features.gambling.views import (
     blackjack_result_embed,
     roll_embed,
     slots_embed,
+    slots_paytable_embed,
 )
 
 PERCENT_CHOICES = [app_commands.Choice(name=p, value=p) for p in PERCENTS]
@@ -65,6 +66,7 @@ class Gambling(commands.Cog):
             self._slots,
             self.service,
             "Spin Again",
+            info=slots_paytable_embed,
         )
         view.message = await interaction.edit_original_response(
             content=None,

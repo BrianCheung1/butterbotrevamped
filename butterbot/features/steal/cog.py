@@ -54,8 +54,10 @@ class Steal(commands.Cog):
                 interaction, "Target is currently in a Blackjack game!"
             )
 
-        # Cooldown messages are private, as before; steal() checks them again.
+        # Checked before deferring so these messages stay private; steal()
+        # checks them again inside its transaction.
         await self.service.check_cooldowns(thief_id, user.id)
+        await self.service.check_balances(thief_id, user.id)
         await interaction.response.defer()
         outcome = await self.service.steal(thief_id, user.id)
         await interaction.edit_original_response(

@@ -36,10 +36,11 @@ def test_split_compares_rank_value():
         (["K", "Q", "5"], ["10", "7"], -100, r.HandOutcome.BUST.value),
         (["10", "9"], ["K", "Q", "5"], 100, r.HandOutcome.WIN.value),
         (["10", "9"], ["10", "8"], 100, r.HandOutcome.WIN.value),
-        (["A", "K"], ["10", "9"], 150, r.HandOutcome.BLACKJACK.value),
+        # A played 21 (e.g. after a split) pays even money and loses to blackjack.
+        (["A", "K"], ["10", "9"], 100, r.HandOutcome.WIN.value),
         (["10", "7"], ["10", "8"], -100, r.HandOutcome.LOSS.value),
         (["10", "8"], ["9", "9"], 0, r.HandOutcome.PUSH.value),
-        (["A", "K"], ["A", "Q"], 0, r.HandOutcome.BLACKJACK_PUSH.value),
+        (["A", "K"], ["A", "Q"], -100, r.HandOutcome.LOSS.value),
     ],
 )
 def test_hand_outcome(player, dealer, net, text):
@@ -55,7 +56,7 @@ def test_slots_line_pays_double():
 
 @pytest.mark.parametrize(
     ("spots", "multiplier"),
-    [([0, 5, 7], 1), ([0, 2, 5, 7], 5), ([0, 2, 3, 5, 7], 35)],
+    [([0, 5, 7], 1), ([0, 2, 5, 7], 3), ([0, 2, 3, 5, 7], 10)],
 )
 def test_slots_special_fruits(spots, multiplier):
     # Cherries placed so no three of them share a line.
@@ -81,3 +82,15 @@ def test_roll_results():
     )
     a, b = r.roll(random.Random(1))
     assert 0 <= a <= 100 and 0 <= b <= 100
+
+
+def test_slots_pays_the_better_of_line_and_fruits():
+    # A cherry line (row 1) plus a fourth cherry: 4 fruits (x3) beats the line (x2).
+    board = ["🍒", "🍒", "🍒", "🍎", "🍒", "🍊", "🍋", "🍇", "🍓"]
+    out = r.judge_slots(board)
+    assert (out.kind, out.fruit_count, out.multiplier) == ("fruits", 4, 3)
+
+
+def test_slots_three_fruit_line_pays_the_line():
+    board = ["🍒", "🍒", "🍒", "🍎", "🍊", "🍋", "🍇", "🍓", "🍎"]
+    assert r.judge_slots(board).kind == "line"

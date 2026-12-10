@@ -100,19 +100,22 @@ async def test_settling_twice_pays_once(service, economy):
     table.game.stand()
     await service.settle_blackjack(table)
     with pytest.raises(BetAlreadySettled):
-        await service.forfeit_blackjack(table)  # a timeout racing the last click
+        await service.settle_blackjack(table)  # a timeout racing the last click
     assert await economy.wallet(1) == 200
 
 
-async def test_timeout_loses_everything_on_the_table(service, economy):
+async def test_timeout_stands_every_hand(service, economy):
     await economy.set_wallet(1, 300)
     table = await service.start_blackjack(1, 100)
+    # Split 8s: hands 8,2 and 8,3 stand at 10 and 11; dealer 10,7 stands on 17.
     table.game = BlackjackGame(
         100, random.Random(0), deck=list(reversed(["8", "8", "10", "7", "2", "3"]))
     )
     await service.raise_stake(table)
     table.game.split()
-    assert await service.forfeit_blackjack(table) == 200
+    table.game.stand_all()
+    rnd = await service.settle_blackjack(table)
+    assert rnd.bet == 200 and rnd.net == -200
     assert await economy.wallet(1) == 100
 
 

@@ -14,6 +14,9 @@ class StealService:
     async def check_cooldowns(self, thief_id: int, target_id: int) -> None:
         await self.repo.check_cooldowns(thief_id, target_id)
 
+    async def check_balances(self, thief_id: int, target_id: int) -> None:
+        await self.repo.check_balances(thief_id, target_id)
+
     async def steal(self, thief_id: int, target_id: int) -> StealOutcome:
         return await self.repo.steal(thief_id, target_id, self.rng)
 

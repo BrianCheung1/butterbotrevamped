@@ -53,12 +53,22 @@ class BlackjackGame:
 
     @property
     def natural(self) -> bool:
-        """The opening two cards are a blackjack: the game ends at once."""
+        """The opening two cards are a blackjack."""
         return (
             len(self.hands) == 1
             and not self.first_move_done[0]
             and rules.is_blackjack(self.hands[0])
         )
+
+    @property
+    def dealer_blackjack(self) -> bool:
+        """The dealer peeks under an ace or ten before anyone plays."""
+        return rules.is_blackjack(self.dealer)
+
+    @property
+    def ends_at_deal(self) -> bool:
+        """A blackjack on either side settles the game before any move."""
+        return self.natural or self.dealer_blackjack
 
     def can_hit(self) -> bool:
         return not self.split_aces and not rules.is_blackjack(self.hand)
@@ -126,12 +136,18 @@ class BlackjackGame:
         # a 21). The old code stopped here and the game froze until timeout.
         self._advance(stay_if_playable=True)
 
+    @property
+    def fold_cost(self) -> int:
+        """Half the bet, rounded up so folding is never free."""
+        return (self.bets[0] + 1) // 2
+
     def fold(self) -> None:
-        """Give up the hand and lose half the bet, rounded up so it's never free."""
+        """Surrender: give up the hand for half the bet. The dealer has already
+        peeked, so this is late surrender."""
         self._check(self.can_fold())
         self.folded = True
-        lost = (self.bets[0] + 1) // 2
-        self.results = [HandResult(self.hand, -lost, "Folded - Lost half bet")]
+        lost = self.fold_cost
+        self.results = [HandResult(self.hand, -lost, "Folded")]
         self.done = True
 
     # ---------------- Internals ----------------
@@ -164,16 +180,25 @@ class BlackjackGame:
         ]
         self.done = True
 
+    def stand_all(self) -> None:
+        """Stand on every unfinished hand, e.g. when the player runs out of time."""
+        if self.done:
+            return
+        self.finished = [True] * len(self.hands)
+        self._finish()
+
     def settle_natural(self) -> None:
-        """End the game on an opening blackjack: 3:2, or a push against the dealer's."""
+        """End the game at the deal: player blackjack pays 3:2, dealer blackjack
+        takes the original bet, both push."""
         hand = self.hands[0]
-        if rules.is_blackjack(self.dealer):
+        bet = self.original_bet
+        if self.natural and self.dealer_blackjack:
+            result = HandResult(hand, 0, rules.HandOutcome.BLACKJACK_PUSH.value)
+        elif self.natural:
             result = HandResult(
-                hand, 0, "Push! Both you and the dealer have blackjack. 🤝"
+                hand, rules.blackjack_payout(bet), rules.HandOutcome.BLACKJACK.value
             )
         else:
-            result = HandResult(
-                hand, int(self.original_bet * 1.5), rules.HandOutcome.BLACKJACK.value
-            )
+            result = HandResult(hand, -bet, "Dealer has blackjack 😞")
         self.results = [result]
         self.done = True

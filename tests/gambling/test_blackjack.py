@@ -77,10 +77,8 @@ def test_split_aces_finishes_instead_of_freezing():
     g = game("A", "A", "10", "7", "9", "K")
     g.split()
     assert g.done
-    assert [r.net for r in g.results] == [
-        100,
-        150,
-    ]  # A,9 = 20 wins; A,K = 21 on two cards
+    # A,9 = 20 wins; A,K = 21 after a split pays even money.
+    assert [r.net for r in g.results] == [100, 100]
 
 
 def test_split_into_21_moves_to_the_next_hand():
@@ -105,3 +103,55 @@ def test_fold_is_refused_after_a_split_or_a_move():
     g2 = game("5", "6", "10", "7", "2")
     g2.hit()
     assert not g2.can_fold()
+
+
+# ---------------- Casino rules ----------------
+
+
+def test_dealer_stands_on_hard_17_with_an_ace():
+    # A+6+10 is a hard 17: the old code treated any 17 with an ace as soft.
+    g = game("10", "8", "A", "6", "10", "5")
+    g.stand()
+    assert g.dealer == ["A", "6", "10"] and g.net == 100
+
+
+def test_dealer_blackjack_ends_the_game_at_the_deal():
+    g = game("10", "9", "A", "K")
+    assert g.ends_at_deal and not g.natural
+    g.settle_natural()
+    assert g.done and g.net == -100
+
+
+def test_natural_pays_three_to_two_in_whole_coins():
+    g = game("A", "K", "10", "7", bet=3)
+    g.settle_natural()
+    assert g.net == 4  # 4.5 rounded down
+
+
+def test_split_twenty_one_pays_even_money():
+    # 10,10 split; first hand draws an ace (two-card 21, not a blackjack).
+    g = game("10", "10", "10", "7", "A", "8")
+    g.split()
+    assert g.current == 1  # the 21 finishes by itself
+    g.stand()
+    assert [r.net for r in g.results] == [100, 100]
+
+
+def test_twenty_one_loses_to_dealer_blackjack():
+    from butterbot.features.gambling.rules import hand_outcome
+
+    assert hand_outcome(["7", "7", "7"], ["A", "K"], 100).net == -100
+
+
+def test_stand_all_finishes_the_game():
+    g = game("8", "8", "10", "7", "2", "3")
+    g.split()
+    g.stand_all()
+    assert g.done and len(g.results) == 2
+
+
+def test_fold_costs_half_rounded_up():
+    g = game("10", "6", "10", "7", bet=101)
+    assert g.fold_cost == 51
+    g.fold()
+    assert g.net == -51

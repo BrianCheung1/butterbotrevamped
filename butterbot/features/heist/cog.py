@@ -46,7 +46,14 @@ class HeistCog(commands.Cog, name="Heist"):
             return
 
         starts_at = datetime.now(UTC) + timedelta(seconds=rules.COUNTDOWN)
-        view = HeistView(self.service, heist, starts_at)
+        view = HeistView(
+            self.service,
+            heist,
+            starts_at,
+            busy=lambda user_id: (
+                IN_BLACKJACK if user_id in self.bot.active_blackjack_players else None
+            ),
+        )
         try:
             await interaction.response.send_message(
                 embed=lobby_embed(heist, starts_at), view=view

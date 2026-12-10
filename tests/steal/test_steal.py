@@ -8,7 +8,7 @@ import pytest
 
 from butterbot.features.economy.buffs import Buff
 from butterbot.features.economy.repository import EconomyRepository
-from butterbot.features.steal import rules
+from butterbot.features.steal import config, rules
 from butterbot.features.steal.errors import (
     TargetOnCooldown,
     TargetTooPoor,
@@ -55,28 +55,45 @@ class FixedRng(random.Random):
 def test_success_rate_grows_with_target_wealth():
     base_poor, _ = rules.success_rate(100_000, {}, {})
     base_rich, _ = rules.success_rate(10_000_000, {}, {})
-    assert base_poor == pytest.approx(0.5 + 0.25 * 0.2 + 0.1 * 0.01)
-    assert base_rich == pytest.approx(0.85)
+    assert base_poor == pytest.approx(0.40 + 0.20 * 0.02)
+    assert base_rich == pytest.approx(0.60)
 
 
-def test_buffs_change_the_final_rate():
+def test_buffs_change_the_final_rate_up_to_the_cap():
     far = NOW + timedelta(hours=1)
     lucky = {"steal_success": Buff(1.1, far)}
     guarded = {"steal_resistance": Buff(0.9, far)}
     base, final = rules.success_rate(500_000, lucky, guarded)
     assert final == pytest.approx(base * 1.1 * 0.9)
+    _, boosted = rules.success_rate(10_000_000, {"steal_success": Buff(2, far)}, {})
+    assert boosted == config.MAX_SUCCESS_RATE
 
 
-def test_amount_stolen_is_within_tiers_and_capped_for_the_rich():
+def test_take_is_within_tiers_and_capped():
     rng = random.Random(4)
     for _ in range(200):
-        assert 5_000 <= rules.amount_stolen(100_000, rng) <= 20_000
-        assert rules.amount_stolen(2_000_000, rng) <= 2_000_000 * 0.2 * 0.1
+        assert 5_000 <= rules.amount_at_stake(100_000, 10_000_000, rng) <= 20_000
+        assert rules.amount_at_stake(10**9, 10**9, rng) <= config.MAX_TAKE
+        # A thief can only go for what they could pay back if caught.
+        assert rules.amount_at_stake(900_000, 150_000, rng) <= 100_000
 
 
-def test_amount_lost_is_10_to_20_percent():
-    rng = random.Random(4)
-    assert all(10_000 <= rules.amount_lost(100_000, rng) <= 20_000 for _ in range(200))
+def test_take_has_no_cliff_at_a_million():
+    assert rules.stealable(1_000_000) == 1_000_000
+    assert rules.stealable(1_000_001) == pytest.approx(1_000_000.1)
+    assert rules.stealable(3_000_000) == pytest.approx(1_200_000)
+
+
+def test_steal_never_pays_on_average_without_buffs():
+    for wallet in (100_000, 500_000, 1_000_000, 5_000_000, 50_000_000):
+        _, p = rules.success_rate(wallet, {}, {})
+        take = 10_000
+        assert p * take - (1 - p) * rules.penalty(take, 10**9) <= 1e-9
+
+
+def test_penalty_is_capped_by_the_wallet():
+    assert rules.penalty(10_000, 1_000_000) == 15_000
+    assert rules.penalty(100_000, 120_000) == 120_000
 
 
 # ---------------- Steals ----------------
