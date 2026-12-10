@@ -33,5 +33,9 @@ class TargetTooPoor(EconomyError):
 
 
 class ThiefTooPoor(EconomyError):
+    needs_money = True
+
     def __init__(self) -> None:
-        super().__init__(f"You need {money(MIN_BALANCE_TO_STEAL)} to steal!")
+        super().__init__(
+            f"You need at least {money(MIN_BALANCE_TO_STEAL)} in your wallet to steal."
+        )

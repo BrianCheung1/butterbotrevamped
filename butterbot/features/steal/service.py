@@ -3,7 +3,8 @@
 import random
 from datetime import datetime
 
-from butterbot.features.steal.repository import StealOutcome, StealRepository
+from butterbot.features.steal import repository as steal_repo
+from butterbot.features.steal.repository import StealOutcome, StealRepository, Target
 
 
 class StealService:
@@ -22,3 +23,12 @@ class StealService:
 
     async def protected(self) -> list[tuple[int, datetime]]:
         return await self.repo.recently_stolen_from()
+
+    async def targets(self, thief_id: int, member_ids: set[int]) -> list[Target]:
+        return await steal_repo.targets(self.repo, thief_id, member_ids)
+
+    async def ready_at(self, thief_id: int) -> datetime | None:
+        return await steal_repo.thief_ready_at(self.repo, thief_id)
+
+    async def wallet(self, user_id: int) -> int:
+        return await self.repo.economy.wallet(user_id)

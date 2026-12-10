@@ -1,4 +1,4 @@
-"""/emote steal (asks moderators first) and /emote delete."""
+"""/emote copy (asks moderators first) and /emote delete."""
 
 from datetime import timedelta
 
@@ -46,7 +46,7 @@ class Emotes(commands.Cog):
         return data
 
     @group.command(
-        name="steal",
+        name="copy",
         description="Request to upload an emoji from an emoji, image URL, or uploaded image.",
     )
     @app_commands.describe(

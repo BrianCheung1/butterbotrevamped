@@ -7,6 +7,7 @@ from discord.ext import commands
 from butterbot.core import embeds
 from butterbot.core.embeds import Icon, error_embed
 from butterbot.features.economy.errors import EconomyError
+from butterbot.features.economy.hints import refusal_embed
 from butterbot.features.work import rules
 from butterbot.features.work.rules import WorkType
 from butterbot.features.work.service import WorkService
@@ -36,12 +37,13 @@ class Work(commands.Cog):
         if not isinstance(original, EconomyError):
             return
         interaction.extras["error_handled"] = True
+        embed = await refusal_embed(
+            self.bot.economy.repo, interaction.user.id, original
+        )
         if interaction.response.is_done():
-            await interaction.followup.send(embed=error_embed(original.message))
+            await interaction.followup.send(embed=embed)
         else:
-            await interaction.response.send_message(
-                embed=error_embed(original.message), ephemeral=True
-            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # ---------------- Work ----------------
 
@@ -143,17 +145,15 @@ class Work(commands.Cog):
     # ---------------- Equip ----------------
 
     @app_commands.command(name="equip", description="Equip a tool from your inventory")
-    @app_commands.describe(
-        tool_name="The tool to equip; leave empty to pick from a list"
-    )
+    @app_commands.describe(tool="The tool to equip; leave empty to pick from a list")
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
     async def equip(
-        self, interaction: discord.Interaction, tool_name: str | None = None
+        self, interaction: discord.Interaction, tool: str | None = None
     ) -> None:
         user_id = interaction.user.id
-        if tool_name:
-            key = await self.service.equip(user_id, tool_name)
+        if tool:
+            key = await self.service.equip(user_id, tool)
             await interaction.response.send_message(
                 embed=equip_embed(key), ephemeral=True
             )
@@ -178,7 +178,7 @@ class Work(commands.Cog):
             ephemeral=True,
         )
 
-    @equip.autocomplete("tool_name")
+    @equip.autocomplete("tool")
     async def tool_name_autocomplete(
         self, interaction: discord.Interaction, current: str
     ) -> list[app_commands.Choice[str]]:

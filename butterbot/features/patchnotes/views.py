@@ -254,7 +254,7 @@ class HistoryView(discord.ui.View):
         if interaction.user.id != self.owner.id:
             await interaction.response.send_message(
                 embed=embeds.error_embed(
-                    "These buttons aren't yours. Run `/patchnote view` yourself."
+                    "These buttons aren't yours. Run `/patchnotes` yourself."
                 ),
                 ephemeral=True,
             )

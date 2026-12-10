@@ -10,6 +10,7 @@ from butterbot.core import embeds
 from butterbot.core.embeds import BLANK, Color, Icon, error_embed, money, signed
 from butterbot.core.logger import setup_logger
 from butterbot.features.economy.errors import EconomyError, InsufficientFunds
+from butterbot.features.economy.hints import refusal_embed
 from butterbot.features.gambling import rules
 from butterbot.features.gambling.records import Progress
 from butterbot.features.gambling.repository import BetAlreadySettled
@@ -117,7 +118,7 @@ SLOTS_ODDS = {
 }  # fmt: skip
 
 
-def slots_paytable_embed() -> discord.Embed:
+def slots_rules_embed() -> discord.Embed:
     fruits = " ".join(rules.SPECIAL_EMOJIS)
     lines = [
         f"**Three in a line** (row, column or diagonal) • ×{rules.LINE_MULTIPLIER} "
@@ -128,9 +129,11 @@ def slots_paytable_embed() -> discord.Embed:
         for count, mult in rules.FRUIT_REWARDS.items()
     ]
     return embeds.info(
-        f"{Icon.SLOTS} Slots paytable",
+        f"{Icon.SLOTS} How to play: Slots",
         description=(
-            f"Special fruits: {fruits}\n\n" + "\n".join(lines) + "\n\n"
+            "Each spin fills a 3×3 board with fruit. You win with three of a "
+            "kind in a line, or enough special fruits anywhere on the board.\n\n"
+            f"**Paytable** • special fruits: {fruits}\n" + "\n".join(lines) + "\n\n"
             "A spin pays the better of its line and its fruit count. "
             "Winnings are on top of your bet coming back.\n"
             "-# You win about 1 spin in 3; slots returns about 96% of bets over time."
@@ -138,8 +141,57 @@ def slots_paytable_embed() -> discord.Embed:
     )
 
 
+def rules_button(
+    info: Callable[[], discord.Embed], label: str = "How to play", emoji: str = "❔"
+) -> discord.ui.Button:
+    """A button that shows a game's rules privately to whoever presses it."""
+    button = discord.ui.Button(
+        label=label, emoji=emoji, style=discord.ButtonStyle.secondary
+    )
+
+    async def show(interaction: discord.Interaction) -> None:
+        await interaction.response.send_message(embed=info(), ephemeral=True)
+
+    button.callback = show
+    return button
+
+
+def roll_rules_embed() -> discord.Embed:
+    return embeds.info(
+        f"{Icon.DICE} How to play: Roll",
+        description=(
+            f"You and the dealer each roll **{rules.ROLL_MIN}–{rules.ROLL_MAX}**.\n"
+            "• **Higher roll wins:** you get your bet back plus the same again.\n"
+            "• **Lower roll loses** your bet.\n"
+            "• **Same roll:** a tie, and your bet comes back.\n\n"
+            "-# Leave the amount empty to bet the same as last time."
+        ),
+    )
+
+
+def blackjack_rules_embed() -> discord.Embed:
+    return embeds.info(
+        f"{Icon.CARDS} How to play: Blackjack",
+        description=(
+            "Get closer to **21** than the dealer without going over.\n"
+            "-# 2–10 count as shown, J/Q/K count 10, and an Ace counts 1 or 11.\n\n"
+            "**Blackjack** (an Ace and a 10-card as your first two cards) pays "
+            "**3:2**. A 21 after splitting pays 1:1.\n"
+            "**The dealer** draws until 17, hits a soft 17 (Ace + 6), and checks "
+            "for blackjack before you play.\n"
+            "**A tie** gives your bet back.\n\n"
+            "**Hit:** take a card. **Stand:** keep your hand.\n"
+            "**Double down:** double your bet for exactly one more card.\n"
+            "**Split:** turn a pair into two hands, each with its own bet "
+            "(up to 4 hands; split Aces get one card each).\n"
+            "**Fold:** give up before your first move and get half your bet back.\n\n"
+            "-# If you don't move for 3 minutes, your hands stand."
+        ),
+    )
+
+
 class PlayAgainView(discord.ui.View):
-    """'Roll Again' / 'Spin Again' for the player who made the bet."""
+    """'Roll again' / 'Spin again' for the player who made the bet."""
 
     def __init__(
         self,
@@ -158,16 +210,7 @@ class PlayAgainView(discord.ui.View):
         self.message: discord.Message | None = None
         self.play_again.label = label
         if info is not None:
-            # Anyone can read the rules; it's sent only to them.
-            button = discord.ui.Button(
-                label="Paytable", emoji="📜", style=discord.ButtonStyle.secondary
-            )
-
-            async def show(interaction: discord.Interaction) -> None:
-                await interaction.response.send_message(embed=info(), ephemeral=True)
-
-            button.callback = show
-            self.add_item(button)
+            self.add_item(rules_button(info))
 
     async def on_timeout(self) -> None:
         for child in self.children:
@@ -178,7 +221,7 @@ class PlayAgainView(discord.ui.View):
             except discord.HTTPException:
                 pass
 
-    @discord.ui.button(label="Play Again", style=discord.ButtonStyle.green)
+    @discord.ui.button(label="Play again", style=discord.ButtonStyle.green)
     async def play_again(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ):
@@ -194,8 +237,9 @@ class PlayAgainView(discord.ui.View):
             bet = await self.service.resolve_bet(self.user_id, self.amount, self.game)
             await self.play(interaction, bet, self.amount)
         except EconomyError as e:
+            embed = await refusal_embed(self.service.economy, self.user_id, e)
             await interaction.edit_original_response(
-                content=None, embed=error_embed(e.message), view=None
+                content=None, embed=embed, view=None
             )
 
 
@@ -299,6 +343,9 @@ class BlackjackView(discord.ui.View):
         self.last_interaction: discord.Interaction | None = None
         # Button clicks run concurrently; one move at a time keeps the game consistent.
         self._lock = asyncio.Lock()
+        rules_btn = rules_button(blackjack_rules_embed)
+        rules_btn.row = 1
+        self.add_item(rules_btn)
         self.update_buttons()
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
@@ -316,12 +363,12 @@ class BlackjackView(discord.ui.View):
         allowed = {
             "Hit": game.can_hit(),
             "Stand": True,
-            "Double Down": game.can_double(),
+            "Double down": game.can_double(),
             "Split": game.can_split(),
             "Fold": game.can_fold(),
         }
         for child in self.children:
-            child.disabled = game.done or not allowed[child.label]
+            child.disabled = game.done or not allowed.get(child.label, True)
 
     async def _move(
         self, interaction: discord.Interaction, move: str, costs: bool = False
@@ -387,7 +434,7 @@ class BlackjackView(discord.ui.View):
     async def stand(self, interaction: discord.Interaction, button: discord.ui.Button):
         await self._move(interaction, "stand")
 
-    @discord.ui.button(label="Double Down", style=discord.ButtonStyle.success, row=1)
+    @discord.ui.button(label="Double down", style=discord.ButtonStyle.success, row=1)
     async def double_down(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ):

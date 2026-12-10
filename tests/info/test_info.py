@@ -18,7 +18,7 @@ async def test_help_groups_by_feature(tmp_path):
         assert {"help", "ping", "invite", "bot-stats"} <= names["info"]
         assert names["channels"] == {"notifications"}
         assert "mute" in names["moderation"]
-        assert "emote steal" in names["emotes"]
+        assert "emote copy" in names["emotes"]
         assert list(groups)[0] == "economy"
     finally:
         for name in list(bot.extensions):

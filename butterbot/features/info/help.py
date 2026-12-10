@@ -9,17 +9,17 @@ OVERVIEW = "overview"  # Discord needs a non-empty option value
 CATEGORIES = {
     "economy": ("💰", "Economy", "Wallet, bank, daily rewards and giving money"),
     "gambling": ("🎲", "Gambling", "Dice, slots and blackjack"),
-    "work": ("⛏️", "Work & Shop", "Mining, fishing, tools and buffs"),
+    "work": ("⛏️", "Work & shop", "Mining, fishing, tools and buffs"),
     "steal": ("🕵️", "Steal", "Rob other players"),
     "heist": ("🦹", "Heist", "Team up to rob the bank"),
     "stats": ("📊", "Stats", "Your stats and the leaderboards"),
-    "patchnotes": ("🛠️", "Patch Notes", "What changed in each update"),
+    "patchnotes": ("🛠️", "Patch notes", "What changed in each update"),
     "movies": ("🎬", "Movies", "The server's movie list"),
     "valorant": ("🎯", "Valorant", "Ranks, matches and leaderboards"),
     "emotes": ("😀", "Emotes", "Copy and remove emotes"),
     "moderation": ("🔇", "Moderation", "Mute and unmute"),
-    "channels": ("⚙️", "Server Settings", "Choose which channels the bot posts in"),
-    "info": ("🧰", "Bot Info", "Help, ping, invite and bot stats"),
+    "channels": ("⚙️", "Server settings", "Choose which channels the bot posts in"),
+    "info": ("🧰", "Bot info", "Help, ping, invite and bot stats"),
 }
 
 
@@ -39,7 +39,18 @@ def label(key: str) -> tuple[str, str, str]:
 def overview_embed(groups: dict[str, list]) -> discord.Embed:
     embed = make(
         "📖 Butterbot Help",
-        description="Pick a category from the menu below to see its commands.",
+        description=(
+            "**🚀 Getting started**\n"
+            "1. Claim **/daily** every day: the reward grows with your streak.\n"
+            "2. Earn with **/mine** and **/fish**, and buy better tools in "
+            "**/shop**.\n"
+            "3. Keep money safe in **/bank**: it earns interest and can't be "
+            "stolen.\n"
+            "4. Try your luck with **/roll**, **/slots**, **/blackjack** or "
+            "**/heist**.\n"
+            "5. Check **/stats** and **/leaderboard** to see how you're doing.\n\n"
+            "Pick a category from the menu below to see its commands."
+        ),
     )
     for key, cmds in groups.items():
         icon, name, about = label(key)

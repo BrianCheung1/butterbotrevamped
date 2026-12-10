@@ -1,5 +1,5 @@
 """Owner and moderator tools, registered only in the development server:
-/load, /unload, /reload, /reload_dev, /sync, /unsync and /shutdown."""
+/load, /unload, /reload, /reload-dev, /sync, /unsync and /shutdown."""
 
 import os
 
@@ -125,7 +125,7 @@ class Admin(commands.Cog):
         await self._reload(interaction, cog)
 
     @dev_only
-    @app_commands.command(name="reload_dev", description="Reloads a cog or all cogs.")
+    @app_commands.command(name="reload-dev", description="Reloads a cog or all cogs.")
     @app_commands.describe(cog="The feature or cog to reload (empty for all)")
     @app_commands.autocomplete(cog=cog_autocomplete)
     async def reload_dev(

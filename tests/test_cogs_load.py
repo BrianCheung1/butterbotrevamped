@@ -17,7 +17,7 @@ GLOBAL_COMMANDS = {
     "bot-stats",
     "daily",
     "emote delete",
-    "emote steal",
+    "emote copy",
     "equip",
     "fish",
     "give",
@@ -31,14 +31,13 @@ GLOBAL_COMMANDS = {
     "movie remove",
     "mute",
     "notifications",
-    "patchnote view",
+    "patchnotes",
     "ping",
     "roll",
     "shop",
     "slots",
     "stats",
-    "steal status",
-    "steal user",
+    "steal",
     "unmute",
     "valorant leaderboard",
     "valorant mmr",
@@ -47,7 +46,7 @@ GLOBAL_COMMANDS = {
 
 # Owner and moderator commands, registered only in the development server.
 DEV_COMMANDS = {
-    "load", "unload", "reload", "reload_dev", "shutdown", "sync", "unsync",
+    "load", "unload", "reload", "reload-dev", "shutdown", "sync", "unsync",
     "set-balance", "patchnote-check", "valorant-remove", "valorant-bulk-remove",
 }  # fmt: skip
 

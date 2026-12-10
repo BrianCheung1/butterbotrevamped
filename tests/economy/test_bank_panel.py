@@ -81,7 +81,7 @@ async def test_refusals_show_on_the_panel(service):
     await panel.move(i := FakeInteraction(), "deposit", "lots")
     assert i.notice.startswith("❌ Couldn't read `lots`")
     await panel.move(i := FakeInteraction(), "withdraw", "50")
-    assert i.notice.startswith("❌ You have no balance available")
+    assert i.notice == "❌ Your bank is empty."
     assert panel.wallet == 100
 
 
