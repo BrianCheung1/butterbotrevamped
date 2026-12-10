@@ -51,9 +51,10 @@ async def setup(db):
 # ---------------- The numbers ----------------
 
 
-def test_prize_is_90_percent_of_ticket_money_plus_5k_per_buyer():
+def test_prize_is_90_percent_of_ticket_money_plus_5k_per_buyer_once_two_buy():
     assert rules.prize(0, 0) == 0
-    assert rules.prize(10, 1) == 9_000 + 5_000
+    assert rules.prize(10, 1) == 9_000  # alone: no bonus
+    assert rules.prize(10, 2) == 9_000 + 10_000
     assert rules.prize(50, 5) == 45_000 + 25_000
     assert rules.prize(70, 7) == 63_000 + 25_000  # the bonus stops at $25k
 
@@ -65,9 +66,9 @@ def average(mine: int, others: list[int], free: int = 0) -> float:
     return won - mine * rules.TICKET_PRICE
 
 
-def test_one_player_buying_the_most_alone_doesnt_profit():
-    assert average(100, []) < 0  # was +$15,000 a day with a flat $25k bonus
-    assert average(100, [], free=5) < 0
+def test_buying_alone_always_loses_a_little():
+    for tickets in (1, 10, 100):
+        assert average(tickets, []) == -tickets * 100  # 10% of the price
 
 
 def test_several_players_buying_a_few_each_come_out_ahead():
@@ -131,7 +132,7 @@ async def test_daily_gives_one_free_ticket_that_adds_nothing_to_the_prize(setup)
     assert (status.mine.paid, status.mine.tickets) == (100, 101)
     assert await economy.wallet(1) == 100_000
     line = daily_line(status)
-    assert "Free ticket added" in line and "**$95,000**" in line
+    assert "Free ticket added" in line and "**$90,000**" in line
 
 
 async def test_claiming_daily_before_the_lottery_still_gets_the_ticket(setup):
@@ -169,9 +170,13 @@ async def test_a_draw_always_has_a_winner_and_the_jackpot_grows(setup):
     now[0] = DAY + timedelta(days=1, minutes=1)
     [result] = await service.draw_due()
     draw = result.draw
-    assert (draw.winner_id, draw.prize, draw.jackpot) == (1, 27_000 + 5_000, 0)
+    assert (draw.winner_id, draw.prize, draw.jackpot) == (
+        1,
+        27_000,
+        0,
+    )  # bought alone: no bonus
     assert (draw.tickets, draw.players) == (31, 2)
-    assert await economy.wallet(1) == 170_000 + 32_000
+    assert await economy.wallet(1) == 170_000 + 27_000
     assert result.jackpot_now == rules.JACKPOT_START + rules.JACKPOT_GROWTH
     assert [e.user_id for e in result.top] == [1, 2]
 
@@ -190,11 +195,11 @@ async def test_hitting_the_jackpot_pays_it_and_resets_it(setup, db):
     now[0] = DAY + timedelta(days=1)
     [result] = await service.draw_due()
     assert result.draw.jackpot == rules.JACKPOT_START
-    assert result.draw.total == 9_000 + 5_000 + 50_000
+    assert result.draw.total == 9_000 + 50_000
     assert await economy.wallet(1) == 190_000 + result.draw.total
     assert result.jackpot_now == rules.JACKPOT_START
     embed = draw_embed(result)
-    assert "JACKPOT" in embed.title and "**$64,000**" in embed.description
+    assert "JACKPOT" in embed.title and "**$59,000**" in embed.description
 
 
 async def test_a_night_with_only_free_tickets_has_no_prize(setup):
@@ -246,8 +251,8 @@ async def test_panel_buys_and_updates(setup):
     embed = i.edits[-1]["embed"]
     assert embed.description.startswith("✅ You've bought **10** ticket(s)")
     fields = {f.name: f.value for f in embed.fields}
-    assert fields["🏆 Tonight's prize"].startswith("**$14,000**")
-    assert "+$5,000 for each new player who buys" in fields["🏆 Tonight's prize"]
+    assert fields["🏆 Tonight's prize"].startswith("**$9,000**")
+    assert "The bot adds $10,000 once 2 players buy" in fields["🏆 Tonight's prize"]
     assert fields["💎 Jackpot"].startswith("**$50,000**")
     assert fields["🎯 Yours"].startswith("**11** ticket(s) (1 free) • 100.0%")
 

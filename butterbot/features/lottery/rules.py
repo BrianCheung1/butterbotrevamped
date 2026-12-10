@@ -3,7 +3,8 @@
 Tickets bought on a UTC day go into that day's draw, held at the next
 midnight UTC. One ticket, picked by weight, wins the nightly prize: 90% of what
 the tickets cost, plus a bonus from the bot of BONUS_PER_BUYER for each player
-who bought a ticket (up to BONUS_MAX). The other 10% leaves the economy.
+who bought a ticket (up to BONUS_MAX), once at least BONUS_MIN_BUYERS players
+buy. The other 10% leaves the economy.
 
 On top of that, each draw has a 1 in JACKPOT_ODDS chance that the winner also
 takes the jackpot. If not, nobody gets it and it grows for the next night.
@@ -14,7 +15,8 @@ nothing into the prize.
 Why it's worth joining: a paid ticket's average return is
 bonus / tickets - 10% of its price. The bonus grows with the number of
 players buying, not with tickets, so several players buying a few tickets each
-come out ahead, while one player buying the most alone loses a little. That
+come out ahead. Someone buying alone gets no bonus, so they always lose 10%
+(they still get the jackpot roll): buying alone isn't free money. That
 stops the richest player farming the bonus, and every new buyer raises the
 prize for everyone. Once lots of tickets are sold the lottery takes more than
 it adds, so it balances itself as it gets popular.
@@ -28,6 +30,7 @@ MAX_TICKETS = 100  # bought per player per draw; the free ticket is extra
 HOUSE_CUT_PERCENT = 10
 BONUS_PER_BUYER = 5_000  # the bot adds this for each player who bought a ticket
 BONUS_MAX = 25_000
+BONUS_MIN_BUYERS = 2  # no bonus for a player buying alone
 JACKPOT_START = 50_000
 JACKPOT_GROWTH = 10_000  # added each draw the jackpot isn't won
 JACKPOT_ODDS = 20  # 1 in 20 draws
@@ -39,7 +42,10 @@ def draw_date(now: datetime) -> str:
 
 
 def bonus(buyers: int) -> int:
-    """The bot's part of the prize: more for each player who bought a ticket."""
+    """The bot's part of the prize: more for each player who bought a ticket,
+    once enough players buy."""
+    if buyers < BONUS_MIN_BUYERS:
+        return 0
     return min(BONUS_PER_BUYER * buyers, BONUS_MAX)
 
 

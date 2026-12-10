@@ -18,7 +18,8 @@ def how_it_works() -> str:
         "free. At midnight UTC one ticket wins the **prize**: "
         f"{100 - rules.HOUSE_CUT_PERCENT}% of the ticket money, plus "
         f"**{money(rules.BONUS_PER_BUYER)} from the bot for each player who buys** "
-        f"(up to {money(rules.BONUS_MAX)}). The winner also has a "
+        f"once {rules.BONUS_MIN_BUYERS} or more do (up to {money(rules.BONUS_MAX)}). "
+        "The winner also has a "
         f"**1 in {rules.JACKPOT_ODDS}** chance at the {JACKPOT} jackpot. If no one "
         f"hits it, it grows by {money(rules.JACKPOT_GROWTH)}.\n"
         f"-# More tickets, better odds. Buy up to {rules.MAX_TICKETS} a day. "
@@ -34,7 +35,10 @@ def tickets_text(entry) -> str:
 def prize_text(status: LotteryStatus) -> str:
     """Tonight's prize, and how the next buyer would raise it."""
     text = f"**{money(status.prize)}**"
-    if rules.bonus(status.buyers + 1) > rules.bonus(status.buyers):
+    if status.buyers < rules.BONUS_MIN_BUYERS:
+        start = money(rules.bonus(rules.BONUS_MIN_BUYERS))
+        text += f"\n-# The bot adds {start} once {rules.BONUS_MIN_BUYERS} players buy"
+    elif rules.bonus(status.buyers + 1) > rules.bonus(status.buyers):
         text += f"\n-# +{money(rules.BONUS_PER_BUYER)} for each new player who buys"
     return text
 
@@ -120,8 +124,8 @@ def draw_embed(result: DrawResult) -> discord.Embed:
         name="Tonight's draw",
         value=(
             f"{JACKPOT} Jackpot **{money(result.jackpot_now)}**{jackpot_note}\n"
-            f"Each player who buys a ticket adds {money(rules.BONUS_PER_BUYER)} "
-            "to the prize.\n"
+            f"Once {rules.BONUS_MIN_BUYERS}+ players buy, each adds "
+            f"{money(rules.BONUS_PER_BUYER)} to the prize.\n"
             "-# Claim `/daily` for a free ticket, or buy more with `/lottery`"
         ),
         inline=False,
@@ -134,6 +138,6 @@ def daily_line(status: LotteryStatus) -> str:
     return (
         f"{TICKET} Free ticket added for tonight's draw • Prize "
         f"**{money(status.prize)}** • {JACKPOT} Jackpot **{money(status.jackpot)}**\n"
-        f"-# Buy tickets with `/lottery`: each player who buys adds "
-        f"{money(rules.BONUS_PER_BUYER)} to the prize"
+        f"-# Buy tickets with `/lottery`: once {rules.BONUS_MIN_BUYERS}+ players "
+        f"buy, each adds {money(rules.BONUS_PER_BUYER)} to the prize"
     )
