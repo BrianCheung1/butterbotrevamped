@@ -1,0 +1,255 @@
+"""Periods, the new totals, and the /valorant screens built from saved payloads."""
+
+from datetime import timedelta
+
+import discord
+import pytest
+
+from butterbot.features.valorant import rules, views
+from butterbot.features.valorant.api import RateLimited
+from butterbot.features.valorant.service import MMRReport, NoMatches, ValorantService
+from tests.valorant.test_rules import NOW, iso, stored_match
+
+
+def match(match_id, hours_ago, red=13, blue=5, agent="Jett", damage=3000, **kw):
+    m = stored_match(match_id, hours_ago, red, blue, **kw)
+    m["stats"]["character"] = {"name": agent}
+    m["stats"]["damage"] = {"made": damage, "received": 2000}
+    return m
+
+
+MMR = {
+    "data": {
+        "account": {"name": "BoB", "tag": "NA1", "puuid": "me"},
+        "current": {"tier": {"id": 14, "name": "Gold 3"}, "rr": 40},
+    }
+}
+
+DETAIL = {
+    "data": {
+        "metadata": {"map": "Ascent", "mode": "Competitive"},
+        "teams": {"red": {"rounds_won": 13}, "blue": {"rounds_won": 5}},
+        "players": {
+            "all_players": [
+                {"puuid": "me", "name": "BoB", "tag": "NA1", "team": "Red",
+                 "stats": {"score": 5000, "kills": 20}},
+                {"puuid": "you", "name": "Al", "tag": "1", "team": "Blue",
+                 "stats": {"score": 3000}},
+            ]
+        },
+        "rounds": [],
+    }
+}  # fmt: skip
+
+
+# ---------------- Rules ----------------
+
+
+def test_periods_and_labels():
+    assert rules.period_hours("week") == 168
+    assert rules.period_hours("act") is None
+    assert rules.period_label("all") == "All stored matches"
+    assert set(rules.MMR_PERIODS) == {"day", "week", "month"}
+
+
+@pytest.mark.parametrize(
+    "code, label",
+    [("e9a2", "Episode 9 Act 2"), ("E10A1", "V25 Act 1"), ("e11a6", "V26 Act 6"),
+     ("x", "x"),
+     (None, "")],
+)  # fmt: skip
+def test_act_label(code, label):
+    assert rules.act_label(code) == label
+
+
+def test_sparkline_scales_low_to_high():
+    assert rules.sparkline([]) == ""
+    assert rules.sparkline([1, 2, 3]) == "▁▅█"
+    assert rules.sparkline([5, 5]) == "▁▁"
+
+
+def test_select_period():
+    matches = [
+        match("a", 1, season="e9a3"),
+        match("b", 30, season="e9a3"),
+        match("c", 200, season="e9a2"),
+        match("d", 2, mode="Unrated"),
+    ]
+    day, season = rules.select_period(matches, "day", NOW)
+    assert [m["meta"]["id"] for m in day] == ["a"] and season is None
+    act, season = rules.select_period(matches, "act", NOW)
+    assert [m["meta"]["id"] for m in act] == ["a", "b"] and season == "e9a3"
+    everything, _ = rules.select_period(matches, "all", NOW)
+    assert len(everything) == 3  # Competitive only
+
+
+def test_totals_adr_and_top_agents():
+    t = rules.totals(
+        [
+            match("a", 1, agent="Jett", damage=2700),  # 18 rounds
+            match("b", 2, agent="Jett", red=5, blue=13, damage=1800),
+            match("c", 3, agent="Sova", damage=3600),
+        ]
+    )
+    assert t.adr == pytest.approx((2700 + 1800 + 3600) / 54)
+    jett, sova = t.top_agents(3)
+    assert jett[:3] == ("Jett", 2, 50.0)
+    assert sova[0] == "Sova"
+
+
+def test_rank_tier_account_name_and_icon():
+    rank = rules.parse_rank(MMR)
+    assert rank.tier == 14
+    assert rules.account_name(MMR) == ("BoB", "NA1")
+    assert rules.account_name(None) is None
+    assert "/14/" in rules.rank_icon(14)
+    assert rules.rank_icon(None) is None
+    assert rules.tracker_link("Bo B", "NA1").endswith("/Bo%20B%23NA1/overview")
+
+
+def test_saved_at():
+    assert rules.saved_at("2026-01-10 12:00:00") == NOW
+    assert rules.saved_at(None) is None
+    assert rules.saved_at("garbage") is None
+
+
+# ---------------- Service ----------------
+
+
+class FakeApi:
+    def __init__(self, matches, mmr=MMR, details=None):
+        self._matches, self._mmr = matches, mmr
+        self.details = details
+
+    async def matches(self, name, tag, region):
+        return {"data": self._matches}
+
+    async def mmr(self, name, tag, region):
+        if isinstance(self._mmr, Exception):
+            raise self._mmr
+        return self._mmr
+
+    async def matches_by_id(self, ids):
+        if isinstance(self.details, Exception):
+            raise self.details
+        return {i: DETAIL for i in ids} if self.details is None else self.details
+
+
+def service(api) -> ValorantService:
+    return ValorantService(api, repo=None)
+
+
+async def test_stats_counts_every_match_in_the_act_and_uses_the_real_name():
+    matches = [match(f"m{i}", i + 1) for i in range(40)]
+    report = await service(FakeApi(matches)).stats("bob", "na1", "na", "act", NOW)
+    assert (report.name, report.tag) == ("BoB", "NA1")
+    assert report.totals.matches == 40
+    assert len(report.details) == 15  # details only for the latest 15
+    assert report.rank.tier == 14
+
+
+async def test_stats_still_works_when_details_are_rate_limited():
+    api = FakeApi([match("a", 1)], details=RateLimited(30))
+    report = await service(api).stats("bob", "na1", "na", "act", NOW)
+    assert report.details_skipped and report.totals.matches == 1
+
+
+async def test_stats_without_rank_data_keeps_the_typed_name():
+    api = FakeApi([match("a", 1)], mmr=RateLimited(30))
+    report = await service(api).stats("bob", "na1", "na", "act", NOW)
+    assert (report.name, report.rank) == ("bob", None)
+
+
+async def test_stats_with_nothing_in_the_period():
+    api = FakeApi([match("a", 100)])
+    with pytest.raises(NoMatches):
+        await service(api).stats("bob", "na1", "na", "day", NOW)
+
+
+# ---------------- Screens ----------------
+
+
+async def stats_report(n=20, **api_kw):
+    matches = [match(f"m{i}", i + 1) for i in range(n)]
+    return await service(FakeApi(matches, **api_kw)).stats(
+        "bob", "na1", "na", "act", NOW
+    )
+
+
+async def test_overview_shows_act_adr_agents_and_rank_icon():
+    report = await stats_report()
+    embed = views.stats_overview(report)
+    assert "Episode 9 Act 3" in embed.description
+    assert "Gold 3" in embed.description
+    assert "ADR" in embed.fields[2].value
+    assert any("Jett" in f.value for f in embed.fields)
+    assert embed.thumbnail.url == rules.rank_icon(14)
+    assert embed.url == rules.tracker_link("BoB", "NA1")
+    assert "latest 15" in embed.footer.text
+
+
+async def test_overview_notes_skipped_details():
+    report = await stats_report(details=RateLimited(30))
+    embed = views.stats_overview(report)
+    assert "busy" in embed.footer.text
+    assert not any("First bloods" in f.value for f in embed.fields)
+
+
+async def test_stats_view_tabs_and_match_pages():
+    report = await stats_report(20)
+    view = views.StatsView(report, owner_id=1)
+    labels = [c.label for c in view.children]
+    assert labels == ["Overview", "Matches", "Last game", "Tracker.gg"]
+    assert view.children[3].style is discord.ButtonStyle.link
+    assert len(view.matches) == 3  # 20 matches, 8 a page
+    view.tab = "matches"
+    view._build()
+    assert [c.label for c in view.children][-2:] == ["Previous", "Next"]
+    assert view.embed() is view.matches[0]
+    view.tab = "last"
+    assert "Ascent" in view.embed().title
+
+
+def mmr_report(changes, refund=False, period="week"):
+    history = []
+    elo = 1400
+    for i, change in enumerate(reversed(changes)):  # oldest first
+        elo += change
+        row = {"match_id": str(i), "date": iso(len(changes) - i), "elo": elo,
+               "last_change": change, "tier": {"name": "Gold 3"}}  # fmt: skip
+        if refund and i == 0:
+            row["refunded_rr"] = 5
+        history.insert(0, row)
+    history.append({"match_id": "old", "date": iso(500), "elo": 1400,
+                    "last_change": 0, "tier": {"name": "Gold 2"}})  # fmt: skip
+    summary = rules.summarize_mmr(history, NOW - timedelta(hours=168))
+
+    return MMRReport("BoB", "NA1", period, rules.parse_rank(MMR), summary, history)
+
+
+def test_mmr_pages_trend_and_legend():
+    pages = views.mmr_pages(mmr_report([20, -10, 15]))
+    first = pages[0]
+    assert "Last 7 days" in first.title
+    trend = next(f for f in first.fields if f.name.startswith("Trend"))
+    assert trend.value.startswith("`▁")
+    assert ":f>" in next(f for f in first.fields if f.name == "First match").value
+    assert len(pages) == 2 and "refunded" not in pages[1].footer.text
+    with_refund = views.mmr_pages(mmr_report([20, -10], refund=True))
+    assert "refunded" in with_refund[1].footer.text
+
+
+def test_mmr_page_with_no_matches():
+    report = mmr_report([])
+    report.summary = None
+    (page,) = views.mmr_pages(report)
+    assert "No ranked matches" in page.description
+
+
+async def test_leaderboard_rows_show_when_they_were_updated():
+    rows = [{"name": "bob", "tag": "na1", "rank": "Gold 3", "elo": 40,
+             "last_updated": "2026-01-10 12:00:00"}]  # fmt: skip
+    embed = views.LeaderboardView(rows).generate_embed()
+    assert "updated <t:" in embed.description
+    assert embed.color == views.Color.INFO
+    assert "Updated" in views.placement_embed(rows[0], 1, 1).description

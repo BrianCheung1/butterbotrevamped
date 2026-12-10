@@ -1,4 +1,8 @@
-"""Saved Valorant players (the players table). Names and tags are stored lower-case."""
+"""Saved Valorant players (the players table, names and tags lower-case) and
+the live matches saved per player (valorant_matches, valorant_sync)."""
+
+import json
+from dataclasses import dataclass
 
 from butterbot.core.database import DatabaseManager
 
@@ -76,6 +80,115 @@ class PlayerRepository:
             (name.strip().lower(), _like(prefix), limit),
         )
         return [r["tag"] for r in rows]
+
+
+@dataclass(frozen=True)
+class SyncState:
+    complete_from: str  # every match from here to the newest is listed
+    list_end: bool  # Riot's match list goes no further back
+    deep_end: bool = False  # nor do HenrikDev's pages
+
+
+class GameRepository:
+    """Saved games (shared by everyone in them) and each player's match list."""
+
+    def __init__(self, db: DatabaseManager) -> None:
+        self.db = db
+
+    @property
+    def _conn(self):
+        return self.db.connection
+
+    # ---------------- Games ----------------
+
+    async def save_games(self, games: list[dict]) -> None:
+        rows = [
+            (
+                g["id"],
+                g["started_at"],
+                g.get("season"),
+                json.dumps(g, separators=(",", ":")),
+            )
+            for g in games
+        ]
+        if not rows:
+            return
+        async with self.db.transaction():
+            await self._conn.executemany(
+                "INSERT OR REPLACE INTO valorant_games "
+                "(match_id, started_at, season, data) VALUES (?, ?, ?, ?)",
+                rows,
+            )
+
+    async def games(self, ids: list[str]) -> dict[str, dict]:
+        out: dict[str, dict] = {}
+        ids = list(dict.fromkeys(ids))
+        for start in range(0, len(ids), 500):  # SQLite variable limit
+            chunk = ids[start : start + 500]
+            marks = ",".join("?" * len(chunk))
+            async with self._conn.execute(
+                f"SELECT match_id, data FROM valorant_games WHERE match_id IN ({marks})",
+                chunk,
+            ) as cursor:
+                for match_id, data in await cursor.fetchall():
+                    out[match_id] = json.loads(data)
+        return out
+
+    async def seasons(self, ids: list[str]) -> dict[str, str | None]:
+        """Which of these games are saved, with each one's act."""
+        found: dict[str, str | None] = {}
+        ids = list(dict.fromkeys(ids))
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            marks = ",".join("?" * len(chunk))
+            async with self._conn.execute(
+                "SELECT match_id, season FROM valorant_games "
+                f"WHERE match_id IN ({marks})",
+                chunk,
+            ) as cursor:
+                found.update({r[0]: r[1] for r in await cursor.fetchall()})
+        return found
+
+    # ---------------- Match lists ----------------
+
+    async def add_history(self, puuid: str, rows: list[tuple[str, str]]) -> None:
+        if not rows:
+            return
+        async with self.db.transaction():
+            await self._conn.executemany(
+                "INSERT OR IGNORE INTO valorant_history (puuid, match_id, started_at) "
+                "VALUES (?, ?, ?)",
+                [(puuid, match_id, started) for match_id, started in rows],
+            )
+
+    async def history(self, puuid: str, since: str = "") -> list[tuple[str, str]]:
+        """(match id, start time), newest first, from `since` on."""
+        async with self._conn.execute(
+            "SELECT match_id, started_at FROM valorant_history "
+            "WHERE puuid = ? AND started_at >= ? ORDER BY started_at DESC",
+            (puuid, since),
+        ) as cursor:
+            return [(r[0], r[1]) for r in await cursor.fetchall()]
+
+    async def sync_state(self, puuid: str) -> SyncState | None:
+        async with self._conn.execute(
+            "SELECT complete_from, list_end, deep_end FROM valorant_history_sync "
+            "WHERE puuid = ?",
+            (puuid,),
+        ) as cursor:
+            row = await cursor.fetchone()
+        return SyncState(row[0], bool(row[1]), bool(row[2])) if row else None
+
+    async def set_sync(self, puuid: str, state: SyncState) -> None:
+        async with self.db.transaction():
+            await self._conn.execute(
+                "INSERT INTO valorant_history_sync "
+                "(puuid, complete_from, list_end, deep_end) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(puuid) DO UPDATE SET "
+                "complete_from = excluded.complete_from, "
+                "list_end = excluded.list_end, deep_end = excluded.deep_end",
+                (puuid, state.complete_from, int(state.list_end), int(state.deep_end)),
+            )
 
 
 def _like(prefix: str) -> str:

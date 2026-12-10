@@ -1,6 +1,7 @@
 """/valorant stats|mmr|leaderboard, the dev remove commands, and the two loops:
 the midnight leaderboard post and the 6-hour rank refresh."""
 
+import asyncio
 import os
 from datetime import UTC
 from datetime import time as clock_time
@@ -21,12 +22,15 @@ from butterbot.features.valorant.api import (
     ValorantError,
     ValorantNotConfigured,
 )
-from butterbot.features.valorant.repository import PlayerRepository
-from butterbot.features.valorant.service import ValorantService
+from butterbot.features.valorant.repository import GameRepository, PlayerRepository
+from butterbot.features.valorant.service import NoMatches, ValorantService
 
 DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
 LEADERBOARD_CHANNEL = "leaderboard_announcements_channel_id"
 REFRESH_PAUSE = 60  # seconds between refresh batches, to leave room for commands
+# A stats message keeps filling itself in for this long. Discord lets the bot
+# edit a command's reply for 15 minutes.
+FINISH_FOR = 13 * 60
 
 logger = setup_logger("Valorant")
 
@@ -44,6 +48,33 @@ def error_text(error: ValorantError, name: str = "", tag: str = "") -> str:
     return str(error)
 
 
+def error_title(error: Exception) -> str:
+    if isinstance(error, PlayerNotFound):
+        return "Player not found"
+    if isinstance(error, NoMatches):
+        return "No matches in this period"
+    if isinstance(error, RateLimited):
+        return "Slow down"
+    if isinstance(error, ApiUnavailable | ValorantNotConfigured):
+        return "Valorant unavailable"
+    return "Can't do that"
+
+
+def _choices(periods: dict) -> list[app_commands.Choice[str]]:
+    return [
+        app_commands.Choice(name=label, value=key)
+        for key, (label, _) in periods.items()
+    ]
+
+
+def _clean(name: str, tag: str, region: str | None) -> tuple[str, str, str]:
+    return (
+        name.strip().lstrip("@"),
+        tag.strip().lstrip("#"),
+        (region or rules.DEFAULT_REGION).strip().lower(),
+    )
+
+
 class Valorant(commands.Cog):
     group = app_commands.Group(
         name="valorant",
@@ -58,7 +89,10 @@ class Valorant(commands.Cog):
         self.bot = bot
         self.api = HenrikClient()
         self.repo = PlayerRepository(bot.database)
-        self.service = ValorantService(self.api, self.repo)
+        self._loading: set[asyncio.Task] = set()
+        self.service = ValorantService(
+            self.api, self.repo, GameRepository(bot.database)
+        )
 
     async def cog_load(self) -> None:
         if not self.api.configured:
@@ -68,6 +102,8 @@ class Valorant(commands.Cog):
         self.refresh_ranks.start()
 
     async def cog_unload(self) -> None:
+        for task in self._loading:
+            task.cancel()
         self.daily_leaderboard.cancel()
         self.refresh_ranks.cancel()
         await self.api.close()
@@ -93,75 +129,141 @@ class Valorant(commands.Cog):
             return []
         return [app_commands.Choice(name=t, value=t) for t in tags]
 
-    async def _fail(self, interaction, text: str) -> None:
-        await interaction.followup.send(embed=embeds.error_embed(text), ephemeral=True)
+    async def _fail(self, interaction, text: str, title: str = "Can't do that") -> None:
+        """Errors are private: drop the public "thinking…" message, then tell
+        only the person who ran the command."""
+        try:
+            await interaction.delete_original_response()
+        except discord.HTTPException:
+            pass
+        await interaction.followup.send(
+            embed=embeds.failure(title, description=text), ephemeral=True
+        )
 
     # ---------------- Commands ----------------
 
-    @group.command(name="stats", description="Show player competitive stats")
+    @group.command(name="stats", description="A player's Competitive stats")
     @app_commands.describe(
-        name="Player's username",
-        tag="Player's tag",
-        region="Region (e.g., na, eu)",
-        time="Time window in hours",
+        name="Riot name (without the #tag)",
+        tag="Riot tag (the part after #)",
+        time="Which matches to count (default: this act)",
+        region="Region: na, eu, ap, kr, latam or br (default: na)",
     )
+    @app_commands.choices(time=_choices(rules.PERIODS))
     @app_commands.autocomplete(name=name_autocomplete, tag=tag_autocomplete)
     async def stats(
         self,
         interaction: discord.Interaction,
         name: str,
         tag: str,
-        region: str | None = rules.DEFAULT_REGION,
-        time: app_commands.Range[int, 1, 24 * 30] | None = rules.DEFAULT_HOURS,
+        time: app_commands.Choice[str] | None = None,
+        region: str | None = None,
     ) -> None:
-        await interaction.response.defer()
-        name, tag = name.strip().lower(), tag.strip().lower()
-        region = (region or rules.DEFAULT_REGION).strip().lower()
-        hours = time or rules.DEFAULT_HOURS
+        name, tag, region = _clean(name, tag, region)
+        period = time.value if time else rules.DEFAULT_PERIOD
+        # Show the loading screen at once; the match list takes a few seconds.
+        await interaction.response.send_message(
+            embed=views.starting_embed(name, tag, period)
+        )
         try:
-            report = await self.service.stats(name, tag, region, hours)
+            report = await self.service.stats(name, tag, region, period)
         except ValorantError as e:
             logger.info(f"[VALORANT] {name}#{tag} failed: {type(e).__name__}: {e}")
-            await self._fail(interaction, error_text(e, name, tag))
+            await self._fail(interaction, error_text(e, name, tag), error_title(e))
             return
-        pages = [views.stats_embed(report)]
-        board = views.scoreboard_embed(report.latest_details, report.puuid)
-        if board:
-            pages.append(board)
-        await interaction.followup.send(embeds=pages)
+        logger.info(
+            f"[VALORANT] stats {report.name}#{report.tag} {period}: "
+            f"{report.loaded}/{report.expected} games, "
+            f"{report.details_loaded}/{report.details_expected} detailed, "
+            f"source={report.source}"
+        )
+        loading = not report.complete and report.source == "live"
+        view = views.StatsView(report, interaction.user.id, loading=loading)
+        view.message = await interaction.original_response()
+        await view.message.edit(embed=view.embed(), view=view)
+        if loading:
+            task = asyncio.create_task(
+                self._finish_loading(view, name, tag, region, period)
+            )
+            self._loading.add(task)
+            task.add_done_callback(self._loading.discard)
 
-    @group.command(
-        name="mmr", description="View a Valorant player's recent MMR history."
-    )
+    async def _finish_loading(self, view, name, tag, region, period) -> None:
+        """Load the rest of a big lookup in the background (lower priority than
+        people's commands, waiting for the API limit instead of failing) and
+        edit the message after each pass, until the period is complete."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + FINISH_FOR
+        report = view.report
+        shown = (report.loaded, report.details_loaded)
+        while loop.time() < deadline:
+            try:
+                report = await asyncio.wait_for(
+                    self.service.stats(name, tag, region, period, background=True),
+                    timeout=max(1.0, deadline - loop.time()),
+                )
+            except (ValorantError, TimeoutError) as e:
+                logger.info(f"[VALORANT] finishing {name}#{tag}: {type(e).__name__}")
+                break
+            done = report.complete or report.source != "live"
+            progress = (report.loaded, report.details_loaded)
+            stuck = progress == shown and not done
+            shown = progress
+            view.update(report, loading=not (done or stuck))
+            try:
+                if view.is_finished():  # the buttons timed out; refresh the numbers
+                    await view.message.edit(embed=view.embed())
+                else:
+                    await view.message.edit(embed=view.embed(), view=view)
+            except discord.HTTPException as e:
+                logger.info(f"[VALORANT] couldn't update {name}#{tag}: {e}")
+                return
+            if done or stuck:
+                logger.info(
+                    f"[VALORANT] {name}#{tag} finished loading: "
+                    f"{report.loaded}/{report.expected} games, "
+                    f"{report.details_loaded}/{report.details_expected} detailed, "
+                    f"complete={done}"
+                )
+                return
+        if view.loading:  # out of time: show what loaded, or "try again"
+            view.update(report, loading=False)
+            try:
+                await view.message.edit(embed=view.embed(), view=view)
+            except discord.HTTPException:
+                pass
+
+    @group.command(name="mmr", description="A player's rank and recent RR changes")
     @app_commands.describe(
-        name="Player's username",
-        tag="Player's tag",
-        region="Player's region (e.g., na, eu)",
-        time="How far back to look (in hours)",
+        name="Riot name (without the #tag)",
+        tag="Riot tag (the part after #)",
+        time="How far back to look (default: last 24 hours)",
+        region="Region: na, eu, ap, kr, latam or br (default: na)",
     )
+    @app_commands.choices(time=_choices(rules.MMR_PERIODS))
     @app_commands.autocomplete(name=name_autocomplete, tag=tag_autocomplete)
     async def mmr(
         self,
         interaction: discord.Interaction,
         name: str,
         tag: str,
-        time: app_commands.Range[int, 1, 24 * 30] | None = rules.DEFAULT_HOURS,
-        region: str | None = rules.DEFAULT_REGION,
+        time: app_commands.Choice[str] | None = None,
+        region: str | None = None,
     ) -> None:
         await interaction.response.defer()
-        name, tag = name.strip().lower(), tag.strip().lower()
-        region = (region or rules.DEFAULT_REGION).strip().lower()
+        name, tag, region = _clean(name, tag, region)
+        period = time.value if time else rules.DEFAULT_MMR_PERIOD
         try:
-            report = await self.service.mmr(
-                name, tag, region, time or rules.DEFAULT_HOURS
-            )
+            report = await self.service.mmr(name, tag, region, period)
         except ValorantError as e:
             logger.info(f"[VALORANT] {name}#{tag} failed: {type(e).__name__}: {e}")
-            await self._fail(interaction, error_text(e, name, tag))
+            await self._fail(interaction, error_text(e, name, tag), error_title(e))
             return
         except ValueError as e:  # the API answered without a current rank
             logger.warning(f"Odd MMR data for {name}#{tag}: {e}")
-            await self._fail(interaction, f"Couldn't read **{name}#{tag}**'s rank.")
+            await self._fail(
+                interaction, f"Couldn't read **{name}#{tag}**'s rank.", "No rank data"
+            )
             return
         logger.info(f"[VALORANT] {name}#{tag}: {report.rank.name} {report.rank.rr} RR")
         pages = views.mmr_pages(report)
@@ -172,9 +274,10 @@ class Valorant(commands.Cog):
                 embed=pages[0], view=views.Pages(pages, interaction)
             )
 
-    @group.command(name="leaderboard", description="View the Valorant leaderboard.")
+    @group.command(name="leaderboard", description="The server's Valorant leaderboard")
     @app_commands.describe(
-        name="Player's username to look up their rank", tag="Player's tag"
+        name="Riot name, to find one player's position",
+        tag="Riot tag (needed with name)",
     )
     @app_commands.autocomplete(name=name_autocomplete, tag=tag_autocomplete)
     async def leaderboard(
@@ -183,20 +286,31 @@ class Valorant(commands.Cog):
         name: str | None = None,
         tag: str | None = None,
     ) -> None:
+        if bool(name) != bool(tag):
+            await interaction.response.send_message(
+                embed=embeds.failure(
+                    "Name and tag needed",
+                    description="Give both `name` and `tag` to find one player, "
+                    "or neither to see the whole leaderboard.",
+                ),
+                ephemeral=True,
+            )
+            return
         await interaction.response.defer()
         board = await self.service.leaderboard()
         if name and tag:
-            key = (name.strip().lower(), tag.strip().lower())
+            key = (name.strip().lower(), tag.strip().lstrip("#").lower())
             for position, entry in enumerate(board, 1):
-                if (entry["name"], entry["tag"]) == key:
+                if (entry["name"].lower(), entry["tag"].lower()) == key:
                     await interaction.followup.send(
                         embed=views.placement_embed(entry, position, len(board))
                     )
                     return
             await self._fail(
                 interaction,
-                f"**{key[0]}#{key[1]}** isn't on the leaderboard. "
+                f"**{name}#{tag}** isn't on the leaderboard. "
                 "Use `/valorant mmr` to add them.",
+                "Not on the leaderboard",
             )
             return
         view = views.LeaderboardView(board, interaction)

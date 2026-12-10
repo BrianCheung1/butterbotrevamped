@@ -2,7 +2,15 @@
 
 import discord
 
-from butterbot.core.embeds import BLANK, Color, Icon, clip, make
+from butterbot.core.embeds import (
+    Color,
+    Icon,
+    clip,
+    error_embed,
+    make,
+    progress_bar,
+    relative,
+)
 from butterbot.core.pagination import PaginatedView
 from butterbot.features.valorant import rules
 from butterbot.features.valorant.service import MMRReport, StatsReport
@@ -11,14 +19,33 @@ RED = discord.Color.from_rgb(220, 20, 60)
 BLUE = discord.Color.from_rgb(65, 105, 225)
 GREY = discord.Color.from_rgb(128, 128, 128)
 RESULT_EMOJI = {"win": "✅", "loss": "❌", "draw": "➖"}
-RECENT_SHOWN = 8
+MATCHES_PER_PAGE = 8
 MAPS_SHOWN = 5
 FIELD_LIMIT = 1024
 PER_PAGE = 10
+TIMEOUT = 300
 
 
 def player(name: str, tag: str) -> str:
     return f"{name}#{tag}"
+
+
+def _rank_line(rank: rules.Rank | None) -> str:
+    if rank is None:
+        return ""
+    line = f"**{rank.name}** • {rank.rr} RR"
+    if rank.games_needed:
+        line += f" • {rank.games_needed} placement games left"
+    return line
+
+
+def _decorate(embed: discord.Embed, name: str, tag: str, rank) -> discord.Embed:
+    """Tracker.gg link on the title and the rank icon as the thumbnail."""
+    embed.url = rules.tracker_link(name, tag)
+    icon = rules.rank_icon(rank.tier) if rank else None
+    if icon:
+        embed.set_thumbnail(url=icon)
+    return embed
 
 
 # ---------------- /valorant stats ----------------
@@ -33,7 +60,17 @@ def _agent(stats: dict) -> str:
     )
 
 
-def _recent_line(match: dict, report: StatsReport) -> str:
+def _when(match: dict) -> str:
+    started = (match.get("meta") or {}).get("started_at")
+    if not started:
+        return ""
+    try:
+        return " • " + relative(rules.parse_time(started))
+    except ValueError:
+        return ""
+
+
+def _match_line(match: dict, report: StatsReport) -> str:
     meta = match.get("meta") or {}
     stats = match.get("stats") or {}
     shots = stats.get("shots") or {}
@@ -42,6 +79,7 @@ def _recent_line(match: dict, report: StatsReport) -> str:
         shots.get("head", 0), shots.get("body", 0), shots.get("leg", 0)
     )
     acs = round(rules.ratio(stats.get("score", 0), o.rounds))
+    adr = round(rules.ratio((stats.get("damage") or {}).get("made", 0) or 0, o.rounds))
     extra = ""
     detail = report.details.get(meta.get("id"))
     if detail and report.puuid:
@@ -49,79 +87,319 @@ def _recent_line(match: dict, report: StatsReport) -> str:
         fb = detail.first_bloods.get(report.puuid, 0)
         fd = detail.first_deaths.get(report.puuid, 0)
         extra = (
-            (f" • 📊 #{place}" if place else "")
-            + (f" 🩸×{fb}" if fb else "")
-            + (f" 💀×{fd}" if fd else "")
+            (f" • #{place}" if place else "")
+            + (f" 🩸{fb}" if fb else "")
+            + (f" 💀{fd}" if fd else "")
         )
     return (
         f"{RESULT_EMOJI[o.result]} **{(meta.get('map') or {}).get('name', 'Unknown')}** "
-        f"({o.team_score}-{o.enemy_score}) • {_agent(stats)}\n"
+        f"{o.team_score}-{o.enemy_score} • {_agent(stats)}{_when(match)}\n"
         f"└ `{stats.get('kills', 0)}/{stats.get('deaths', 0)}/{stats.get('assists', 0)}`"
-        f" • HS: {hs:.0f}% • ACS: {acs}{extra}"
+        f" • ACS {acs} • ADR {adr} • HS {hs:.0f}%{extra}"
     )
 
 
-def stats_embed(report: StatsReport) -> discord.Embed:
+def _scope(report: StatsReport) -> str:
+    if report.period == "act" and report.season:
+        return rules.act_label(report.season)
+    return rules.period_label(report.period)
+
+
+def _detail_note(report: StatsReport) -> str:
+    if report.source == "saved":
+        return (
+            "The Valorant API is busy, so these are the games saved so far; "
+            "the newest ones may be missing."
+        )
+    if report.source == "stored":
+        note = (
+            "The Valorant API is busy, so these are HenrikDev's stored matches "
+            "and some games may be missing."
+        )
+        if report.details_skipped:
+            note += " First bloods and placements skipped."
+        elif len(report.details) < report.loaded:
+            note += f" First bloods are from the latest {len(report.details)} games."
+        return note
+    if report.details_expected < report.loaded:
+        return (
+            "First bloods and placements are from the latest "
+            f"{report.details_expected} games."
+        )
+    return ""
+
+
+def starting_embed(name: str, tag: str, period: str) -> discord.Embed:
+    """Sent the moment the command runs, before anything is fetched."""
+    return make(
+        f"⏳ Loading {player(name, tag)}",
+        description=f"**{rules.period_label(period)}**\nReading the match list…",
+        color=Color.INFO,
+        url=rules.tracker_link(name, tag),
+    )
+
+
+def loading_embed(report: StatsReport, loading: bool = True) -> discord.Embed:
+    """Shown until every game in the period is loaded: no partial totals."""
+    who = player(report.name, report.tag)
+    if report.expected is None:
+        bar, status = "", "Reading the match list…"
+    else:
+        up_to = "" if report.expected_exact else "up to "
+        bar = (
+            f"`{progress_bar(report.loaded, report.expected, 12)}` "
+            f"**{report.loaded} / {up_to}{report.expected}** games\n"
+        )
+        status = (
+            "Getting the games HenrikDev doesn't have…"
+            if report.expected_exact
+            else "Getting older games until the start of the act is found…"
+        )
+    if loading:
+        title, color = f"⏳ Loading {who}", Color.INFO
+        footer = "This message updates by itself. The stats show once every game is in."
+    else:
+        title, color = f"⚠️ Couldn't load all of {who}'s games", Color.WARNING
+        status = (
+            "The Valorant API is busy, so some games couldn't be loaded. Run the "
+            "command again in a minute; what's loaded so far is saved."
+        )
+        footer = None
+    embed = make(
+        title,
+        description=f"**{_scope(report)}**\n{bar}{status}",
+        color=color,
+        footer=footer,
+    )
+    return _decorate(embed, report.name, report.tag, report.rank)
+
+
+def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
     t = report.totals
-    fb, fd, analysed = report.first_bloods()
-    note = f" (from {analysed} matches)" if analysed < t.matches else ""
+    description = f"**{_scope(report)}** • {t.matches} Competitive matches"
+    rank = _rank_line(report.rank)
+    if rank:
+        description = f"{rank}\n{description}"
     embed = make(
         f"{Icon.STATS} {player(report.name, report.tag)}",
-        description=(
-            f"**Season {report.season}** • Last {report.hours} hours • "
-            f"{t.matches} matches"
-        ),
+        description=description,
         color=Color.INFO,
-        footer="🩸 = First Bloods | 💀 = First Deaths",
+        footer=_detail_note(report) or None,
     )
     embed.add_field(
-        name="🎯 Overall Performance",
-        value=(
-            f"**Record:** {t.wins}W - {t.losses}L - {t.draws}D ({t.win_rate:.1f}%)\n"
-            f"**K/D/A:** {t.kills}/{t.deaths}/{t.assists} (KD: {t.kd:.2f})\n"
-            f"**Headshot %:** {t.hs:.1f}%\n"
-            f"**Avg Combat Score:** {t.acs:.0f}\n"
-            f"**First Bloods:** {fb} 🩸 | **First Deaths:** {fd} 💀{note}"
-        ),
-        inline=False,
+        name="🏆 Record",
+        value=f"**{t.wins}W - {t.losses}L - {t.draws}D**\n{t.win_rate:.1f}% wins",
+        inline=True,
     )
-    places = report.placements()
-    if places:
+    embed.add_field(
+        name="🔫 K/D/A",
+        value=f"**{t.kills}/{t.deaths}/{t.assists}**\nKD {t.kd:.2f}",
+        inline=True,
+    )
+    embed.add_field(
+        name="🎯 Per round",
+        value=f"ACS **{t.acs:.0f}** • ADR **{t.adr:.0f}**\nHeadshots {t.hs:.1f}%",
+        inline=True,
+    )
+    partial = (
+        report.source == "live" and report.details_loaded < report.details_expected
+    )
+    if partial and loading:
         embed.add_field(
-            name="📊 Placements",
-            value=clip(
-                f"**Per Match:** {' '.join(f'#{p}' for p in places)}\n"
-                f"**Average:** #{sum(places) / len(places):.1f}",
-                FIELD_LIMIT,
+            name="🩸 First bloods & placements",
+            value=f"⏳ Loading ({report.details_loaded} of "
+            f"{report.details_expected} games so far)",
+            inline=False,
+        )
+    elif not report.details_skipped and report.details:
+        fb, fd, _ = report.first_bloods()
+        places = report.placements()
+        avg = f"#{sum(places) / len(places):.1f}" if places else "–"
+        embed.add_field(
+            name="🩸 Openers"
+            + (
+                f" (from {report.details_loaded} of {report.details_expected} games)"
+                if partial
+                else ""
+            ),
+            value=f"First bloods **{fb}** • First deaths **{fd}**\n"
+            f"Average placement {avg}",
+            inline=False,
+        )
+    agents = t.top_agents(3)
+    if agents:
+        embed.add_field(
+            name="🧑‍🚀 Top agents",
+            value="\n".join(
+                f"**{agent}** • {games} played • {rate:.0f}% wins • KD {kd:.2f}"
+                for agent, games, rate, kd in agents
             ),
             inline=False,
         )
-    maps = sorted(t.maps.items(), key=lambda kv: -sum(kv[1]))[:MAPS_SHOWN]
+    maps = sorted(t.maps.items(), key=lambda kv: (-sum(kv[1]), kv[0]))[:MAPS_SHOWN]
     if maps:
         embed.add_field(
-            name="🗺️ Map Performance",
+            name="🗺️ Maps",
             value="\n".join(
-                f"**{name}:** {w}-{lo}-{d} ({rules.ratio(w, w + lo + d) * 100:.0f}%)"
+                f"**{name}** {w}-{lo}-{d} ({rules.ratio(w, w + lo + d) * 100:.0f}%)"
                 for name, (w, lo, d) in maps
             ),
             inline=False,
         )
-    lines, size = [], 0
-    for match in report.matches[:RECENT_SHOWN]:
-        line = _recent_line(match, report)
-        if size + len(line) + 1 > FIELD_LIMIT:
-            break
-        lines.append(line)
-        size += len(line) + 1
-    embed.add_field(
-        name="🔫 Recent Matches",
-        value="\n".join(lines) or "No match data available.",
-        inline=False,
-    )
-    return embed
+    return _decorate(embed, report.name, report.tag, report.rank)
 
 
-def scoreboard_embed(details: dict | None, puuid: str | None) -> discord.Embed | None:
+def match_pages(report: StatsReport) -> list[discord.Embed]:
+    """The period's matches, newest first, MATCHES_PER_PAGE to a page."""
+    matches = report.matches
+    total = max(1, -(-len(matches) // MATCHES_PER_PAGE))
+    pages = []
+    for i in range(total):
+        chunk = matches[i * MATCHES_PER_PAGE : (i + 1) * MATCHES_PER_PAGE]
+        embed = make(
+            f"🔫 {player(report.name, report.tag)} • Matches",
+            description=clip(
+                "\n".join(_match_line(m, report) for m in chunk) or "No matches.",
+                4096,
+            ),
+            color=Color.INFO,
+            footer=f"Page {i + 1}/{total} • {_scope(report)} • "
+            "# = placement, 🩸 = first bloods, 💀 = first deaths",
+        )
+        pages.append(_decorate(embed, report.name, report.tag, report.rank))
+    return pages
+
+
+class StatsView(discord.ui.View):
+    """Overview / Matches / Last game tabs on one /valorant stats message."""
+
+    def __init__(
+        self, report: StatsReport, owner_id: int | None, loading: bool = False
+    ) -> None:
+        super().__init__(timeout=TIMEOUT)
+        self.owner_id = owner_id
+        self.message: discord.Message | None = None
+        self.tab = "overview"
+        self.page = 0
+        self.board: discord.Embed | None = None
+        self.update(report, loading)
+
+    def update(self, report: StatsReport, loading: bool = False) -> None:
+        """New numbers (e.g. older matches finished loading); keeps the tab."""
+        self.report, self.loading = report, loading
+        self.matches = match_pages(report)
+        self.board = (
+            scoreboard_embed(report.latest_details, report.puuid, report.latest_detail)
+            or self.board
+        )
+        self.page = min(self.page, len(self.matches) - 1)
+        if self.tab == "last" and not self.board:
+            self.tab = "overview"
+        self._build()
+
+    def embed(self) -> discord.Embed:
+        if not self.report.totals_complete:
+            return loading_embed(self.report, self.loading)
+        if self.tab == "matches":
+            return self.matches[self.page]
+        if self.tab == "last" and self.board:
+            return self.board
+        return stats_overview(self.report, self.loading)
+
+    def _button(self, label, emoji, tab, row=0) -> discord.ui.Button:
+        button = discord.ui.Button(
+            label=label,
+            emoji=emoji,
+            style=discord.ButtonStyle.primary
+            if self.tab == tab
+            else discord.ButtonStyle.secondary,
+            disabled=self.tab == tab,
+            row=row,
+        )
+
+        async def show(interaction: discord.Interaction) -> None:
+            self.tab, self.page = tab, 0
+            await self._redraw(interaction)
+
+        button.callback = show
+        return button
+
+    def _build(self) -> None:
+        self.clear_items()
+        if not self.report.totals_complete:  # loading screen: just the link
+            self.add_item(
+                discord.ui.Button(
+                    label="Tracker.gg",
+                    url=rules.tracker_link(self.report.name, self.report.tag),
+                )
+            )
+            return
+        self.add_item(self._button("Overview", Icon.STATS, "overview"))
+        self.add_item(self._button("Matches", "🔫", "matches"))
+        if self.board:
+            self.add_item(self._button("Last game", "🎮", "last"))
+        self.add_item(
+            discord.ui.Button(
+                label="Tracker.gg",
+                url=rules.tracker_link(self.report.name, self.report.tag),
+                row=0,
+            )
+        )
+        if self.tab == "matches" and len(self.matches) > 1:
+            for label, emoji, step in (("Previous", "◀️", -1), ("Next", "▶️", 1)):
+                target = self.page + step
+                button = discord.ui.Button(
+                    label=label,
+                    emoji=emoji,
+                    style=discord.ButtonStyle.gray,
+                    disabled=not 0 <= target < len(self.matches),
+                    row=1,
+                )
+                button.callback = self._turn(target)
+                self.add_item(button)
+
+    def _turn(self, target: int):
+        async def turn(interaction: discord.Interaction) -> None:
+            self.page = target
+            await self._redraw(interaction)
+
+        return turn
+
+    async def _redraw(self, interaction: discord.Interaction) -> None:
+        self._build()
+        await interaction.response.edit_message(embed=self.embed(), view=self)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if self.owner_id is None or interaction.user.id == self.owner_id:
+            return True
+        await interaction.response.send_message(
+            embed=error_embed("Run `/valorant stats` to look for yourself."),
+            ephemeral=True,
+        )
+        return False
+
+    async def on_timeout(self) -> None:
+        if not self.message:
+            return
+        # Keep the Tracker.gg link; drop the tabs.
+        self.clear_items()
+        self.add_item(
+            discord.ui.Button(
+                label="Tracker.gg",
+                url=rules.tracker_link(self.report.name, self.report.tag),
+            )
+        )
+        try:
+            await self.message.edit(view=self)
+        except discord.HTTPException:
+            pass
+
+
+def scoreboard_embed(
+    details: dict | None,
+    puuid: str | None,
+    detail: rules.MatchDetail | None = None,
+) -> discord.Embed | None:
     """The full scoreboard of one match (v2 /match payload)."""
     if not details or not details.get("data"):
         return None
@@ -129,7 +407,7 @@ def scoreboard_embed(details: dict | None, puuid: str | None) -> discord.Embed |
     meta = data.get("metadata") or {}
     red, blue = rules.match_scores(details)
     rounds = red + blue
-    parsed = rules.match_detail(details)
+    parsed = detail or rules.match_detail(details)
     if red > blue:
         result, color = f"Red Victory {red}-{blue}", RED
     elif blue > red:
@@ -199,9 +477,9 @@ def _rr_rows(matches: list[dict]) -> list[str]:
     for m in matches:
         change = m.get("last_change", 0)
         emoji = "✅" if change > 0 else "❌" if change < 0 else "➖"
-        entry = f"{emoji} ({change:+d})" if change else f"{emoji} (0)"
+        entry = f"{emoji} {change:+d}" if change else f"{emoji} 0"
         if m.get("refunded_rr"):
-            entry += f" ↩️ (+{m['refunded_rr']})"
+            entry += f" ↩️+{m['refunded_rr']}"
         entries.append(entry)
     return ["  ".join(entries[i : i + 5]) for i in range(0, len(entries), 5)]
 
@@ -219,20 +497,23 @@ def _chunks(rows: list[str], limit: int = FIELD_LIMIT) -> list[str]:
     return chunks
 
 
+def elo_trend(summary: rules.MMRSummary) -> list[int]:
+    """Elo after each match in the window, oldest first, from the starting elo."""
+    return [summary.start_elo] + [m["elo"] for m in reversed(summary.matches)]
+
+
 def mmr_pages(report: MMRReport) -> list[discord.Embed]:
     rank, s = report.rank, report.summary
     who = player(report.name, report.tag)
+    label = rules.period_label(report.period)
+    hours = rules.period_hours(report.period) or 24
     if s is None:
         embed = make(
             f"🎯 {who}",
-            description=f"No ranked matches in the last {report.hours} hours.",
+            description=f"{_rank_line(rank)}\n\nNo ranked matches ({label.lower()}).",
             color=Color.INFO,
         )
-        embed.add_field(name="Current Rank", value=rank.name)
-        embed.add_field(name="Current RR", value=str(rank.rr))
-        if rank.games_needed:
-            embed.add_field(name="Placement Games Needed", value=str(rank.games_needed))
-        return [embed]
+        return [_decorate(embed, report.name, report.tag, rank)]
 
     color = (
         Color.SUCCESS
@@ -241,37 +522,49 @@ def mmr_pages(report: MMRReport) -> list[discord.Embed]:
         if s.rr_change < 0
         else Color.INFO
     )
+    style = "t" if hours <= 24 else "f"
+    trend = elo_trend(s)
     first = make(
-        f"🎯 {who} • last {report.hours} hours",
-        description=(
-            f"**{rank.name}** • {rank.rr} RR"
-            + (f" • 🛡️ {rank.shields} shields" if rank.shields else "")
-            + (
-                f" • {rank.games_needed} placement games left"
-                if rank.games_needed
-                else ""
-            )
-        ),
+        f"🎯 {who} • {label}",
+        description=_rank_line(rank)
+        + (f" • 🛡️ {rank.shields} shields" if rank.shields else ""),
         color=color,
-        footer="↩️ = Refunded RR",
     )
-    first.add_field(name="Matches", value=str(len(s.matches)))
+    first.add_field(name="RR change", value=f"**{s.rr_change:+d} RR**")
     first.add_field(name="Record", value=f"{s.wins}W - {s.losses}L - {s.draws}D")
     first.add_field(name="Win rate", value=f"{s.win_rate * 100:.0f}%")
-    first.add_field(name="RR change", value=f"**{s.rr_change:+d} RR**")
-    first.add_field(name="Started at", value=f"{s.start_rank} • {s.start_elo % 100} RR")
-    first.add_field(name=BLANK, value=BLANK)
-    first.add_field(name="First match", value=discord.utils.format_dt(s.first_at, "t"))
-    first.add_field(name="Latest match", value=discord.utils.format_dt(s.last_at, "t"))
-    first.add_field(name=BLANK, value=BLANK)
+    first.add_field(
+        name="Trend (oldest → newest)",
+        value=f"`{rules.sparkline(trend)}`\n"
+        f"{s.start_rank} {s.start_elo % 100} RR → {rank.name} {rank.rr} RR",
+        inline=False,
+    )
+    first.add_field(
+        name="First match", value=discord.utils.format_dt(s.first_at, style)
+    )
+    first.add_field(
+        name="Latest match", value=discord.utils.format_dt(s.last_at, style)
+    )
+    first.add_field(name="Matches", value=str(len(s.matches)))
+    pages = [_decorate(first, report.name, report.tag, rank)]
+
+    refunds = any(m.get("refunded_rr") for m in s.matches)
     chunks = _chunks(_rr_rows(s.matches))
-    first.add_field(name="RR changes (latest → oldest)", value=chunks[0], inline=False)
-    pages = [first]
-    for chunk in chunks[1:]:
+    for chunk in chunks:
         pages.append(
-            make("RR changes (continued)", description=chunk, color=color,
-                 footer="↩️ = Refunded RR")
-        )  # fmt: skip
+            make(
+                f"🎯 {who} • RR per match",
+                description=f"**Latest → oldest**\n{chunk}",
+                color=color,
+            )
+        )
+    for i, page in enumerate(pages):
+        text = f"Page {i + 1}/{len(pages)}"
+        if i == 0:
+            text += " • RR per match on the next page"
+        elif refunds:
+            text += " • ↩️ = RR refunded"
+        page.set_footer(text=text)
     return pages
 
 
@@ -290,12 +583,21 @@ class Pages(PaginatedView):
 # ---------------- /valorant leaderboard ----------------
 
 
+def _updated(row: dict) -> str:
+    moment = rules.saved_at(row.get("last_updated"))
+    return f" • updated {relative(moment)}" if moment else ""
+
+
 class LeaderboardView(PaginatedView):
     """Pages of 10. With no interaction (the daily post) anyone can turn pages."""
 
     def __init__(self, players: list[dict], interaction=None, timeout: float = 300):
         super().__init__(
-            players, interaction, entries_per_page=PER_PAGE, timeout=timeout
+            players,
+            interaction,
+            entries_per_page=PER_PAGE,
+            timeout=timeout,
+            owner_hint="Run `/valorant leaderboard` to get your own.",
         )
 
     def generate_embed(self) -> discord.Embed:
@@ -305,25 +607,30 @@ class LeaderboardView(PaginatedView):
         for i, p in enumerate(rows, start=start + 1):
             medal = Icon.MEDALS[i - 1] if i <= 3 else f"`{i:>2}.`"
             lines.append(
-                f"{medal} **{player(p['name'], p['tag'])}** • {p['rank']} • {p['elo']} RR"
+                f"{medal} **{player(p['name'], p['tag'])}** • {p['rank']} • "
+                f"{p['elo']} RR{_updated(p)}"
             )
         return make(
             f"{Icon.WIN} Valorant Leaderboard",
             description="\n".join(lines)
             or "No ranked players yet. Use `/valorant mmr` to add one.",
-            color=Color.WARNING,
-            footer=f"Page {self.page + 1}/{self.max_page + 1} • {len(self.data)} players",
+            color=Color.INFO,
+            footer=f"Page {self.page + 1}/{self.max_page + 1} • "
+            f"{len(self.data)} players • Ranks refresh every 6 hours",
         )
 
 
 def placement_embed(entry: dict, position: int, total: int) -> discord.Embed:
+    moment = rules.saved_at(entry.get("last_updated"))
     return make(
         f"{Icon.WIN} {player(entry['name'], entry['tag'])}",
         description=(
-            f"**Rank:** {entry['rank']}\n**RR:** {entry['elo']}\n"
-            f"**Position:** #{position} of {total}"
+            f"**Position:** #{position} of {total}\n"
+            f"**Rank:** {entry['rank']} • {entry['elo']} RR"
+            + (f"\n**Updated:** {relative(moment)}" if moment else "")
         ),
-        color=Color.WARNING,
+        color=Color.INFO,
+        url=rules.tracker_link(entry["name"], entry["tag"]),
     )
 
 
