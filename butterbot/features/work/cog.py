@@ -5,19 +5,18 @@ from discord import app_commands
 from discord.ext import commands
 
 from butterbot.core import embeds
-from butterbot.core.embeds import error_embed
+from butterbot.core.embeds import Icon, error_embed
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.work import rules
 from butterbot.features.work.rules import WorkType
 from butterbot.features.work.service import WorkService
+from butterbot.features.work.shop import EquipNowView, EquipPickerView, ShopView
 from butterbot.features.work.views import (
-    ShopView,
     WorkAgainView,
     WorkSessions,
     equip_embed,
     level_up_embed,
     purchase_embed,
-    shop_pages,
     work_embed,
 )
 
@@ -117,27 +116,67 @@ class Work(commands.Cog):
         await interaction.response.defer()
 
         if item is None:
-            pages = shop_pages(await self.service.bank_level(user_id))
-            await interaction.followup.send(
-                embed=pages[0], view=ShopView(user_id, pages)
+            view = ShopView(
+                self.service,
+                interaction.user,
+                await self.service.shop_state(user_id),
+                busy=lambda uid: (
+                    IN_BLACKJACK if uid in self.bot.active_blackjack_players else None
+                ),
+            )
+            view.message = await interaction.followup.send(
+                embed=view.embed(), view=view, wait=True
             )
             return
 
         bought = await self.service.buy(user_id, item.value)
         wallet = await self.bot.economy.wallet(user_id)
-        await interaction.followup.send(
-            embed=purchase_embed(interaction.user, bought, wallet)
-        )
+        embed = purchase_embed(interaction.user, bought, wallet)
+        if rules.is_tool(bought.key):
+            view = EquipNowView(self.service, user_id, bought.key)
+            view.message = await interaction.followup.send(
+                embed=embed, view=view, wait=True
+            )
+        else:
+            await interaction.followup.send(embed=embed)
 
     # ---------------- Equip ----------------
 
     @app_commands.command(name="equip", description="Equip a tool from your inventory")
-    @app_commands.describe(tool_name="The name of the tool to equip")
+    @app_commands.describe(
+        tool_name="The tool to equip; leave empty to pick from a list"
+    )
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
-    async def equip(self, interaction: discord.Interaction, tool_name: str) -> None:
-        key = await self.service.equip(interaction.user.id, tool_name)
-        await interaction.response.send_message(embed=equip_embed(key), ephemeral=True)
+    async def equip(
+        self, interaction: discord.Interaction, tool_name: str | None = None
+    ) -> None:
+        user_id = interaction.user.id
+        if tool_name:
+            key = await self.service.equip(user_id, tool_name)
+            await interaction.response.send_message(
+                embed=equip_embed(key), ephemeral=True
+            )
+            return
+        state = await self.service.shop_state(user_id)
+        if not state.owned:
+            await interaction.response.send_message(
+                embed=error_embed(
+                    "You have no tools to equip. Buy one in `/shop`."
+                    if not state.equipped
+                    else "Your only tools are already equipped. Buy more in `/shop`."
+                ),
+                ephemeral=True,
+            )
+            return
+        await interaction.response.send_message(
+            embed=embeds.info(
+                f"{Icon.TOOL} Equip a tool",
+                description="Pick a tool from your inventory.",
+            ),
+            view=EquipPickerView(self.service, user_id, state),
+            ephemeral=True,
+        )
 
     @equip.autocomplete("tool_name")
     async def tool_name_autocomplete(
