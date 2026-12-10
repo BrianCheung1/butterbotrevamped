@@ -51,19 +51,40 @@ def error_message(error: Exception) -> str:
     return "Something went wrong running that command. Please try again."
 
 
+def command_name(data: dict) -> str:
+    """'valorant stats' from a slash command's interaction data."""
+    parts = [data.get("name", "unknown")]
+    options = data.get("options") or []
+    while options and options[0].get("type") in (1, 2):  # subcommand (group)
+        parts.append(options[0]["name"])
+        options = options[0].get("options") or []
+    return " ".join(parts)
+
+
 class CommandEvents(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
         bot.tree.on_error = self.on_app_command_error
+        # Count each command as it starts, so a command that shows the counts
+        # (/bot-stats) includes itself.
+        bot.tree.interaction_check = self._count_use
+
+    async def cog_unload(self) -> None:
+        self.bot.tree.__dict__.pop("interaction_check", None)
+
+    async def _count_use(self, interaction: discord.Interaction) -> bool:
+        if interaction.type is discord.InteractionType.application_command:
+            name = command_name(interaction.data or {})
+            uses = getattr(self.bot, "command_uses", None)
+            if uses is not None:
+                uses[name] += 1
+            await self._record(name)
+        return True  # never blocks a command
 
     @commands.Cog.listener()
     async def on_app_command_completion(
         self, interaction: discord.Interaction, command: app_commands.Command
     ) -> None:
-        uses = getattr(self.bot, "command_uses", None)
-        if uses is not None:
-            uses[command.qualified_name] += 1
-        await self._record(command.qualified_name)
         logger.info(
             f"{GREEN}{where(interaction)} {interaction.user}: "
             f"/{command.qualified_name} Successfully executed.{RESET}"
@@ -75,16 +96,18 @@ class CommandEvents(commands.Cog):
         if repo is None:
             return
         try:
-            await repo.record(name, error)
+            if error:
+                await repo.record_error(name)
+            else:
+                await repo.record_use(name)
         except Exception as e:
             logger.warning(f"Couldn't record /{name}: {e}")
 
     async def on_app_command_error(
         self, interaction: discord.Interaction, error: AppCommandError
     ) -> None:
-        if interaction.command and hasattr(self.bot, "command_errors"):
+        if hasattr(self.bot, "command_errors"):
             self.bot.command_errors += 1
-            self.bot.command_uses[interaction.command.qualified_name] += 1
         if interaction.command:
             await self._record(interaction.command.qualified_name, error=True)
         # A cog's own error handler already answered this one.

@@ -101,9 +101,10 @@ async def test_all_time_command_counts(db):
 
     repo = CommandUsageRepository(db)
     for _ in range(3):
-        await repo.record("ping")
-    await repo.record("valorant stats")
-    await repo.record("valorant stats", error=True)
+        await repo.record_use("ping")
+    await repo.record_use("valorant stats")
+    await repo.record_use("valorant stats")
+    await repo.record_error("valorant stats")
     totals = await repo.totals()
     assert (totals.uses, totals.errors) == (5, 1)
     assert totals.top == [("ping", 3), ("valorant stats", 2)]
@@ -112,3 +113,44 @@ async def test_all_time_command_counts(db):
     assert "5 all time" in text and "7 since start" in text
     assert "1 (20.0%) all time" in text
     assert "Most used (all time)" in text and "`/ping` • 3" in text
+
+
+def test_command_name_includes_subcommands():
+    from butterbot.features.admin.events import command_name
+
+    assert command_name({"name": "ping"}) == "ping"
+    assert command_name({"name": "valorant", "options": [
+        {"type": 1, "name": "stats", "options": [{"type": 3, "name": "name"}]}
+    ]}) == "valorant stats"  # fmt: skip
+    group = {"type": 2, "name": "a", "options": [{"type": 1, "name": "b"}]}
+    assert command_name({"name": "x", "options": [group]}) == "x a b"
+
+
+async def test_bot_stats_counts_itself(db):
+    """The use is counted before the command runs, so /bot-stats includes
+    the run that's showing the numbers."""
+    from collections import Counter
+
+    from butterbot.features.admin.events import CommandEvents
+    from butterbot.features.info.repository import CommandUsageRepository
+
+    bot = SimpleNamespace(
+        tree=SimpleNamespace(on_error=None),
+        command_uses=Counter(),
+        command_errors=0,
+        command_usage=CommandUsageRepository(db),
+    )
+    events = CommandEvents(bot)
+    interaction = SimpleNamespace(
+        type=discord.InteractionType.application_command,
+        data={"name": "bot-stats"},
+    )
+    assert await bot.tree.interaction_check(interaction) is True
+    autocomplete = SimpleNamespace(
+        type=discord.InteractionType.autocomplete, data={"name": "bot-stats"}
+    )
+    await bot.tree.interaction_check(autocomplete)  # not a run
+    assert bot.command_uses == Counter({"bot-stats": 1})
+    totals = await bot.command_usage.totals()
+    assert totals.top == [("bot-stats", 1)]
+    assert events

@@ -17,14 +17,23 @@ class CommandUsageRepository:
     def __init__(self, db: DatabaseManager) -> None:
         self.db = db
 
-    async def record(self, name: str, error: bool = False) -> None:
+    async def record_use(self, name: str) -> None:
+        """A command starting (counted before it runs)."""
         async with self.db.transaction():
             await self.db.connection.execute(
-                "INSERT INTO command_usage (name, uses, errors, last_used) "
-                "VALUES (?, 1, ?, ?) ON CONFLICT(name) DO UPDATE SET "
-                "uses = uses + 1, errors = errors + excluded.errors, "
+                "INSERT INTO command_usage (name, uses, last_used) VALUES (?, 1, ?) "
+                "ON CONFLICT(name) DO UPDATE SET uses = uses + 1, "
                 "last_used = excluded.last_used",
-                (name, int(error), to_db_time(utcnow())),
+                (name, to_db_time(utcnow())),
+            )
+
+    async def record_error(self, name: str) -> None:
+        """A command that failed (its use was already counted)."""
+        async with self.db.transaction():
+            await self.db.connection.execute(
+                "INSERT INTO command_usage (name, uses, errors) VALUES (?, 0, 1) "
+                "ON CONFLICT(name) DO UPDATE SET errors = errors + 1",
+                (name,),
             )
 
     async def totals(self, top: int = 10) -> UsageTotals:
