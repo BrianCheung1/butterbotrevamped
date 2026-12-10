@@ -1,19 +1,25 @@
-"""/channel set, /channel remove and /channel list."""
+"""/channels: one panel to choose what the bot posts where."""
 
 import discord
 from discord import app_commands
-from discord.app_commands import Choice
 from discord.ext import commands
 
 from butterbot.core import embeds
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
 from butterbot.features.channels import rules
-from butterbot.features.channels.rules import TYPES
+from butterbot.features.channels.rules import TYPES, ChannelType
 from butterbot.features.channels.service import ChannelService
 
 logger = setup_logger("Channels")
-CHOICES = [Choice(name=t.name, value=t.key) for t in TYPES]
+
+POSTABLE = [
+    discord.ChannelType.text,
+    discord.ChannelType.news,
+    discord.ChannelType.public_thread,
+    discord.ChannelType.private_thread,
+    discord.ChannelType.news_thread,
+]
 
 
 def can_post_in(channel) -> bool:
@@ -23,110 +29,197 @@ def can_post_in(channel) -> bool:
     return not (isinstance(channel, discord.Thread) and channel.archived)
 
 
-class Channels(commands.Cog):
-    group = app_commands.Group(
-        name="channel",
-        description="Choose which channels the bot posts in",
-        guild_only=True,
+def problem_with(channel, me: discord.Member) -> str | None:
+    """Why the bot can't post in `channel`, or None if it can."""
+    if not can_post_in(channel):
+        return (
+            f"{channel.mention} can't take notifications: use a text channel "
+            "or an open thread."
+        )
+    missing = rules.missing_permissions(
+        channel.permissions_for(me), in_thread=isinstance(channel, discord.Thread)
     )
+    if missing:
+        return (
+            f"I can't post in {channel.mention}: I need **{', '.join(missing)}** there."
+        )
+    return None
 
+
+def is_public(channel) -> bool:
+    """True if @everyone can see the channel."""
+    return channel.permissions_for(channel.guild.default_role).view_channel
+
+
+def status(kind: ChannelType, channel_id: int | None, here_id: int, guild) -> str:
+    if channel_id is None:
+        return "⚪ Off"
+    if channel_id == here_id:
+        return "✅ Here"
+    if guild.get_channel_or_thread(channel_id) is None:
+        return "❌ Deleted channel"
+    return f"📍 <#{channel_id}>"
+
+
+def panel_embed(
+    guild, here, settings: dict[str, int | None], notice: str | None = None
+) -> discord.Embed:
+    lines = [notice, ""] if notice else []
+    lines.append(f"Choose what the bot posts in {here.mention}.")
+    embed = embeds.info(
+        "📋 Notifications",
+        description="\n".join(lines),
+        footer="Buttons: post here or stop • Menus: any other channel",
+    )
+    for kind in TYPES:
+        channel_id = settings[kind.key]
+        value = f"{status(kind, channel_id, here.id, guild)}\n-# {kind.description}"
+        channel = guild.get_channel_or_thread(channel_id) if channel_id else None
+        if kind.private and channel is not None and is_public(channel):
+            value += "\n⚠️ Everyone can see this channel: keep it to mods."
+        embed.add_field(name=f"{kind.emoji} {kind.name}", value=value, inline=False)
+    return embed
+
+
+class ChannelsPanel(discord.ui.View):
+    """Toggle buttons for the channel the panel was opened in, plus a type
+    menu and a channel picker for any other channel."""
+
+    def __init__(
+        self,
+        service: ChannelService,
+        guild: discord.Guild,
+        here,
+        settings: dict[str, int | None],
+        owner_id: int,
+    ) -> None:
+        super().__init__(timeout=600)
+        self.service, self.guild, self.here = service, guild, here
+        self.settings, self.owner_id = settings, owner_id
+        self.picking: ChannelType | None = None
+        self.toggles: dict[str, discord.ui.Button] = {}
+        for kind in TYPES:
+            button = discord.ui.Button(emoji=kind.emoji, label=kind.name, row=0)
+            button.callback = self._toggler(kind)
+            self.toggles[kind.key] = button
+            self.add_item(button)
+        self.kind_menu = discord.ui.Select(
+            placeholder="Post somewhere else: choose a notification…",
+            options=[
+                discord.SelectOption(label=k.name, value=k.key, emoji=k.emoji)
+                for k in TYPES
+            ],
+            row=1,
+        )
+        self.kind_menu.callback = self._choose_kind
+        self.add_item(self.kind_menu)
+        self.channel_menu = discord.ui.ChannelSelect(
+            placeholder="…then choose its channel",
+            channel_types=POSTABLE,
+            row=2,
+        )
+        self.channel_menu.callback = self._choose_channel
+        self.add_item(self.channel_menu)
+        self._sync()
+
+    def _sync(self) -> None:
+        for key, button in self.toggles.items():
+            here = self.settings[key] == self.here.id
+            button.style = (
+                discord.ButtonStyle.success if here else discord.ButtonStyle.secondary
+            )
+        for option in self.kind_menu.options:
+            option.default = (
+                self.picking is not None and option.value == self.picking.key
+            )
+
+    def embed(self, notice: str | None = None) -> discord.Embed:
+        return panel_embed(self.guild, self.here, self.settings, notice)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id == self.owner_id:
+            return True
+        await interaction.response.send_message(
+            embed=embeds.error_embed("Run `/channels` to open your own panel."),
+            ephemeral=True,
+        )
+        return False
+
+    async def _show(self, interaction: discord.Interaction, notice: str | None):
+        self._sync()
+        await interaction.response.edit_message(embed=self.embed(notice), view=self)
+
+    async def _move(self, kind: ChannelType, channel) -> str:
+        """Post `kind` in `channel`, or say why not. Returns the notice to show."""
+        problem = problem_with(channel, self.guild.me)
+        if problem:
+            return f"❌ {problem}"
+        before = self.settings[kind.key]
+        await self.service.repo.set(self.guild.id, kind.key, channel.id)
+        self.settings[kind.key] = channel.id
+        logger.info(f"Set {kind.key} to {channel.id} in {self.guild.id}")
+        moved = f" (moved from <#{before}>)" if before and before != channel.id else ""
+        return f"✅ {kind.emoji} **{kind.name}** now posts in {channel.mention}{moved}."
+
+    def _toggler(self, kind: ChannelType):
+        async def toggle(interaction: discord.Interaction) -> None:
+            if self.settings[kind.key] == self.here.id:
+                await self.service.repo.remove(self.guild.id, kind.key)
+                self.settings[kind.key] = None
+                logger.info(f"Removed {kind.key} in {self.guild.id}")
+                notice = f"⚪ {kind.emoji} **{kind.name}** is off."
+            else:
+                notice = await self._move(kind, self.here)
+            await self._show(interaction, notice)
+
+        return toggle
+
+    async def _choose_kind(self, interaction: discord.Interaction) -> None:
+        self.picking = rules.channel_type(self.kind_menu.values[0])
+        await self._show(
+            interaction, f"Now choose a channel for **{self.picking.name}**."
+        )
+
+    async def _choose_channel(self, interaction: discord.Interaction) -> None:
+        picked = self.channel_menu.values[0]
+        channel = self.guild.get_channel_or_thread(picked.id)
+        if self.picking is None:
+            notice = "Choose a notification in the menu above first."
+        elif channel is None:
+            notice = f"❌ I can't see {picked.mention}."
+        else:
+            notice = await self._move(self.picking, channel)
+            self.picking = None
+        await self._show(interaction, notice)
+
+    async def on_timeout(self) -> None:
+        for child in self.children:
+            child.disabled = True
+
+
+class Channels(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.service: ChannelService = bot.channels
 
-    @group.command(
-        name="set",
-        description="Set the current channel for a specific purpose (admin only).",
+    @app_commands.command(
+        name="channels",
+        description="Choose what the bot posts in which channel (admin only).",
     )
-    @app_commands.choices(channel_type=CHOICES)
+    @app_commands.guild_only()
     @app_commands.check(is_owner_or_mod_check)
-    async def set_channel(
-        self, interaction: discord.Interaction, channel_type: Choice[str]
-    ) -> None:
-        kind = rules.channel_type(channel_type.value)
-        if not can_post_in(interaction.channel):
-            await interaction.response.send_message(
-                embed=embeds.error_embed(
-                    "Use a text channel. Voice channels and archived threads "
-                    "can't be notification channels."
-                ),
-                ephemeral=True,
-            )
-            return
-        await self.service.repo.set(
-            interaction.guild.id, kind.key, interaction.channel.id
-        )
-        logger.info(
-            f"Set {kind.key} to {interaction.channel.id} in {interaction.guild.id}"
+    async def channels(self, interaction: discord.Interaction) -> None:
+        settings = await self.service.repo.all(interaction.guild.id)
+        panel = ChannelsPanel(
+            self.service,
+            interaction.guild,
+            interaction.channel,
+            settings,
+            interaction.user.id,
         )
         await interaction.response.send_message(
-            embed=embeds.success(
-                "Channel set",
-                description=(
-                    f"{kind.emoji} **{kind.name}** will be posted in "
-                    f"{interaction.channel.mention}."
-                ),
-                footer="Use /channel remove to unset it.",
-            ),
-            ephemeral=True,
+            embed=panel.embed(), view=panel, ephemeral=True
         )
-
-    @group.command(
-        name="remove",
-        description="Unset a specific announcement/feature channel (admin only).",
-    )
-    @app_commands.choices(channel_type=CHOICES)
-    @app_commands.check(is_owner_or_mod_check)
-    async def remove_channel(
-        self, interaction: discord.Interaction, channel_type: Choice[str]
-    ) -> None:
-        kind = rules.channel_type(channel_type.value)
-        previous = await self.service.repo.get(interaction.guild.id, kind.key)
-        if not await self.service.repo.remove(interaction.guild.id, kind.key):
-            await interaction.response.send_message(
-                embed=embeds.info(
-                    "Nothing to remove", description=f"**{kind.name}** wasn't set."
-                ),
-                ephemeral=True,
-            )
-            return
-        logger.info(f"Removed {kind.key} in {interaction.guild.id}")
-        embed = embeds.success(
-            "Channel removed",
-            description=f"{kind.emoji} **{kind.name}** won't be posted any more.",
-        )
-        embed.add_field(name="Was", value=f"<#{previous}>")
-        await interaction.response.send_message(embed=embed, ephemeral=True)
-
-    @group.command(
-        name="list",
-        description="Show all configured notification channels (admin only).",
-    )
-    @app_commands.check(is_owner_or_mod_check)
-    async def list_channels(self, interaction: discord.Interaction) -> None:
-        settings = await self.service.repo.all(interaction.guild.id)
-        embed = embeds.info(
-            "📋 Notification channels", description=interaction.guild.name
-        )
-        configured = 0
-        for kind in TYPES:
-            channel_id = settings[kind.key]
-            if channel_id is None:
-                status = "⚪ Not set"
-            elif interaction.guild.get_channel_or_thread(channel_id) is None:
-                status = f"❌ Deleted channel (`{channel_id}`)"
-            else:
-                status = f"✅ <#{channel_id}>"
-                configured += 1
-            embed.add_field(
-                name=f"{kind.emoji} {kind.name}",
-                value=f"{status}\n-# {kind.description}",
-                inline=False,
-            )
-        embed.set_footer(
-            text=f"{configured}/{len(TYPES)} set • Change with /channel set"
-        )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 async def setup(bot) -> None:
