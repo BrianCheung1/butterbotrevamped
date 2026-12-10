@@ -1,4 +1,8 @@
+import asyncio
 import os
+import signal
+import sys
+import traceback
 from collections import Counter
 from datetime import datetime
 
@@ -8,10 +12,11 @@ from discord.ext import commands
 from dotenv import load_dotenv
 
 from butterbot.core.command_sync import sync_changed
+from butterbot.core.crash import save_crash
 from butterbot.core.database import DatabaseManager
 from butterbot.core.extensions import discover
 from butterbot.core.logger import setup_logger
-from butterbot.core.migrations import drop_unused_columns
+from butterbot.core.migrations import add_missing_columns, drop_unused_columns
 from butterbot.core.uptime import Uptime
 from butterbot.features.channels.repository import GuildSettingsRepository
 from butterbot.features.channels.service import ChannelService
@@ -77,6 +82,15 @@ class MyBot(commands.Bot):
         await self._init_services()
         await self._load_cogs()
         await self._sync_commands()
+        self._stop_cleanly_on_sigterm()
+
+    def _stop_cleanly_on_sigterm(self) -> None:
+        """systemd stops the bot with SIGTERM. Shut down properly then, so the
+        error log reports a restart, not a crash. (Windows has no SIGTERM.)"""
+        if self.application_id is None or sys.platform == "win32":
+            return
+        loop = asyncio.get_running_loop()
+        loop.add_signal_handler(signal.SIGTERM, lambda: loop.create_task(self.close()))
 
     async def _init_db(self) -> None:
         """
@@ -92,6 +106,9 @@ class MyBot(commands.Bot):
             with open(SCHEMA_PATH, encoding="utf-8") as f:
                 await db.executescript(f.read())
             await db.commit()
+            added = await add_missing_columns(db)
+            if added:
+                self.logger.info(f"Added columns: {', '.join(added)}")
             dropped = await drop_unused_columns(db)
             if dropped:
                 self.logger.info(f"Dropped unused columns: {', '.join(dropped)}")
@@ -196,6 +213,11 @@ class MyBot(commands.Bot):
         warnings and WAL checkpoint may not flush cleanly to disk.
         """
         self.logger.info("Shutting down — closing database connection...")
+        if self._db_connection and self.uptime:
+            try:
+                await self.uptime.record_stop()  # so the next start isn't a "crash"
+            except Exception as e:
+                self.logger.warning(f"Couldn't record the clean stop: {e}")
         if self._db_connection:
             await self._db_connection.close()
             self.logger.info("Database connection closed.")
@@ -215,6 +237,8 @@ def main() -> None:
         logger.error("Invalid token provided. Please check your .env file.")
     except Exception as e:
         logger.error(f"An error occurred: {e}")
+        save_crash(traceback.format_exc())  # reported by the error log next start
+        raise
 
 
 if __name__ == "__main__":

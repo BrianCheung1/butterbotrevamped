@@ -176,6 +176,7 @@ cython_debug/
 database/database.db
 .vscode/settings.json
 database/backups
+database/last_crash.txt
 database/database.db-shm
 database/database.db-wal
 

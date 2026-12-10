@@ -61,6 +61,19 @@ def command_name(data: dict) -> str:
     return " ".join(parts)
 
 
+def options_text(data: dict) -> str:
+    """'amount: 5k, game: slots' from a slash command's interaction data."""
+    options = data.get("options") or []
+    while options and options[0].get("type") in (1, 2):  # subcommand (group)
+        options = options[0].get("options") or []
+    return ", ".join(f"{o['name']}: {o.get('value')}" for o in options)
+
+
+# Refusals the user caused (on cooldown, not allowed). Logged as warnings so
+# they don't reach the error log.
+USER_ERRORS = (CommandOnCooldown, MissingPermissions, CheckFailure)
+
+
 class CommandEvents(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
@@ -118,11 +131,28 @@ class CommandEvents(commands.Cog):
             if interaction.command
             else "/unknown"
         )
-        logger.error(
-            f"{RED}{where(interaction)} {interaction.user}: ERROR in {name} — "
-            f"{error}{RESET}",
-            exc_info=error,
-        )
+        if isinstance(error, USER_ERRORS) and not isinstance(
+            error, BotMissingPermissions
+        ):
+            logger.warning(f"{where(interaction)} {interaction.user}: {name} — {error}")
+        else:
+            channel = getattr(interaction.channel, "mention", None) or "DMs"
+            logger.error(
+                f"{RED}{where(interaction)} {interaction.user}: ERROR in {name} — "
+                f"{error}{RESET}",
+                exc_info=error,
+                # For the error log's card.
+                extra={
+                    "command": name,
+                    "user": f"{interaction.user.mention} ({interaction.user})",
+                    "where": (
+                        f"{channel} in {interaction.guild.name}"
+                        if interaction.guild
+                        else channel
+                    ),
+                    "options": options_text(interaction.data or {}),
+                },
+            )
         original = getattr(error, "original", error)
         if isinstance(original, sqlite3.DatabaseError) and not isinstance(
             original, sqlite3.OperationalError

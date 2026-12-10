@@ -1,0 +1,170 @@
+"""Posts errors, crashes and restarts to the error log channel.
+
+The owner picks the channel in /notifications (only they see the option).
+A logging handler collects every error the bot logs: failed commands, broken
+buttons, background tasks, Discord connection problems. A loop posts them a
+few seconds later, with repeats collapsed and a cap per batch so a burst
+can't flood the channel.
+"""
+
+import asyncio
+import logging
+import subprocess
+from collections import deque
+from datetime import UTC, datetime
+
+import discord
+from discord.ext import commands, tasks
+
+from butterbot.core.crash import take_crash
+from butterbot.core.logger import setup_logger
+from butterbot.features.errorlog import report
+from butterbot.features.errorlog.report import OWN_LOGGER
+
+logger = setup_logger(OWN_LOGGER)
+
+KEY = "error_log_channel_id"
+EVERY = 5  # seconds between posts
+MAX_POSTS = 5  # reports per batch; the rest are counted
+RECONNECT_WORTH_SAYING = 60  # seconds offline before a reconnect is reported
+
+
+class ErrorLogHandler(logging.Handler):
+    """Keeps the records the error log should post. Safe from any thread."""
+
+    def __init__(self, keep: int = 200) -> None:
+        super().__init__(level=logging.WARNING)
+        self.pending: deque[logging.LogRecord] = deque(maxlen=keep)
+        self.dropped = 0
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if not report.forwards(record):
+            return
+        if len(self.pending) == self.pending.maxlen:
+            self.dropped += 1
+        self.pending.append(record)
+
+    def take(self) -> tuple[list[logging.LogRecord], int]:
+        records = []
+        while self.pending:
+            records.append(self.pending.popleft())
+        dropped, self.dropped = self.dropped, 0
+        return records, dropped
+
+
+def git_version() -> str | None:
+    """'a1b2c3d Merge pull request #33…', or None outside a git checkout."""
+    try:
+        out = subprocess.run(
+            ["git", "log", "-1", "--format=%h %s"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.stdout.strip() or None
+
+
+class ErrorLog(commands.Cog):
+    def __init__(self, bot) -> None:
+        self.bot = bot
+        self.handler = ErrorLogHandler()
+        self.started = False
+        self.disconnected_at: datetime | None = None
+
+    async def cog_load(self) -> None:
+        if self.bot.application_id is None:
+            return  # not logged in (tests): nowhere to post
+        logging.getLogger().addHandler(self.handler)
+        self.post_errors.start()
+
+    async def cog_unload(self) -> None:
+        logging.getLogger().removeHandler(self.handler)
+        self.post_errors.cancel()
+
+    # ---------------- Posting ----------------
+
+    async def _channels(self) -> list:
+        channels = []
+        for channel_id in await self.bot.channels.repo.everywhere(KEY):
+            channel = self.bot.get_channel(channel_id)
+            if channel is None:
+                try:
+                    channel = await self.bot.fetch_channel(channel_id)
+                except discord.HTTPException:
+                    continue
+            channels.append(channel)
+        return channels
+
+    async def post(self, *embeds: discord.Embed) -> None:
+        for channel in await self._channels():
+            for embed in embeds:
+                try:
+                    await channel.send(embed=embed)
+                except discord.HTTPException as e:
+                    # A warning from this logger is never forwarded: no loop.
+                    logger.warning(f"Couldn't post to the error log: {e}")
+                    break
+
+    @tasks.loop(seconds=EVERY)
+    async def post_errors(self) -> None:
+        records, dropped = self.handler.take()
+        if not records:
+            return
+        reports = report.group(records)
+        shown = reports[:MAX_POSTS]
+        embeds = [report.report_embed(r) for r in shown]
+        skipped = sum(r.count for r in reports[MAX_POSTS:]) + dropped
+        if skipped:
+            embeds.append(report.overflow_embed(skipped))
+        await self.post(*embeds)
+
+    @post_errors.before_loop
+    async def _wait_until_ready(self) -> None:
+        await self.bot.wait_until_ready()
+
+    @post_errors.error
+    async def _loop_failed(self, error: Exception) -> None:
+        logger.warning(f"The error log loop stopped: {error!r}; restarting it")
+        self.post_errors.restart()
+
+    # ---------------- Start, disconnect, reconnect ----------------
+
+    @commands.Cog.listener()
+    async def on_ready(self) -> None:
+        if self.started:
+            await self._reconnected()
+            return
+        self.started = True
+        uptime = getattr(self.bot, "uptime", None)
+        embed = report.startup_embed(
+            uptime.last_run if uptime else None,
+            datetime.now(UTC),
+            crash=take_crash(),
+            version=await asyncio.to_thread(git_version),
+            failed=getattr(self.bot, "failed_cogs", None),
+            servers=len(self.bot.guilds),
+        )
+        await self.post(embed)
+
+    @commands.Cog.listener()
+    async def on_disconnect(self) -> None:
+        if self.disconnected_at is None:
+            self.disconnected_at = datetime.now(UTC)
+
+    @commands.Cog.listener()
+    async def on_resumed(self) -> None:
+        await self._reconnected()
+
+    async def _reconnected(self) -> None:
+        if self.disconnected_at is None:
+            return
+        away = datetime.now(UTC) - self.disconnected_at
+        self.disconnected_at = None
+        if away.total_seconds() >= RECONNECT_WORTH_SAYING:
+            await self.post(report.reconnected_embed(away))
+
+
+async def setup(bot) -> None:
+    await bot.add_cog(ErrorLog(bot))

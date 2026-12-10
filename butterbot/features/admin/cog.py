@@ -1,5 +1,6 @@
 """Owner and moderator tools, registered only in the development server:
-/load, /unload, /reload, /reload-dev, /sync, /unsync and /shutdown."""
+/load, /unload, /reload, /reload-dev, /sync, /unsync, /error-test and
+/shutdown."""
 
 import os
 
@@ -173,6 +174,14 @@ class Admin(commands.Cog):
             ),
             ephemeral=True,
         )
+
+    @dev_only
+    @app_commands.command(
+        name="error-test",
+        description="Fail on purpose, to check the error log channel.",
+    )
+    async def error_test(self, interaction: discord.Interaction) -> None:
+        raise RuntimeError("This is a test error from /error-test.")
 
     @dev_only
     @app_commands.command(name="shutdown", description="Make the bot shutdown.")

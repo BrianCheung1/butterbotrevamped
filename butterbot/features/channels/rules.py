@@ -10,6 +10,7 @@ class ChannelType:
     emoji: str
     description: str  # what gets posted and when, shown on the /channels panel
     private: bool = False  # only mods should see it
+    owner_only: bool = False  # only the bot owner sees it on the panel
 
 
 TYPES = (
@@ -38,8 +39,23 @@ TYPES = (
         "Joins, leaves, role changes, and edited or deleted messages.",
         private=True,
     ),
+    ChannelType(
+        "error_log_channel_id",
+        "Error log",
+        "🚨",
+        "Commands that failed and why, other bot errors, and a note each time "
+        "the bot starts saying whether it stopped cleanly or crashed. "
+        "Only you, the bot owner, see this option.",
+        private=True,
+        owner_only=True,
+    ),
 )
 BY_KEY = {t.key: t for t in TYPES}
+
+
+def visible_types(owner: bool) -> tuple[ChannelType, ...]:
+    """The types shown on someone's panel: owner-only ones just for the owner."""
+    return tuple(t for t in TYPES if owner or not t.owner_only)
 
 
 class UnknownChannelType(ValueError):
