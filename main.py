@@ -28,6 +28,8 @@ from butterbot.features.heist.repository import HeistRepository
 from butterbot.features.heist.service import HeistService
 from butterbot.features.info.repository import CommandUsageRepository
 from butterbot.features.logs.repository import MessageLogRepository
+from butterbot.features.lottery.repository import LotteryRepository
+from butterbot.features.lottery.service import LotteryService
 from butterbot.features.patchnotes.repository import PatchNoteRepository
 from butterbot.features.patchnotes.service import PatchNoteService
 from butterbot.features.stats.repository import StatsRepository
@@ -142,6 +144,7 @@ class MyBot(commands.Bot):
         self.work = WorkService(WorkRepository(self.database, economy_repo))
         self.steal = StealService(StealRepository(self.database, economy_repo))
         self.heist = HeistService(HeistRepository(self.database, economy_repo, bets))
+        self.lottery = LotteryService(LotteryRepository(self.database, economy_repo))
         self.stats = StatsRepository(self.database)
         self.patchnotes = PatchNoteService(PatchNoteRepository(self.database))
         self.channels = ChannelService(GuildSettingsRepository(self.database))

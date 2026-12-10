@@ -12,6 +12,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from butterbot.core import embeds
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.embeds import error_embed
 from butterbot.core.logger import setup_logger
@@ -82,6 +83,24 @@ class Economy(commands.Cog):
         profile = await self.economy.profile(user.id)
         await interaction.response.send_message(
             embed=views.profile_embed(user, profile)
+        )
+
+    @app_commands.command(
+        name="title", description="Choose the title shown next to your name."
+    )
+    async def title(self, interaction: discord.Interaction) -> None:
+        owned, shown = await self.economy.repo.titles(interaction.user.id)
+        if not owned:
+            await interaction.response.send_message(
+                embed=views.no_titles_embed(), ephemeral=True
+            )
+            return
+        await interaction.response.send_message(
+            embed=embeds.info(
+                "🏷️ Your title", description="Choose which title shows, or none."
+            ),
+            view=views.TitlePicker(self.economy, interaction.user.id, owned, shown),
+            ephemeral=True,
         )
 
     @app_commands.command(

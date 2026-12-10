@@ -74,3 +74,8 @@ class AlreadyClaimed(EconomyError):
             f"Come back <t:{stamp}:R> (at <t:{stamp}:t> your time)."
         )
         self.next_reset = next_reset
+
+
+class TitleOwned(EconomyError):
+    def __init__(self) -> None:
+        super().__init__("You already own that title. Show it with /title.")

@@ -9,6 +9,8 @@ from butterbot.core import embeds
 from butterbot.core.clock import from_db_time, utcnow
 from butterbot.core.embeds import Icon, money, money_short, signed
 from butterbot.core.pagination import PaginatedView
+from butterbot.features.economy import titles
+from butterbot.features.economy.rules import INTEREST_RATE
 from butterbot.features.gambling.records import daily_nets
 from butterbot.features.gambling.views import streak_text
 from butterbot.features.work.rules import tool_bonus, tool_display_name
@@ -116,8 +118,14 @@ def _value(kind: str, row: dict) -> str:
     return f"**{money(row['bank_balance'])}**"
 
 
+def _named(name: str, row: dict) -> str:
+    """The name with its title's emoji, if the player shows one."""
+    shown = titles.title(row.get("title"))
+    return f"{name} {shown.emoji}" if shown else name
+
+
 def _line(i: int, name: str, kind: str, row: dict) -> str:
-    return f"{_rank(i)} {name} — {_value(kind, row)}"
+    return f"{_rank(i)} {_named(name, row)} — {_value(kind, row)}"
 
 
 OVERVIEW = "overview"
@@ -125,7 +133,8 @@ OVERVIEW = "overview"
 BOARD_CHOICES = {
     "balance": ("Balance", Icon.WALLET, "Cash in your wallet. Bank money doesn't count."),
     "bank_balance": (
-        "Bank balance", Icon.BANK, "Money in /bank, which earns 0.1% interest a day."
+        "Bank balance", Icon.BANK,
+        f"Money in /bank, which earns {INTEREST_RATE:.1%} interest a day.",
     ),
     "mining_level": ("Mining level", "⛏️", "Level up with /mine. Ties go to more XP."),
     "fishing_level": ("Fishing level", "🎣", "Level up with /fish. Ties go to more XP."),
@@ -217,7 +226,9 @@ class LeaderboardView(PaginatedView):
             rows = self.boards.get(key, [])
             if rows:
                 top = rows[0]
-                lead = f"🥇 {self._name(top['user_id'])} — {_value(key, top)}"
+                lead = (
+                    f"🥇 {_named(self._name(top['user_id']), top)} — {_value(key, top)}"
+                )
             else:
                 lead = "No one yet. Be the first!"
             if self.viewer_id is not None and rows:

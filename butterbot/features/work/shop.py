@@ -8,6 +8,7 @@ from butterbot.core import embeds
 from butterbot.core.embeds import Icon, error_embed, money
 from butterbot.core.logger import setup_logger
 from butterbot.features.economy import rules as economy_rules
+from butterbot.features.economy import titles
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.work import rules
 from butterbot.features.work.rules import ItemStatus, ShopState
@@ -25,6 +26,11 @@ def _skill(stat: str) -> str:
 
 def status_text(key: str, state: ShopState) -> str:
     status = rules.item_status(key, state)
+    if titles.from_shop_key(key) is not None:
+        if status is ItemStatus.EQUIPPED:
+            return "✅ Shown next to your name"
+        if status is ItemStatus.OWNED:
+            return "🎒 Owned • show it with `/title`"
     if status is ItemStatus.EQUIPPED:
         return "✅ Equipped"
     if status is ItemStatus.OWNED:

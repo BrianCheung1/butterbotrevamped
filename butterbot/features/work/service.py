@@ -3,6 +3,7 @@
 import random
 from dataclasses import dataclass
 
+from butterbot.features.economy import titles
 from butterbot.features.economy.buffs import Buff
 from butterbot.features.work import rules
 from butterbot.features.work.errors import LevelTooLow, NotOwned, UnknownItem
@@ -61,6 +62,12 @@ class WorkService:
         if key == "bank_upgrade":
             price, _ = await self.repo.buy_bank_upgrade(user_id)
             return Purchase(key, data["name"], price)
+        bought_title = titles.from_shop_key(key)
+        if bought_title is not None:
+            await self.repo.economy.buy_title(
+                user_id, bought_title.key, bought_title.price
+            )
+            return Purchase(key, data["name"], bought_title.price)
         if rules.is_tool(key):
             stat = rules.TOOL_LEVEL_STAT[rules.tool_type(key)]
             level = (await self.repo.work_stats(user_id)).get(stat, 0)
@@ -74,6 +81,7 @@ class WorkService:
     async def shop_state(self, user_id: int) -> rules.ShopState:
         stats = await self.repo.work_stats(user_id)
         equipped = await self.repo.equipped(user_id)
+        owned_titles, shown_title = await self.repo.economy.titles(user_id)
         return rules.ShopState(
             wallet=await self.repo.economy.wallet(user_id),
             bank_level=await self.repo.bank_level(user_id),
@@ -82,6 +90,8 @@ class WorkService:
             },
             owned=frozenset(await self.repo.inventory_tools(user_id)),
             equipped=frozenset(key for key in equipped.values() if key),
+            titles=frozenset(owned_titles),
+            shown_title=shown_title,
         )
 
     async def recalculate_levels(self) -> int:

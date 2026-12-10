@@ -12,6 +12,7 @@ CATEGORIES = {
     "work": ("⛏️", "Work & shop", "Mining, fishing, tools and bank upgrades"),
     "steal": ("🕵️", "Steal", "Rob other players"),
     "heist": ("🦹", "Heist", "Team up to rob the bank"),
+    "lottery": ("🎟️", "Lottery", "A daily draw: one ticket wins the pot"),
     "stats": ("📊", "Stats", "Your stats and the leaderboards"),
     "patchnotes": ("🛠️", "Patch notes", "What changed in each update"),
     "movies": ("🎬", "Movies", "The server's movie list"),
@@ -46,8 +47,8 @@ def overview_embed(groups: dict[str, list]) -> discord.Embed:
             "**/shop**.\n"
             "3. Keep money safe in **/bank**: it earns interest and can't be "
             "stolen.\n"
-            "4. Try your luck with **/roll**, **/slots**, **/blackjack** or "
-            "**/heist**.\n"
+            "4. Try your luck with **/roll**, **/slots**, **/blackjack**, "
+            "**/heist** or **/lottery**.\n"
             "5. Check **/stats** and **/leaderboard** to see how you're doing.\n\n"
             "Pick a category from the menu below to see its commands."
         ),

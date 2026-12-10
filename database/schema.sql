@@ -270,6 +270,32 @@ CREATE TABLE IF NOT EXISTS bot_heartbeat (
     last_seen TIMESTAMP NOT NULL
 );
 
+-- Titles a player bought; at most one is shown next to their name.
+CREATE TABLE IF NOT EXISTS user_titles (
+    user_id INTEGER NOT NULL,
+    title_key TEXT NOT NULL,
+    shown INTEGER NOT NULL DEFAULT 0,
+    bought_at TIMESTAMP NOT NULL,
+    PRIMARY KEY (user_id, title_key)
+);
+
+-- The daily lottery: tickets for each draw date (UTC), and each draw's result.
+CREATE TABLE IF NOT EXISTS lottery_tickets (
+    draw_date TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    tickets INTEGER NOT NULL,
+    PRIMARY KEY (draw_date, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS lottery_draws (
+    draw_date TEXT PRIMARY KEY,
+    winner_id INTEGER NOT NULL,
+    pot INTEGER NOT NULL,
+    tickets INTEGER NOT NULL,
+    players INTEGER NOT NULL,
+    drawn_at TIMESTAMP NOT NULL
+);
+
 -- A row here means the bot shut down cleanly last time. Removed on startup,
 -- so a missing row at startup means it crashed or was killed.
 CREATE TABLE IF NOT EXISTS bot_clean_stop (

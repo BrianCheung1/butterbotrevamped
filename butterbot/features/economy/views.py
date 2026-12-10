@@ -9,7 +9,7 @@ from butterbot.core import embeds
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Color, Icon, money, signed
 from butterbot.core.logger import setup_logger
-from butterbot.features.economy import rules
+from butterbot.features.economy import rules, titles
 from butterbot.features.economy.errors import EconomyError, NothingAvailable
 from butterbot.features.economy.repository import BankAccount, Moved
 from butterbot.features.economy.service import DailyClaim, EconomyService, Profile
@@ -20,7 +20,12 @@ STREAK_GOAL = rules.STREAK_BONUS_DAYS  # the bar fills as the bonus grows
 
 
 def profile_embed(user: discord.abc.User, profile: Profile) -> discord.Embed:
-    embed = embeds.info(f"{Icon.WALLET} Balance", user=user)
+    shown = titles.title(profile.title)
+    embed = embeds.info(
+        f"{Icon.WALLET} Balance",
+        description=f"**{shown.label}**" if shown else None,
+        user=user,
+    )
     bank = profile.bank
     embed.add_field(
         name=f"{Icon.WALLET} Wallet", value=f"**{money(profile.wallet)}**", inline=True
@@ -309,3 +314,61 @@ class BankPanel(discord.ui.View):
                 await self.message.edit(view=None)
             except discord.HTTPException:
                 pass
+
+
+# ---------------- /title ----------------
+
+NO_TITLE = "none"
+
+
+class TitlePicker(discord.ui.View):
+    """Choose which owned title shows next to your name, or none."""
+
+    def __init__(
+        self, service: EconomyService, user_id: int, owned: set[str], shown: str | None
+    ) -> None:
+        super().__init__(timeout=180)
+        self.service, self.user_id = service, user_id
+        options = [
+            discord.SelectOption(
+                label=t.name, value=t.key, emoji=t.emoji, default=t.key == shown
+            )
+            for t in titles.TITLES.values()
+            if t.key in owned
+        ]
+        options.append(
+            discord.SelectOption(
+                label="No title", value=NO_TITLE, emoji="🚫", default=shown is None
+            )
+        )
+        select = discord.ui.Select(placeholder="Choose a title", options=options)
+        select.callback = self._pick
+        self.add_item(select)
+
+    async def _pick(self, interaction: discord.Interaction) -> None:
+        key = interaction.data["values"][0]
+        chosen = titles.title(None if key == NO_TITLE else key)
+        await self.service.repo.show_title(self.user_id, chosen.key if chosen else None)
+        self.stop()
+        await interaction.response.edit_message(embed=title_embed(chosen), view=None)
+
+
+def title_embed(chosen) -> discord.Embed:
+    if chosen is None:
+        return embeds.success("Title hidden", description="No title shows now.")
+    return embeds.success(
+        "Title chosen",
+        description=f"**{chosen.label}** now shows next to your name.",
+    )
+
+
+def no_titles_embed() -> discord.Embed:
+    cheapest = min(titles.TITLES.values(), key=lambda t: t.price)
+    return embeds.info(
+        "🏷️ Titles",
+        description=(
+            "You don't own a title yet. Titles show next to your name on "
+            "/balance and the leaderboards.\n"
+            f"-# 💡 Buy one in /shop → Titles, from {money(cheapest.price)}."
+        ),
+    )
