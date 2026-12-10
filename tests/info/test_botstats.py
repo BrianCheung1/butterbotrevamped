@@ -1,0 +1,92 @@
+"""/bot-stats: the data it collects and its four tabs."""
+
+from collections import Counter
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+
+import discord
+
+from butterbot.features.info import botstats
+
+
+def fake_bot():
+    guild = SimpleNamespace(
+        name="Apes", member_count=12, text_channels=[1, 2], voice_channels=[3]
+    )
+    user = SimpleNamespace(
+        display_name="ButterBot",
+        display_avatar=SimpleNamespace(url="https://cdn.example/a.png"),
+        created_at=datetime(2020, 1, 1).astimezone(),
+    )
+    return SimpleNamespace(
+        user=user,
+        guilds=[guild],
+        users=[1, 2, 3],
+        emojis=[1],
+        shard_count=None,
+        latency=0.042,
+        start_time=datetime.now() - timedelta(hours=2),
+        cached_messages=[1, 2],
+        voice_clients=[],
+        cogs={"Info": 1, "Valorant": 2},
+        failed_cogs=[],
+        command_uses=Counter({"valorant stats": 5, "ping": 2}),
+        command_errors=1,
+        get_cog=lambda name: None,
+    )
+
+
+def values(embed: discord.Embed) -> str:
+    return "\n".join(f"{f.name}: {f.value}" for f in embed.fields)
+
+
+def test_size_and_uptime():
+    assert botstats.size(512) == "512 B"
+    assert botstats.size(1536) == "1.5 KB"
+    assert botstats.format_uptime(timedelta(days=1, seconds=61)) == "1d 0h 1m 1s"
+
+
+def test_memory_and_cpu_without_extra_packages():
+    memory = botstats.memory_used()
+    assert memory is not None and memory > 1024 * 1024
+    assert botstats.cpu_share() >= 0
+
+
+async def test_collect_data_counts_every_table(db, tmp_path):
+    conn = db.connection
+    await conn.execute("INSERT INTO users (user_id, balance) VALUES (1, 500), (2, 250)")
+    await conn.execute(
+        "INSERT INTO user_bank_stats (user_id, bank_balance) VALUES (1, 1000)"
+    )
+    await conn.execute(
+        "INSERT INTO bot_downtime VALUES ('2026-01-01 00:00:00', '2026-01-01 01:00:00')"
+    )
+    await conn.commit()
+    data = await botstats.collect_data(conn, str(tmp_path / "test.db"))
+    assert data.accounts == 2 and data.wallets == 750 and data.banks == 1000
+    assert data.tables["users"] == 2 and "valorant_games" in data.tables
+    assert data.downtime == timedelta(hours=1) and data.downtimes == 1
+    assert data.file_size and data.file_size > 0
+    embed = botstats.data_embed(fake_bot(), data)
+    assert "1,750" in values(embed) and "users 2" in values(embed)
+
+
+async def test_tabs_build_and_switch():
+    bot = fake_bot()
+    version = botstats.Version("abc1234", "main", "Merge PR", datetime.now())
+    pages = {
+        "overview": botstats.overview_embed(bot),
+        "system": botstats.system_embed(bot, version),
+        "data": botstats.data_embed(bot, botstats.DataStats()),
+        "commands": botstats.commands_embed(bot, {"info": [1, 2], "valorant": [3]}),
+    }
+    assert "42 ms" in values(pages["overview"])
+    assert "Apes (12)" in values(pages["overview"])
+    assert "`abc1234` on `main`" in values(pages["system"])
+    commands = values(pages["commands"])
+    assert "`/valorant stats` • 5" in commands and "1 (14.3%)" in commands
+    view = botstats.BotStatsView(1, pages)
+    assert [c.label for c in view.children] == [
+        "Overview", "System", "Data", "Commands"
+    ]  # fmt: skip
+    assert view.embed() is pages["overview"]

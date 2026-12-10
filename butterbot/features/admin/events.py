@@ -60,6 +60,9 @@ class CommandEvents(commands.Cog):
     async def on_app_command_completion(
         self, interaction: discord.Interaction, command: app_commands.Command
     ) -> None:
+        uses = getattr(self.bot, "command_uses", None)
+        if uses is not None:
+            uses[command.qualified_name] += 1
         logger.info(
             f"{GREEN}{where(interaction)} {interaction.user}: "
             f"/{command.qualified_name} Successfully executed.{RESET}"
@@ -68,6 +71,9 @@ class CommandEvents(commands.Cog):
     async def on_app_command_error(
         self, interaction: discord.Interaction, error: AppCommandError
     ) -> None:
+        if interaction.command and hasattr(self.bot, "command_errors"):
+            self.bot.command_errors += 1
+            self.bot.command_uses[interaction.command.qualified_name] += 1
         # A cog's own error handler already answered this one.
         if interaction.extras.get("error_handled"):
             return

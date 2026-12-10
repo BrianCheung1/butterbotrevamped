@@ -1,4 +1,5 @@
 import os
+from collections import Counter
 from datetime import datetime
 
 import aiosqlite
@@ -57,6 +58,8 @@ class MyBot(commands.Bot):
         self.invite_link = os.getenv("INVITE_LINK")
         self.active_blackjack_players: set[int] = set()
         self.start_time = datetime.now()
+        self.command_uses: Counter[str] = Counter()  # since start, for /bot-stats
+        self.command_errors = 0
 
     async def setup_hook(self) -> None:
         """
