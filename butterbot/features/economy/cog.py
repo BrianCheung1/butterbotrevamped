@@ -18,7 +18,7 @@ from butterbot.core.embeds import error_embed
 from butterbot.core.logger import setup_logger
 from butterbot.core.uptime import HEARTBEAT_EVERY
 from butterbot.features.economy import views
-from butterbot.features.economy.errors import EconomyError
+from butterbot.features.economy.errors import AlreadyClaimed, EconomyError
 from butterbot.features.economy.hints import refusal_embed
 from butterbot.features.economy.service import EconomyService
 from butterbot.features.lottery import views as lottery_views
@@ -161,14 +161,28 @@ class Economy(commands.Cog):
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
     async def daily(self, interaction: discord.Interaction):
-        claim = await self.economy.claim_daily(interaction.user.id)
-        logger.info(
-            f"[DAILY] {interaction.user.id}: {claim.total}, streak {claim.streak}"
-        )
-        embed = views.daily_embed(interaction.user, claim)
+        user_id = interaction.user.id
         lottery = getattr(self.bot, "lottery", None)
+        try:
+            claim = await self.economy.claim_daily(user_id)
+        except AlreadyClaimed as e:
+            # Not a bare error: show where they stand, privately.
+            profile = await self.economy.profile(user_id)
+            embed = views.already_claimed_embed(interaction.user, e.next_reset, profile)
+            if lottery is not None:
+                new = await lottery.catch_up_daily_ticket(user_id)
+                status = await lottery.status(user_id)
+                embed.add_field(
+                    name="🎟️ Lottery",
+                    value=lottery_views.daily_line(status, new=new),
+                    inline=False,
+                )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
+            return
+        logger.info(f"[DAILY] {user_id}: {claim.total}, streak {claim.streak}")
+        embed = views.daily_embed(interaction.user, claim)
         if lottery is not None:
-            status = await lottery.daily_ticket(interaction.user.id)
+            status = await lottery.daily_ticket(user_id)
             embed.add_field(
                 name="🎟️ Lottery", value=lottery_views.daily_line(status), inline=False
             )

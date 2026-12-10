@@ -279,3 +279,13 @@ async def test_panel_buys_and_updates(setup):
 
     await panel.buy(i := FakeInteraction(), 0)
     assert i.edits[-1]["embed"].description.startswith("❌ Type a number")
+
+
+async def test_daily_line_when_already_claimed(setup):
+    service, _, _ = setup
+    await service.daily_ticket(1)
+    await service.use_free(1, 1)
+    await service.buy(1, 2)
+    line = daily_line(await service.status(1), new=False)
+    assert "Saved free tickets: **0**" in line
+    assert "In tonight's draw: **3**" in line

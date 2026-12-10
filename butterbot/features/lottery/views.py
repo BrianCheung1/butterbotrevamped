@@ -131,11 +131,21 @@ def draw_embed(result: DrawResult) -> discord.Embed:
     return embed
 
 
-def daily_line(status: LotteryStatus) -> str:
-    """For the /daily card: the free ticket, and tonight's jackpot."""
+def daily_line(status: LotteryStatus, new: bool = True) -> str:
+    """For the /daily card: the free ticket (`new` if it was just saved),
+    tonight's tickets and the jackpot."""
+    saved = (
+        f"{FREE} Free ticket saved (you have **{status.saved}**)"
+        if new
+        else f"{FREE} Saved free tickets: **{status.saved}**"
+    )
+    tonight = (
+        f" • In tonight's draw: **{status.mine.tickets}**"
+        if status.mine.tickets
+        else ""
+    )
     return (
-        f"{FREE} Free ticket saved (you have **{status.saved}**) • {JACKPOT} Jackpot "
-        f"**{money(status.jackpot)}**\n"
+        f"{saved}{tonight} • {JACKPOT} Jackpot **{money(status.jackpot)}**\n"
         f"-# Use it or buy more in `/lottery`: each ticket has a 1 in "
         f"{rules.WIN_ODDS} chance to hit"
     )

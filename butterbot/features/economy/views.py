@@ -95,20 +95,7 @@ def daily_embed(user: discord.abc.User, claim: DailyClaim) -> discord.Embed:
         ),
         inline=True,
     )
-    _, next_bonus = rules.daily_reward(claim.streak)
-    maxed = claim.streak > STREAK_GOAL
-    embed.add_field(
-        name=f"{Icon.STREAK} Streak: {claim.streak} day(s)",
-        value=(
-            f"`{embeds.progress_bar(min(claim.streak, STREAK_GOAL), STREAK_GOAL)}`\n"
-            + (
-                "Max bonus reached!"
-                if maxed
-                else f"Tomorrow: **{money(rules.DAILY_BASE + next_bonus)}**"
-            )
-        ),
-        inline=True,
-    )
+    streak_field(embed, claim.streak)
     embed.add_field(
         name=f"{Icon.WALLET} Wallet",
         value=embeds.wallet_line(claim.balance, claim.balance - claim.total),
@@ -122,6 +109,42 @@ def daily_embed(user: discord.abc.User, claim: DailyClaim) -> discord.Embed:
     if claim.streak_reset:
         embed.color = Color.WARNING
         embed.set_footer(text="⚠️ You missed a day, so your streak started over.")
+    return embed
+
+
+def streak_field(embed: discord.Embed, streak: int) -> None:
+    """The streak bar and what tomorrow's claim pays."""
+    base, next_bonus = rules.daily_reward(streak)
+    embed.add_field(
+        name=f"{Icon.STREAK} Streak: {streak} day(s)",
+        value=(
+            f"`{embeds.progress_bar(min(streak, STREAK_GOAL), STREAK_GOAL)}`\n"
+            + (
+                "Max bonus reached!"
+                if streak > STREAK_GOAL
+                else f"Tomorrow: **{money(base + next_bonus)}**"
+            )
+        ),
+        inline=True,
+    )
+
+
+def already_claimed_embed(
+    user: discord.abc.User, next_claim_at: datetime, profile: Profile
+) -> discord.Embed:
+    embed = embeds.make(
+        f"{Icon.TIME} Already claimed today",
+        description=(
+            "You've already claimed your daily today. Come back "
+            f"{embeds.relative(next_claim_at)} ({embeds.clock(next_claim_at)})."
+        ),
+        color=Color.WARNING,
+        user=user,
+    )
+    streak_field(embed, profile.streak)
+    embed.add_field(
+        name=f"{Icon.WALLET} Wallet", value=f"**{money(profile.wallet)}**", inline=True
+    )
     return embed
 
 
