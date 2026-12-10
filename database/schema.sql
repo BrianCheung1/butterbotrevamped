@@ -178,6 +178,20 @@ CREATE TABLE IF NOT EXISTS valorant_history_sync (
     deep_end INTEGER NOT NULL DEFAULT 0
 );
 
+-- /valorant stats messages still loading, so a restart can pick them up again.
+-- token: the interaction's reply token (Discord accepts it for 15 minutes).
+CREATE TABLE IF NOT EXISTS valorant_loading (
+    message_id INTEGER PRIMARY KEY,
+    channel_id INTEGER,
+    token TEXT NOT NULL,
+    owner_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    tag TEXT NOT NULL,
+    region TEXT NOT NULL,
+    period TEXT NOT NULL,
+    started_at TEXT NOT NULL
+);
+
 -- Tables from an unreleased draft of the above.
 DROP TABLE IF EXISTS valorant_matches;
 DROP TABLE IF EXISTS valorant_sync;
