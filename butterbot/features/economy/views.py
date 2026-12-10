@@ -4,10 +4,11 @@ import discord
 
 from butterbot.core import embeds
 from butterbot.core.embeds import Color, Icon, money, signed
+from butterbot.features.economy import rules
 from butterbot.features.economy.repository import BankAccount, Moved
 from butterbot.features.economy.service import DailyClaim, Profile
 
-STREAK_GOAL = 7  # the streak bar fills over a week
+STREAK_GOAL = rules.STREAK_BONUS_DAYS  # the bar fills as the bonus grows
 
 
 def profile_embed(user: discord.abc.User, profile: Profile) -> discord.Embed:
@@ -103,10 +104,18 @@ def daily_embed(user: discord.abc.User, claim: DailyClaim) -> discord.Embed:
         ),
         inline=True,
     )
-    days_in_week = (claim.streak - 1) % STREAK_GOAL + 1
+    _, next_bonus = rules.daily_reward(claim.streak)
+    maxed = claim.streak > STREAK_GOAL
     embed.add_field(
         name=f"{Icon.STREAK} Streak: {claim.streak} day(s)",
-        value=f"`{embeds.progress_bar(days_in_week, STREAK_GOAL)}`",
+        value=(
+            f"`{embeds.progress_bar(min(claim.streak, STREAK_GOAL), STREAK_GOAL)}`\n"
+            + (
+                "Max bonus reached!"
+                if maxed
+                else f"Tomorrow: **{money(rules.DAILY_BASE + next_bonus)}**"
+            )
+        ),
         inline=True,
     )
     embed.add_field(
@@ -136,7 +145,7 @@ def streak_reminder_embed(streak: int) -> discord.Embed:
     return embeds.warning(
         "Your streak is about to break",
         description=(
-            f"{Icon.STREAK} Your **{streak}-day** daily streak ends soon. "
-            "Use `/daily` within the next day to keep it going!"
+            f"{Icon.STREAK} Your **{streak}-day** daily streak ends in a few hours "
+            "(at midnight UTC). Use `/daily` before then to keep it going!"
         ),
     )

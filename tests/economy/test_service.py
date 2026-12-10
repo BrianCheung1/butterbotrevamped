@@ -37,7 +37,7 @@ async def test_streak_builds_day_by_day(service, clock):
     for _ in range(3):
         totals.append((await service.claim_daily(1)).total)
         clock.now += DAY
-    assert totals == [1_000, 2_000, 3_000]
+    assert totals == [2_000, 3_000, 4_000]
 
 
 async def test_second_claim_same_day_is_refused(service, clock):
@@ -46,14 +46,14 @@ async def test_second_claim_same_day_is_refused(service, clock):
     with pytest.raises(errors.AlreadyClaimed) as refused:
         await service.claim_daily(1)
     assert refused.value.next_reset == datetime(2026, 1, 2, tzinfo=UTC)
-    assert await service.wallet(1) == 1_000
+    assert await service.wallet(1) == 2_000
 
 
-async def test_a_week_away_resets_the_streak(service, clock):
+async def test_missing_a_day_resets_the_streak(service, clock):
     await service.claim_daily(1)
     clock.now += DAY
     await service.claim_daily(1)
-    clock.now += 7 * DAY
+    clock.now += 2 * DAY
     claim = await service.claim_daily(1)
     assert (claim.streak, claim.bonus, claim.streak_reset) == (1, 0, True)
 
@@ -79,16 +79,20 @@ async def test_first_start_counts_time_since_the_last_claim_as_downtime(db, cloc
     uptime = Uptime(db, clock)
     await uptime.record_startup()
     claim = await EconomyService(EconomyRepository(db), uptime, clock).claim_daily(1)
-    assert (claim.streak, claim.bonus) == (6, 16_000)
+    assert (claim.streak, claim.bonus) == (6, 5_000)
 
 
-async def test_reminder_once_on_day_six(service, clock):
-    await service.claim_daily(1)
+async def test_reminder_once_late_on_the_last_day(service, clock):
+    for _ in range(3):
+        await service.claim_daily(1)
+        clock.now += DAY
+    clock.now -= DAY
     await service.uptime.beat()
-    clock.now += 5 * DAY
+    # Last claim was at noon; the streak ends at midnight a day and a half later.
+    clock.now += DAY + timedelta(hours=5)
     assert await service.due_reminders() == []
-    clock.now += DAY
-    assert await service.due_reminders() == [(1, 1)]
+    clock.now += timedelta(hours=2)
+    assert await service.due_reminders() == [(1, 3)]
     await service.mark_reminded(1)
     assert await service.due_reminders() == []
 

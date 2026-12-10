@@ -3,7 +3,7 @@
 import asyncio
 import random
 from datetime import UTC, datetime
-from time import time
+from time import monotonic, time
 
 import discord
 
@@ -163,6 +163,7 @@ class WorkAgainView(discord.ui.View):
         self.kind = kind
         self.rng = rng or random.Random()
         self.clicks = 0
+        self.last_click = 0.0
         self.threshold = rules.captcha_threshold(self.rng)
         self.correct_color: str | None = None
         self.lock = asyncio.Lock()
@@ -188,6 +189,12 @@ class WorkAgainView(discord.ui.View):
             await interaction.response.defer()
             if self.correct_color:
                 return
+            # Clicks closer together than CLICK_COOLDOWN are ignored, which
+            # takes the edge off auto-clickers without bothering real players.
+            now = monotonic()
+            if now - self.last_click < rules.CLICK_COOLDOWN:
+                return
+            self.last_click = now
             self.clicks += 1
             if self.clicks >= self.threshold:
                 self._show_captcha()

@@ -76,6 +76,9 @@ class WorkService:
             return Purchase(key, data["name"], price)
         raise UnknownItem()
 
+    async def recalculate_levels(self) -> int:
+        return await self.repo.recalculate_levels()
+
     # ---------------- Equip ----------------
 
     async def owned_tools(self, user_id: int) -> list[str]:
@@ -87,5 +90,12 @@ class WorkService:
         key = owned.get(typed.strip().lower())
         if key is None:
             raise NotOwned()
+        data = rules.item(key)
+        if data is not None:
+            stat = rules.TOOL_LEVEL_STAT[rules.tool_type(key)]
+            level = (await self.repo.work_stats(user_id)).get(stat, 0)
+            required = data.get("level_required", 0)
+            if level < required:
+                raise LevelTooLow(stat, required, level, data["name"])
         await self.repo.equip(user_id, key)
         return key

@@ -115,7 +115,7 @@ class EconomyService:
         )
 
     async def due_reminders(self) -> list[tuple[int, int]]:
-        """(user_id, streak) for everyone whose streak breaks in about a day."""
+        """(user_id, streak) for everyone whose streak breaks in a few hours."""
         now = self.clock()
         holders = await self.repo.streak_holders()
         if not holders:
@@ -126,7 +126,11 @@ class EconomyService:
             (user_id, state.streak)
             for user_id, state in holders
             if rules.needs_reminder(
-                from_db_time(state.last_claim), now, downtimes, state.reminded_on
+                from_db_time(state.last_claim),
+                now,
+                downtimes,
+                state.reminded_on,
+                state.streak,
             )
         ]
 

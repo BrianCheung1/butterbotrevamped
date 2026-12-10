@@ -13,7 +13,13 @@ from butterbot.features.work.catalog import (
     SHOP_ITEMS,
 )
 
-LEVEL_BONUS = 0.10  # value bonus per work level
+LEVEL_BONUS = 0.02  # value bonus per work level
+# Total XP to reach level L is LEVEL_XP_SCALE * (L - 1) ** LEVEL_XP_POWER. At
+# about 7.5 XP a click that's ~1,000 clicks to level 10 and ~100,000 to level
+# 70, the last tool tier: about six months at half an hour a day.
+LEVEL_XP_SCALE = 52
+LEVEL_XP_POWER = 2.27
+CLICK_COOLDOWN = 1.5  # seconds between work clicks
 CAPTCHA_EVERY = (20, 30)  # clicks between captchas, picked at random
 CAPTCHA_PENALTY = 300  # seconds for the first wrong answer, doubling after
 CAPTCHA_PENALTY_CAP = 3600
@@ -83,7 +89,7 @@ class Pay:
 
 
 def pay(base_value: int, level: int, tool_bonus_pct: float) -> Pay:
-    """10% of the base value per level, plus the tool's bonus."""
+    """2% of the base value per level, plus the tool's bonus."""
     level_bonus = int(base_value * (level * LEVEL_BONUS)) if level else 0
     tool_bonus = int(base_value * tool_bonus_pct)
     return Pay(level_bonus, tool_bonus, base_value + level_bonus + tool_bonus)
@@ -95,9 +101,22 @@ def xp_gain(base_xp: int, multiplier: float) -> tuple[int, int]:
     return total - base_xp, total
 
 
-def next_level_xp(level: int, base_xp: int = 100, power: float = 2.5) -> int:
-    """XP needed to finish `level`: 100 * level^2.5."""
-    return int(base_xp * (level**power))
+def xp_for_level(level: int) -> int:
+    """Total XP needed to reach `level` (level 1 needs none)."""
+    return int(LEVEL_XP_SCALE * max(level - 1, 0) ** LEVEL_XP_POWER)
+
+
+def next_level_xp(level: int) -> int:
+    """Total XP at which `level` ends and the next one starts."""
+    return xp_for_level(level + 1)
+
+
+def level_for_xp(xp: int) -> int:
+    """The level a total of `xp` reaches."""
+    level = 1
+    while xp >= xp_for_level(level + 1):
+        level += 1
+    return level
 
 
 def captcha_threshold(rng: random.Random) -> int:

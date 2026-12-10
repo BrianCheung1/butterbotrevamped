@@ -9,6 +9,7 @@ import pytest
 from butterbot.features.economy import buffs
 from butterbot.features.economy.errors import InsufficientFunds
 from butterbot.features.economy.repository import EconomyRepository
+from butterbot.features.work import rules
 from butterbot.features.work.errors import (
     AlreadyOwned,
     LevelTooLow,
@@ -81,21 +82,45 @@ async def test_failed_pay_rolls_back_the_xp(service, repo, economy, monkeypatch)
 
 
 async def test_level_up_uses_the_new_level_for_pay(repo, economy, db):
-    await set_level(db, 1, "mining_next_level_xp", 5)
-    rec = await repo.record_work(1, WorkType.MINING, 100, 10, 0.0)
+    rec = await repo.record_work(1, WorkType.MINING, 100, 60, 0.0)
     assert rec.leveled_up and rec.level == 2
-    assert rec.next_level_xp == 565  # 100 * 2^2.5
-    assert rec.pay.total == 120
+    assert rec.next_level_xp == rules.xp_for_level(3)
+    assert rec.pay.total == 104  # 2% a level
+
+
+async def test_a_big_xp_gain_can_cross_several_levels(repo, db):
+    rec = await repo.record_work(1, WorkType.MINING, 100, rules.xp_for_level(5), 0.0)
+    assert rec.level == 5
+
+
+async def test_recalculating_levels_only_raises_them(repo, db):
+    await set_level(db, 1, "mining_xp", rules.xp_for_level(12) + 1)
+    await set_level(db, 1, "fishing_level", 10)  # set by hand, almost no XP
+    assert await repo.recalculate_levels() == 1
+    stats = await repo.work_stats(1)
+    assert (stats["mining_level"], stats["fishing_level"]) == (12, 10)
+    assert stats["fishing_next_level_xp"] == rules.xp_for_level(11)
+    assert await repo.recalculate_levels() == 0  # nothing left to change
 
 
 async def test_tool_bonus_applies_when_equipped(service, db, economy):
     await set_level(db, 1, "mining_level", 10)
-    await economy.set_wallet(1, 10_000)
+    await economy.set_wallet(1, 75_000)
     await service.buy(1, "pickaxe_wooden")
     await service.equip(1, "PICKAXE_Wooden")
     result = await service.work(1, WorkType.MINING)
     assert result.tool == "pickaxe_wooden"
-    assert result.record.pay.tool_bonus == int(result.catch.value * 0.5)
+    assert result.record.pay.tool_bonus == int(result.catch.value * 0.25)
+
+
+async def test_equipping_needs_the_level_too(service, db):
+    # Owned from before levels were checked on equip.
+    await db._create_user_if_not_exists(1)
+    await db.connection.execute(
+        "INSERT INTO user_inventory (user_id, item_name) VALUES (1, 'pickaxe_iron')"
+    )
+    with pytest.raises(LevelTooLow):
+        await service.equip(1, "pickaxe_iron")
 
 
 # ---------------- Shop ----------------
@@ -136,7 +161,7 @@ async def test_tool_you_own_cant_be_bought_again(service, economy, db):
     await service.equip(1, "pickaxe_wooden")
     with pytest.raises(AlreadyOwned):
         await service.buy(1, "pickaxe_wooden")
-    assert await economy.wallet(1) == 90_000
+    assert await economy.wallet(1) == 25_000
 
 
 async def test_failure_applying_an_item_refunds_the_money(
@@ -169,7 +194,7 @@ async def test_weaker_buff_cant_replace_a_stronger_one(service, repo, economy):
     with pytest.raises(StrongerBuffActive):
         await service.buy(1, "exp_exp_boost_100")
     assert (await repo.active_buffs(1))["exp"].multiplier == 2.0
-    assert await economy.wallet(1) == 1_100_000
+    assert await economy.wallet(1) == 1_940_000
 
 
 async def test_stronger_buff_replaces_a_weaker_one(service, repo, economy):
@@ -189,9 +214,9 @@ async def test_lower_steal_resistance_counts_as_stronger(repo, economy):
 async def test_buff_runs_out_after_its_duration(repo, economy):
     await economy.set_wallet(1, 1_000_000)
     start = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
-    await repo.buy_buff(1, "exp_exp_boost_50", now=start)  # 30 minutes
-    assert "exp" in await repo.active_buffs(1, start + timedelta(minutes=29))
-    assert "exp" not in await repo.active_buffs(1, start + timedelta(minutes=31))
+    await repo.buy_buff(1, "exp_exp_boost_50", now=start)  # 1 hour
+    assert "exp" in await repo.active_buffs(1, start + timedelta(minutes=59))
+    assert "exp" not in await repo.active_buffs(1, start + timedelta(minutes=61))
 
 
 async def test_old_iso_buff_rows_still_expire_on_time(repo, db):
@@ -225,7 +250,7 @@ async def test_buff_reader_skips_expired_old_rows(db):
 
 async def test_equip_stores_the_real_name_whatever_the_case(service, repo, economy, db):
     await set_level(db, 1, "fishing_level", 10)
-    await economy.set_wallet(1, 10_000)
+    await economy.set_wallet(1, 75_000)
     await service.buy(1, "fishingrod_wooden")
     assert await service.equip(1, " FishingRod_WOODEN ") == "fishingrod_wooden"
     assert (await repo.equipped(1))["fishingrod"] == "fishingrod_wooden"
