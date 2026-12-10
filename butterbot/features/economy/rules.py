@@ -16,12 +16,14 @@ from butterbot.features.economy.errors import (
     NothingAvailable,
 )
 
-DAILY_BASE = 1_000
-DAILY_BONUS_CAP = 1_000_000
-# A streak breaks once this much bot uptime passes without a claim.
-STREAK_WINDOW = timedelta(days=7)
-# The reminder goes out when about a day of the window is left.
-REMINDER_AFTER = timedelta(days=6)
+DAILY_BASE = 2_000
+DAILY_PER_DAY = 1_000  # added for each day already in the streak
+STREAK_BONUS_DAYS = 30  # the bonus stops growing here: 32,000 a day
+# Claim every UTC day to keep a streak: missing a whole day breaks it, unless
+# the bot was offline. The reminder goes out when this little of the last
+# day is left, to streaks at least REMINDER_MIN_STREAK long.
+REMINDER_BEFORE = timedelta(hours=6)
+REMINDER_MIN_STREAK = 3
 
 INTEREST_RATE = 0.001
 
@@ -39,8 +41,7 @@ class StreakStatus(Enum):
 
 def daily_reward(streak: int) -> tuple[int, int]:
     """(base, bonus) for a claim made with `streak` days already in a row."""
-    bonus = 0 if streak <= 0 else DAILY_BASE * 2 ** (streak - 1)
-    return DAILY_BASE, min(bonus, DAILY_BONUS_CAP)
+    return DAILY_BASE, DAILY_PER_DAY * min(max(streak, 0), STREAK_BONUS_DAYS)
 
 
 def overlap(start: datetime, end: datetime, periods: Iterable[Period]) -> timedelta:
@@ -60,6 +61,19 @@ def effective_elapsed(
     return (now - last_claim) - overlap(last_claim, now, downtimes)
 
 
+def streak_deadline(last_claim: datetime) -> datetime:
+    """The end of the day after the last claim: claim before this to keep the
+    streak."""
+    return next_reset(last_claim) + timedelta(days=1)
+
+
+def time_left(
+    last_claim: datetime, now: datetime, downtimes: Iterable[Period]
+) -> timedelta:
+    """Uptime left before the streak breaks; offline time pushes the deadline back."""
+    return streak_deadline(last_claim) + overlap(last_claim, now, downtimes) - now
+
+
 def streak_status(
     last_claim: datetime | None, now: datetime, downtimes: Iterable[Period]
 ) -> StreakStatus:
@@ -67,7 +81,7 @@ def streak_status(
         return StreakStatus.NEW
     if last_claim.date() == now.date():
         return StreakStatus.ALREADY_TODAY
-    if effective_elapsed(last_claim, now, downtimes) >= STREAK_WINDOW:
+    if time_left(last_claim, now, downtimes) <= timedelta():
         return StreakStatus.BROKEN
     return StreakStatus.CLAIMABLE
 
@@ -82,17 +96,19 @@ def needs_reminder(
     now: datetime,
     downtimes: Iterable[Period],
     reminded_on: str | None,
+    streak: int = REMINDER_MIN_STREAK,
 ) -> bool:
-    """True once per gap, when about a day is left before the streak breaks.
+    """True once per claim, when the streak ends in less than REMINDER_BEFORE.
 
     `reminded_on` is the date (YYYY-MM-DD) the last reminder was sent.
     """
-    if last_claim is None:
+    if last_claim is None or streak < REMINDER_MIN_STREAK:
         return False
-    if reminded_on is not None and reminded_on >= last_claim.date().isoformat():
+    if last_claim.date() == now.date():
+        return False  # already claimed today
+    if reminded_on is not None and reminded_on > last_claim.date().isoformat():
         return False
-    left = effective_elapsed(last_claim, now, downtimes)
-    return REMINDER_AFTER <= left < STREAK_WINDOW
+    return timedelta() < time_left(last_claim, now, downtimes) <= REMINDER_BEFORE
 
 
 def check_affordable(amount: int | None, available: int) -> int:

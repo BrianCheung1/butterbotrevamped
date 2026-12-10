@@ -8,7 +8,7 @@ from butterbot.features.work.rules import WorkType
 
 def test_pay_adds_level_and_tool_bonus():
     p = rules.pay(100, level=5, tool_bonus_pct=0.5)
-    assert (p.level_bonus, p.tool_bonus, p.total) == (50, 50, 200)
+    assert (p.level_bonus, p.tool_bonus, p.total) == (10, 50, 160)
 
 
 def test_pay_with_no_level_or_tool_is_the_base_value():
@@ -21,8 +21,35 @@ def test_xp_buff_doubles_xp():
 
 
 def test_xp_curve():
-    assert rules.next_level_xp(1) == 100
-    assert rules.next_level_xp(4) == 3200
+    assert rules.xp_for_level(1) == 0
+    assert rules.next_level_xp(1) == 52
+    assert rules.level_for_xp(51) == 1 and rules.level_for_xp(52) == 2
+    for level in (2, 10, 37, 70):
+        assert rules.level_for_xp(rules.xp_for_level(level)) == level
+        assert rules.level_for_xp(rules.xp_for_level(level) - 1) == level - 1
+
+
+def test_reaching_max_tool_level_takes_months_not_years():
+    per_click = 7.5  # average XP a click
+    clicks = {lvl: rules.xp_for_level(lvl) / per_click for lvl in (10, 30, 50, 70)}
+    assert 900 <= clicks[10] <= 1_500
+    assert 12_000 <= clicks[30] <= 20_000
+    assert 40_000 <= clicks[50] <= 60_000
+    assert 100_000 <= clicks[70] <= 115_000
+
+
+def test_each_tool_pays_for_itself_in_two_to_three_hours():
+    # About 1,200 clicks an hour at the 128.75 average catch value.
+    per_hour = 1_200 * 128.75
+    for tool_type in ("pickaxe", "fishingrod"):
+        previous = 0.0
+        for key, data in rules.all_items():
+            if not key.startswith(f"{tool_type}_"):
+                continue
+            hours = data["price"] / ((data["bonus"] - previous) * per_hour)
+            assert 1.8 <= hours <= 3.1, (key, hours)
+            assert data["bonus"] > previous, key  # every tier is an upgrade
+            previous = data["bonus"]
 
 
 def test_captcha_penalty_doubles_then_caps_at_an_hour():
@@ -57,7 +84,8 @@ def test_catalog_keys_and_tool_names():
     assert "exp_exp_boost_50" in keys
     assert rules.is_tool("pickaxe_stone")
     assert not rules.is_tool("bank_upgrade")
-    assert rules.tool_bonus("pickaxe_wooden") == 0.5
+    assert rules.tool_bonus("pickaxe_wooden") == 0.25
+    assert rules.tool_bonus("fishingrod_stone") == 0.5  # was 0.2, below wooden
     assert rules.tool_bonus(None) == 0.0
     assert rules.tool_display_name("fishingrod_stone") == "Stone Fishing Rod"
 

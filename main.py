@@ -119,6 +119,9 @@ class MyBot(commands.Bot):
         self.patchnotes = PatchNoteService(PatchNoteRepository(self.database))
         self.channels = ChannelService(GuildSettingsRepository(self.database))
         self.message_logs = MessageLogRepository(self.database)
+        relevelled = await self.work.recalculate_levels()
+        if relevelled:
+            self.logger.info(f"Updated work levels for {relevelled} players.")
         refunded = await self.gambling.refund_open_bets()
         if refunded:
             self.logger.info(

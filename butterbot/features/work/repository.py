@@ -119,9 +119,12 @@ class WorkRepository:
                 (base_value, xp, user_id),
             )
             new_xp, level, next_xp = row
-            leveled_up = new_xp >= next_xp
-            if leveled_up:
-                level += 1
+            # The curve decides, not the stored threshold; a big XP gain can
+            # cross more than one level.
+            new_level = max(level, rules.level_for_xp(new_xp))
+            leveled_up = new_level > level
+            if leveled_up or next_xp != rules.next_level_xp(level):
+                level = new_level
                 next_xp = rules.next_level_xp(level)
                 await self._conn.execute(
                     f"UPDATE user_work_stats SET {k}_level = ?, {k}_next_level_xp = ? "
@@ -131,6 +134,34 @@ class WorkRepository:
             earned = rules.pay(base_value, level, tool_bonus_pct)
             balance = await self.economy.credit_wallet(user_id, earned.total)
         return WorkRecord(level, new_xp, next_xp, leveled_up, earned, balance)
+
+    async def recalculate_levels(self) -> int:
+        """Bring every level in line with the current XP curve. Levels only go
+        up. Returns how many rows changed; running it again changes nothing."""
+        async with self._conn.execute(
+            "SELECT user_id, mining_xp, mining_level, mining_next_level_xp, "
+            "fishing_xp, fishing_level, fishing_next_level_xp FROM user_work_stats"
+        ) as cursor:
+            rows = await cursor.fetchall()
+        changed = 0
+        async with self.db.transaction():
+            for user_id, *stats in rows:
+                updates = []
+                for k, (xp, level, next_xp) in zip(
+                    ("mining", "fishing"), (stats[0:3], stats[3:6]), strict=True
+                ):
+                    new_level = max(level or 1, rules.level_for_xp(xp or 0))
+                    new_next = rules.next_level_xp(new_level)
+                    if (new_level, new_next) != (level, next_xp):
+                        updates.append((k, new_level, new_next))
+                for k, new_level, new_next in updates:
+                    await self._conn.execute(
+                        f"UPDATE user_work_stats SET {k}_level = ?, "
+                        f"{k}_next_level_xp = ? WHERE user_id = ?",
+                        (new_level, new_next, user_id),
+                    )
+                changed += bool(updates)
+        return changed
 
     # ---------------- Shop ----------------
 

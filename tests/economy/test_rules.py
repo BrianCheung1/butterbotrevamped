@@ -8,28 +8,29 @@ from butterbot.features.economy.rules import StreakStatus
 
 T0 = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 DAY = timedelta(days=1)
+HOUR = timedelta(hours=1)
 
 
-def test_daily_reward_doubles_and_caps():
-    assert r.daily_reward(0) == (1_000, 0)
-    assert r.daily_reward(1) == (1_000, 1_000)
-    assert r.daily_reward(3) == (1_000, 4_000)
-    assert r.daily_reward(10) == (1_000, 512_000)
-    assert r.daily_reward(11) == (1_000, 1_000_000)
-    assert r.daily_reward(500) == (1_000, 1_000_000)
+def test_daily_reward_grows_by_a_thousand_and_caps_at_30_days():
+    assert r.daily_reward(0) == (2_000, 0)
+    assert r.daily_reward(1) == (2_000, 1_000)
+    assert r.daily_reward(10) == (2_000, 10_000)
+    assert r.daily_reward(30) == (2_000, 30_000)
+    assert r.daily_reward(500) == (2_000, 30_000)
 
 
 @pytest.mark.parametrize(
     ("since", "status"),
     [
         (timedelta(hours=1), StreakStatus.ALREADY_TODAY),
-        (DAY, StreakStatus.CLAIMABLE),
-        (6 * DAY + timedelta(hours=23), StreakStatus.CLAIMABLE),
-        (7 * DAY, StreakStatus.BROKEN),
+        (DAY, StreakStatus.CLAIMABLE),  # the next day
+        (DAY + timedelta(hours=11, minutes=59), StreakStatus.CLAIMABLE),
+        (DAY + timedelta(hours=12), StreakStatus.BROKEN),  # a whole day missed
         (30 * DAY, StreakStatus.BROKEN),
     ],
 )
-def test_streak_breaks_after_a_week(since, status):
+def test_missing_a_day_breaks_the_streak(since, status):
+    # T0 is noon on Jan 1: the streak lasts until midnight at the end of Jan 2.
     assert r.streak_status(T0, T0 + since, []) is status
 
 
@@ -38,10 +39,11 @@ def test_first_claim_is_new():
 
 
 def test_offline_time_does_not_count():
-    # 10 days since the claim, 5 of them with the bot down: 5 days count.
-    down = [(T0 + 2 * DAY, T0 + 7 * DAY)]
-    assert r.effective_elapsed(T0, T0 + 10 * DAY, down) == 5 * DAY
+    # 10 days since the claim, 9 of them with the bot down.
+    down = [(T0 + 12 * HOUR, T0 + 9 * DAY + 12 * HOUR)]
+    assert r.effective_elapsed(T0, T0 + 10 * DAY, down) == DAY
     assert r.streak_status(T0, T0 + 10 * DAY, down) is StreakStatus.CLAIMABLE
+    assert r.streak_status(T0, T0 + 11 * DAY, down) is StreakStatus.BROKEN
 
 
 def test_downtime_outside_the_gap_is_ignored():
@@ -54,20 +56,28 @@ def test_downtime_partly_inside_the_gap_counts_partly():
     assert r.effective_elapsed(T0, T0 + 4 * DAY, down) == DAY
 
 
-def test_reminder_once_when_a_day_is_left():
-    assert not r.needs_reminder(T0, T0 + 5 * DAY, [], None)
-    assert r.needs_reminder(T0, T0 + 6 * DAY, [], None)
-    assert not r.needs_reminder(T0, T0 + 7 * DAY, [], None)  # already broken
+def test_reminder_in_the_last_six_hours_once():
+    # Claimed Jan 1 at noon; the streak ends at midnight starting Jan 3.
+    evening = T0 + DAY + 7 * HOUR  # Jan 2, 19:00: 5 hours left
+    assert not r.needs_reminder(T0, T0 + DAY + 5 * HOUR, [], None, 5)  # 7h left
+    assert r.needs_reminder(T0, evening, [], None, 5)
+    assert not r.needs_reminder(T0, T0 + 2 * DAY, [], None, 5)  # already broken
     # Already reminded since that claim.
-    assert not r.needs_reminder(T0, T0 + 6 * DAY, [], (T0 + 6 * DAY).date().isoformat())
+    assert not r.needs_reminder(T0, evening, [], evening.date().isoformat(), 5)
     # A reminder from before the claim doesn't count.
-    assert r.needs_reminder(T0, T0 + 6 * DAY, [], (T0 - 9 * DAY).date().isoformat())
+    assert r.needs_reminder(T0, evening, [], (T0 - 9 * DAY).date().isoformat(), 5)
+
+
+def test_no_reminder_for_short_streaks():
+    evening = T0 + DAY + 7 * HOUR
+    assert not r.needs_reminder(T0, evening, [], None, 2)
+    assert r.needs_reminder(T0, evening, [], None, 3)
 
 
 def test_reminder_waits_out_offline_time():
-    down = [(T0 + DAY, T0 + 3 * DAY)]
-    assert not r.needs_reminder(T0, T0 + 7 * DAY, down, None)  # 5 days count
-    assert r.needs_reminder(T0, T0 + 8 * DAY, down, None)
+    down = [(T0 + DAY, T0 + 3 * DAY)]  # two days offline push the deadline back
+    assert not r.needs_reminder(T0, T0 + DAY + 7 * HOUR, down, None, 5)
+    assert r.needs_reminder(T0, T0 + 3 * DAY + 7 * HOUR, down, None, 5)
 
 
 def test_next_reset_is_next_utc_midnight():
