@@ -7,7 +7,49 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 DEFAULT_REGION = "na"
-DEFAULT_HOURS = 12
+
+# /valorant stats periods: key -> (label, hours back or None). "act" is the
+# latest act in the player's matches; "all" is every stored Competitive match.
+PERIODS = {
+    "day": ("Last 24 hours", 24),
+    "week": ("Last 7 days", 24 * 7),
+    "month": ("Last 30 days", 24 * 30),
+    "act": ("This act", None),
+    "all": ("All stored matches", None),
+}
+DEFAULT_PERIOD = "act"
+# /valorant mmr periods: MMR history only reaches back so far.
+MMR_PERIODS = {k: PERIODS[k] for k in ("day", "week", "month")}
+DEFAULT_MMR_PERIOD = "day"
+
+
+def period_hours(period: str) -> int | None:
+    return PERIODS[period][1]
+
+
+def period_label(period: str) -> str:
+    return PERIODS[period][0]
+
+
+# Rank icons by competitive tier number (valorant-api.com's public CDN).
+TIER_ICON = (
+    "https://media.valorant-api.com/competitivetiers/"
+    "03621f52-342b-cf4e-4f86-9350a49c6d04/{tier}/smallicon.png"
+)
+
+
+def rank_icon(tier: int | None) -> str | None:
+    return TIER_ICON.format(tier=tier) if tier else None
+
+
+def tracker_link(name: str, tag: str) -> str:
+    from urllib.parse import quote
+
+    return (
+        "https://tracker.gg/valorant/profile/riot/"
+        f"{quote(f'{name}#{tag}', safe='')}/overview"
+    )
+
 
 RANK_ORDER = {
     "radiant": 28,
@@ -59,6 +101,7 @@ class Rank:
     rr: int
     games_needed: int = 0
     shields: int = 0
+    tier: int | None = None  # competitive tier number, for the rank icon
 
 
 def parse_rank(mmr: dict) -> Rank:
@@ -71,18 +114,37 @@ def parse_rank(mmr: dict) -> Rank:
     if games_needed > 0:
         return Rank("Unrated", 0, games_needed, shields)
     tier = current.get("tier") or {}
-    return Rank(tier.get("name", "Unknown"), current.get("rr", 0) or 0, 0, shields)
+    return Rank(
+        tier.get("name", "Unknown"),
+        current.get("rr", 0) or 0,
+        0,
+        shields,
+        tier.get("id"),
+    )
+
+
+def account_name(mmr: dict | None) -> tuple[str, str] | None:
+    """The player's name and tag as they write it, from a v3 mmr payload."""
+    account = ((mmr or {}).get("data") or {}).get("account") or {}
+    if account.get("name") and account.get("tag"):
+        return account["name"], account["tag"]
+    return None
+
+
+def saved_at(last_updated: str | None) -> datetime | None:
+    """When a saved player was last updated. SQLite stores 'YYYY-MM-DD HH:MM:SS' UTC."""
+    if not last_updated:
+        return None
+    try:
+        return parse_time(last_updated.replace(" ", "T"))
+    except ValueError:
+        return None
 
 
 def is_stale(last_updated: str | None, now: datetime, hours: int = 2) -> bool:
-    """Whether a saved player is due a refresh. SQLite stores 'YYYY-MM-DD HH:MM:SS' UTC."""
-    if not last_updated:
-        return True
-    try:
-        moment = parse_time(last_updated.replace(" ", "T"))
-    except ValueError:
-        return True
-    return now - moment >= timedelta(hours=hours)
+    """Whether a saved player is due a refresh."""
+    moment = saved_at(last_updated)
+    return moment is None or now - moment >= timedelta(hours=hours)
 
 
 def sort_leaderboard(players: list[dict]) -> list[dict]:
@@ -237,7 +299,10 @@ class Totals:
     leg: int = 0
     score: int = 0
     rounds: int = 0
+    damage: int = 0
     maps: dict = field(default_factory=lambda: defaultdict(lambda: [0, 0, 0]))
+    # agent -> [matches, wins, kills, deaths]
+    agents: dict = field(default_factory=lambda: defaultdict(lambda: [0, 0, 0, 0]))
 
     @property
     def win_rate(self) -> float:
@@ -255,6 +320,18 @@ class Totals:
     def acs(self) -> float:
         return ratio(self.score, self.rounds)
 
+    @property
+    def adr(self) -> float:
+        return ratio(self.damage, self.rounds)
+
+    def top_agents(self, n: int = 3) -> list[tuple[str, int, float, float]]:
+        """(agent, matches, win %, K/D), most played first."""
+        rows = sorted(self.agents.items(), key=lambda kv: (-kv[1][0], kv[0]))[:n]
+        return [
+            (agent, games, ratio(wins, games) * 100, kd(kills, deaths))
+            for agent, (games, wins, kills, deaths) in rows
+        ]
+
 
 def totals(matches: list[dict]) -> Totals:
     """Record, K/D/A, HS%, ACS and per-map W/L/D over v1 stored matches."""
@@ -271,6 +348,7 @@ def totals(matches: list[dict]) -> Totals:
         t.body += shots.get("body", 0)
         t.leg += shots.get("leg", 0)
         t.score += stats.get("score", 0)
+        t.damage += (stats.get("damage") or {}).get("made", 0) or 0
         t.rounds += o.rounds
         index = ("win", "loss", "draw").index(o.result)
         t.wins += index == 0
@@ -278,7 +356,47 @@ def totals(matches: list[dict]) -> Totals:
         t.draws += index == 2
         map_name = ((m.get("meta") or {}).get("map") or {}).get("name", "Unknown")
         t.maps[map_name][index] += 1
+        agent = (stats.get("character") or {}).get("name") or "Unknown"
+        a = t.agents[agent]
+        a[0] += 1
+        a[1] += index == 0
+        a[2] += stats.get("kills", 0)
+        a[3] += stats.get("deaths", 0)
     return t
+
+
+def select_period(
+    matches: list[dict], period: str, now: datetime
+) -> tuple[list[dict], str | None]:
+    """(Competitive matches in the period, the act code when period is "act")."""
+    competitive = filter_matches(matches, mode="Competitive")
+    if period == "act":
+        season = latest_season(competitive)
+        return filter_matches(competitive, season=season), season
+    hours = period_hours(period)
+    if hours is None:
+        return competitive, None
+    return filter_matches(competitive, since=now - timedelta(hours=hours)), None
+
+
+def act_label(code: str | None) -> str:
+    """'e9a2' -> 'Episode 9 Act 2'; unknown codes come back as they are."""
+    if not code:
+        return ""
+    head, _, act = code.lower().partition("a")
+    if head.startswith("e") and head[1:].isdigit() and act.isdigit():
+        return f"Episode {int(head[1:])} Act {int(act)}"
+    return code
+
+
+def sparkline(values: list[int]) -> str:
+    """A small ▁▂▃▄▅▆▇█ trend line for a list of numbers (oldest first)."""
+    if not values:
+        return ""
+    bars = "▁▂▃▄▅▆▇█"
+    low, high = min(values), max(values)
+    span = high - low or 1
+    return "".join(bars[round((v - low) / span * (len(bars) - 1))] for v in values)
 
 
 # ---------------- Match details (v2 /match) ----------------

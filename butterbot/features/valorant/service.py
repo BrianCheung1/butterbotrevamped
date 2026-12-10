@@ -31,12 +31,14 @@ class StatsReport:
     name: str
     tag: str
     puuid: str | None
-    season: str
-    hours: int
-    matches: list[dict]  # v1 stored matches in the window, newest first
+    season: str | None  # the act code, for period "act"
+    period: str
+    matches: list[dict]  # v1 stored matches in the period, newest first
     totals: rules.Totals
     details: dict[str, rules.MatchDetail]  # match id -> parsed details
     latest_details: dict | None  # raw v2 match for the scoreboard
+    rank: rules.Rank | None = None
+    details_skipped: bool = False  # rate limited: no first bloods or placements
 
     def first_bloods(self) -> tuple[int, int, int]:
         """(first bloods, first deaths, matches analysed)."""
@@ -58,9 +60,10 @@ class StatsReport:
 class MMRReport:
     name: str
     tag: str
-    hours: int
+    period: str
     rank: rules.Rank
     summary: rules.MMRSummary | None
+    history: list[dict] | None = None  # every known match, newest first
 
 
 @dataclass
@@ -77,43 +80,74 @@ class ValorantService:
         self.api = api
         self.repo = repo
 
+    async def _rank(self, name: str, tag: str, region: str) -> dict | None:
+        """The v3 mmr payload, or None: stats still work without it."""
+        try:
+            return await self.api.mmr(name, tag, region)
+        except ValorantError as e:
+            logger.info(f"[VALORANT] {name}#{tag} rank unavailable: {type(e).__name__}")
+            return None
+
     async def stats(
-        self, name: str, tag: str, region: str, hours: int, now: datetime | None = None
+        self,
+        name: str,
+        tag: str,
+        region: str,
+        period: str = rules.DEFAULT_PERIOD,
+        now: datetime | None = None,
     ) -> StatsReport:
+        """Every stored Competitive match in the period (one API call returns
+        them all), plus details for the newest DETAILED_MATCHES."""
         now = now or utcnow()
-        payload = await self.api.matches(name, tag, region)
+        payload, mmr = await asyncio.gather(
+            self.api.matches(name, tag, region), self._rank(name, tag, region)
+        )
         matches = payload.get("data") or []
         if not matches:
-            raise NoMatches(f"No matches found for {name}#{tag}.")
+            raise NoMatches(f"No matches found for **{name}#{tag}**.")
         puuid = (matches[0].get("stats") or {}).get("puuid")
-        competitive = rules.filter_matches(matches, mode="Competitive")
-        season = rules.latest_season(competitive)
-        if not season:
-            raise NoMatches(f"No Competitive matches found for {name}#{tag}.")
-        recent = rules.filter_matches(
-            competitive, season=season, since=now - timedelta(hours=hours)
-        )
+        recent, season = rules.select_period(matches, period, now)
         if not recent:
             raise NoMatches(
-                f"No Competitive matches in the last {hours} hours for {name}#{tag}."
+                f"**{name}#{tag}** has no Competitive matches "
+                f"({rules.period_label(period).lower()})."
             )
         ids = [(m.get("meta") or {}).get("id") for m in recent[:DETAILED_MATCHES]]
-        raw = await self.api.matches_by_id(ids)
+        skipped = False
+        try:
+            raw = await self.api.matches_by_id(ids)
+        except RateLimited:
+            # The totals don't need these; show them without first bloods.
+            raw, skipped = {}, True
         details = {mid: rules.match_detail(d) for mid, d in raw.items() if d}
+        shown = rules.account_name(mmr) or (name, tag)
+        rank = None
+        if mmr:
+            try:
+                rank = rules.parse_rank(mmr)
+            except ValueError:
+                rank = None
         return StatsReport(
-            name=name,
-            tag=tag,
+            name=shown[0],
+            tag=shown[1],
             puuid=puuid,
             season=season,
-            hours=hours,
+            period=period,
             matches=recent,
             totals=rules.totals(recent),
             details=details,
             latest_details=raw.get(ids[0]) if ids else None,
+            rank=rank,
+            details_skipped=skipped,
         )
 
     async def mmr(
-        self, name: str, tag: str, region: str, hours: int, now: datetime | None = None
+        self,
+        name: str,
+        tag: str,
+        region: str,
+        period: str = rules.DEFAULT_MMR_PERIOD,
+        now: datetime | None = None,
     ) -> MMRReport:
         """Looks the player up and saves them for the leaderboard."""
         now = now or utcnow()
@@ -125,8 +159,10 @@ class ValorantService:
         rank = rules.parse_rank(current)
         await self.repo.save(name, tag, rank.name, rank.rr)
         history = rules.merge_history(recent, stored)
+        hours = rules.period_hours(period) or 24
         summary = rules.summarize_mmr(history, now - timedelta(hours=hours))
-        return MMRReport(name, tag, hours, rank, summary)
+        shown = rules.account_name(current) or (name, tag)
+        return MMRReport(shown[0], shown[1], period, rank, summary, history)
 
     async def leaderboard(self) -> list[dict]:
         return rules.sort_leaderboard(await self.repo.all())
