@@ -10,6 +10,7 @@ from datetime import datetime
 
 from butterbot.core.clock import to_db_time
 from butterbot.core.database import DatabaseManager
+from butterbot.features.economy import rules
 from butterbot.features.economy.errors import (
     AlreadyClaimed,
     BankFull,
@@ -144,6 +145,25 @@ class EconomyRepository:
                 raise InsufficientFunds((await self.bank(user_id)).balance)
             wallet = await self.credit_wallet(user_id, amount)
         return Moved(amount, wallet, row[0])
+
+    async def resize_banks(self) -> int:
+        """Give every bank at least the space its level has now. Never shrinks
+        one. Returns how many grew."""
+        async with self._conn.execute(
+            "SELECT user_id, bank_level, bank_cap FROM user_bank_stats"
+        ) as cursor:
+            rows = await cursor.fetchall()
+        grown = [
+            (rules.bank_cap(level), user_id)
+            for user_id, level, cap in rows
+            if cap is not None and cap < rules.bank_cap(level)
+        ]
+        if grown:
+            async with self.db.transaction():
+                await self._conn.executemany(
+                    "UPDATE user_bank_stats SET bank_cap = ? WHERE user_id = ?", grown
+                )
+        return len(grown)
 
     async def apply_interest(self) -> int:
         """Add a day's interest to every bank account, never past its cap.

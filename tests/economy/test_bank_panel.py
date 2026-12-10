@@ -47,9 +47,9 @@ async def panel_for(service, wallet, busy=False):
 
 
 def test_interest_line():
-    assert "Deposit to earn 0.1% a day" in interest_line(BankAccount(0, 1000, 1), NOW)
-    assert interest_line(BankAccount(500, 1000, 1), NOW).startswith("Too little")
-    assert interest_line(BankAccount(10_000, 20_000, 1), NOW).startswith("**+$10**")
+    assert "Deposit to earn 0.5% a day" in interest_line(BankAccount(0, 1000, 1), NOW)
+    assert interest_line(BankAccount(100, 1000, 1), NOW).startswith("Too little")
+    assert interest_line(BankAccount(10_000, 20_000, 1), NOW).startswith("**+$50**")
     assert "full" in interest_line(BankAccount(20_000, 20_000, 1), NOW)
     # Interest stops at the cap.
     assert interest_line(BankAccount(19_995, 20_000, 1), NOW).startswith("**+$5**")

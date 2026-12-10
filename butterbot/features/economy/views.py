@@ -168,7 +168,10 @@ def bank_embed(
         f"{Icon.BANK} Bank",
         description=notice,
         user=user,
-        footer="Deposits stop at your bank's cap • Bigger banks are in /shop",
+        footer=(
+            "Interest is paid at midnight UTC • Steals can't touch your bank • "
+            "Bigger banks are in /shop"
+        ),
     )
     embed.add_field(
         name=f"{Icon.WALLET} Wallet",

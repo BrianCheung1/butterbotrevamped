@@ -3,49 +3,12 @@
 SHOP_ITEMS = {
     "bank_upgrade": {
         "name": "Bank Upgrade",
-        "description": "Increases your bank cap by $500,000.",
-        "base_price": 500_000,
-        "price_increment": 500_000,
+        "description": "Doubles your bank's space.",
         "effect": "bank_cap_increase",
     },
-    "buffs": {
-        "exp": {
-            "exp_boost_50": {
-                "name": "Exp Boost 50%",
-                "description": "+50% mining and fishing XP for 1 hour",
-                "price": 25_000,
-                "buff_type": "exp",
-                "multiplier": 1.5,
-                "duration": 60,
-            },
-            "exp_boost_100": {
-                "name": "Exp Boost 100%",
-                "description": "+100% mining and fishing XP for 1 hour",
-                "price": 60_000,
-                "buff_type": "exp",
-                "multiplier": 2.0,
-                "duration": 60,
-            },
-        },
-        "steal": {
-            "lucky_day": {
-                "name": "Lucky Day",
-                "description": "×1.1 steal success chance for 3 hours",
-                "price": 100_000,
-                "buff_type": "steal_success",
-                "multiplier": 1.10,
-                "duration": 180,
-            },
-            "anti_theft_aura": {
-                "name": "Anti-Theft Aura",
-                "description": "×0.9 chance of being stolen from for 3 hours",
-                "price": 100_000,
-                "buff_type": "steal_resistance",
-                "multiplier": 0.9,
-                "duration": 180,
-            },
-        },
-    },
+    # Buffs are out of the shop while a new system is designed. Buffs already
+    # bought keep working until they run out (economy/buffs.py).
+    "buffs": {},
     "tools": {
         "pickaxe": {
             "wooden": {

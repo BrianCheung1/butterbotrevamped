@@ -12,9 +12,10 @@ from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.work import rules
 from butterbot.features.work.errors import (
     AlreadyOwned,
+    BankMaxed,
     LevelTooLow,
     NotOwned,
-    StrongerBuffActive,
+    UnknownItem,
 )
 from butterbot.features.work.repository import WorkRepository
 from butterbot.features.work.rules import WorkType
@@ -135,13 +136,24 @@ async def test_not_enough_money_buys_nothing(service, economy, db):
 
 
 async def test_concurrent_bank_upgrades_each_pay_their_own_price(service, economy, db):
-    await economy.set_wallet(1, 1_500_000)
+    await economy.set_wallet(1, 750_000)
     bought = await asyncio.gather(
         service.buy(1, "bank_upgrade"), service.buy(1, "bank_upgrade")
     )
-    assert sorted(b.price for b in bought) == [500_000, 1_000_000]
+    assert sorted(b.price for b in bought) == [250_000, 500_000]
     assert await economy.wallet(1) == 0
-    assert await bank(db, 1) == (3, 2_000_000)
+    assert await bank(db, 1) == (3, 4_000_000)
+
+
+async def test_a_maxed_bank_cant_be_upgraded(service, economy, db):
+    await db._create_user_if_not_exists(1)
+    await db.connection.execute(
+        "UPDATE user_bank_stats SET bank_level = 30 WHERE user_id = 1"
+    )
+    await db.connection.commit()
+    await economy.set_wallet(1, 10**15)
+    with pytest.raises(BankMaxed):
+        await service.buy(1, "bank_upgrade")
 
 
 async def test_tool_needs_the_level(service, economy):
@@ -186,37 +198,24 @@ async def test_failure_applying_an_item_refunds_the_money(
 # ---------------- Buffs ----------------
 
 
-async def test_weaker_buff_cant_replace_a_stronger_one(service, repo, economy):
-    await economy.set_wallet(1, 2_000_000)
-    await service.buy(1, "exp_exp_boost_100")
-    with pytest.raises(StrongerBuffActive):
+async def test_buffs_are_not_sold_for_now(service, economy):
+    await economy.set_wallet(1, 1_000_000)
+    with pytest.raises(UnknownItem):
         await service.buy(1, "exp_exp_boost_50")
-    with pytest.raises(StrongerBuffActive):
-        await service.buy(1, "exp_exp_boost_100")
-    assert (await repo.active_buffs(1))["exp"].multiplier == 2.0
-    assert await economy.wallet(1) == 1_940_000
+    assert await economy.wallet(1) == 1_000_000
 
 
-async def test_stronger_buff_replaces_a_weaker_one(service, repo, economy):
-    await economy.set_wallet(1, 2_000_000)
-    await service.buy(1, "exp_exp_boost_50")
-    await service.buy(1, "exp_exp_boost_100")
-    assert (await repo.active_buffs(1))["exp"].multiplier == 2.0
-
-
-async def test_lower_steal_resistance_counts_as_stronger(repo, economy):
-    await economy.set_wallet(1, 1_000_000)
-    await repo.buy_buff(1, "steal_anti_theft_aura")
-    with pytest.raises(StrongerBuffActive):
-        await repo.buy_buff(1, "steal_anti_theft_aura")
-
-
-async def test_buff_runs_out_after_its_duration(repo, economy):
-    await economy.set_wallet(1, 1_000_000)
-    start = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
-    await repo.buy_buff(1, "exp_exp_boost_50", now=start)  # 1 hour
-    assert "exp" in await repo.active_buffs(1, start + timedelta(minutes=59))
-    assert "exp" not in await repo.active_buffs(1, start + timedelta(minutes=61))
+async def test_a_buff_bought_earlier_still_boosts_xp(service, db):
+    await db._create_user_if_not_exists(1)
+    later = datetime.now(UTC) + timedelta(hours=1)
+    await db.connection.execute(
+        "INSERT INTO user_buffs (user_id, buff_type, multiplier, expires_at) "
+        "VALUES (1, 'exp', 2.0, ?)",
+        (later.isoformat(),),
+    )
+    await db.connection.commit()
+    result = await service.work(1, WorkType.MINING)
+    assert result.total_xp == result.catch.xp * 2
 
 
 async def test_old_iso_buff_rows_still_expire_on_time(repo, db):

@@ -97,8 +97,8 @@ async def test_interest_stops_at_the_bank_cap(repo, db):
 
 async def test_interest_in_one_pass(repo, db):
     await set_bank(db, 1, 10_000)
-    await set_bank(db, 2, 999)  # 0.1% rounds down to 0: no interest
+    await set_bank(db, 2, 199)  # 0.5% rounds down to 0: no interest
     await set_bank(db, 3, 0)
     assert await repo.apply_interest() == 1
-    assert (await repo.bank(1)).balance == 10_010
-    assert (await repo.bank(2)).balance == 999
+    assert (await repo.bank(1)).balance == 10_050
+    assert (await repo.bank(2)).balance == 199

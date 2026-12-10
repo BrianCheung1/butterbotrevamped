@@ -131,5 +131,8 @@ class EconomyService:
     async def mark_reminded(self, user_id: int) -> None:
         await self.repo.mark_reminded(user_id, self.clock())
 
+    async def resize_banks(self) -> int:
+        return await self.repo.resize_banks()
+
     async def apply_interest(self) -> int:
         return await self.repo.apply_interest()

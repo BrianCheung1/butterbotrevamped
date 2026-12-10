@@ -1,11 +1,8 @@
 """The /shop screen: item statuses, the embed and the dropdowns."""
 
-from datetime import UTC, datetime, timedelta
-
 import discord
 import pytest
 
-from butterbot.features.economy.buffs import Buff
 from butterbot.features.work import rules
 from butterbot.features.work.rules import ItemStatus, ShopState
 from butterbot.features.work.shop import EquipPickerView, ShopView, shop_embed
@@ -18,7 +15,6 @@ def state(**changes) -> ShopState:
         levels={"mining_level": 10, "fishing_level": 1},
         owned=frozenset(),
         equipped=frozenset(),
-        buffs={},
     )
     return ShopState(**{**base, **changes})
 
@@ -36,20 +32,21 @@ def state(**changes) -> ShopState:
             {"equipped": frozenset({"pickaxe_wooden"})},
             ItemStatus.EQUIPPED,
         ),
-        ("bank_upgrade", {}, ItemStatus.TOO_POOR),  # 500k
-        ("bank_upgrade", {"wallet": 500_000}, ItemStatus.BUY),
-        ("exp_exp_boost_50", {}, ItemStatus.BUY),
+        ("bank_upgrade", {}, ItemStatus.TOO_POOR),  # 250k
+        ("bank_upgrade", {"wallet": 250_000}, ItemStatus.BUY),
+        ("bank_upgrade", {"wallet": 10**15, "bank_level": 30}, ItemStatus.MAXED),
     ],
 )
 def test_item_status(key, changes, status):
     assert rules.item_status(key, state(**changes)) is status
 
 
-def test_an_active_buff_shows_as_active_but_a_stronger_one_is_still_buyable():
-    far = datetime.now(UTC) + timedelta(hours=1)
-    s = state(buffs={"exp": Buff(1.5, far)})
-    assert rules.item_status("exp_exp_boost_50", s) is ItemStatus.ACTIVE
-    assert rules.item_status("exp_exp_boost_100", s) is ItemStatus.BUY
+def test_bank_page_says_what_an_upgrade_earns_back():
+    embed = shop_embed(state(bank_level=2), "bank")
+    assert "level **2**: $2,000,000 of space" in embed.description
+    assert "Level 3: **$4,000,000**" in embed.description
+    assert "**$10,000** more interest a day" in embed.description
+    assert "**50 days**" in embed.description
 
 
 def test_every_item_is_in_a_category():

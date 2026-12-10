@@ -2,7 +2,6 @@
 
 import random
 from dataclasses import dataclass
-from datetime import datetime
 
 from butterbot.features.economy.buffs import Buff
 from butterbot.features.work import rules
@@ -31,7 +30,6 @@ class Purchase:
     key: str
     name: str
     price: int
-    expires_at: datetime | None = None  # buffs only
 
 
 class WorkService:
@@ -63,9 +61,6 @@ class WorkService:
         if key == "bank_upgrade":
             price, _ = await self.repo.buy_bank_upgrade(user_id)
             return Purchase(key, data["name"], price)
-        if "buff_type" in data:
-            expires_at = await self.repo.buy_buff(user_id, key)
-            return Purchase(key, data["name"], data["price"], expires_at)
         if rules.is_tool(key):
             stat = rules.TOOL_LEVEL_STAT[rules.tool_type(key)]
             level = (await self.repo.work_stats(user_id)).get(stat, 0)
@@ -87,7 +82,6 @@ class WorkService:
             },
             owned=frozenset(await self.repo.inventory_tools(user_id)),
             equipped=frozenset(key for key in equipped.values() if key),
-            buffs=await self.repo.active_buffs(user_id),
         )
 
     async def recalculate_levels(self) -> int:

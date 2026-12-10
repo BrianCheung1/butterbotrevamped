@@ -7,6 +7,7 @@ import discord
 from butterbot.core import embeds
 from butterbot.core.embeds import Icon, error_embed, money
 from butterbot.core.logger import setup_logger
+from butterbot.features.economy import rules as economy_rules
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.work import rules
 from butterbot.features.work.rules import ItemStatus, ShopState
@@ -31,13 +32,27 @@ def status_text(key: str, state: ShopState) -> str:
     if status is ItemStatus.LOCKED:
         stat, level = rules.required_level(key)
         return f"🔒 {_skill(stat)} level {level}"
-    if status is ItemStatus.ACTIVE:
-        buff = state.buffs[rules.item(key)["buff_type"]]
-        return f"{Icon.TIME} Active, ends {embeds.relative(buff.expires_at)}"
+    if status is ItemStatus.MAXED:
+        return "✅ As big as it gets"
     price = money(rules.price_of(key, state))
     if status is ItemStatus.TOO_POOR:
         return f"💸 {price} (you have {money(state.wallet)})"
     return f"{Icon.SHOP} **{price}**"
+
+
+def bank_upgrade_text(level: int) -> str:
+    """The bank now, the next level, and what the upgrade earns back."""
+    now = economy_rules.bank_cap(level)
+    text = f"Your bank is level **{level}**: {money(now)} of space.\n"
+    if level >= economy_rules.MAX_BANK_LEVEL:
+        return text
+    after = economy_rules.bank_cap(level + 1)
+    extra = economy_rules.interest(after) - economy_rules.interest(now)
+    return text + (
+        f"Level {level + 1}: **{money(after)}** of space. When full it earns "
+        f"**{money(extra)}** more interest a day, so the upgrade pays for itself "
+        f"in **{economy_rules.upgrade_payback_days()} days**.\n"
+    )
 
 
 def shop_embed(
@@ -46,7 +61,7 @@ def shop_embed(
     emoji, title, summary = rules.SHOP_CATEGORIES[category]
     lines = [f"{summary}\n"]
     if category == "bank":
-        lines.append(f"Your bank is level **{state.bank_level}**.\n")
+        lines.append(bank_upgrade_text(state.bank_level))
     for key, data in rules.items_in(category):
         lines.append(
             f"**{data['name']}** • {data['description']}\n{status_text(key, state)}"
