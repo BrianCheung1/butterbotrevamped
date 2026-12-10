@@ -7,6 +7,7 @@ from discord import app_commands
 from discord.ext import commands
 from imdb import Cinemagoer
 
+from butterbot.core.embeds import make
 from logger import setup_logger
 
 logger = setup_logger("Movies")
@@ -99,7 +100,7 @@ class Movies(commands.Cog):
         def create_embed(page):
             start = page * PAGE_SIZE
             end = min(start + PAGE_SIZE, len(movies))
-            embed = discord.Embed(title="Movies Added to Guild")
+            embed = make(title="Movies Added to Guild")
 
             for i in range(start, end):
                 movie = movies[i]
@@ -257,7 +258,7 @@ class MovieSelect(discord.ui.Select):
             await interaction.followup.send("❌ Failed to fetch movie details.")
             return
 
-        embed = discord.Embed(
+        embed = make(
             title=movie.get("Title", "Unknown Title"),
             description=movie.get("Plot", "No plot available."),
             url=f"https://www.imdb.com/title/tt{movie_id}/",

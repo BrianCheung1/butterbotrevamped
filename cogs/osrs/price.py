@@ -5,6 +5,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core.embeds import Color, make
 from logger import setup_logger
 
 logger = setup_logger("OSRSPrice")
@@ -193,10 +194,10 @@ class EnhancedPriceChecker(commands.Cog):
             latest, history, stats = await self.fetch_data(item_id)
 
             if not latest and mode == "price":
-                return discord.Embed(
+                return make(
                     title="❌ Error",
                     description="Market data unavailable",
-                    color=discord.Color.red(),
+                    color=Color.FAILURE,
                 )
 
             # Route to appropriate builder
@@ -210,10 +211,10 @@ class EnhancedPriceChecker(commands.Cog):
 
         except Exception as e:
             logger.error(f"Build error: {e}", exc_info=True)
-            return discord.Embed(
+            return make(
                 title="❌ Error",
                 description="Failed to build embed",
-                color=discord.Color.red(),
+                color=Color.FAILURE,
             )
 
     def _build_price(
@@ -244,10 +245,10 @@ class EnhancedPriceChecker(commands.Cog):
         )
 
         # Build embed
-        embed = discord.Embed(
+        embed = make(
             title=f"📊 {name}",
             description=f"**ID:** {item_id} | **Type:** {'Members' if item.get('members') else 'F2P'}\n[📈 View Price Graph](https://prices.osrs.cloud/item/{item_id})",
-            color=discord.Color.blue(),
+            color=Color.INFO,
             timestamp=datetime.now(UTC),
         )
 
@@ -323,10 +324,10 @@ class EnhancedPriceChecker(commands.Cog):
         self, item_id: int, name: str, latest: dict, history: dict, stats: dict
     ) -> discord.Embed:
         """Build market analysis embed."""
-        embed = discord.Embed(
+        embed = make(
             title=f"📊 Market Analysis: {name}",
             description=f"[📈 View Price Graph](https://prices.osrs.cloud/item/{item_id})",
-            color=discord.Color.purple(),
+            color=Color.INFO,
             timestamp=datetime.now(UTC),
         )
 
@@ -380,10 +381,10 @@ class EnhancedPriceChecker(commands.Cog):
         # Get item info from cached mapping
         item = self.data_manager.get_item_info(item_id) or {}
 
-        embed = discord.Embed(
+        embed = make(
             title=f"💰 Profit Analysis: {name}",
             description=f"[📈 View Price Graph](https://prices.osrs.cloud/item/{item_id})",
-            color=discord.Color.gold(),
+            color=Color.WARNING,
             timestamp=datetime.now(UTC),
         )
 
@@ -508,10 +509,10 @@ class EnhancedPriceChecker(commands.Cog):
         item_id = self.data_manager.get_item_id(item)
         if not item_id:
             return await interaction.followup.send(
-                embed=discord.Embed(
+                embed=make(
                     title="❌ Item Not Found",
                     description=f"'{item}' not found. Use autocomplete.",
-                    color=discord.Color.red(),
+                    color=Color.FAILURE,
                 ),
                 ephemeral=True,
             )
@@ -524,10 +525,10 @@ class EnhancedPriceChecker(commands.Cog):
         except Exception as e:
             logger.error(f"Command error: {e}", exc_info=True)
             await interaction.followup.send(
-                embed=discord.Embed(
+                embed=make(
                     title="❌ Error",
                     description="Failed to fetch data",
-                    color=discord.Color.red(),
+                    color=Color.FAILURE,
                 ),
                 ephemeral=True,
             )

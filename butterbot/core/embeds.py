@@ -80,6 +80,11 @@ def progress_bar(current: int | float, total: int | float, width: int = 10) -> s
     return f"{FILLED * filled}{EMPTY * (width - filled)} {int(ratio * 100)}%"
 
 
+def clip(text: str, limit: int = 1024) -> str:
+    """Fit text in an embed field (1024 characters) or another limit."""
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
 def relative(when: datetime) -> str:
     """A Discord timestamp that reads 'in 3 hours' in each user's own time."""
     return discord.utils.format_dt(when, style="R")
@@ -94,19 +99,22 @@ def clock(when: datetime) -> str:
 
 
 def make(
-    title: str,
+    title: str | None = None,
     *,
     description: str | None = None,
     color: discord.Color = Color.INFO,
     user: discord.abc.User | None = None,
     footer: str | None = None,
+    url: str | None = None,
+    timestamp: datetime | None = None,
 ) -> discord.Embed:
     """An embed in the bot's style: optional user as author, always timestamped."""
     embed = discord.Embed(
         title=title,
         description=description,
         color=color,
-        timestamp=datetime.now(UTC),
+        url=url,
+        timestamp=timestamp or datetime.now(UTC),
     )
     if user is not None:
         avatar = getattr(user, "display_avatar", None)

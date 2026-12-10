@@ -6,6 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core.embeds import Color, make
 from utils.checks import is_owner_or_mod_check
 
 
@@ -49,9 +50,9 @@ class BotStats(commands.Cog):
         duration_formatted = f"{days} {'Day' if days == 1 else 'Days'}:{hours} {'Hour' if hours == 1 else 'Hours'}:{minutes} {'Minute' if minutes == 1 else 'Minutes'}:{seconds} {'Second' if seconds == 1 else 'Seconds'}"
 
         # Creating the embed message
-        embed = discord.Embed(
+        embed = make(
             title=f"{self.bot.user.display_name} Stats",
-            color=discord.Color.blurple(),
+            color=Color.INFO,
             timestamp=datetime.now(),
         )
 

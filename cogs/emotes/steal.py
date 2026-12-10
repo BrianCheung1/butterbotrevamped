@@ -10,6 +10,8 @@ from discord import app_commands
 from discord.ext import commands
 from PIL import Image
 
+from butterbot.core.embeds import Color, make
+
 CUSTOM_EMOJI_REGEX = r"<(a?):(\w+):(\d+)>"
 
 
@@ -73,7 +75,7 @@ class StealApprovalView(discord.ui.View):
             # Modify the original embed
             embed = self.message.embeds[0]
             embed.title = "✅ Emoji Approved"
-            embed.color = discord.Color.green()
+            embed.color = Color.SUCCESS
             embed.description = (
                 f"{self.requester.mention}'s emoji request was approved by {interaction.user.mention}.\n"
                 f"**Name:** `{self.final_name}`\n"
@@ -110,7 +112,7 @@ class StealApprovalView(discord.ui.View):
 
         embed = self.message.embeds[0]
         embed.title = "❌ Emoji Denied"
-        embed.color = discord.Color.red()
+        embed.color = Color.FAILURE
         embed.description = (
             f"{self.requester.mention}'s emoji request was denied by {interaction.user.mention}.\n"
             f"**Name:** `{self.final_name}`"
@@ -240,7 +242,7 @@ class StealEmote(commands.Cog):
 
         expires_at = int(time.time()) + 86400
 
-        embed = discord.Embed(
+        embed = make(
             title="Emoji Steal Request",
             description=(
                 f"{interaction.user.mention} requested to add an emoji.\n"
@@ -248,7 +250,7 @@ class StealEmote(commands.Cog):
                 f"**Source:** {url}\n"
                 f"⏳ **Expires:** <t:{expires_at}:R>"
             ),
-            color=discord.Color.orange(),
+            color=Color.WARNING,
         )
         embed.set_image(url=url)
 

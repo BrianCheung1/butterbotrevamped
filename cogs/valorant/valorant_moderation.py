@@ -4,6 +4,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core.embeds import Color, make
 from logger import setup_logger
 from utils.checks import is_owner_or_mod_check
 from utils.valorant_helpers import name_autocomplete, tag_autocomplete
@@ -119,9 +120,7 @@ class ValorantModeration(commands.Cog):
                     errors.append(f"{name}#{tag}")
 
             # Build response
-            embed = discord.Embed(
-                title="🗑️ Bulk Remove Results", color=discord.Color.orange()
-            )
+            embed = make(title="🗑️ Bulk Remove Results", color=Color.WARNING)
 
             if removed:
                 embed.add_field(

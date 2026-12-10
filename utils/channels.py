@@ -1,5 +1,6 @@
 import discord
 
+from butterbot.core.embeds import Color, make
 from logger import setup_logger
 
 logger = setup_logger("ChannelsUtil")
@@ -226,7 +227,7 @@ async def send_to_mod_log(
 async def get_or_create_notification_embed(
     title: str,
     description: str,
-    color: discord.Color = discord.Color.blue(),
+    color: discord.Color = Color.INFO,
     footer_text: str = None,
 ) -> discord.Embed:
     """
@@ -241,7 +242,7 @@ async def get_or_create_notification_embed(
     Returns:
         Formatted Discord embed
     """
-    embed = discord.Embed(
+    embed = make(
         title=title,
         description=description,
         color=color,

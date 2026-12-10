@@ -1,9 +1,10 @@
 import json
-from datetime import UTC, datetime
+from datetime import datetime
 
 import discord
 from discord.ext import commands
 
+from butterbot.core.embeds import Color, clip, make
 from logger import setup_logger
 from utils.channels import send_to_mod_log
 
@@ -90,17 +91,21 @@ class MessageLogger(commands.Cog):
         if before.author.bot or not before.guild or before.content == after.content:
             return
 
-        embed = discord.Embed(
+        embed = make(
+            "📝 Message edited",
             description=(
-                f"📝 [Message edited]({after.jump_url}) in {before.channel.mention} by {before.author.mention}\n\n"
-                f"**Before:**\n{before.content or '*No content*'}\n\n"
-                f"**After:**\n{after.content or '*No content*'}"
+                f"{before.author.mention} in {before.channel.mention} • "
+                f"[Jump to message]({after.jump_url})"
             ),
-            color=discord.Color.orange(),
-            timestamp=datetime.now(UTC),
+            color=Color.WARNING,
+            user=before.author,
+            footer=f"User ID: {before.author.id}",
         )
-        embed.set_author(
-            name=str(before.author), icon_url=before.author.display_avatar.url
+        embed.add_field(
+            name="Before", value=clip(before.content or "*No content*"), inline=False
+        )
+        embed.add_field(
+            name="After", value=clip(after.content or "*No content*"), inline=False
         )
 
         await send_to_mod_log(self.bot, before.guild, embed)
@@ -124,21 +129,20 @@ class MessageLogger(commands.Cog):
         attachments = cached["attachments"] if cached else []
         content = cached["content"] if cached else message.content or "*No content*"
 
-        embed = discord.Embed(
-            description=(
-                f"🗑️ Message deleted in {message.channel.mention} by {message.author.mention}\n\n"
-                f"**Content:**\n{content}\n\n"
-                + "\n".join(
-                    f"**Attachment {i + 1}:** {url}"
-                    for i, url in enumerate(attachments)
-                )
-            ),
-            color=discord.Color.red(),
-            timestamp=datetime.now(UTC),
+        embed = make(
+            "🗑️ Message deleted",
+            description=f"{message.author.mention} in {message.channel.mention}",
+            color=Color.FAILURE,
+            user=message.author,
+            footer=f"User ID: {message.author.id}",
         )
-        embed.set_author(
-            name=str(message.author), icon_url=message.author.display_avatar.url
-        )
+        embed.add_field(name="Content", value=clip(content), inline=False)
+        if attachments:
+            embed.add_field(
+                name=f"📎 Attachments ({len(attachments)})",
+                value=clip("\n".join(attachments)),
+                inline=False,
+            )
 
         await send_to_mod_log(self.bot, message.guild, embed)
 

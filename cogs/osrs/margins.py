@@ -1,8 +1,8 @@
 from datetime import UTC, datetime
 
-import discord
 from discord.ext import commands, tasks
 
+from butterbot.core.embeds import Color, make
 from logger import setup_logger
 from utils.channels import broadcast_embed_to_guilds
 
@@ -172,11 +172,11 @@ class OSRSMargin(commands.Cog):
             ]
 
             for item in new_margin_items:
-                embed = discord.Embed(
+                embed = make(
                     title="🚨 New High Margin Item Alert!",
                     url=f"https://prices.osrs.cloud/item/{item['id']}",
                     description=f"**{item['name']}** entered the top {TOP_ITEMS_COUNT} margins!",
-                    color=discord.Color.gold(),
+                    color=Color.WARNING,
                     timestamp=datetime.now(UTC),
                 )
 
@@ -235,11 +235,11 @@ class OSRSMargin(commands.Cog):
             ]
 
             for item in new_below_avg_items:
-                embed = discord.Embed(
+                embed = make(
                     title="💰 Below Average Item Alert!",
                     url=f"https://prices.osrs.cloud/item/{item['id']}",
                     description=f"**{item['name']}** is **{item['below_avg']:,} gp** below average!",
-                    color=discord.Color.green(),
+                    color=Color.SUCCESS,
                     timestamp=datetime.now(UTC),
                 )
 

@@ -12,6 +12,7 @@ from discord.app_commands import (
 )
 from discord.ext import commands
 
+from butterbot.core.embeds import Color, Icon, make
 from logger import setup_logger
 
 logger = setup_logger("CommandEvents")
@@ -96,60 +97,36 @@ class CommandEvents(commands.Cog):
         original = getattr(error, "original", error)
 
         if isinstance(error, CommandOnCooldown):
-            await interaction.followup.send(
-                f"This command is on cooldown. Try again in {error.retry_after:.2f} seconds.",
-                ephemeral=True,
+            message = (
+                f"This command is on cooldown. Try again in {error.retry_after:.1f}s."
             )
-
-        elif isinstance(error, MissingPermissions):
-            await interaction.followup.send(
-                "You do not have permission to use this command.",
-                ephemeral=True,
-            )
-
+        elif isinstance(error, (MissingPermissions, CheckFailure)):
+            message = "You don't have permission to use this command."
         elif isinstance(error, BotMissingPermissions):
-            await interaction.followup.send(
-                "I do not have permission to execute this command.",
-                ephemeral=True,
-            )
-
-        elif isinstance(error, CheckFailure):
-            await interaction.followup.send(
-                "You do not have permission to use this command.",
-                ephemeral=True,
-            )
-
+            message = "I don't have the permissions I need to do that."
         elif isinstance(original, sqlite3.OperationalError):
-            # DB errors bubble up from the database layer via db_error_handler.
-            # They are already logged there with full context, so we just need
-            # to give the user a clean message here without re-logging.
+            # Already logged by db_error_handler; just tell the user.
             if "database is locked" in str(original).lower():
-                await interaction.followup.send(
-                    "⚠️ The database is temporarily busy. Please try again in a moment.",
-                    ephemeral=True,
-                )
+                message = "The database is busy. Please try again in a moment."
             else:
-                await interaction.followup.send(
-                    "⚠️ A database error occurred. Please try again in a moment.",
-                    ephemeral=True,
-                )
-
+                message = "A database error occurred. Please try again in a moment."
         elif isinstance(original, sqlite3.DatabaseError):
-            # Broader SQLite errors (corruption, disk full, etc.)
             logger.critical(
                 f"Critical database error in {command_name}: {original}",
                 exc_info=True,
             )
-            await interaction.followup.send(
-                "⚠️ A serious database error occurred. Please contact an admin.",
-                ephemeral=True,
-            )
-
+            message = "A serious database error occurred. Please contact an admin."
         else:
-            await interaction.followup.send(
-                f"An error occurred: {error}",
-                ephemeral=True,
-            )
+            message = "Something went wrong running that command. Please try again."
+
+        await interaction.followup.send(
+            embed=make(
+                f"{Icon.FAILURE} Something went wrong",
+                description=message,
+                color=Color.FAILURE,
+            ),
+            ephemeral=True,
+        )
 
 
 async def setup(bot) -> None:

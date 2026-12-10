@@ -4,6 +4,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core.embeds import make
 from utils.checks import is_owner_or_mod_check
 
 
@@ -61,7 +62,7 @@ class Mute(commands.Cog):
                 await member.timeout_for(max_duration, reason=reason)
                 description = f"**{member.mention}** has been muted indefinitely (max 28 days).\n**Reason:** {reason}"
 
-            embed = discord.Embed(
+            embed = make(
                 title="✅ Member Muted",
                 description=description,
                 color=0xE74C3C,
@@ -96,7 +97,7 @@ class Mute(commands.Cog):
         try:
             await member.edit(timeout=None, reason=reason)
 
-            embed = discord.Embed(
+            embed = make(
                 title="✅ Member Unmuted",
                 description=f"**{member.mention}** has been unmuted.\n**Reason:** {reason}",
                 color=0x2ECC71,

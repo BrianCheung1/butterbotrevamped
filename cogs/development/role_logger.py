@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 import discord
 from discord.ext import commands
 
+from butterbot.core.embeds import Color, make
 from utils.channels import send_to_mod_log
 
 
@@ -12,20 +13,20 @@ class RoleLogger(commands.Cog):
 
     @commands.Cog.listener()
     async def on_guild_role_create(self, role: discord.Role):
-        embed = discord.Embed(
+        embed = make(
             title="➕ Role Created",
             description=f"Role **{role.name}** (`{role.id}`) was created.",
-            color=discord.Color.green(),
+            color=Color.SUCCESS,
             timestamp=datetime.now(UTC),
         )
         await send_to_mod_log(self.bot, role.guild, embed)
 
     @commands.Cog.listener()
     async def on_guild_role_delete(self, role: discord.Role):
-        embed = discord.Embed(
+        embed = make(
             title="➖ Role Deleted",
             description=f"Role **{role.name}** (`{role.id}`) was deleted.",
-            color=discord.Color.red(),
+            color=Color.FAILURE,
             timestamp=datetime.now(UTC),
         )
         await send_to_mod_log(self.bot, role.guild, embed)
@@ -52,10 +53,10 @@ class RoleLogger(commands.Cog):
         if not changes:
             return  # Nothing meaningful changed
 
-        embed = discord.Embed(
+        embed = make(
             title="✏️ Role Updated",
             description=f"Role **{after.name}** (`{after.id}`) was updated.",
-            color=discord.Color.orange(),
+            color=Color.WARNING,
             timestamp=datetime.now(UTC),
         )
         embed.add_field(name="Changes", value="\n".join(changes), inline=False)

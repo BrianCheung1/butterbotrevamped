@@ -6,6 +6,7 @@ from discord import app_commands
 from discord.ext import commands
 from discord.ext.commands.errors import ExtensionNotLoaded
 
+from butterbot.core.embeds import make
 from butterbot.core.extensions import discover, module_name
 from logger import setup_logger
 from utils.checks import is_owner_or_mod_check
@@ -36,12 +37,10 @@ class CogManager(commands.Cog):
         try:
             await self.bot.load_extension(module_name(cog))
         except Exception:
-            embed = discord.Embed(
-                description=f"Could not load the `{cog}` cog.", color=0xE02B2B
-            )
+            embed = make(description=f"Could not load the `{cog}` cog.", color=0xE02B2B)
             await interaction.response.send_message(embed=embed)
             return
-        embed = discord.Embed(
+        embed = make(
             description=f"Successfully loaded the `{cog}` cog.", color=0xBEBEFE
         )
         await interaction.response.send_message(embed=embed)
@@ -63,12 +62,12 @@ class CogManager(commands.Cog):
         try:
             await self.bot.unload_extension(module_name(cog))
         except Exception:
-            embed = discord.Embed(
+            embed = make(
                 description=f"Could not unload the `{cog}` cog.", color=0xE02B2B
             )
             await interaction.response.send_message(embed=embed)
             return
-        embed = discord.Embed(
+        embed = make(
             description=f"Successfully unloaded the `{cog}` cog.", color=0xBEBEFE
         )
         await interaction.response.send_message(embed=embed)
@@ -97,7 +96,7 @@ class CogManager(commands.Cog):
                     result = (
                         f"✅ Cog `{cog}` was not loaded, so it has now been loaded."
                     )
-                embed = discord.Embed(description=result, color=0xBEBEFE)
+                embed = make(description=result, color=0xBEBEFE)
             else:
                 # Reload or load all cogs
                 cogs_to_reload = discover()
@@ -124,19 +123,19 @@ class CogManager(commands.Cog):
                         logger.error(f"Failed to reload or load {name} cog: {e}")
 
                 if failed_cogs:
-                    embed = discord.Embed(
+                    embed = make(
                         title="⚠️ Some cogs failed to reload or load:",
                         description="\n".join(failed_cogs),
                         color=0xE02B2B,
                     )
                 else:
-                    embed = discord.Embed(
+                    embed = make(
                         description="✅ Successfully reloaded or loaded all cogs!",
                         color=0xBEBEFE,
                     )
 
         except Exception as e:
-            embed = discord.Embed(
+            embed = make(
                 description=f"❌ An error occurred while reloading.\n```{e}```",
                 color=0xE02B2B,
             )
@@ -167,7 +166,7 @@ class CogManager(commands.Cog):
                     result = (
                         f"✅ Cog `{cog}` was not loaded, so it has now been loaded."
                     )
-                embed = discord.Embed(description=result, color=0xBEBEFE)
+                embed = make(description=result, color=0xBEBEFE)
             else:
                 # Reload or load all cogs
                 cogs_to_reload = discover()
@@ -186,19 +185,19 @@ class CogManager(commands.Cog):
                         failed_cogs.append(f"`{name}`: {e}")
 
                 if failed_cogs:
-                    embed = discord.Embed(
+                    embed = make(
                         title="⚠️ Some cogs failed to reload or load:",
                         description="\n".join(failed_cogs),
                         color=0xE02B2B,
                     )
                 else:
-                    embed = discord.Embed(
+                    embed = make(
                         description="✅ Successfully reloaded or loaded all cogs!",
                         color=0xBEBEFE,
                     )
 
         except Exception as e:
-            embed = discord.Embed(
+            embed = make(
                 description=f"❌ An error occurred while reloading.\n```{e}```",
                 color=0xE02B2B,
             )
