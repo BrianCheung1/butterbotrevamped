@@ -94,3 +94,21 @@ async def test_tabs_build_and_switch():
         "Overview", "System", "Data", "Commands"
     ]  # fmt: skip
     assert view.embed() is pages["overview"]
+
+
+async def test_all_time_command_counts(db):
+    from butterbot.features.info.repository import CommandUsageRepository
+
+    repo = CommandUsageRepository(db)
+    for _ in range(3):
+        await repo.record("ping")
+    await repo.record("valorant stats")
+    await repo.record("valorant stats", error=True)
+    totals = await repo.totals()
+    assert (totals.uses, totals.errors) == (5, 1)
+    assert totals.top == [("ping", 3), ("valorant stats", 2)]
+    embed = botstats.commands_embed(fake_bot(), {"info": [1]}, totals)
+    text = values(embed)
+    assert "5 all time" in text and "7 since start" in text
+    assert "1 (20.0%) all time" in text
+    assert "Most used (all time)" in text and "`/ping` • 3" in text

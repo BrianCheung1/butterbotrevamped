@@ -25,15 +25,6 @@ CREATE TABLE IF NOT EXISTS user_game_stats (
     slots_played INTEGER DEFAULT 0,
     slots_total_won INTEGER DEFAULT 0,
     slots_total_lost INTEGER DEFAULT 0,
-    wordles_won INTEGER DEFAULT 0,
-    wordles_lost INTEGER DEFAULT 0,
-    wordles_played INTEGER DEFAULT 0,
-    roulettes_won INTEGER DEFAULT 0,
-    roulettes_lost INTEGER DEFAULT 0,
-    roulettes_played INTEGER DEFAULT 0,
-    roulettes_total_won INTEGER DEFAULT 0,
-    roulettes_total_lost INTEGER DEFAULT 0,
-    duel_stats TEXT DEFAULT '{}',
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
@@ -74,19 +65,6 @@ CREATE TABLE IF NOT EXISTS user_steal_stats (
     amount_gained_from_failed_steals INTEGER DEFAULT 0,
     last_stolen_from_at TIMESTAMP DEFAULT NULL,
     last_stole_from_other_at TIMESTAMP DEFAULT NULL,
-    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
-);
-
--- User Player Stats Table
-CREATE TABLE IF NOT EXISTS user_player_stats (
-    user_id INTEGER PRIMARY KEY,
-    player_hp INTEGER DEFAULT 100,
-    player_attack INTEGER DEFAULT 5,
-    player_defense INTEGER DEFAULT 5,
-    player_speed INTEGER DEFAULT 5,
-    player_level INTEGER DEFAULT 1,
-    player_xp INTEGER DEFAULT 0,
-    player_next_level_xp INTEGER DEFAULT 50,
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
@@ -192,6 +170,21 @@ CREATE TABLE IF NOT EXISTS valorant_loading (
     started_at TEXT NOT NULL
 );
 
+-- All-time command use, for /bot-stats.
+CREATE TABLE IF NOT EXISTS command_usage (
+    name TEXT PRIMARY KEY,
+    uses INTEGER NOT NULL DEFAULT 0,
+    errors INTEGER NOT NULL DEFAULT 0,
+    last_used TEXT
+);
+
+-- Tables no feature uses any more. Unused columns are dropped in
+-- butterbot/core/migrations.py (SQLite can't drop a column "if exists").
+DROP TABLE IF EXISTS steam_games;
+DROP TABLE IF EXISTS reminders;
+DROP TABLE IF EXISTS interactions;
+DROP TABLE IF EXISTS user_player_stats;
+
 -- Tables from an unreleased draft of the above.
 DROP TABLE IF EXISTS valorant_matches;
 DROP TABLE IF EXISTS valorant_sync;
@@ -213,7 +206,6 @@ CREATE TABLE IF NOT EXISTS guild_settings (
     guild_id INTEGER PRIMARY KEY,
     interest_channel_id INTEGER,
     patchnotes_channel_id INTEGER,
-    steam_games_channel_id INTEGER,
     leaderboard_announcements_channel_id INTEGER,
     mod_log_channel_id INTEGER
 );

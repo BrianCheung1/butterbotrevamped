@@ -83,7 +83,6 @@ class DatabaseManager:
             ("INSERT INTO user_game_stats (user_id) VALUES (?)", (user_id,)),
             ("INSERT INTO user_heist_stats (user_id) VALUES (?)", (user_id,)),
             ("INSERT INTO user_steal_stats (user_id) VALUES (?)", (user_id,)),
-            ("INSERT INTO user_player_stats (user_id) VALUES (?)", (user_id,)),
             ("INSERT INTO user_bank_stats (user_id) VALUES (?)", (user_id,)),
             ("INSERT INTO user_work_stats (user_id) VALUES (?)", (user_id,)),
             ("INSERT INTO user_equipped_tools (user_id) VALUES (?)", (user_id,)),

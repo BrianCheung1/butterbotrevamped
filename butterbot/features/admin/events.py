@@ -63,10 +63,21 @@ class CommandEvents(commands.Cog):
         uses = getattr(self.bot, "command_uses", None)
         if uses is not None:
             uses[command.qualified_name] += 1
+        await self._record(command.qualified_name)
         logger.info(
             f"{GREEN}{where(interaction)} {interaction.user}: "
             f"/{command.qualified_name} Successfully executed.{RESET}"
         )
+
+    async def _record(self, name: str, error: bool = False) -> None:
+        """All-time counts for /bot-stats; never gets in a command's way."""
+        repo = getattr(self.bot, "command_usage", None)
+        if repo is None:
+            return
+        try:
+            await repo.record(name, error)
+        except Exception as e:
+            logger.warning(f"Couldn't record /{name}: {e}")
 
     async def on_app_command_error(
         self, interaction: discord.Interaction, error: AppCommandError
@@ -74,6 +85,8 @@ class CommandEvents(commands.Cog):
         if interaction.command and hasattr(self.bot, "command_errors"):
             self.bot.command_errors += 1
             self.bot.command_uses[interaction.command.qualified_name] += 1
+        if interaction.command:
+            await self._record(interaction.command.qualified_name, error=True)
         # A cog's own error handler already answered this one.
         if interaction.extras.get("error_handled"):
             return
