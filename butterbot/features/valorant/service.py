@@ -31,7 +31,7 @@ DETAILED_MATCHES = 15  # match details for the stored-list fallback
 # pass updates the message). A game costs about 1 request the first time anyone
 # downloads it; after that it's saved for everyone in it.
 FIRST_NEW_GAMES = 10
-PASS_NEW_GAMES = 30
+PASS_NEW_GAMES = 10  # one page: the message updates about every 30-40 s
 # In a block of 10, download the whole page (1 + up to 10 requests) when at least
 # this many are missing; otherwise fetch the missing games one by one (2 each).
 PAGE_WHEN_MISSING = 6
