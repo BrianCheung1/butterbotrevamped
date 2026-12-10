@@ -18,7 +18,6 @@ CATEGORIES = {
     "stats": ("📊", "Stats", "Your stats and the leaderboards"),
     "patchnotes": ("🛠️", "Patch Notes", "What changed in each update"),
     "movies": ("🎬", "Movies", "The server's movie list"),
-    "osrs": ("🪓", "OSRS", "Old School RuneScape prices and flips"),
     "valorant": ("🎯", "Valorant", "Ranks, matches and leaderboards"),
     "emotes": ("😀", "Emotes", "Copy and remove emotes"),
     "moderation": ("🔇", "Moderation", "Mute and unmute"),
@@ -29,7 +28,7 @@ CATEGORIES = {
 
 
 def category_of(command: app_commands.Command) -> str:
-    """'butterbot.features.economy.cog' -> 'economy', 'cogs.osrs.price' -> 'osrs'."""
+    """'butterbot.features.economy.cog' -> 'economy', 'cogs.movies.movie' -> 'movies'."""
     module = getattr(command.binding, "__module__", "") if command.binding else ""
     parts = module.split(".")
     if module.startswith("butterbot.features.") and len(parts) > 2:

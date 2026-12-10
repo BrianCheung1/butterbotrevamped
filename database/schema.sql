@@ -172,9 +172,7 @@ CREATE TABLE IF NOT EXISTS guild_settings (
     patchnotes_channel_id INTEGER,
     steam_games_channel_id INTEGER,
     leaderboard_announcements_channel_id INTEGER,
-    mod_log_channel_id INTEGER,
-    osrs_margin_channel_id INTEGER,
-    osrs_below_avg_channel_id INTEGER
+    mod_log_channel_id INTEGER
 );
 
 -- Patch Notes
