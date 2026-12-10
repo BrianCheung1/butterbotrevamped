@@ -182,3 +182,4 @@ database/database.db-wal
 # Server deploy (deploy/backup.sh)
 backups/
 backups.log
+.deploy-skipped

@@ -1,7 +1,8 @@
 # Hosting ButterBot 24/7 on Oracle Cloud (Always Free)
 
 The bot runs as a systemd service on a free Ubuntu server: it starts at boot,
-restarts if it stops, and backs the database up every day.
+restarts if it stops, backs the database up every day, and deploys each merge
+to `main` by itself.
 
 ## 1. Create the server (in the Oracle Cloud console)
 
@@ -50,6 +51,18 @@ twice and fight over the database.
 |---|---|
 | Is it running? | `systemctl status butterbot` |
 | Live log | `journalctl -u butterbot -f` |
-| Deploy the latest `main` | `~/butterbotrevamped/deploy/update.sh` |
+| Deploy `main` now (skips the wait) | `~/butterbotrevamped/deploy/update.sh` |
 | Restart | `sudo systemctl restart butterbot` |
 | Backups | `~/butterbotrevamped/backups/` (daily, last 14 kept) |
+| Auto-deploy log | `journalctl -u butterbot-update` |
+| Pause auto-deploy | `sudo systemctl stop butterbot-update.timer` (`start` to resume) |
+
+## 4. Deploy on merge
+
+Every 5 minutes `butterbot-update.timer` checks GitHub. When `main` has a new
+commit **and its checks (lint + tests) have passed**, the server pulls it,
+installs any new packages and restarts the bot. A commit whose checks failed is
+never deployed; the log says so once. While checks are still running it waits.
+
+So the whole flow is: merge the PR, and the bot is on the new code within about
+5 minutes of the checks finishing.

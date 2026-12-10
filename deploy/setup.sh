@@ -30,11 +30,15 @@ echo "==> Python environment"
 .venv/bin/pip install --upgrade pip -q
 .venv/bin/pip install -r requirements.txt -q
 
-echo "==> Service (starts at boot, restarts if it stops)"
-sed "s|__USER__|$USER|g; s|__DIR__|$APP_DIR|g" deploy/butterbot.service \
-    | sudo tee /etc/systemd/system/butterbot.service >/dev/null
+echo "==> Service (starts at boot, restarts if it stops) and auto-deploy"
+for unit in butterbot.service butterbot-update.service butterbot-update.timer; do
+    sed "s|__USER__|$USER|g; s|__DIR__|$APP_DIR|g" "deploy/$unit" \
+        | sudo tee "/etc/systemd/system/$unit" >/dev/null
+done
 sudo systemctl daemon-reload
 sudo systemctl enable butterbot >/dev/null
+# Deploys main each time it moves on and its GitHub checks have passed.
+sudo systemctl enable --now butterbot-update.timer >/dev/null
 
 echo "==> Daily database backup at 04:30 (keeps 14)"
 ( crontab -l 2>/dev/null | grep -v 'deploy/backup.sh' || true
