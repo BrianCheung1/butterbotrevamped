@@ -153,3 +153,12 @@ async def test_search_titles_escapes_wildcards(repo):
     assert await repo.search_titles(1, "f_m") == [("Wolf_Man", "tt2")]
     assert len(await repo.search_titles(1, "WOLF")) == 3
     assert await repo.search_titles(2, "wolf") == []
+
+
+def test_error_text_explains_key_and_limit_problems():
+    from butterbot.features.movies.cog import error_text
+
+    assert "invalid key" in error_text(OmdbUnavailable("Invalid API key!"))
+    assert "today" in error_text(OmdbUnavailable("Request limit reached!"))
+    assert "isn't responding" in error_text(OmdbUnavailable("HTTP 500"))
+    assert "inception" in error_text(MovieNotFound("x"), "inception")

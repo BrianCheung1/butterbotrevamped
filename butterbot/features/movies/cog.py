@@ -28,6 +28,13 @@ def error_text(error: MoviesError, query: str = "") -> str:
         return "Movie search isn't set up on this bot yet."
     if isinstance(error, MovieNotFound):
         return f"No movies found for **{query}**." if query else "Movie not found."
+    reason = str(error).lower()
+    if "limit" in reason:
+        return "The bot has used up today's movie searches. Try again tomorrow."
+    if "key" in reason:
+        return (
+            "Movie search is set up with an invalid key. Ask the bot owner to fix it."
+        )
     return "The movie database isn't responding. Try again later."
 
 
