@@ -37,10 +37,9 @@ class DailyState:
 class Moved:
     """Result of a deposit or withdrawal."""
 
-    amount: int  # what reached its destination
+    amount: int
     wallet: int
     bank: int
-    fee: int = 0  # deposits: taken from the wallet on top of `amount`
 
 
 class EconomyRepository:
@@ -117,25 +116,22 @@ class EconomyRepository:
         return BankAccount(*row)
 
     async def deposit(self, user_id: int, amount: int) -> Moved:
-        """Take up to `amount` from the wallet into the bank. The deposit fee
-        comes out of it, and what lands stops at the bank's space."""
+        """Move up to `amount` into the bank, stopping at the bank's cap."""
         await self._ensure(user_id)
         async with self.db.transaction():
             account = await self.bank(user_id)
-            taken, fee, landed = rules.split_deposit(
-                amount, account.cap - account.balance
-            )
-            if landed <= 0:
+            moved = min(amount, account.cap - account.balance)
+            if moved <= 0:
                 raise BankFull(account.balance, account.cap)
-            wallet = await self.debit_wallet(user_id, taken)
+            wallet = await self.debit_wallet(user_id, moved)
             bank = (
                 await self._one(
                     "UPDATE user_bank_stats SET bank_balance = bank_balance + ? "
                     "WHERE user_id = ? RETURNING bank_balance",
-                    (landed, user_id),
+                    (moved, user_id),
                 )
             )[0]
-        return Moved(landed, wallet, bank, fee)
+        return Moved(moved, wallet, bank)
 
     async def withdraw(self, user_id: int, amount: int) -> Moved:
         await self._ensure(user_id)

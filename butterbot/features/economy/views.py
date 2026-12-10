@@ -163,20 +163,19 @@ def bank_embed(
     notice: str | None = None,
     now: datetime | None = None,
     change: int = 0,  # just moved into the bank (negative: out of it)
-    fee: int = 0,  # the deposit fee just paid
 ) -> discord.Embed:
     embed = embeds.info(
         f"{Icon.BANK} Bank",
         description=notice,
         user=user,
         footer=(
-            f"{rules.DEPOSIT_FEE_PERCENT}% fee on deposits, withdrawing is free • "
-            "Steals can't touch your bank • Bigger banks are in /shop"
+            "Interest is paid at midnight UTC • Steals can't touch your bank • "
+            "Bigger banks are in /shop"
         ),
     )
     embed.add_field(
         name=f"{Icon.WALLET} Wallet",
-        value=embeds.wallet_line(wallet, before=wallet + change + fee),
+        value=embeds.wallet_line(wallet, before=wallet + change),
     )
     embed.add_field(
         name=f"{Icon.BANK} Bank (Level {bank.level})",
@@ -190,9 +189,8 @@ def bank_embed(
 
 def moved_notice(action: str, moved: Moved, asked: int, bank: BankAccount) -> str:
     if action == "deposit":
-        text = f"📥 Deposited **{money(moved.amount)}**"
-        text += f" ({money(moved.fee)} fee)." if moved.fee else "."
-        if moved.amount + moved.fee < asked:
+        text = f"📥 Deposited **{money(moved.amount)}**."
+        if moved.amount < asked:
             text += f" Your bank is full at {money(bank.cap)}."
         return text
     return f"📤 Withdrew **{money(moved.amount)}**."
@@ -235,12 +233,8 @@ class BankPanel(discord.ui.View):
         self.withdraw_button.disabled = self.bank.balance <= 0
         self.withdraw_all.disabled = self.bank.balance <= 0
 
-    def embed(
-        self, notice: str | None = None, change: int = 0, fee: int = 0
-    ) -> discord.Embed:
-        return bank_embed(
-            self.user, self.wallet, self.bank, notice, change=change, fee=fee
-        )
+    def embed(self, notice: str | None = None, change: int = 0) -> discord.Embed:
+        return bank_embed(self.user, self.wallet, self.bank, notice, change=change)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id == self.user.id:
@@ -253,7 +247,7 @@ class BankPanel(discord.ui.View):
     async def move(self, interaction: discord.Interaction, action: str, text: str):
         """Deposit or withdraw a typed amount, then show the result on the panel."""
         user_id = self.user.id
-        change = fee = 0
+        change = 0
         if self.busy(user_id):
             notice = "❌ You're in a Blackjack game! Finish that first."
         else:
@@ -269,7 +263,6 @@ class BankPanel(discord.ui.View):
                 self.bank = await self.service.bank(user_id)
                 notice = moved_notice(action, moved, asked, self.bank)
                 change = moved.amount if action == "deposit" else -moved.amount
-                fee = moved.fee
             except NothingAvailable:
                 notice = (
                     "❌ Your bank is empty."
@@ -284,7 +277,7 @@ class BankPanel(discord.ui.View):
                 self.bank = await self.service.bank(user_id)
         self._sync()
         await interaction.response.edit_message(
-            embed=self.embed(notice, change, fee), view=self
+            embed=self.embed(notice, change), view=self
         )
 
     @discord.ui.button(label="Deposit", emoji="📥", style=discord.ButtonStyle.primary)

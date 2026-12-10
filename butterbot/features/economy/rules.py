@@ -29,7 +29,6 @@ REMINDER_MIN_STREAK = 3
 # doubles the space and costs a quarter of the space it adds, so a full bank
 # earns an upgrade back in UPGRADE_SHARE / INTEREST_RATE = 50 days.
 INTEREST_RATE = 0.005
-DEPOSIT_FEE_PERCENT = 1  # taken from each deposit; withdrawing is free
 BANK_START_CAP = 1_000_000
 UPGRADE_SHARE = 0.25
 MAX_BANK_LEVEL = 30  # $537B of space; keeps every amount inside SQLite's integers
@@ -145,22 +144,6 @@ def bank_upgrade_price(level: int) -> int:
 def upgrade_payback_days() -> int:
     """Days of interest on the added space that pay back an upgrade."""
     return round(UPGRADE_SHARE / INTEREST_RATE)
-
-
-def deposit_fee(amount: int) -> int:
-    return amount * DEPOSIT_FEE_PERCENT // 100
-
-
-def split_deposit(taken: int, room: int) -> tuple[int, int, int]:
-    """(taken from the wallet, fee, landed in the bank) for a deposit of up to
-    `taken`. The fee comes out of what's taken; what lands never passes `room`."""
-    if taken - deposit_fee(taken) > room:
-        # The most that can be taken so what lands still fits.
-        taken = room * 100 // (100 - DEPOSIT_FEE_PERCENT) + 1
-        while taken - deposit_fee(taken) > room:
-            taken -= 1
-    fee = deposit_fee(taken)
-    return taken, fee, taken - fee
 
 
 # ---------------- Typed amounts: "5000", "5k", "2.5m", "50%", "half", "all" ----
