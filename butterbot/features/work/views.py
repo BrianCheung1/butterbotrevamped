@@ -10,7 +10,6 @@ import discord
 from butterbot.core import embeds
 from butterbot.core.embeds import BLANK, Color, Icon, money, signed
 from butterbot.features.work import rules
-from butterbot.features.work.catalog import SHOP_ITEMS
 from butterbot.features.work.rules import WorkType
 from butterbot.features.work.service import Purchase, WorkResult, WorkService
 
@@ -88,7 +87,9 @@ def purchase_embed(
     embeds.add_balance(embed, wallet=wallet, before=wallet + bought.price)
     if rules.is_tool(bought.key):
         embed.add_field(
-            name="Next step", value="Use `/equip` to start using it.", inline=True
+            name="Next step",
+            value="Press **Equip now**, or use `/equip`.",
+            inline=True,
         )
     if bought.expires_at:
         embed.add_field(
@@ -279,86 +280,3 @@ class WorkAgainView(discord.ui.View):
             )
         except discord.HTTPException:
             pass
-
-
-# ---------------- Shop ----------------
-
-
-def shop_pages(bank_level: int) -> list[discord.Embed]:
-    pages = []
-
-    bank = SHOP_ITEMS["bank_upgrade"]
-    embed = embeds.info(
-        f"{Icon.SHOP} Shop • {Icon.BANK} Bank upgrade",
-        description=f"Your bank is level **{bank_level}**.",
-    )
-    embed.add_field(
-        name=bank["name"],
-        value=(
-            f"{bank['description']}\n"
-            f"{Icon.WALLET} **{money(rules.bank_upgrade_price(bank_level))}**"
-        ),
-        inline=False,
-    )
-    pages.append(embed)
-
-    for tool_type, variants in SHOP_ITEMS["tools"].items():
-        stat = rules.TOOL_LEVEL_STAT[tool_type]
-        label = tool_type.replace("fishingrod", "fishing rod")
-        embed = embeds.info(f"{Icon.SHOP} Shop • {Icon.TOOL} {label.capitalize()}s")
-        for data in variants.values():
-            skill = stat.replace("_level", "").replace("_", " ").capitalize()
-            embed.add_field(
-                name=data["name"],
-                value=(
-                    f"{data['description']}\n"
-                    f"{Icon.WALLET} **{money(data['price'])}** • "
-                    f"{Icon.LEVEL} {skill} level {data.get('level_required', 0)}+"
-                ),
-                inline=False,
-            )
-        pages.append(embed)
-
-    for category, buffs in SHOP_ITEMS["buffs"].items():
-        embed = embeds.info(
-            f"{Icon.SHOP} Shop • {Icon.BUFF} {category.capitalize()} buffs"
-        )
-        for data in buffs.values():
-            embed.add_field(
-                name=data["name"],
-                value=f"{data['description']}\n{Icon.WALLET} **{money(data['price'])}**",
-                inline=False,
-            )
-        pages.append(embed)
-
-    for number, page in enumerate(pages, start=1):
-        page.set_footer(text=f"Page {number}/{len(pages)} • Buy with /shop item:<name>")
-    return pages
-
-
-class ShopView(discord.ui.View):
-    def __init__(self, user_id: int, pages: list[discord.Embed]) -> None:
-        super().__init__(timeout=180)
-        self.user_id = user_id
-        self.pages = pages
-        self.page = 0
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        return interaction.user.id == self.user_id
-
-    @discord.ui.button(
-        label="Previous", style=discord.ButtonStyle.secondary, disabled=True
-    )
-    async def previous_button(self, interaction, button) -> None:
-        self.page -= 1
-        await self._show(interaction)
-
-    @discord.ui.button(label="Next", style=discord.ButtonStyle.secondary)
-    async def next_button(self, interaction, button) -> None:
-        self.page += 1
-        await self._show(interaction)
-
-    async def _show(self, interaction: discord.Interaction) -> None:
-        self.previous_button.disabled = self.page == 0
-        self.next_button.disabled = self.page == len(self.pages) - 1
-        await interaction.response.edit_message(embed=self.pages[self.page], view=self)

@@ -76,6 +76,20 @@ class WorkService:
             return Purchase(key, data["name"], price)
         raise UnknownItem()
 
+    async def shop_state(self, user_id: int) -> rules.ShopState:
+        stats = await self.repo.work_stats(user_id)
+        equipped = await self.repo.equipped(user_id)
+        return rules.ShopState(
+            wallet=await self.repo.economy.wallet(user_id),
+            bank_level=await self.repo.bank_level(user_id),
+            levels={
+                stat: stats.get(stat, 1) for stat in rules.TOOL_LEVEL_STAT.values()
+            },
+            owned=frozenset(await self.repo.inventory_tools(user_id)),
+            equipped=frozenset(key for key in equipped.values() if key),
+            buffs=await self.repo.active_buffs(user_id),
+        )
+
     async def recalculate_levels(self) -> int:
         return await self.repo.recalculate_levels()
 

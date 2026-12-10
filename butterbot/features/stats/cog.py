@@ -7,9 +7,10 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from butterbot.core.logger import setup_logger
-from butterbot.features.stats.repository import LEADERBOARDS, StatsRepository
+from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.stats.views import (
     LeaderboardView,
+    StatsView,
     game_stats_embed,
     work_stats_embed,
 )
@@ -51,15 +52,20 @@ class Stats(commands.Cog):
         stat_type: app_commands.Choice[str] | None = None,
     ) -> None:
         user = user or interaction.user
-        if stat_type is not None and stat_type.value == "work":
-            embed = work_stats_embed(
-                user,
-                await self.repo.work_stats(user.id),
-                await self.repo.equipped(user.id),
-            )
-        else:
-            embed = game_stats_embed(user, await self.repo.game_stats(user.id))
-        await interaction.response.send_message(embed=embed)
+
+        async def build(show: str) -> discord.Embed:
+            if show == "work":
+                return work_stats_embed(
+                    user,
+                    await self.repo.work_stats(user.id),
+                    await self.repo.equipped(user.id),
+                )
+            return game_stats_embed(user, await self.repo.game_stats(user.id))
+
+        show = stat_type.value if stat_type is not None else "game"
+        view = StatsView(interaction.user.id, show, build)
+        await interaction.response.send_message(embed=await build(show), view=view)
+        view.message = await interaction.original_response()
 
 
 class Leaderboard(commands.Cog):
@@ -80,20 +86,33 @@ class Leaderboard(commands.Cog):
             app_commands.Choice(name="Bank Balance", value="bank_balance"),
         ]
     )
+    @app_commands.describe(leaderboard_type="Which board to open (default: balance)")
     async def leaderboard(
         self,
         interaction: discord.Interaction,
-        leaderboard_type: app_commands.Choice[str],
+        leaderboard_type: app_commands.Choice[str] | None = None,
     ) -> None:
         await interaction.response.defer()
-        rows = await self.repo.leaderboard(
-            leaderboard_type.value, human_ids(interaction.guild)
-        )
-        view = LeaderboardView(
-            rows, leaderboard_type.value, interaction.guild, owner=interaction.user
-        )
+        kind = leaderboard_type.value if leaderboard_type else "balance"
+        view = await self._board(kind, interaction.guild, interaction)
         view.message = await interaction.followup.send(
-            embed=view.embed(), view=view, wait=True
+            embed=view.generate_embed(), view=view, wait=True
+        )
+
+    async def _board(
+        self,
+        kind: str,
+        guild: discord.Guild | None,
+        interaction: discord.Interaction | None = None,
+        timeout: float = 300,
+    ) -> LeaderboardView:
+        members = human_ids(guild)
+
+        async def load(board: str) -> list[dict]:
+            return await self.repo.leaderboard(board, members)
+
+        return LeaderboardView(
+            await load(kind), kind, guild, load, interaction, timeout=timeout
         )
 
     @tasks.loop(time=datetime.time(0, 0, tzinfo=datetime.UTC))
@@ -105,17 +124,17 @@ class Leaderboard(commands.Cog):
             channel = guild.get_channel(channel_id) if channel_id else None
             if channel is None:
                 continue
-            members = human_ids(guild)
-            for kind in LEADERBOARDS:
-                rows = await self.repo.leaderboard(kind, members)
-                view = LeaderboardView(rows, kind, guild, owner=None, timeout=86400)
-                try:
-                    view.message = await channel.send(embed=view.embed(), view=view)
-                except discord.HTTPException as e:
-                    logger.error(
-                        f"Failed to send leaderboard to channel {channel_id} "
-                        f"in guild {guild.id}: {e}"
-                    )
+            # One message; anyone can switch boards from the dropdown for a day.
+            view = await self._board("balance", guild, timeout=86400)
+            try:
+                view.message = await channel.send(
+                    embed=view.generate_embed(), view=view
+                )
+            except discord.HTTPException as e:
+                logger.error(
+                    f"Failed to send leaderboard to channel {channel_id} "
+                    f"in guild {guild.id}: {e}"
+                )
         logger.info("Daily leaderboard sent.")
 
     @daily_post.before_loop

@@ -179,3 +179,77 @@ def tool_display_name(key: str) -> str:
 def bank_upgrade_price(bank_level: int) -> int:
     data = SHOP_ITEMS["bank_upgrade"]
     return data["base_price"] + (max(1, bank_level) - 1) * data["price_increment"]
+
+
+# ---------------- Shop screen ----------------
+
+# Category key -> (emoji, title, one-line summary). Keys match category_of().
+SHOP_CATEGORIES = {
+    "pickaxe": ("⛏️", "Pickaxes", "+25% to +400% mining pay"),
+    "fishingrod": ("🎣", "Fishing rods", "+25% to +400% fishing pay"),
+    "bank": ("🏦", "Bank", "Raise your bank cap"),
+    "exp": ("🧪", "XP boosts", "Level up mining and fishing faster"),
+    "steal": ("🕵️", "Steal boosts", "Better odds stealing, or defending"),
+}
+CONFIRM_ABOVE = 100_000  # purchases above this ask for a confirm click
+
+
+def category_of(key: str) -> str:
+    return "bank" if key == "bank_upgrade" else key.split("_", 1)[0]
+
+
+def items_in(category: str) -> list[tuple[str, dict]]:
+    return [(k, d) for k, d in all_items() if category_of(k) == category]
+
+
+@dataclass(frozen=True)
+class ShopState:
+    """What the shop needs to know about one player."""
+
+    wallet: int
+    bank_level: int
+    levels: dict[str, int]  # "mining_level" / "fishing_level" -> level
+    owned: frozenset[str]  # tools in the inventory
+    equipped: frozenset[str]
+    buffs: dict  # buff_type -> Buff
+
+
+class ItemStatus(Enum):
+    BUY = "buy"
+    TOO_POOR = "too_poor"
+    LOCKED = "locked"
+    OWNED = "owned"
+    EQUIPPED = "equipped"
+    ACTIVE = "active"
+
+
+def price_of(key: str, state: ShopState) -> int:
+    if key == "bank_upgrade":
+        return bank_upgrade_price(state.bank_level)
+    return item(key)["price"]
+
+
+def required_level(key: str) -> tuple[str, int] | None:
+    """(level stat, level) a tool needs, or None."""
+    if not is_tool(key):
+        return None
+    return TOOL_LEVEL_STAT[tool_type(key)], item(key).get("level_required", 0)
+
+
+def item_status(key: str, state: ShopState) -> ItemStatus:
+    data = item(key)
+    if is_tool(key):
+        if key in state.equipped:
+            return ItemStatus.EQUIPPED
+        if key in state.owned:
+            return ItemStatus.OWNED
+        stat, level = required_level(key)
+        if state.levels.get(stat, 0) < level:
+            return ItemStatus.LOCKED
+    if "buff_type" in data:
+        active = state.buffs.get(data["buff_type"])
+        if active is not None and active.multiplier == data["multiplier"]:
+            return ItemStatus.ACTIVE
+    if price_of(key, state) > state.wallet:
+        return ItemStatus.TOO_POOR
+    return ItemStatus.BUY
