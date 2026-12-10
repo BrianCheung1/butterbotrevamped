@@ -1,12 +1,20 @@
 """Embeds for wallets, the bank, /give and /daily."""
 
+from collections.abc import Callable
+from datetime import datetime
+
 import discord
 
 from butterbot.core import embeds
+from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Color, Icon, money, signed
+from butterbot.core.logger import setup_logger
 from butterbot.features.economy import rules
+from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.repository import BankAccount, Moved
-from butterbot.features.economy.service import DailyClaim, Profile
+from butterbot.features.economy.service import DailyClaim, EconomyService, Profile
+
+logger = setup_logger("Economy")
 
 STREAK_GOAL = rules.STREAK_BONUS_DAYS  # the bar fills as the bonus grows
 
@@ -33,28 +41,6 @@ def profile_embed(user: discord.abc.User, profile: Profile) -> discord.Embed:
         inline=True,
     )
     return embed
-
-
-def transfer_embed(
-    user: discord.abc.User, action: str, moved: Moved, bank: BankAccount
-) -> discord.Embed:
-    """A deposit or withdrawal: what moved and both balances before → after."""
-    depositing = action == "Deposit"
-    arrow = "➡️ into your bank" if depositing else "⬅️ out of your bank"
-    embed = embeds.success(
-        f"{action} complete",
-        description=f"Moved **{money(moved.amount)}** {arrow}.",
-        user=user,
-    )
-    change = moved.amount if depositing else -moved.amount
-    return embeds.add_balance(
-        embed,
-        wallet=moved.wallet,
-        before=moved.wallet + change,
-        bank=moved.bank,
-        bank_cap=bank.cap,
-        bank_before=moved.bank - change,
-    )
 
 
 def give_embed(
@@ -149,3 +135,159 @@ def streak_reminder_embed(streak: int) -> discord.Embed:
             "(at midnight UTC). Use `/daily` before then to keep it going!"
         ),
     )
+
+
+# ---------------- The /bank panel ----------------
+
+
+def interest_line(bank: BankAccount, now: datetime) -> str:
+    """What tonight's interest will pay, and when."""
+    if bank.balance <= 0:
+        return f"Deposit to earn {rules.INTEREST_RATE:.1%} a day."
+    room = bank.cap - bank.balance if bank.cap else bank.balance
+    paid = min(rules.interest(bank.balance), max(room, 0))
+    if paid <= 0:
+        if bank.cap and bank.balance >= bank.cap:
+            return "Your bank is full, so it earns no interest. Upgrade it in /shop."
+        return f"Too little to earn interest yet ({rules.INTEREST_RATE:.1%} a day)."
+    return (
+        f"**+{money(paid)}** {embeds.relative(rules.next_reset(now))} "
+        f"({rules.INTEREST_RATE:.1%} a day)"
+    )
+
+
+def bank_embed(
+    user: discord.abc.User,
+    wallet: int,
+    bank: BankAccount,
+    notice: str | None = None,
+    now: datetime | None = None,
+    change: int = 0,  # just moved into the bank (negative: out of it)
+) -> discord.Embed:
+    embed = embeds.info(
+        f"{Icon.BANK} Bank",
+        description=notice,
+        user=user,
+        footer="Deposits stop at your bank's cap • Bigger banks are in /shop",
+    )
+    embed.add_field(
+        name=f"{Icon.WALLET} Wallet",
+        value=embeds.wallet_line(wallet, before=wallet + change),
+    )
+    embed.add_field(
+        name=f"{Icon.BANK} Bank (Level {bank.level})",
+        value=embeds.bank_line(bank.balance, bank.cap, before=bank.balance - change),
+    )
+    embed.add_field(
+        name="📈 Interest", value=interest_line(bank, now or utcnow()), inline=False
+    )
+    return embed
+
+
+def moved_notice(action: str, moved: Moved, asked: int, bank: BankAccount) -> str:
+    if action == "deposit":
+        text = f"📥 Deposited **{money(moved.amount)}**."
+        if moved.amount < asked:
+            text += f" Your bank is full at {money(bank.cap)}."
+        return text
+    return f"📤 Withdrew **{money(moved.amount)}**."
+
+
+class AmountModal(discord.ui.Modal):
+    amount = discord.ui.TextInput(
+        label="Amount", placeholder="5000, 5k, 50% or all", max_length=20
+    )
+
+    def __init__(self, panel: "BankPanel", action: str) -> None:
+        super().__init__(title="Deposit" if action == "deposit" else "Withdraw")
+        self.panel, self.action = panel, action
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await self.panel.move(interaction, self.action, self.amount.value)
+
+
+class BankPanel(discord.ui.View):
+    """Deposit and withdraw buttons on a /bank message, for its owner."""
+
+    def __init__(
+        self,
+        service: EconomyService,
+        user: discord.abc.User,
+        wallet: int,
+        bank: BankAccount,
+        busy: Callable[[int], bool] = lambda user_id: False,
+    ) -> None:
+        super().__init__(timeout=300)
+        self.service, self.user, self.busy = service, user, busy
+        self.wallet, self.bank = wallet, bank
+        self.message: discord.Message | None = None
+        self._sync()
+
+    def _sync(self) -> None:
+        full = bool(self.bank.cap) and self.bank.balance >= self.bank.cap
+        self.deposit_button.disabled = self.wallet <= 0 or full
+        self.deposit_all.disabled = self.wallet <= 0 or full
+        self.withdraw_button.disabled = self.bank.balance <= 0
+        self.withdraw_all.disabled = self.bank.balance <= 0
+
+    def embed(self, notice: str | None = None, change: int = 0) -> discord.Embed:
+        return bank_embed(self.user, self.wallet, self.bank, notice, change=change)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id == self.user.id:
+            return True
+        await interaction.response.send_message(
+            embed=embeds.error_embed("Run `/bank` to open your own."), ephemeral=True
+        )
+        return False
+
+    async def move(self, interaction: discord.Interaction, action: str, text: str):
+        """Deposit or withdraw a typed amount, then show the result on the panel."""
+        user_id = self.user.id
+        change = 0
+        if self.busy(user_id):
+            notice = "❌ You're in a Blackjack game! Finish that first."
+        else:
+            try:
+                if action == "deposit":
+                    asked = rules.parse_amount(text, self.wallet)
+                    moved = await self.service.deposit(user_id, text)
+                else:
+                    asked = 0
+                    moved = await self.service.withdraw(user_id, text)
+                logger.info(f"[{action.upper()}] {user_id}: {moved.amount}")
+                self.wallet = moved.wallet
+                self.bank = await self.service.bank(user_id)
+                notice = moved_notice(action, moved, asked, self.bank)
+                change = moved.amount if action == "deposit" else -moved.amount
+            except EconomyError as e:
+                notice = f"❌ {e.message.removeprefix('❌').strip()}"
+                self.wallet = await self.service.wallet(user_id)
+                self.bank = await self.service.bank(user_id)
+        self._sync()
+        await interaction.response.edit_message(
+            embed=self.embed(notice, change), view=self
+        )
+
+    @discord.ui.button(label="Deposit", emoji="📥", style=discord.ButtonStyle.primary)
+    async def deposit_button(self, interaction: discord.Interaction, button) -> None:
+        await interaction.response.send_modal(AmountModal(self, "deposit"))
+
+    @discord.ui.button(label="Withdraw", emoji="📤", style=discord.ButtonStyle.primary)
+    async def withdraw_button(self, interaction: discord.Interaction, button) -> None:
+        await interaction.response.send_modal(AmountModal(self, "withdraw"))
+
+    @discord.ui.button(label="Deposit all", style=discord.ButtonStyle.secondary)
+    async def deposit_all(self, interaction: discord.Interaction, button) -> None:
+        await self.move(interaction, "deposit", "all")
+
+    @discord.ui.button(label="Withdraw all", style=discord.ButtonStyle.secondary)
+    async def withdraw_all(self, interaction: discord.Interaction, button) -> None:
+        await self.move(interaction, "withdraw", "all")
+
+    async def on_timeout(self) -> None:
+        if self.message:
+            try:
+                await self.message.edit(view=None)
+            except discord.HTTPException:
+                pass

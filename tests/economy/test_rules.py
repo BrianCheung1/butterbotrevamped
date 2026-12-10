@@ -84,29 +84,6 @@ def test_next_reset_is_next_utc_midnight():
     assert r.next_reset(T0) == datetime(2026, 1, 2, tzinfo=UTC)
 
 
-@pytest.mark.parametrize(
-    ("percent", "expected"), [("100%", 1001), ("75%", 750), ("50%", 500), ("25%", 250)]
-)
-def test_percentages_round_down(percent, expected):
-    assert r.resolve_amount(None, percent, 1001) == expected
-
-
-@pytest.mark.parametrize(
-    ("amount", "percent", "available", "error"),
-    [
-        (None, None, 100, errors.NoAmount),
-        (10, "50%", 100, errors.AmountAndPercent),
-        (10, None, 0, errors.NothingAvailable),
-        (None, "25%", 0, errors.NothingAvailable),
-        (None, "25%", 3, errors.InvalidAmount),  # 25% of 3 is 0
-        (101, None, 100, errors.InsufficientFunds),
-    ],
-)
-def test_resolve_amount_refusals(amount, percent, available, error):
-    with pytest.raises(error):
-        r.resolve_amount(amount, percent, available)
-
-
 def test_messages_match_the_old_bot():
     assert errors.InsufficientFunds(1500).message == (
         "You don't have enough balance for this action. Current balance is $1,500."

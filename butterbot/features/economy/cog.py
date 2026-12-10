@@ -18,19 +18,14 @@ from butterbot.core.logger import setup_logger
 from butterbot.core.uptime import HEARTBEAT_EVERY
 from butterbot.features.economy import views
 from butterbot.features.economy.errors import EconomyError
-from butterbot.features.economy.rules import PERCENTS
 from butterbot.features.economy.service import EconomyService
 
 logger = setup_logger("Economy")
 
 DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
 
-PERCENT_CHOICES = [app_commands.Choice(name=p, value=p) for p in PERCENTS]
-
 
 class Economy(commands.Cog):
-    bank = app_commands.Group(name="bank", description="Your bank account")
-
     def __init__(self, bot) -> None:
         self.bot = bot
         self.economy: EconomyService = bot.economy
@@ -177,63 +172,28 @@ class Economy(commands.Cog):
 
     # ---------------- Bank ----------------
 
-    @bank.command(name="balance", description="Check your bank balance.")
-    async def bank_balance(
+    @app_commands.command(name="bank", description="Deposit and withdraw money.")
+    @app_commands.describe(user="Look at someone else's bank instead")
+    async def bank(
         self, interaction: discord.Interaction, user: discord.User | None = None
     ):
         user = user or interaction.user
-        profile = await self.economy.profile(user.id)
-        await interaction.response.send_message(
-            embed=views.profile_embed(user, profile)
-        )
-
-    @bank.command(name="deposit", description="Deposit money into your bank.")
-    @app_commands.describe(
-        amount="Amount to deposit (choose one option or specify your own amount)",
-        action="Deposit option (all, half, 25%)",
-    )
-    @app_commands.choices(action=PERCENT_CHOICES)
-    async def deposit(
-        self,
-        interaction: discord.Interaction,
-        amount: app_commands.Range[int, 1, None] | None = None,
-        action: app_commands.Choice[str] | None = None,
-    ):
-        if await self._in_blackjack(interaction):
+        wallet = await self.economy.wallet(user.id)
+        bank = await self.economy.bank(user.id)
+        if user.id != interaction.user.id:
+            await interaction.response.send_message(
+                embed=views.bank_embed(user, wallet, bank)
+            )
             return
-        await interaction.response.defer()
-        moved = await self.economy.deposit(
-            interaction.user.id, amount, action.value if action else None
+        panel = views.BankPanel(
+            self.economy,
+            user,
+            wallet,
+            bank,
+            busy=lambda user_id: user_id in self.bot.active_blackjack_players,
         )
-        logger.info(f"[DEPOSIT] {interaction.user.id}: {moved.amount}")
-        bank = await self.economy.bank(interaction.user.id)
-        await interaction.edit_original_response(
-            embed=views.transfer_embed(interaction.user, "Deposit", moved, bank)
-        )
-
-    @bank.command(name="withdraw", description="Withdraw money from your bank.")
-    @app_commands.describe(
-        amount="Amount to withdraw (choose one option or specify your own amount)",
-        action="Withdrawal option (all, half, 25%)",
-    )
-    @app_commands.choices(action=PERCENT_CHOICES)
-    async def withdraw(
-        self,
-        interaction: discord.Interaction,
-        amount: app_commands.Range[int, 1, None] | None = None,
-        action: app_commands.Choice[str] | None = None,
-    ):
-        if await self._in_blackjack(interaction):
-            return
-        await interaction.response.defer()
-        moved = await self.economy.withdraw(
-            interaction.user.id, amount, action.value if action else None
-        )
-        logger.info(f"[WITHDRAW] {interaction.user.id}: {moved.amount}")
-        bank = await self.economy.bank(interaction.user.id)
-        await interaction.edit_original_response(
-            embed=views.transfer_embed(interaction.user, "Withdrawal", moved, bank)
-        )
+        await interaction.response.send_message(embed=panel.embed(), view=panel)
+        panel.message = await interaction.original_response()
 
     @tasks.loop(time=time(0, 0, tzinfo=UTC))
     async def daily_interest(self):

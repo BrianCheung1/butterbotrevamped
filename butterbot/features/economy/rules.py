@@ -9,10 +9,8 @@ from datetime import datetime, timedelta
 from enum import Enum
 
 from butterbot.features.economy.errors import (
-    AmountAndPercent,
     InsufficientFunds,
     InvalidAmount,
-    NoAmount,
     NothingAvailable,
     UnreadableAmount,
 )
@@ -27,8 +25,6 @@ REMINDER_BEFORE = timedelta(hours=6)
 REMINDER_MIN_STREAK = 3
 
 INTEREST_RATE = 0.001
-
-PERCENTS = ("100%", "75%", "50%", "25%")
 
 Period = tuple[datetime, datetime]
 
@@ -121,27 +117,6 @@ def check_affordable(amount: int | None, available: int) -> int:
     if amount > available:
         raise InsufficientFunds(available)
     return amount
-
-
-def resolve_amount(
-    amount: int | None,
-    percent: str | None,
-    available: int,
-    option: str = "deposit/withdrawal",
-) -> int:
-    """An amount given directly, or as a percentage of what's available.
-
-    `option` names the choice in the "no amount" message, e.g. "roll".
-    """
-    if amount is None and percent is None:
-        raise NoAmount(option)
-    if amount is not None and percent is not None:
-        raise AmountAndPercent()
-    if percent is not None:
-        if percent not in PERCENTS:
-            raise InvalidAmount()
-        amount = available * int(percent.rstrip("%")) // 100
-    return check_affordable(amount, available)
 
 
 def interest(bank_balance: int) -> int:

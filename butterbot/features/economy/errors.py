@@ -13,16 +13,6 @@ class EconomyError(Exception):
         self.message = message
 
 
-class NoAmount(EconomyError):
-    def __init__(self, option: str = "deposit/withdrawal") -> None:
-        super().__init__(f"You must specify an amount or choose a {option} option.")
-
-
-class AmountAndPercent(EconomyError):
-    def __init__(self) -> None:
-        super().__init__("You can only choose one option: amount or action.")
-
-
 class NothingAvailable(EconomyError):
     def __init__(self) -> None:
         super().__init__("You have no balance available for this action.")
