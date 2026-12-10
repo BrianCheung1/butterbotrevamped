@@ -63,3 +63,15 @@ def thief_ready_at(last_attempt: datetime | None) -> datetime | None:
 
 def target_ready_at(last_stolen_from: datetime | None) -> datetime | None:
     return last_stolen_from + STOLEN_FROM_COOLDOWN if last_stolen_from else None
+
+
+def take_range(target_balance: int, thief_balance: int) -> tuple[int, int, int]:
+    """(usual low, usual high, most) a steal can go for: the common tier's
+    range, and the rarest tier's top, after every cap."""
+
+    def capped(share: float) -> int:
+        take = int(stealable(target_balance) * share)
+        return max(1, min(take, MAX_TAKE, max_take(thief_balance), target_balance))
+
+    common_low, common_high = THEFT_TIERS[0]
+    return capped(common_low), capped(common_high), capped(THEFT_TIERS[-1][1])

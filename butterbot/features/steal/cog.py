@@ -7,11 +7,10 @@ from discord.ext import commands
 from butterbot.core.embeds import error_embed
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.hints import refusal_embed
+from butterbot.features.steal.panel import StealPanel
 from butterbot.features.steal.service import StealService
 from butterbot.features.steal.views import (
     ProtectedButton,
-    StealStatusView,
-    protected_rows,
     steal_embed,
 )
 
@@ -44,9 +43,11 @@ class Steal(commands.Cog):
         )
 
     @app_commands.command(
-        name="steal", description="Rob a player, or see who is protected"
+        name="steal", description="Rob a player, or see the odds and who you can rob"
     )
-    @app_commands.describe(player="Who to rob; leave empty to see who is protected")
+    @app_commands.describe(
+        player="Who to rob; leave empty for odds, targets and who is protected"
+    )
     @app_commands.guild_only()
     async def steal(
         self, interaction: discord.Interaction, player: discord.User | None = None
@@ -78,9 +79,17 @@ class Steal(commands.Cog):
         )
 
     async def _protected(self, interaction: discord.Interaction) -> None:
-        rows = await protected_rows(self.service, interaction.guild)
-        view = StealStatusView(rows, interaction)
-        await interaction.response.send_message(embed=view.generate_embed(), view=view)
+        """No player chosen: open the panel (private to the thief)."""
+        panel = StealPanel(
+            self.service,
+            interaction.guild,
+            interaction.user,
+            busy=lambda user_id: user_id in self.bot.active_blackjack_players,
+        )
+        await panel.refresh()
+        await interaction.response.send_message(
+            embed=panel.embed(), view=panel, ephemeral=True
+        )
 
 
 async def setup(bot) -> None:

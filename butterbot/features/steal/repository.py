@@ -188,3 +188,56 @@ class StealRepository:
 
 def _read(text: str | None) -> datetime | None:
     return buffs.parse_time(text) if text else None
+
+
+@dataclass(frozen=True)
+class Target:
+    """Someone the thief could rob right now, with the odds and stakes."""
+
+    user_id: int
+    wallet: int
+    chance: float
+    usual: tuple[int, int]  # what most steals go for
+    most: int  # the most this steal could go for
+
+    @property
+    def risk(self) -> int:
+        """The most getting caught could cost."""
+        return rules.penalty(self.most, 10**18)
+
+
+async def targets(
+    repo: "StealRepository",
+    thief_id: int,
+    member_ids: set[int],
+    now: datetime | None = None,
+) -> list[Target]:
+    """Members with enough in their wallet who aren't protected, richest first."""
+    now = now or utcnow()
+    protected = {user_id for user_id, _ in await repo.recently_stolen_from(now)}
+    thief_wallet = await repo.economy.wallet(thief_id)
+    thief_buffs = await buffs.active_buffs(repo._conn, thief_id, now)
+    async with repo._conn.execute(
+        "SELECT user_id, balance FROM users WHERE balance >= ? ORDER BY balance DESC",
+        (MIN_BALANCE_TO_STEAL,),
+    ) as cursor:
+        rows = await cursor.fetchall()
+    found = []
+    for user_id, wallet in rows:
+        if user_id == thief_id or user_id not in member_ids or user_id in protected:
+            continue
+        _, chance = rules.success_rate(
+            wallet, thief_buffs, await buffs.active_buffs(repo._conn, user_id, now)
+        )
+        low, high, most = rules.take_range(wallet, thief_wallet)
+        found.append(Target(user_id, wallet, chance, (low, high), most))
+    return found
+
+
+async def thief_ready_at(
+    repo: "StealRepository", thief_id: int, now: datetime | None = None
+) -> datetime | None:
+    """When the thief can try again, or None if they can now."""
+    now = now or utcnow()
+    ready = rules.thief_ready_at((await repo._times(thief_id))[1])
+    return ready if ready and ready > now else None
