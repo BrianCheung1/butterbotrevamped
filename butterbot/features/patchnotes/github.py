@@ -11,6 +11,12 @@ from butterbot.core.logger import setup_logger
 
 logger = setup_logger("PatchNotesGitHub")
 USER_AGENT = "ButterBot patch notes (github.com/BrianCheung1/butterbotrevamped)"
+# Waits between tries when GitHub is down or busy (5xx, 429, no connection).
+RETRY_DELAYS = (2, 10)
+
+
+class GitHubUnavailable(Exception):
+    """GitHub didn't answer after every retry; the message says why."""
 
 
 @dataclass(frozen=True)
@@ -84,13 +90,9 @@ class GitHub:
             "direction": "desc",
             "per_page": str(limit),
         }
-        timeout = aiohttp.ClientTimeout(total=15)
-        async with (
-            aiohttp.ClientSession(headers=headers, timeout=timeout) as session,
-            session.get(f"{self.API}/repos/{repo}/pulls", params=params) as resp,
-        ):
-            resp.raise_for_status()
-            data = await resp.json()
+        data = await self._get_with_retries(
+            f"{self.API}/repos/{repo}/pulls", params, headers
+        )
         return [
             PullRequest(
                 number=pr["number"],
@@ -103,3 +105,31 @@ class GitHub:
             for pr in data
             if pr.get("merged_at")
         ]
+
+    async def _get_with_retries(self, url: str, params: dict, headers: dict):
+        """GET JSON, trying again when GitHub is down or busy. Other errors
+        (e.g. 401, 404) raise at once: retrying won't fix them."""
+        reason = ""
+        for attempt, delay in enumerate((*RETRY_DELAYS, None), start=1):
+            try:
+                return await self._get(url, params, headers)
+            except aiohttp.ClientResponseError as e:
+                if e.status < 500 and e.status != 429:
+                    raise
+                reason = f"{e.status} {e.message}".strip()
+            except (aiohttp.ClientConnectionError, TimeoutError) as e:
+                reason = type(e).__name__
+            if delay is None:
+                break
+            logger.info(f"GitHub {reason}; trying again in {delay}s ({attempt})")
+            await asyncio.sleep(delay)
+        raise GitHubUnavailable(f"GitHub didn't answer ({reason}).")
+
+    async def _get(self, url: str, params: dict, headers: dict):
+        timeout = aiohttp.ClientTimeout(total=15)
+        async with (
+            aiohttp.ClientSession(headers=headers, timeout=timeout) as session,
+            session.get(url, params=params) as resp,
+        ):
+            resp.raise_for_status()
+            return await resp.json()

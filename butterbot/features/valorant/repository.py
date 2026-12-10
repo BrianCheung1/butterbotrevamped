@@ -3,6 +3,7 @@ the live matches saved per player (valorant_matches, valorant_sync)."""
 
 import json
 from dataclasses import dataclass
+from datetime import datetime
 
 from butterbot.core.database import DatabaseManager
 
@@ -194,3 +195,49 @@ class GameRepository:
 def _like(prefix: str) -> str:
     escaped = prefix.strip().lower().replace("\\", "\\\\")
     return escaped.replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+@dataclass
+class LoadingMessage:
+    message_id: int
+    channel_id: int | None
+    token: str
+    owner_id: int
+    name: str
+    tag: str
+    region: str
+    period: str
+    started_at: datetime
+
+
+class LoadingRepository:
+    """/valorant stats messages still loading in the background."""
+
+    def __init__(self, db: DatabaseManager) -> None:
+        self.db = db
+
+    async def add(self, m: LoadingMessage) -> None:
+        async with self.db.transaction():
+            await self.db.connection.execute(
+                "INSERT OR REPLACE INTO valorant_loading (message_id, channel_id, "
+                "token, owner_id, name, tag, region, period, started_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (m.message_id, m.channel_id, m.token, m.owner_id, m.name, m.tag,
+                 m.region, m.period, m.started_at.isoformat()),
+            )  # fmt: skip
+
+    async def remove(self, message_id: int) -> None:
+        async with self.db.transaction():
+            await self.db.connection.execute(
+                "DELETE FROM valorant_loading WHERE message_id = ?", (message_id,)
+            )
+
+    async def all(self) -> list[LoadingMessage]:
+        async with self.db.connection.execute(
+            "SELECT message_id, channel_id, token, owner_id, name, tag, region, "
+            "period, started_at FROM valorant_loading"
+        ) as cursor:
+            rows = await cursor.fetchall()
+        return [
+            LoadingMessage(*row[:8], datetime.fromisoformat(row[8])) for row in rows
+        ]

@@ -184,3 +184,69 @@ def test_links_and_pr_numbers_are_removed():
 def test_a_generated_line_is_never_a_change():
     body = "## Patch notes\nGenerated with [Claude Code](https://claude.com)"
     assert rules.patch_lines(pr(1, title="Fix heist", body=body)) == ["Fix heist"]
+
+
+# ---------------- GitHub outages ----------------
+
+
+def _github_failing(*errors):
+    """A GitHub client whose requests raise `errors` in turn, then succeed."""
+    import aiohttp
+
+    from butterbot.features.patchnotes.github import GitHub
+
+    calls = []
+
+    class Flaky(GitHub):
+        async def _get(self, url, params, headers):
+            calls.append(url)
+            if len(calls) <= len(errors):
+                error = errors[len(calls) - 1]
+                if isinstance(error, int):
+                    info = aiohttp.RequestInfo(url, "GET", {}, url)
+                    raise aiohttp.ClientResponseError(info, (), status=error)
+                raise error
+            return [{"number": 1, "title": "t", "body": "", "html_url": "u",
+                     "merge_commit_sha": "s", "merged_at": "2026-01-01"}]  # fmt: skip
+
+    return Flaky(token="x"), calls
+
+
+async def test_github_503_is_retried(monkeypatch):
+    from butterbot.features.patchnotes import github
+
+    slept = []
+
+    async def sleep(seconds):
+        slept.append(seconds)
+
+    monkeypatch.setattr(github.asyncio, "sleep", sleep)
+    client, calls = _github_failing(503, TimeoutError())
+    pulls = await client.merged_pulls("o/r")
+    assert [p.number for p in pulls] == [1]
+    assert len(calls) == 3 and slept == list(github.RETRY_DELAYS)
+
+
+async def test_github_still_down_gives_one_clear_error(monkeypatch):
+    import pytest
+
+    from butterbot.features.patchnotes import github
+
+    async def sleep(seconds):
+        pass
+
+    monkeypatch.setattr(github.asyncio, "sleep", sleep)
+    client, calls = _github_failing(503, 503, 503)
+    with pytest.raises(github.GitHubUnavailable, match="503"):
+        await client.merged_pulls("o/r")
+    assert len(calls) == 3
+
+
+async def test_github_401_is_not_retried():
+    import aiohttp
+    import pytest
+
+    client, calls = _github_failing(401)
+    with pytest.raises(aiohttp.ClientResponseError):
+        await client.merged_pulls("o/r")
+    assert len(calls) == 1

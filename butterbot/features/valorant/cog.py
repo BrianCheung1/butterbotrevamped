@@ -12,6 +12,7 @@ from discord.ext import commands, tasks
 
 from butterbot.core import embeds
 from butterbot.core.checks import is_owner_or_mod_check
+from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
 from butterbot.features.valorant import rules, views
 from butterbot.features.valorant.api import (
@@ -22,7 +23,12 @@ from butterbot.features.valorant.api import (
     ValorantError,
     ValorantNotConfigured,
 )
-from butterbot.features.valorant.repository import GameRepository, PlayerRepository
+from butterbot.features.valorant.repository import (
+    GameRepository,
+    LoadingMessage,
+    LoadingRepository,
+    PlayerRepository,
+)
 from butterbot.features.valorant.service import NoMatches, ValorantService
 
 DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
@@ -90,6 +96,7 @@ class Valorant(commands.Cog):
         self.api = HenrikClient()
         self.repo = PlayerRepository(bot.database)
         self._loading: set[asyncio.Task] = set()
+        self.loading = LoadingRepository(bot.database)
         self.service = ValorantService(
             self.api, self.repo, GameRepository(bot.database)
         )
@@ -100,6 +107,7 @@ class Valorant(commands.Cog):
             return
         self.daily_leaderboard.start()
         self.refresh_ranks.start()
+        self._track(self._resume_loading())
 
     async def cog_unload(self) -> None:
         for task in self._loading:
@@ -182,18 +190,97 @@ class Valorant(commands.Cog):
         view.message = await interaction.original_response()
         await view.message.edit(embed=view.embed(), view=view)
         if loading:
-            task = asyncio.create_task(
-                self._finish_loading(view, name, tag, region, period)
-            )
-            self._loading.add(task)
-            task.add_done_callback(self._loading.discard)
+            entry = LoadingMessage(
+                view.message.id, interaction.channel_id, interaction.token,
+                interaction.user.id, name, tag, region, period, utcnow(),
+            )  # fmt: skip
+            await self.loading.add(entry)
+            self._track(self._run_loading(view, entry, FINISH_FOR))
 
-    async def _finish_loading(self, view, name, tag, region, period) -> None:
+    def _track(self, coro) -> None:
+        task = asyncio.create_task(coro)
+        self._loading.add(task)
+        task.add_done_callback(self._loading.discard)
+
+    async def _run_loading(self, view, entry: LoadingMessage, seconds: float) -> None:
+        """_finish_loading, then forget the message. A shutdown cancels this
+        before the message is forgotten, so the next start picks it up."""
+        try:
+            await self._finish_loading(
+                view, entry.name, entry.tag, entry.region, entry.period, seconds
+            )
+        except Exception:
+            logger.exception(f"[VALORANT] loading {entry.name}#{entry.tag} failed")
+        await self.loading.remove(entry.message_id)
+
+    async def _resume_loading(self) -> None:
+        """After a restart: carry on loading messages that were still loading,
+        or, if Discord no longer lets us update them that way, show what's
+        loaded instead of a stale "updates by itself"."""
+        await self.bot.wait_until_ready()
+        for entry in await self.loading.all():
+            age = (utcnow() - entry.started_at).total_seconds()
+            for step in (self._resume, self._close_stale):
+                if step == self._resume and age >= FINISH_FOR - 30:
+                    continue
+                try:
+                    if await step(entry, age):
+                        break
+                except Exception as e:
+                    logger.info(
+                        f"[VALORANT] couldn't {step.__name__.strip('_')} "
+                        f"{entry.name}#{entry.tag}: {type(e).__name__}: {e}"
+                    )
+            else:
+                await self.loading.remove(entry.message_id)
+
+    async def _resume(self, entry: LoadingMessage, age: float) -> bool:
+        """Carry on through the command's reply token. True: it's in hand."""
+        webhook = discord.Webhook.partial(
+            self.bot.application_id, entry.token, client=self.bot
+        )
+        try:
+            message = await webhook.fetch_message(entry.message_id)
+        except discord.HTTPException:
+            return False
+        report = await self.service.stats(
+            entry.name, entry.tag, entry.region, entry.period
+        )
+        loading = not report.complete and report.source == "live"
+        view = views.StatsView(report, entry.owner_id, loading=loading)
+        view.message = message
+        await message.edit(embed=view.embed(), view=view)
+        logger.info(f"[VALORANT] resumed loading {entry.name}#{entry.tag}")
+        if loading:
+            self._track(self._run_loading(view, entry, FINISH_FOR - age))
+        else:
+            await self.loading.remove(entry.message_id)
+        return True
+
+    async def _close_stale(self, entry: LoadingMessage, age: float) -> None:
+        """Too old to keep loading (or resuming failed): show the final state
+        through the channel. Works in servers the bot is in; DMs of the user
+        app can't be reached. Returns None: the entry is forgotten either way."""
+        channel = self.bot.get_channel(
+            entry.channel_id
+        ) or await self.bot.fetch_channel(entry.channel_id)
+        message = await channel.fetch_message(entry.message_id)
+        report = await self.service.stats(
+            entry.name, entry.tag, entry.region, entry.period
+        )
+        view = views.StatsView(report, entry.owner_id, loading=False)
+        view.message = message
+        await message.edit(embed=view.embed(), view=view)
+        logger.info(f"[VALORANT] closed stale loading message {entry.name}#{entry.tag}")
+
+    async def _finish_loading(
+        self, view, name, tag, region, period, seconds: float = FINISH_FOR
+    ) -> None:
         """Load the rest of a big lookup in the background (lower priority than
         people's commands, waiting for the API limit instead of failing) and
         edit the message after each pass, until the period is complete."""
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + FINISH_FOR
+        deadline = loop.time() + seconds
         report = view.report
         shown = (report.loaded, report.details_loaded)
         while loop.time() < deadline:

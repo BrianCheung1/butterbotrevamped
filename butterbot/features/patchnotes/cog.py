@@ -1,5 +1,6 @@
 """/patchnote view, /patchnote-check, and the startup check that drafts new notes."""
 
+import asyncio
 import os
 
 import discord
@@ -9,6 +10,7 @@ from discord.ext import commands
 from butterbot.core import embeds
 from butterbot.core.checks import OWNER_ID, is_owner_check
 from butterbot.core.logger import setup_logger
+from butterbot.features.patchnotes.github import GitHubUnavailable
 from butterbot.features.patchnotes.service import PatchNoteService
 from butterbot.features.patchnotes.views import (
     EditDraft,
@@ -21,6 +23,7 @@ from butterbot.features.patchnotes.views import (
 )
 
 logger = setup_logger("PatchNotes")
+RECHECK_AFTER = 600  # seconds before a second startup check when GitHub is down
 DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
 DRAFT_BUTTONS = (PostDraft, EditDraft, SkipDraft)
 
@@ -38,12 +41,15 @@ class PatchNotes(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.service: PatchNoteService = bot.patchnotes
+        self._tasks: set[asyncio.Task] = set()
 
     async def cog_load(self) -> None:
         self.bot.add_dynamic_items(*DRAFT_BUTTONS)
 
     async def cog_unload(self) -> None:
         self.bot.remove_dynamic_items(*DRAFT_BUTTONS)
+        for task in self._tasks:
+            task.cancel()
 
     async def run_check(self) -> str:
         """Look for new merged PRs and DM the owner a draft. Returns a summary."""
@@ -63,10 +69,29 @@ class PatchNotes(commands.Cog):
         if getattr(self.bot, "_patchnotes_checked", False):
             return
         self.bot._patchnotes_checked = True
-        try:
-            logger.info(f"Patch notes check: {await self.run_check()}")
-        except Exception:
-            logger.exception("Patch notes check failed")
+        task = asyncio.create_task(self._startup_check())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _startup_check(self) -> None:
+        """The check after a start. If GitHub is down, one line in the log and
+        one more try later, instead of a traceback."""
+        for attempt in range(2):
+            try:
+                logger.info(f"Patch notes check: {await self.run_check()}")
+                return
+            except GitHubUnavailable as e:
+                if attempt == 0:
+                    logger.warning(
+                        f"Patch notes check: {e} Trying again in "
+                        f"{RECHECK_AFTER // 60} minutes."
+                    )
+                    await asyncio.sleep(RECHECK_AFTER)
+                else:
+                    logger.warning(f"Patch notes check skipped: {e}")
+            except Exception:
+                logger.exception("Patch notes check failed")
+                return
 
     @app_commands.command(
         name="patchnote-check",
@@ -78,6 +103,10 @@ class PatchNotes(commands.Cog):
         await interaction.response.defer(ephemeral=True)
         try:
             embed = embeds.info("Patch notes check", description=await self.run_check())
+        except GitHubUnavailable as e:
+            embed = embeds.failure(
+                "Patch notes check failed", description=f"{e} Try again later."
+            )
         except Exception as e:
             logger.exception("Patch notes check failed")
             embed = embeds.failure("Patch notes check failed", description=str(e))
