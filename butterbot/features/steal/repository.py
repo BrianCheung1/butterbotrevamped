@@ -80,6 +80,14 @@ class StealRepository:
         if thief_ready and now < thief_ready:
             raise ThiefOnCooldown(thief_ready)
 
+    async def check_balances(self, thief_id: int, target_id: int) -> None:
+        """Raise if either wallet is too small to steal. Only reads."""
+        target_balance = await self.economy.wallet(target_id)
+        if target_balance < MIN_BALANCE_TO_STEAL:
+            raise TargetTooPoor(target_id, target_balance)
+        if await self.economy.wallet(thief_id) < MIN_BALANCE_TO_STEAL:
+            raise ThiefTooPoor()
+
     async def steal(
         self,
         thief_id: int,
@@ -111,9 +119,10 @@ class StealRepository:
                 await buffs.active_buffs(self._conn, thief_id, now),
                 await buffs.active_buffs(self._conn, target_id, now),
             )
+            take = rules.amount_at_stake(target_balance, thief_balance, rng)
             success = rng.random() < final
             if success:
-                amount = rules.amount_stolen(target_balance, rng)
+                amount = take
                 await self.economy.debit_wallet(target_id, amount)
                 await self.economy.credit_wallet(thief_id, amount)
                 await self._conn.execute(
@@ -131,7 +140,7 @@ class StealRepository:
                     (amount, stamp, target_id),
                 )
             else:
-                amount = rules.amount_lost(thief_balance, rng)
+                amount = rules.penalty(take, thief_balance)
                 await self.economy.debit_wallet(thief_id, amount)
                 await self.economy.credit_wallet(target_id, amount)
                 await self._conn.execute(

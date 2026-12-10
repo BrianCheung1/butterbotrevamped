@@ -1,6 +1,7 @@
 """The heist lobby (join button and bet form) and the results."""
 
 import random
+from collections.abc import Callable
 from datetime import datetime
 
 import discord
@@ -17,7 +18,8 @@ def lobby_embed(
 ) -> discord.Embed:
     crew = [f"<@{user_id}> • {money(bet)}" for user_id, (_, bet) in heist.bets.items()]
     pot = sum(bet for _, bet in heist.bets.values())
-    chance = rules.win_chance(max(len(crew), 1))
+    counted = rules.crew_size([bet for _, bet in heist.bets.values()])
+    chance = rules.win_chance(counted)
     if started:
         embed = embeds.warning(
             f"{Icon.HEIST} The heist is underway!",
@@ -42,7 +44,11 @@ def lobby_embed(
         value=f"**{chance:.0%}** each\nWinners double their bet",
         inline=True,
     )
-    embed.set_footer(text="More crew means better odds, up to 55%.")
+    embed.set_footer(
+        text=f"Each crew member betting {rules.CREW_MIN_BET:,}+ adds "
+        f"{rules.PER_CREW:.0%}, up to {rules.MAX_CHANCE:.0%}. "
+        "Everyone rolls on their own."
+    )
     return embed
 
 
@@ -81,15 +87,27 @@ def results_embed(results: list[HeistResult], rng: random.Random) -> discord.Emb
 
 class HeistView(discord.ui.View):
     def __init__(
-        self, service: HeistService, heist: Heist, starts_at: datetime
+        self,
+        service: HeistService,
+        heist: Heist,
+        starts_at: datetime,
+        busy: Callable[[int], str | None] | None = None,
     ) -> None:
         super().__init__(timeout=None)
         self.service = service
         self.heist = heist
         self.starts_at = starts_at
+        # Returns why a player can't join right now (e.g. mid-blackjack), or None.
+        self.busy = busy or (lambda _user_id: None)
 
     @discord.ui.button(label="Join Heist", emoji="💰", style=discord.ButtonStyle.green)
     async def join_button(self, interaction: discord.Interaction, button) -> None:
+        reason = self.busy(interaction.user.id)
+        if reason:
+            await interaction.response.send_message(
+                embed=error_embed(reason), ephemeral=True
+            )
+            return
         try:
             self.service.check_can_join(self.heist, interaction.user.id)
         except EconomyError as e:
@@ -108,7 +126,7 @@ class HeistView(discord.ui.View):
 class HeistBetModal(discord.ui.Modal, title="Enter Your Heist Bet"):
     bet_input = discord.ui.TextInput(
         label="Bet Amount",
-        placeholder="Enter your bet (e.g., 500)",
+        placeholder="A whole number, e.g. 5000 or 5,000",
         required=True,
         max_length=10,
     )

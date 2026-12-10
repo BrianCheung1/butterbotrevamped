@@ -7,6 +7,7 @@ import discord
 from butterbot.core import embeds
 from butterbot.core.embeds import Icon, money
 from butterbot.core.pagination import PaginatedView
+from butterbot.features.steal.config import FAIL_PENALTY
 from butterbot.features.steal.repository import StealOutcome
 
 
@@ -24,14 +25,11 @@ def steal_embed(
             user=thief,
         )
     else:
-        percent = (
-            outcome.amount / outcome.thief_balance * 100 if outcome.thief_balance else 0
-        )
         embed = embeds.failure(
             "🚨 Caught red-handed!",
             description=(
-                f"{target.mention} caught you and took **{money(outcome.amount)}** "
-                f"({percent:.1f}% of your wallet)."
+                f"{target.mention} caught you. You paid them **{money(outcome.amount)}** "
+                f"({FAIL_PENALTY:g}× what you tried to take)."
             ),
             user=thief,
         )

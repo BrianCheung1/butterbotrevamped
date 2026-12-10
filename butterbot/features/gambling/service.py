@@ -107,7 +107,7 @@ class GamblingService:
     async def start_blackjack(self, user_id: int, bet: int) -> BlackjackTable:
         bet_id, _ = await self.repo.place_bet(user_id, "blackjack", bet)
         table = BlackjackTable(user_id, bet_id, BlackjackGame(bet, self.rng))
-        if table.game.natural:
+        if table.game.ends_at_deal:
             table.game.settle_natural()
         return table
 
@@ -124,17 +124,7 @@ class GamblingService:
             table.bet_id, table.user_id, game.staked + net,
             GameEventType.BLACKJACK, win, abs(net),
         )  # fmt: skip
-        return Round(
-            game.original_bet, net, balance, await self.repo.stats(table.user_id)
-        )
-
-    async def forfeit_blackjack(self, table: BlackjackTable) -> int:
-        """Timed out: everything on the table is lost. Returns the amount lost."""
-        lost = table.game.staked
-        await self.repo.settle(
-            table.bet_id, table.user_id, 0, GameEventType.BLACKJACK, False, lost
-        )
-        return lost
+        return Round(game.staked, net, balance, await self.repo.stats(table.user_id))
 
     async def refund_open_bets(self) -> int:
         return await self.repo.refund_open_bets()

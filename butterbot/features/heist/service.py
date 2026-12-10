@@ -104,7 +104,9 @@ class HeistService:
         try:
             async with heist.lock:
                 heist.open = False
-            chance = rules.win_chance(len(heist.bets))
+            chance = rules.win_chance(
+                rules.crew_size([bet for _, bet in heist.bets.values()])
+            )
             for user_id, (bet_id, bet) in heist.bets.items():
                 won = self.rng.random() <= chance
                 try:
