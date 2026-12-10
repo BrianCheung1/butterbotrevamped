@@ -5,11 +5,10 @@ per meaning, the user as the author, a timestamp, and money always formatted
 the same way.
 """
 
+import math
 from datetime import UTC, datetime
 
 import discord
-
-from utils.formatting import format_number
 
 
 class Color:
@@ -59,9 +58,18 @@ def money(n: int) -> str:
     return f"-${-n:,}" if n < 0 else f"${n:,}"
 
 
+def compact(n: int | float) -> str:
+    """1234 -> 1.2K, 1500000 -> 1.5M. Rounds down, so it never overstates."""
+    for size, suffix in ((1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")):
+        if n >= size:
+            value = math.floor(n / size * 10) / 10
+            return f"{value:.1f}".rstrip("0").rstrip(".") + suffix
+    return str(n)
+
+
 def money_short(n: int) -> str:
     """A compact amount for tight spaces: $1.2M."""
-    return f"-${format_number(-n)}" if n < 0 else f"${format_number(n)}"
+    return f"-${compact(-n)}" if n < 0 else f"${compact(n)}"
 
 
 def signed(n: int) -> str:

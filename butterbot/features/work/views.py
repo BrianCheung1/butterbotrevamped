@@ -10,9 +10,9 @@ import discord
 from butterbot.core import embeds
 from butterbot.core.embeds import BLANK, Color, Icon, money, signed
 from butterbot.features.work import rules
+from butterbot.features.work.catalog import SHOP_ITEMS
 from butterbot.features.work.rules import WorkType
 from butterbot.features.work.service import Purchase, WorkResult, WorkService
-from constants.shop_config import SHOP_ITEMS
 
 
 def work_embed(user: discord.abc.User, result: WorkResult) -> discord.Embed:

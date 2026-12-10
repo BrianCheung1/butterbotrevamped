@@ -1,14 +1,11 @@
+"""The bot's one SQLite connection: queued transactions and user rows."""
+
 import asyncio
 from contextlib import asynccontextmanager
 
 import aiosqlite
 
 from logger import setup_logger
-
-from .bank_db import BankDatabaseManager
-from .game_db import GameDatabaseManager
-from .inventory_db import InventoryDatabaseManager
-from .user_db import UserDatabaseManager
 
 logger = setup_logger("DatabaseManager")
 
@@ -25,16 +22,6 @@ class DatabaseManager:
         # transaction started inside another (same task) join the outer one.
         self._tx_lock = asyncio.Lock()
         self._tx_owner: asyncio.Task | None = None
-
-        # Economy Database
-        self.user_db = UserDatabaseManager(connection, self)
-        self.game_db = GameDatabaseManager(connection, self)
-        self.bank_db = BankDatabaseManager(connection, self)
-        self.inventory_db = InventoryDatabaseManager(connection, self)
-
-        # Valorant Database
-
-        # Movies Database
 
     @asynccontextmanager
     async def transaction(self):

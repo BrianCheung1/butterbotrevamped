@@ -1,6 +1,6 @@
 """Reads for /stats and /leaderboard."""
 
-from database import DatabaseManager
+from butterbot.core.database import DatabaseManager
 
 LEADERBOARDS = {
     "balance": (

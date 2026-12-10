@@ -3,7 +3,7 @@
 import json
 from datetime import UTC, datetime
 
-from database import DatabaseManager
+from butterbot.core.database import DatabaseManager
 
 
 def to_db_time(moment: datetime) -> str:

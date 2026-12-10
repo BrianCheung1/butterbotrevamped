@@ -1,3 +1,5 @@
+"""Work data: shop items and the mining/fishing loot tables."""
+
 SHOP_ITEMS = {
     "bank_upgrade": {
         "name": "Bank Upgrade",
@@ -161,5 +163,155 @@ SHOP_ITEMS = {
                 "bonus": 32.00,
             },
         },
+    },
+}
+
+
+MINING_RARITY_TIERS = {
+    "Common": {
+        "items": [
+            "dirt",
+            "sand",
+            "cobblestone",
+            "wood",
+            "gravel",
+            "andesite",
+            "granite",
+            "diorite",
+        ],
+        "value_range": (50, 100),
+        "weight": 60,
+    },
+    "Uncommon": {
+        "items": [
+            "coal",
+            "redstone",
+            "lapis lazuli",
+            "copper",
+            "tin",
+            "flint",
+            "charcoal",
+            "clay",
+        ],
+        "value_range": (100, 150),
+        "weight": 25,
+    },
+    "Rare": {
+        "items": [
+            "iron",
+            "gold",
+            "nether quartz",
+            "platinum",
+            "golden apple",
+            "amethyst",
+            "glowstone",
+            "honeycomb",
+            "quartz block",
+        ],
+        "value_range": (150, 250),
+        "weight": 10,
+    },
+    "Epic": {
+        "items": [
+            "diamond",
+            "emerald",
+            "mythril",
+            "sponge",
+            "heart of the sea",
+            "totem of undying",
+            "prismarine shard",
+            "enchanted golden apple",
+        ],
+        "value_range": (250, 500),
+        "weight": 4,
+    },
+    "Legendary": {
+        "items": [
+            "ancient debris",
+            "netherite scrap",
+            "nether star",
+            "dragon egg",
+            "elytra",
+            "beacon",
+            "enchanted book",
+            "dragon head",
+        ],
+        "value_range": (1500, 2000),
+        "weight": 1,
+    },
+}
+
+
+FISHING_RARITY_TIERS = {
+    "Common": {
+        "items": [
+            "cod",
+            "salmon",
+            "pufferfish",
+            "tropical fish",
+            "shrimp",
+            "anchovy",
+            "herring",
+            "bluegill",
+        ],
+        "value_range": (50, 100),
+        "weight": 60,
+    },
+    "Uncommon": {
+        "items": [
+            "clownfish",
+            "swordfish",
+            "piranha",
+            "catfish",
+            "bass",
+            "snapper",
+            "mackerel",
+            "eel",
+        ],
+        "value_range": (100, 150),
+        "weight": 25,
+    },
+    "Rare": {
+        "items": [
+            "enchanted book",
+            "fishing rod",
+            "name tag",
+            "magma cream",
+            "ender pearl",
+            "sea lantern",
+            "shell fragment",
+            "ancient scale",
+            "nether crab",
+        ],
+        "value_range": (150, 250),
+        "weight": 10,
+    },
+    "Epic": {
+        "items": [
+            "treasure map",
+            "nautilus shell",
+            "heart of the sea",
+            "ghost fish",
+            "fishing lure",
+            "golden scale",
+            "sea serpent fang",
+            "sunken crown",
+        ],
+        "value_range": (250, 500),
+        "weight": 4,
+    },
+    "Legendary": {
+        "items": [
+            "trident",
+            "enchanted golden apple",
+            "dragon egg",
+            "elder guardian",
+            "rainbow fish",
+            "kraken tentacle",
+            "sunken treasure",
+            "leviathan scale",
+        ],
+        "value_range": (1500, 2000),
+        "weight": 1,
     },
 }

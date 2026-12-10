@@ -1,7 +1,7 @@
 """Which channel each server uses for each purpose (the guild_settings table)."""
 
+from butterbot.core.database import DatabaseManager
 from butterbot.features.channels.rules import TYPES, channel_type
-from database import DatabaseManager
 
 
 class GuildSettingsRepository:

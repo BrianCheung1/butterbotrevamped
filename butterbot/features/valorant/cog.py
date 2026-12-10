@@ -121,6 +121,7 @@ class Valorant(commands.Cog):
         try:
             report = await self.service.stats(name, tag, region, hours)
         except ValorantError as e:
+            logger.info(f"[VALORANT] {name}#{tag} failed: {type(e).__name__}: {e}")
             await self._fail(interaction, error_text(e, name, tag))
             return
         pages = [views.stats_embed(report)]
@@ -155,6 +156,7 @@ class Valorant(commands.Cog):
                 name, tag, region, time or rules.DEFAULT_HOURS
             )
         except ValorantError as e:
+            logger.info(f"[VALORANT] {name}#{tag} failed: {type(e).__name__}: {e}")
             await self._fail(interaction, error_text(e, name, tag))
             return
         except ValueError as e:  # the API answered without a current rank

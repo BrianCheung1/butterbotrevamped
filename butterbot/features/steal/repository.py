@@ -9,17 +9,17 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from butterbot.core.clock import to_db_time, utcnow
+from butterbot.core.database import DatabaseManager
 from butterbot.features.economy import buffs
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.steal import rules
+from butterbot.features.steal.config import MIN_BALANCE_TO_STEAL
 from butterbot.features.steal.errors import (
     TargetOnCooldown,
     TargetTooPoor,
     ThiefOnCooldown,
     ThiefTooPoor,
 )
-from constants.steal_config import MIN_BALANCE_TO_STEAL
-from database import DatabaseManager
 
 
 @dataclass(frozen=True)

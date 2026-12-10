@@ -12,7 +12,7 @@ from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.gambling import rules
 from butterbot.features.gambling.blackjack import BlackjackGame
 from butterbot.features.gambling.repository import GamblingRepository
-from constants.game_config import GameEventType
+from butterbot.features.gambling.rules import GameEventType
 
 
 @dataclass

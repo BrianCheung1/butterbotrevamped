@@ -5,7 +5,7 @@ from datetime import datetime
 
 from butterbot.features.economy import buffs as buff_rules
 from butterbot.features.economy.buffs import Buff
-from constants.steal_config import (
+from butterbot.features.steal.config import (
     BASE_SUCCESS_RATE,
     EXTRA_WEALTH_CAP,
     EXTRA_WEALTH_MULTIPLIER,

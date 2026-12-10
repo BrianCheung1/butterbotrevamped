@@ -1,3 +1,5 @@
+"""Steal tuning: cooldowns, minimum balance, success odds and theft tiers."""
+
 import datetime
 from enum import Enum
 

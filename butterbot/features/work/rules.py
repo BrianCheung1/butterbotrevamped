@@ -7,9 +7,11 @@ import random
 from dataclasses import dataclass
 from enum import Enum
 
-from constants.fishing_config import FISHING_RARITY_TIERS
-from constants.mining_config import MINING_RARITY_TIERS
-from constants.shop_config import SHOP_ITEMS
+from butterbot.features.work.catalog import (
+    FISHING_RARITY_TIERS,
+    MINING_RARITY_TIERS,
+    SHOP_ITEMS,
+)
 
 LEVEL_BONUS = 0.10  # value bonus per work level
 CAPTCHA_EVERY = (20, 30)  # clicks between captchas, picked at random

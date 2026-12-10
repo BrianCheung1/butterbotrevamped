@@ -9,13 +9,13 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from butterbot.core.clock import to_db_time
+from butterbot.core.database import DatabaseManager
 from butterbot.features.economy.errors import (
     AlreadyClaimed,
     BankFull,
     InsufficientFunds,
 )
 from butterbot.features.economy.rules import INTEREST_RATE, next_reset
-from database import DatabaseManager
 
 
 @dataclass(frozen=True)
@@ -146,12 +146,15 @@ class EconomyRepository:
         return Moved(amount, wallet, row[0])
 
     async def apply_interest(self) -> int:
-        """Add a day's interest to every bank account. Returns how many got some."""
+        """Add a day's interest to every bank account, never past its cap.
+        Returns how many got some."""
+        cap = "COALESCE(bank_cap, 9223372036854775807)"  # no cap set: no limit
         async with self.db.transaction():
             async with self._conn.execute(
-                "UPDATE user_bank_stats "
-                "SET bank_balance = bank_balance + CAST(bank_balance * ? AS INTEGER) "
-                "WHERE CAST(bank_balance * ? AS INTEGER) > 0 RETURNING user_id",
+                "UPDATE user_bank_stats SET bank_balance = "
+                f"MIN({cap}, bank_balance + CAST(bank_balance * ? AS INTEGER)) "
+                f"WHERE CAST(bank_balance * ? AS INTEGER) > 0 AND bank_balance < {cap} "
+                "RETURNING user_id",
                 (INTEREST_RATE, INTEREST_RATE),
             ) as cursor:
                 return len(await cursor.fetchall())

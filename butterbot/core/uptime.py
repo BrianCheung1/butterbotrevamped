@@ -8,7 +8,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from butterbot.core.clock import from_db_time, to_db_time, utcnow
-from database import DatabaseManager
+from butterbot.core.database import DatabaseManager
 
 Period = tuple[datetime, datetime]
 

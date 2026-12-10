@@ -1,6 +1,6 @@
 """Saved Valorant players (the players table). Names and tags are stored lower-case."""
 
-from database import DatabaseManager
+from butterbot.core.database import DatabaseManager
 
 UPSERT = (
     "INSERT INTO players (name, tag, rank, elo, last_updated) "
