@@ -14,11 +14,15 @@ logger = setup_logger("GuildChannels")
 class GuildChannels(commands.Cog):
     """Commands for managing guild notification channels."""
 
+    group = app_commands.Group(
+        name="channel", description="Choose which channels the bot posts in"
+    )
+
     def __init__(self, bot):
         self.bot = bot
 
-    @app_commands.command(
-        name="channel-set",
+    @group.command(
+        name="set",
         description="Set the current channel for a specific purpose (admin only).",
     )
     @app_commands.choices(
@@ -78,7 +82,7 @@ class GuildChannels(commands.Cog):
                 value=f"Channel ID: `{interaction.channel.id}`\nChannel Name: #{interaction.channel.name}",
                 inline=False,
             )
-            embed.set_footer(text="Use /channel-remove to unset this channel.")
+            embed.set_footer(text="Use /channel remove to unset this channel.")
 
             await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -89,8 +93,8 @@ class GuildChannels(commands.Cog):
                 ephemeral=True,
             )
 
-    @app_commands.command(
-        name="channel-remove",
+    @group.command(
+        name="remove",
         description="Unset a specific announcement/feature channel (admin only).",
     )
     @app_commands.choices(
@@ -166,8 +170,8 @@ class GuildChannels(commands.Cog):
                 ephemeral=True,
             )
 
-    @app_commands.command(
-        name="channels-list",
+    @group.command(
+        name="list",
         description="Show all configured notification channels (admin only).",
     )
     @app_commands.check(is_owner_or_mod_check)
@@ -190,7 +194,7 @@ class GuildChannels(commands.Cog):
             if not settings or all(v is None for v in settings.values()):
                 embed.add_field(
                     name="No channels configured",
-                    value="Use `/channel-set` to configure notification channels.",
+                    value="Use `/channel set` to configure notification channels.",
                     inline=False,
                 )
                 await interaction.response.send_message(embed=embed, ephemeral=True)

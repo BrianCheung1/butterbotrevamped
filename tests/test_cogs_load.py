@@ -6,18 +6,50 @@ added, renamed or removed.
 """
 
 import discord
+from discord import app_commands
 
 from main import MyBot
 
 GLOBAL_COMMANDS = {
-    "balance", "bank-balance", "blackjack", "bot-stats", "channel-remove",
-    "channel-set", "channels-list", "daily", "delete-emote", "deposit", "equip",
-    "fish", "give", "heist", "help", "invite", "leaderboard", "mine", "movie-add",
-    "movie-list", "movie-remove", "mute", "osrs-decant", "osrs-flips", "osrs-price",
-    "patchnote-view", "ping", "roll",
-    "shop", "slots", "stats", "steal", "steal-emote", "steal-status",
-    "unmute", "valorant-leaderboard", "valorant-mmr",
-    "valorant-stats", "withdraw",
+    "balance",
+    "bank balance",
+    "bank deposit",
+    "bank withdraw",
+    "blackjack",
+    "bot-stats",
+    "channel list",
+    "channel remove",
+    "channel set",
+    "daily",
+    "emote delete",
+    "emote steal",
+    "equip",
+    "fish",
+    "give",
+    "heist",
+    "help",
+    "invite",
+    "leaderboard",
+    "mine",
+    "movie-add",
+    "movie-list",
+    "movie-remove",
+    "mute",
+    "osrs-decant",
+    "osrs-flips",
+    "osrs-price",
+    "patchnote view",
+    "ping",
+    "roll",
+    "shop",
+    "slots",
+    "stats",
+    "steal status",
+    "steal user",
+    "unmute",
+    "valorant-leaderboard",
+    "valorant-mmr",
+    "valorant-stats",
 }  # fmt: skip
 
 # Owner and moderator commands, registered only in the development server.
@@ -32,7 +64,11 @@ async def test_every_cog_loads_with_every_command(tmp_path):
     try:
         await bot.setup_hook()
         assert bot.failed_cogs == []
-        assert {c.qualified_name for c in bot.tree.get_commands()} == GLOBAL_COMMANDS
+        assert {
+            c.qualified_name
+            for c in bot.tree.walk_commands()
+            if not isinstance(c, app_commands.Group)
+        } == GLOBAL_COMMANDS
         dev_guild = discord.Object(1)  # DEV_GUILD_ID in conftest
         dev = {c.qualified_name for c in bot.tree.get_commands(guild=dev_guild)}
         assert dev == DEV_COMMANDS
@@ -56,7 +92,11 @@ async def test_reload_all_reloads_every_cog(tmp_path):
         for name in names:
             if name in bot.extensions:
                 await bot.reload_extension(name)
-        assert {c.qualified_name for c in bot.tree.get_commands()} == GLOBAL_COMMANDS
+        assert {
+            c.qualified_name
+            for c in bot.tree.walk_commands()
+            if not isinstance(c, app_commands.Group)
+        } == GLOBAL_COMMANDS
     finally:
         for name in list(bot.extensions):
             await bot.unload_extension(name)
