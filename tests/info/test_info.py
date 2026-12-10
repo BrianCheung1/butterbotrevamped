@@ -16,7 +16,7 @@ async def test_help_groups_by_feature(tmp_path):
         groups = command_groups(bot.tree)
         names = {k: {c.qualified_name for c in v} for k, v in groups.items()}
         assert {"help", "ping", "invite", "bot-stats"} <= names["info"]
-        assert {"channel set", "channel list"} <= names["channels"]
+        assert names["channels"] == {"notifications"}
         assert "mute" in names["moderation"]
         assert "emote steal" in names["emotes"]
         assert list(groups)[0] == "economy"
