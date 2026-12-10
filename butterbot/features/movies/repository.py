@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from database import DatabaseManager
+from butterbot.core.database import DatabaseManager
 
 
 @dataclass(frozen=True)

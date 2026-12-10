@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from butterbot.core.clock import to_db_time, utcnow
+from butterbot.core.database import DatabaseManager
 from butterbot.features.economy import buffs
 from butterbot.features.economy.buffs import Buff
 from butterbot.features.economy.repository import EconomyRepository
@@ -20,7 +21,8 @@ from butterbot.features.work.errors import (
     UnknownItem,
 )
 from butterbot.features.work.rules import WorkType
-from database import DatabaseManager
+
+TOOL_SLOTS = ("pickaxe", "fishingrod")
 
 
 @dataclass(frozen=True)
@@ -198,13 +200,47 @@ class WorkRepository:
     # ---------------- Equip ----------------
 
     async def equip(self, user_id: int, key: str) -> str | None:
-        """Equip a tool from the inventory. Returns the tool it replaced."""
-        try:
-            return await self.db.inventory_db.set_equipped_tool(
-                user_id, rules.tool_type(key), key
+        """Equip a tool from the inventory. Returns the tool it replaced, which
+        goes back into the inventory. All of it happens in one transaction."""
+        slot = rules.tool_type(key)
+        if slot not in TOOL_SLOTS:  # the column name goes into the SQL
+            raise NotOwned()
+        await self.db._create_user_if_not_exists(user_id)
+        conn = self.db.connection
+        async with self.db.transaction():
+            async with conn.execute(
+                f"SELECT {slot} FROM user_equipped_tools WHERE user_id = ?",
+                (user_id,),
+            ) as cursor:
+                row = await cursor.fetchone()
+            previous = row[0] if row and row[0] else None
+            if previous == key:
+                return previous
+            cursor = await conn.execute(
+                "UPDATE user_inventory SET quantity = quantity - 1 "
+                "WHERE user_id = ? AND item_name = ? AND quantity > 0",
+                (user_id, key),
             )
-        except ValueError as e:
-            raise NotOwned() from e
+            if cursor.rowcount == 0:
+                raise NotOwned()
+            await conn.execute(
+                "DELETE FROM user_inventory "
+                "WHERE user_id = ? AND item_name = ? AND quantity <= 0",
+                (user_id, key),
+            )
+            await conn.execute(
+                f"INSERT INTO user_equipped_tools (user_id, {slot}) VALUES (?, ?) "
+                f"ON CONFLICT(user_id) DO UPDATE SET {slot} = excluded.{slot}",
+                (user_id, key),
+            )
+            if previous:
+                await conn.execute(
+                    "INSERT INTO user_inventory (user_id, item_name, quantity) "
+                    "VALUES (?, ?, 1) ON CONFLICT(user_id, item_name) "
+                    "DO UPDATE SET quantity = quantity + 1",
+                    (user_id, previous),
+                )
+        return previous
 
 
 def _at_least_as_good(current: float, new: float) -> bool:

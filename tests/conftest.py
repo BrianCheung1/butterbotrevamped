@@ -16,7 +16,7 @@ os.chdir(
 import aiosqlite  # noqa: E402
 import pytest  # noqa: E402
 
-from database import DatabaseManager  # noqa: E402
+from butterbot.core.database import DatabaseManager  # noqa: E402
 
 
 @pytest.fixture

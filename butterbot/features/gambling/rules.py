@@ -8,6 +8,15 @@ import random
 from dataclasses import dataclass
 from enum import Enum
 
+
+class GameEventType(Enum):
+    """The games, by their column prefix in user_game_stats."""
+
+    BLACKJACK = "blackjacks"
+    SLOTS = "slots"
+    ROLL = "rolls"
+
+
 # ---------------- Roll ----------------
 
 ROLL_MIN, ROLL_MAX = 0, 100

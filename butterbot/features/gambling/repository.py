@@ -5,9 +5,11 @@ Settling pays back stake plus winnings, removes the open bet and updates the
 stats, all in one transaction. Open bets left by a restart are refunded.
 """
 
+from butterbot.core.database import DatabaseManager
 from butterbot.features.economy.repository import EconomyRepository
-from constants.game_config import GameEventType
-from database import DatabaseManager
+from butterbot.features.gambling.rules import GameEventType
+
+ROLL_HISTORY = 10
 
 
 class BetAlreadySettled(Exception):
@@ -66,12 +68,9 @@ class GamblingRepository:
                 if await cursor.fetchone() is None:
                     raise BetAlreadySettled(bet_id)
             wallet = await self.economy.credit_wallet(user_id, payout)
-            await self.db.game_db.set_user_game_stats(user_id, event, win, stat_amount)
+            await self._record(user_id, event, win, stat_amount)
             if roll is not None:
-                player, dealer, result, bet = roll
-                await self.db.game_db.log_roll_history(
-                    user_id, player, dealer, result, bet
-                )
+                await self._log_roll(user_id, *roll)
         return wallet
 
     async def refund_open_bets(self) -> int:
@@ -85,9 +84,53 @@ class GamblingRepository:
                 await self.economy.credit_wallet(user_id, amount)
         return len(rows)
 
+    async def _record(
+        self, user_id: int, event: GameEventType, win: bool | None, amount: int
+    ) -> None:
+        """Count the game as played, and won or lost with the amount. A draw
+        (win is None) only counts as played. Runs inside settle's transaction."""
+        await self.db._create_user_if_not_exists(user_id)
+        game = event.value  # a fixed enum value, never user input
+        sets = [f"{game}_played = {game}_played + 1"]
+        params: list[int] = []
+        if win is not None:
+            side = "won" if win else "lost"
+            sets += [f"{game}_{side} = {game}_{side} + 1",
+                     f"{game}_total_{side} = {game}_total_{side} + ?"]  # fmt: skip
+            params.append(amount)
+        await self._conn.execute(
+            f"UPDATE user_game_stats SET {', '.join(sets)} WHERE user_id = ?",
+            (*params, user_id),
+        )
+
+    async def _log_roll(
+        self, user_id: int, player: int, dealer: int, result: str, amount: int
+    ) -> None:
+        """Keep each player's last ROLL_HISTORY rolls."""
+        await self._conn.execute(
+            "INSERT INTO roll_history (user_id, user_roll, dealer_roll, result, amount) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (user_id, player, dealer, result, amount),
+        )
+        await self._conn.execute(
+            "DELETE FROM roll_history WHERE user_id = ? AND id NOT IN ("
+            "SELECT id FROM roll_history WHERE user_id = ? "
+            "ORDER BY timestamp DESC, id DESC LIMIT ?)",
+            (user_id, user_id, ROLL_HISTORY),
+        )
+
     async def stats(self, user_id: int) -> dict:
-        raw = await self.db.game_db.get_user_game_stats(user_id)
-        return dict(raw["game_stats"])
+        await self.db._create_user_if_not_exists(user_id)
+        async with self._conn.execute(
+            "SELECT * FROM user_game_stats WHERE user_id = ?", (user_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+        return dict(row) if row else {}
 
     async def roll_history(self, user_id: int) -> list[dict]:
-        return await self.db.game_db.get_roll_history(user_id)
+        async with self._conn.execute(
+            "SELECT user_roll, dealer_roll, result, amount, timestamp FROM roll_history "
+            "WHERE user_id = ? ORDER BY timestamp DESC, id DESC LIMIT ?",
+            (user_id, ROLL_HISTORY),
+        ) as cursor:
+            return [dict(row) for row in await cursor.fetchall()]

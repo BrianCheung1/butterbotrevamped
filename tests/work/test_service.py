@@ -234,3 +234,27 @@ async def test_equip_stores_the_real_name_whatever_the_case(service, repo, econo
 async def test_equip_a_tool_you_dont_have(service):
     with pytest.raises(NotOwned):
         await service.equip(1, "pickaxe_wooden")
+
+
+async def inventory(db, user_id):
+    async with db.connection.execute(
+        "SELECT item_name, quantity FROM user_inventory WHERE user_id = ?", (user_id,)
+    ) as cursor:
+        return {name: qty for name, qty in await cursor.fetchall()}
+
+
+async def test_equipping_swaps_the_old_tool_back_into_the_inventory(repo, db):
+    await db._create_user_if_not_exists(1)
+    await db.connection.executemany(
+        "INSERT INTO user_inventory (user_id, item_name, quantity) VALUES (1, ?, 1)",
+        [("pickaxe_wooden",), ("pickaxe_stone",)],
+    )
+    await db.connection.commit()
+    assert await repo.equip(1, "pickaxe_wooden") is None
+    assert await inventory(db, 1) == {"pickaxe_stone": 1}
+    assert await repo.equip(1, "pickaxe_stone") == "pickaxe_wooden"
+    assert await inventory(db, 1) == {"pickaxe_wooden": 1}
+    assert (await repo.equipped(1))["pickaxe"] == "pickaxe_stone"
+    # Equipping what you already hold changes nothing.
+    assert await repo.equip(1, "pickaxe_stone") == "pickaxe_stone"
+    assert await inventory(db, 1) == {"pickaxe_wooden": 1}

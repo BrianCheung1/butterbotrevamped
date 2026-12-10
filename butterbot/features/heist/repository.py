@@ -1,8 +1,8 @@
 """Heist bets go through the open_bets escrow, so a restart refunds them."""
 
+from butterbot.core.database import DatabaseManager
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.gambling.repository import BetAlreadySettled, GamblingRepository
-from database import DatabaseManager
 
 
 class HeistRepository:

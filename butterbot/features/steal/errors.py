@@ -4,7 +4,7 @@ from datetime import datetime
 
 from butterbot.core.embeds import money
 from butterbot.features.economy.errors import EconomyError
-from constants.steal_config import MIN_BALANCE_TO_STEAL
+from butterbot.features.steal.config import MIN_BALANCE_TO_STEAL
 
 
 def _when(moment: datetime) -> str:
