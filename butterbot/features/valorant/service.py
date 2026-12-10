@@ -8,7 +8,10 @@ from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
 from butterbot.features.valorant import rules
 from butterbot.features.valorant.api import (
+    HISTORY_SIZE,
+    LATER,
     LIVE_PAGE_SIZE,
+    NOW,
     ApiUnavailable,
     HenrikClient,
     PlayerNotFound,
@@ -16,7 +19,7 @@ from butterbot.features.valorant.api import (
     ValorantError,
 )
 from butterbot.features.valorant.repository import (
-    MatchRepository,
+    GameRepository,
     PlayerRepository,
     SyncState,
 )
@@ -24,10 +27,16 @@ from butterbot.features.valorant.repository import (
 logger = setup_logger("Valorant")
 
 DETAILED_MATCHES = 15  # match details for the stored-list fallback
-MAX_PAGES = 10  # live pages (10 matches each) per lookup; the rest load next time
-# A page can cost up to 11 requests; stop paging below this many left this minute,
-# so other commands still work. The next lookup carries on from there.
-PAGE_RESERVE = 15
+# New games downloaded before the first answer, then per background pass (each
+# pass updates the message). A game costs about 1 request the first time anyone
+# downloads it; after that it's saved for everyone in it.
+FIRST_NEW_GAMES = 10
+PASS_NEW_GAMES = 30
+# In a block of 10, download the whole page (1 + up to 10 requests) when at least
+# this many are missing; otherwise fetch the missing games one by one (2 each).
+PAGE_WHEN_MISSING = 6
+LIST_CHUNKS_FIRST = 1  # Riot list requests (20 ids each) before the first answer
+LIST_CHUNKS_PASS = 5
 REFRESH_AFTER_HOURS = 2
 REFRESH_BATCH = 5
 
@@ -50,6 +59,7 @@ class StatsReport:
     rank: rules.Rank | None = None
     details_skipped: bool = False  # rate limited: no first bloods or placements
     complete_from: datetime | None = None  # set when older matches aren't loaded yet
+    latest_detail: rules.MatchDetail | None = None  # first bloods for latest_details
     source: str = "live"  # live, saved (API busy, saved matches) or stored
 
     def first_bloods(self) -> tuple[int, int, int]:
@@ -89,16 +99,10 @@ class RefreshResult:
 
 @dataclass
 class Sync:
-    records: list[dict]  # every saved match for the player, newest first
-    latest: dict | None  # the newest raw v4 match, for the scoreboard
+    records: list[dict]  # the player's games in the period, newest first
+    latest: dict | None  # the newest saved game in the period, for the scoreboard
     complete: bool  # the whole period is loaded
-    complete_from: datetime | None
-    source: str
-
-
-def _out_of_quota(api) -> bool:
-    left = getattr(api, "quota_left", lambda: None)()
-    return left is not None and left < PAGE_RESERVE
+    source: str  # live, or saved (the API couldn't be reached)
 
 
 class ValorantService:
@@ -106,11 +110,11 @@ class ValorantService:
         self,
         api: HenrikClient,
         repo: PlayerRepository,
-        matches: MatchRepository | None = None,
+        games: GameRepository | None = None,
     ) -> None:
         self.api = api
         self.repo = repo
-        self.matches = matches  # None: use HenrikDev's stored list only
+        self.games = games  # None: use HenrikDev's stored list only
         self._locks: dict[str, asyncio.Lock] = {}
 
     async def _rank(self, name: str, tag: str, region: str) -> dict | None:
@@ -121,6 +125,18 @@ class ValorantService:
             logger.info(f"[VALORANT] {name}#{tag} rank unavailable: {type(e).__name__}")
             return None
 
+    async def _puuid(self, name: str, tag: str, mmr: dict | None) -> str | None:
+        puuid = (((mmr or {}).get("data") or {}).get("account") or {}).get("puuid")
+        if puuid:
+            return puuid
+        try:
+            account = await self.api.account(name, tag)
+        except PlayerNotFound:
+            raise
+        except ValorantError:
+            return None
+        return (account.get("data") or {}).get("puuid")
+
     async def stats(
         self,
         name: str,
@@ -128,51 +144,42 @@ class ValorantService:
         region: str,
         period: str = rules.DEFAULT_PERIOD,
         now: datetime | None = None,
+        background: bool = False,
     ) -> StatsReport:
-        """Every Competitive match in the period. Matches come live from Riot
-        and are saved, so a repeat lookup only fetches what's new."""
+        """The player's Competitive games in the period. The first answer
+        downloads at most FIRST_NEW_GAMES new games; background=True passes
+        (lower priority, waiting for the API limit instead of failing) load the
+        rest. Games are saved once for everyone in them."""
         now = now or utcnow()
-        if self.matches is None:
+        if self.games is None:
             return await self._stored_stats(name, tag, region, period, now)
-        first, mmr = await asyncio.gather(
-            self._first_page(name, tag, region), self._rank(name, tag, region)
-        )
-        account = ((mmr or {}).get("data") or {}).get("account") or {}
-        puuid = account.get("puuid")
-        if puuid is None and isinstance(first, list):
-            for m in first:
-                me = rules.v4_player(m, name=name, tag=tag)
-                if me:
-                    puuid = me.get("puuid")
-                    break
+        mmr = await self._rank(name, tag, region)
+        puuid = await self._puuid(name, tag, mmr)
         if puuid is None:
-            # No live page and no rank: HenrikDev's stored list is all that's left.
             return await self._stored_stats(name, tag, region, period, now, mmr)
         lock = self._locks.setdefault(puuid, asyncio.Lock())
         async with lock:
-            sync = await self._sync(name, tag, region, puuid, first, period, now)
+            sync = await self._sync(name, tag, region, puuid, period, now, background)
         if not sync.records and sync.source == "saved":
             return await self._stored_stats(name, tag, region, period, now, mmr)
         if not sync.records:
-            raise NoMatches(f"No Competitive matches found for **{name}#{tag}**.")
-        recent, season = rules.select_period(sync.records, period, now)
-        if not recent:
+            if not sync.complete:
+                raise NoMatches(
+                    f"Couldn't load **{name}#{tag}**'s matches yet. "
+                    "Try again in a minute."
+                )
             raise NoMatches(
                 f"**{name}#{tag}** has no Competitive matches "
                 f"({rules.period_label(period).lower()})."
             )
-        details = {}
-        for r in recent:
-            detail = rules.record_detail(r)
-            if detail:
-                details[r["meta"]["id"]] = detail
-        latest = (
-            rules.v4_scoreboard(sync.latest)
-            if sync.latest
-            and (sync.latest.get("metadata") or {}).get("match_id")
-            == recent[0]["meta"]["id"]
+        recent = sync.records
+        season = (
+            (recent[0]["meta"].get("season") or {}).get("short")
+            if period == "act"
             else None
         )
+        details = {r["meta"]["id"]: d for r in recent if (d := rules.record_detail(r))}
+        latest = sync.latest
         shown = rules.account_name(mmr) or (name, tag)
         return StatsReport(
             name=shown[0],
@@ -183,21 +190,14 @@ class ValorantService:
             matches=recent,
             totals=rules.totals(recent),
             details=details,
-            latest_details=latest,
+            latest_details=rules.game_scoreboard(latest) if latest else None,
+            latest_detail=rules.game_detail(latest) if latest else None,
             rank=self._parse_rank(mmr),
-            complete_from=None if sync.complete else sync.complete_from,
+            complete_from=None
+            if sync.complete
+            else rules.parse_time(recent[-1]["meta"]["started_at"]),
             source=sync.source,
         )
-
-    async def _first_page(self, name, tag, region) -> list[dict] | ValorantError:
-        """The newest live page, or the error (not found is raised)."""
-        try:
-            return await self.api.live_matches(name, tag, region, 0)
-        except PlayerNotFound:
-            raise
-        except (RateLimited, ApiUnavailable) as e:
-            logger.info(f"[VALORANT] live matches unavailable: {type(e).__name__}")
-            return e
 
     @staticmethod
     def _parse_rank(mmr: dict | None) -> rules.Rank | None:
@@ -208,21 +208,72 @@ class ValorantService:
         except ValueError:
             return None
 
-    def _needs_older(
-        self, oldest: dict | None, period: str, act: str | None, now: datetime
-    ) -> bool:
-        """Whether matches older than `oldest` (the oldest complete one) can
-        still be in the period."""
-        if oldest is None:
-            return False
-        if period == "all":
-            return True
-        if period == "act":
-            return (oldest["meta"].get("season") or {}).get("short") == act
-        hours = rules.period_hours(period) or 0
-        return rules.parse_time(oldest["meta"]["started_at"]) >= now - timedelta(
-            hours=hours
+    # ---------------- Match list ----------------
+
+    async def _read_list(
+        self,
+        puuid: str,
+        region: str,
+        state: SyncState | None,
+        priority: int,
+        chunks: int,
+        since: str | None,
+        now: datetime,
+    ) -> SyncState:
+        """New ids from the top of Riot's list, until one we already have."""
+        repo = self.games
+        known = {mid for mid, _ in await repo.history(puuid)}
+        start, read = 0, []
+        connected = list_end = False
+        for _ in range(chunks):
+            payload = await self.api.history(puuid, region, start, priority)
+            rows, total = rules.history_entries(payload)
+            fresh = [r for r in rows if r[0] not in known]
+            await repo.add_history(puuid, fresh)
+            read += rows
+            if len(fresh) < len(rows):
+                connected = True
+                break
+            start += len(rows)
+            if len(rows) < HISTORY_SIZE or (total is not None and start >= total):
+                connected = list_end = True
+                break
+            if since and rows and rows[-1][1] < since:
+                break  # the window starts inside what we've read
+        if connected and state:
+            return SyncState(
+                state.complete_from, state.list_end or list_end, state.deep_end
+            )
+        if read:
+            return SyncState(min(r[1] for r in read), list_end, False)
+        return SyncState(rules.api_time(now), True, False)
+
+    async def _extend_list(
+        self, puuid: str, region: str, state: SyncState, priority: int
+    ) -> SyncState:
+        """The next HISTORY_SIZE ids below what's listed."""
+        repo = self.games
+        offset = len(await repo.history(puuid, state.complete_from))
+        payload = await self.api.history(puuid, region, offset, priority)
+        rows, total = rules.history_entries(payload)
+        await repo.add_history(puuid, rows)
+        end = len(rows) < HISTORY_SIZE or (
+            total is not None and offset + len(rows) >= total
         )
+        oldest = min([state.complete_from] + [r[1] for r in rows])
+        return SyncState(oldest, end, state.deep_end)
+
+    # ---------------- Games ----------------
+
+    async def _download_page(
+        self, name, tag, region, puuid, start: int, missing: int, priority: int
+    ) -> list[dict]:
+        page = await self.api.live_matches(
+            name, tag, region, start, priority=priority, cost=1 + missing
+        )
+        games = [g for g in (rules.compact_game(m) for m in page) if g]
+        await self.games.save_games(games)
+        return games
 
     async def _sync(
         self,
@@ -230,112 +281,144 @@ class ValorantService:
         tag: str,
         region: str,
         puuid: str,
-        first: list[dict] | ValorantError,
         period: str,
         now: datetime,
+        background: bool,
     ) -> Sync:
-        """Save new matches from the top of the history, then go further back
-        until the period is covered, the history ends or MAX_PAGES is used.
-        Invariant: every match from state.complete_from to the newest is saved."""
-        repo = self.matches
+        repo = self.games
+        priority = LATER if background else NOW
+        budget = PASS_NEW_GAMES if background else FIRST_NEW_GAMES
+        hours = rules.period_hours(period)
+        since = rules.api_time(now - timedelta(hours=hours)) if hours else None
         state = await repo.sync_state(puuid)
-        if isinstance(first, ValorantError):
-            records = await repo.load(puuid)
-            return Sync(
-                records,
-                None,
-                complete=False,
-                complete_from=rules.parse_time(state.complete_from) if state else None,
-                source="saved",
+        source = "live"
+        try:
+            state = await self._read_list(
+                puuid,
+                region,
+                state,
+                priority,
+                LIST_CHUNKS_PASS if background else LIST_CHUNKS_FIRST,
+                since,
+                now,
             )
-        known = await repo.ids(puuid)
+        except (RateLimited, ApiUnavailable) as e:
+            logger.info(f"[VALORANT] {name}#{tag} match list: {type(e).__name__}")
+            source = "saved"
+        downloaded, failed = 0, set()
+        use_pages = True  # off if a page doesn't line up with the list
+        complete = False
+        while state is not None:
+            rows = await repo.history(puuid, state.complete_from)
+            if since:
+                inside = [r for r in rows if r[1] >= since]
+            else:
+                inside = rows
+            seasons = await repo.seasons([mid for mid, _ in inside])
+            act = seasons.get(inside[0][0]) if (period == "act" and inside) else None
+            boundary = False
+            if period == "act" and act:
+                for i, (mid, _) in enumerate(inside):
+                    if mid in seasons and seasons[mid] != act:
+                        inside, boundary = inside[:i], True
+                        break
+            missing = [
+                i for i, (mid, _) in enumerate(inside)
+                if mid not in seasons and mid not in failed
+            ]  # fmt: skip
+            if source == "saved":
+                complete = False
+                break
+            if missing:
+                if downloaded >= budget:
+                    break
+                first = missing[0] - missing[0] % LIVE_PAGE_SIZE
+                block = [
+                    mid for mid, _ in rows[first : first + LIVE_PAGE_SIZE]
+                    if mid not in seasons and mid not in failed
+                ]  # fmt: skip
+                try:
+                    if use_pages and len(block) >= PAGE_WHEN_MISSING:
+                        got = await self._download_page(
+                            name, tag, region, puuid, first, len(block), priority
+                        )
+                        new = {g["id"] for g in got} & set(block)
+                        downloaded += len(new)
+                        if not new:
+                            use_pages = False  # fetch these one by one instead
+                    else:
+                        for mid in block[: max(1, budget - downloaded)]:
+                            game = rules.compact_game(
+                                await self.api.game(mid, region, priority)
+                            )
+                            if game is None or game["id"] != mid:
+                                failed.add(mid)
+                                continue
+                            await repo.save_games([game])
+                            downloaded += 1
+                except (RateLimited, ApiUnavailable) as e:
+                    logger.info(f"[VALORANT] {name}#{tag} games: {type(e).__name__}")
+                    break
+                continue
+            # Everything listed in the period is saved. Does the list reach back
+            # far enough?
+            if boundary or (since and rows and rows[-1][1] < since):
+                complete = True
+                break
+            try:
+                if not state.list_end:
+                    state = await self._extend_list(puuid, region, state, priority)
+                    continue
+                if not state.deep_end and period != "day":
+                    # Past the end of Riot's list: HenrikDev's own pages go deeper.
+                    if downloaded >= budget:
+                        break
+                    got = await self._download_page(
+                        name, tag, region, puuid, len(rows), LIVE_PAGE_SIZE, priority
+                    )
+                    mine = [g for g in got if rules.record_for(g, puuid)]
+                    await repo.add_history(
+                        puuid, [(g["id"], g["started_at"]) for g in mine]
+                    )
+                    downloaded += len(mine)
+                    oldest = min(
+                        [state.complete_from] + [g["started_at"] for g in mine]
+                    )
+                    state = SyncState(oldest, True, len(got) < LIVE_PAGE_SIZE)
+                    if not mine:
+                        state = SyncState(state.complete_from, True, True)
+                    continue
+            except (RateLimited, ApiUnavailable) as e:
+                logger.info(f"[VALORANT] {name}#{tag} older: {type(e).__name__}")
+                break
+            complete = True
+            break
+        if state is not None and source == "live":
+            await repo.set_sync(puuid, state)
+        rows = await repo.history(puuid, state.complete_from if state else "")
+        if since:
+            rows = [r for r in rows if r[1] >= since]
+        games = await repo.games([mid for mid, _ in rows])
         act = None
-        if first:
-            act = ((first[0].get("metadata") or {}).get("season") or {}).get("short")
-        pages, page, offset = 1, first, 0
-        fetched: list[dict] = []
-        connected = reached_end = False
-        busy = False
-        # 1. New matches, newest first, until one we already have.
-        while True:
-            records = [r for r in (rules.from_v4(m, puuid) for m in page) if r]
-            fresh = [r for r in records if r["meta"]["id"] not in known]
-            await repo.save(puuid, fresh)
-            fetched += records
-            if len(fresh) < len(records):
-                connected = True
-                break
-            if len(page) < LIVE_PAGE_SIZE:
-                connected = reached_end = True
-                break
-            if pages >= MAX_PAGES or not self._needs_older(
-                records[-1] if records else None, period, act, now
-            ):
-                break
-            offset += len(page)
-            if _out_of_quota(self.api):
-                break
-            try:
-                page = await self.api.live_matches(name, tag, region, offset)
-            except (RateLimited, ApiUnavailable):
-                busy = True
-                break
-            pages += 1
-        if connected and state:
-            complete_from = state.complete_from
-            reached_end = reached_end or state.reached_end
-        elif fetched:
-            complete_from = min(r["meta"]["started_at"] for r in fetched)
-        else:
-            complete_from = now.strftime("%Y-%m-%dT%H:%M:%S.000Z")
-            reached_end = True
-        # 2. Older matches, while the period needs them.
-        all_records = await repo.load(puuid)
-
-        def oldest_complete() -> dict | None:
-            inside = [
-                r for r in all_records if r["meta"]["started_at"] >= complete_from
-            ]
-            return inside[-1] if inside else None
-
-        while (
-            not reached_end
-            and not busy
-            and self._needs_older(oldest_complete(), period, act, now)
-        ):
-            if pages >= MAX_PAGES or _out_of_quota(self.api):
-                break
-            offset = await repo.count_from(puuid, complete_from)
-            try:
-                page = await self.api.live_matches(name, tag, region, offset)
-            except (RateLimited, ApiUnavailable):
-                busy = True
-                break
-            pages += 1
-            records = [r for r in (rules.from_v4(m, puuid) for m in page) if r]
-            await repo.save(puuid, records)
-            if records:
-                complete_from = min(
-                    complete_from, min(r["meta"]["started_at"] for r in records)
-                )
-            if len(page) < LIVE_PAGE_SIZE:
-                reached_end = True
-            all_records = await repo.load(puuid)
-        await repo.set_sync(puuid, SyncState(complete_from, reached_end))
-        complete = reached_end or not self._needs_older(
-            oldest_complete(), period, act, now
-        )
+        records = []
+        for mid, _ in rows:
+            game = games.get(mid)
+            if game is None:
+                continue
+            if period == "act":
+                act = act or game.get("season")
+                if game.get("season") != act:
+                    break
+            record = rules.record_for(game, puuid)
+            if record:
+                records.append(record)
+        latest = games.get(records[0]["meta"]["id"]) if records else None
         logger.info(
-            f"[VALORANT] {name}#{tag} synced: {pages} page(s), "
-            f"{len(all_records)} saved, complete={complete}"
+            f"[VALORANT] {name}#{tag} {period}: {downloaded} new game(s), "
+            f"{len(records)} shown, complete={complete}"
+            + (" (background)" if background else "")
         )
-        return Sync(
-            all_records,
-            first[0] if first else None,
-            complete=complete,
-            complete_from=rules.parse_time(complete_from),
-            source="live",
-        )
+        return Sync(records, latest, complete, source)
 
     async def _stored_stats(
         self,

@@ -224,7 +224,10 @@ class StatsView(discord.ui.View):
         """New numbers (e.g. older matches finished loading); keeps the tab."""
         self.report, self.loading = report, loading
         self.matches = match_pages(report)
-        self.board = scoreboard_embed(report.latest_details, report.puuid) or self.board
+        self.board = (
+            scoreboard_embed(report.latest_details, report.puuid, report.latest_detail)
+            or self.board
+        )
         self.page = min(self.page, len(self.matches) - 1)
         if self.tab == "last" and not self.board:
             self.tab = "overview"
@@ -318,7 +321,11 @@ class StatsView(discord.ui.View):
             pass
 
 
-def scoreboard_embed(details: dict | None, puuid: str | None) -> discord.Embed | None:
+def scoreboard_embed(
+    details: dict | None,
+    puuid: str | None,
+    detail: rules.MatchDetail | None = None,
+) -> discord.Embed | None:
     """The full scoreboard of one match (v2 /match payload)."""
     if not details or not details.get("data"):
         return None
@@ -326,7 +333,7 @@ def scoreboard_embed(details: dict | None, puuid: str | None) -> discord.Embed |
     meta = data.get("metadata") or {}
     red, blue = rules.match_scores(details)
     rounds = red + blue
-    parsed = rules.match_detail(details)
+    parsed = detail or rules.match_detail(details)
     if red > blue:
         result, color = f"Red Victory {red}-{blue}", RED
     elif blue > red:

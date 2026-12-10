@@ -153,22 +153,34 @@ CREATE TABLE IF NOT EXISTS players (
     PRIMARY KEY (name, tag)
 );
 
--- Competitive matches fetched live, one small JSON record per player and match.
-CREATE TABLE IF NOT EXISTS valorant_matches (
+-- Live Valorant games, saved once each with all 10 players (compact JSON).
+CREATE TABLE IF NOT EXISTS valorant_games (
+    match_id TEXT PRIMARY KEY,
+    started_at TEXT NOT NULL,
+    season TEXT,
+    data TEXT NOT NULL
+);
+
+-- Each looked-up player's Competitive match list from Riot, newest first.
+CREATE TABLE IF NOT EXISTS valorant_history (
     puuid TEXT NOT NULL,
     match_id TEXT NOT NULL,
     started_at TEXT NOT NULL,
-    season TEXT,
-    data TEXT NOT NULL,
     PRIMARY KEY (puuid, match_id)
 );
 
--- Every Competitive match from complete_from up to the newest is saved.
-CREATE TABLE IF NOT EXISTS valorant_sync (
+-- Every match from complete_from to the newest is in valorant_history.
+-- list_end: Riot's list goes no further back; deep_end: neither does HenrikDev's.
+CREATE TABLE IF NOT EXISTS valorant_history_sync (
     puuid TEXT PRIMARY KEY,
     complete_from TEXT NOT NULL,
-    reached_end INTEGER NOT NULL DEFAULT 0
+    list_end INTEGER NOT NULL DEFAULT 0,
+    deep_end INTEGER NOT NULL DEFAULT 0
 );
+
+-- Tables from an unreleased draft of the above.
+DROP TABLE IF EXISTS valorant_matches;
+DROP TABLE IF EXISTS valorant_sync;
 
 CREATE TABLE IF NOT EXISTS movies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -225,7 +237,7 @@ CREATE INDEX IF NOT EXISTS idx_game_stats_user_id ON user_game_stats(user_id);
 CREATE INDEX IF NOT EXISTS idx_roll_history_user_id_timestamp ON roll_history(user_id, timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_message_logs_created_at ON message_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_players_name_tag ON players(name, tag);
-CREATE INDEX IF NOT EXISTS idx_valorant_matches_time ON valorant_matches(puuid, started_at);
+CREATE INDEX IF NOT EXISTS idx_valorant_history_time ON valorant_history(puuid, started_at);
 CREATE INDEX IF NOT EXISTS idx_bank_stats_user_id ON user_bank_stats(user_id);
 CREATE INDEX IF NOT EXISTS idx_bank_stats_balance ON user_bank_stats(bank_balance DESC);
 CREATE INDEX IF NOT EXISTS idx_work_stats_user_id ON user_work_stats(user_id);

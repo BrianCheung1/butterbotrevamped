@@ -1,6 +1,8 @@
 """HenrikDev Valorant API client: one shared session, a bounded cache, rate limiting."""
 
 import asyncio
+import heapq
+import itertools
 import os
 import time
 
@@ -12,9 +14,15 @@ from butterbot.core.logger import setup_logger
 logger = setup_logger("ValorantAPI")
 
 API_BASE = "https://api.henrikdev.xyz/valorant"
-MAX_PER_MINUTE = 30  # HenrikDev Basic key
+# HenrikDev's limit for the key: 30 a minute on a Basic key. Set VAL_RATE_LIMIT
+# in .env to what your key allows (e.g. 90 for an Advanced key).
+MAX_PER_MINUTE = int(os.getenv("VAL_RATE_LIMIT") or 30)
+# Background work leaves this many requests a minute for people's commands.
+RESERVE = 10
+NOW, LATER = 0, 1  # request priorities: someone is waiting / background
 MAX_CONCURRENT = 5
 LIVE_PAGE_SIZE = 10  # the most /v4/matches returns per request
+HISTORY_SIZE = 20  # the most Riot's match list returns per request
 CACHE_SIZE = 500
 
 TTL = {
@@ -23,6 +31,7 @@ TTL = {
     "stored_mmr": 600,
     "matches": 600,
     "match": 3600,  # finished matches never change
+    "account": 86400,
 }
 
 
@@ -79,6 +88,36 @@ def _retry_after(headers) -> float:
     return 60.0
 
 
+class PriorityLock:
+    """One holder at a time; waiters go by (priority, arrival)."""
+
+    def __init__(self) -> None:
+        self._busy = False
+        self._waiters: list[tuple[int, int, asyncio.Future]] = []
+        self._order = itertools.count()
+
+    async def acquire(self, priority: int = NOW) -> None:
+        if not self._busy and not self._waiters:
+            self._busy = True
+            return
+        future = asyncio.get_running_loop().create_future()
+        heapq.heappush(self._waiters, (priority, next(self._order), future))
+        try:
+            await future
+        except asyncio.CancelledError:
+            if future.done() and not future.cancelled():
+                self.release()  # woken, then cancelled: pass the turn on
+            raise
+
+    def release(self) -> None:
+        while self._waiters:
+            _, _, future = heapq.heappop(self._waiters)
+            if not future.done():
+                future.set_result(None)  # stays busy: the turn passes over
+                return
+        self._busy = False
+
+
 def _key(*parts: str) -> str:
     return ":".join(p.lower() for p in parts)
 
@@ -94,6 +133,8 @@ class HenrikClient:
         self._inflight: dict[str, asyncio.Future] = {}
         # What HenrikDev last said is left this minute: (remaining, resets at).
         self._quota: tuple[int, float] | None = None
+        # Live game data goes out one request at a time, people's first.
+        self._turn = PriorityLock()
 
     @property
     def configured(self) -> bool:
@@ -137,12 +178,16 @@ class HenrikClient:
         finally:
             self._inflight.pop(key, None)
 
-    async def _request(self, path: str, key: str) -> dict:
+    async def _request(self, path: str, key: str, body: dict | None = None) -> dict:
         await self.limiter.wait()
         async with self._semaphore:
+            session = self._get_session()
+            url, headers = f"{API_BASE}{path}", {"Authorization": self.api_key}
             try:
-                async with self._get_session().get(
-                    f"{API_BASE}{path}", headers={"Authorization": self.api_key}
+                async with (
+                    session.post(url, headers=headers, json=body)
+                    if body is not None
+                    else session.get(url, headers=headers)
                 ) as response:
                     self._read_quota(response.headers)
                     if response.status == 200:
@@ -181,6 +226,34 @@ class HenrikClient:
             return None
         return self._quota[0]
 
+    async def _queued(
+        self, path: str, key: str, cost: int, priority: int, body: dict | None = None
+    ) -> dict:
+        """A request for live game data. Requests take turns (people's first),
+        and each waits for HenrikDev's minute to reset rather than being sent
+        when it might not fit. A 429 anyway: wait for the reset and retry."""
+        if not self.configured:
+            raise ValorantNotConfigured("VAL_KEY is not set")
+        floor = 0 if priority == NOW else RESERVE
+        for attempt in range(3):
+            while True:
+                await self._turn.acquire(priority)
+                left = self.quota_left()
+                if left is None or left - cost >= floor:
+                    break
+                # Doesn't fit this minute: let others (who may fit) go, then retry.
+                self._turn.release()
+                await asyncio.sleep(self.quota_resets_in() + 0.5)
+            try:
+                return await self._request(path, key, body)
+            except RateLimited as e:
+                if attempt == 2:
+                    raise
+                self._quota = (0, time.monotonic() + e.retry_after)
+            finally:
+                self._turn.release()
+        raise AssertionError("unreachable")
+
     # ---------------- Endpoints ----------------
 
     async def mmr(self, name: str, tag: str, region: str) -> dict:
@@ -211,19 +284,53 @@ class HenrikClient:
             TTL["matches"],
         )
 
+    async def account(self, name: str, tag: str) -> dict:
+        return await self._get(
+            f"/v1/account/{name}/{tag}", _key("account", name, tag), TTL["account"]
+        )
+
+    async def history(
+        self, puuid: str, region: str, start: int, priority: int = NOW
+    ) -> dict:
+        """Riot's Competitive match list: HISTORY_SIZE ids from `start`, newest
+        first, with start times. About 2 requests."""
+        query = f"?startIndex={start}&endIndex={start + HISTORY_SIZE}&queue=competitive"
+        return await self._queued(
+            "/v1/raw",
+            _key("history", region, puuid, str(start)),
+            2,
+            priority,
+            body={"type": "matchhistory", "value": puuid, "region": region,
+                  "queries": query},
+        )  # fmt: skip
+
     async def live_matches(
-        self, name: str, tag: str, region: str, start: int = 0
+        self,
+        name: str,
+        tag: str,
+        region: str,
+        start: int = 0,
+        priority: int = NOW,
+        cost: int = 1 + LIVE_PAGE_SIZE,
     ) -> list[dict]:
-        """One page of Competitive matches straight from Riot, newest first.
-        Not cached: a page is about 5 MB, so callers keep only what they need."""
-        if not self.configured:
-            raise ValorantNotConfigured("VAL_KEY is not set")
-        payload = await self._request(
+        """Ten Competitive games straight from Riot, newest first, from
+        position `start`. Costs 1 plus 1 per game HenrikDev hasn't cached. Not
+        cached here: a page is about 5 MB, so callers keep only what they need."""
+        payload = await self._queued(
             f"/v4/matches/{region}/pc/{name}/{tag}"
             f"?mode=competitive&size={LIVE_PAGE_SIZE}&start={start}",
             _key("live", region, name, tag, str(start)),
+            cost,
+            priority,
         )
         return payload.get("data") or []
+
+    async def game(self, match_id: str, region: str, priority: int = NOW) -> dict:
+        """One full game (v4). About 2 requests."""
+        payload = await self._queued(
+            f"/v4/match/{region}/{match_id}", _key("game", match_id), 2, priority
+        )
+        return payload.get("data") or {}
 
     async def match(self, match_id: str) -> dict:
         return await self._get(

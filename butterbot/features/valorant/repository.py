@@ -84,11 +84,14 @@ class PlayerRepository:
 
 @dataclass(frozen=True)
 class SyncState:
-    complete_from: str  # API timestamp; every match from here to the newest is saved
-    reached_end: bool  # the history goes no further back
+    complete_from: str  # every match from here to the newest is listed
+    list_end: bool  # Riot's match list goes no further back
+    deep_end: bool = False  # nor do HenrikDev's pages
 
 
-class MatchRepository:
+class GameRepository:
+    """Saved games (shared by everyone in them) and each player's match list."""
+
     def __init__(self, db: DatabaseManager) -> None:
         self.db = db
 
@@ -96,64 +99,95 @@ class MatchRepository:
     def _conn(self):
         return self.db.connection
 
-    async def ids(self, puuid: str) -> set[str]:
-        async with self._conn.execute(
-            "SELECT match_id FROM valorant_matches WHERE puuid = ?", (puuid,)
-        ) as cursor:
-            return {row[0] for row in await cursor.fetchall()}
+    # ---------------- Games ----------------
 
-    async def save(self, puuid: str, records: list[dict]) -> None:
+    async def save_games(self, games: list[dict]) -> None:
         rows = [
             (
-                puuid,
-                r["meta"]["id"],
-                r["meta"]["started_at"],
-                (r["meta"].get("season") or {}).get("short"),
-                json.dumps(r, separators=(",", ":")),
+                g["id"],
+                g["started_at"],
+                g.get("season"),
+                json.dumps(g, separators=(",", ":")),
             )
-            for r in records
+            for g in games
         ]
         if not rows:
             return
         async with self.db.transaction():
             await self._conn.executemany(
-                "INSERT OR REPLACE INTO valorant_matches "
-                "(puuid, match_id, started_at, season, data) VALUES (?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO valorant_games "
+                "(match_id, started_at, season, data) VALUES (?, ?, ?, ?)",
                 rows,
             )
 
-    async def load(self, puuid: str) -> list[dict]:
-        """Every saved match for the player, newest first."""
-        async with self._conn.execute(
-            "SELECT data FROM valorant_matches WHERE puuid = ? "
-            "ORDER BY started_at DESC",
-            (puuid,),
-        ) as cursor:
-            return [json.loads(row[0]) for row in await cursor.fetchall()]
+    async def games(self, ids: list[str]) -> dict[str, dict]:
+        out: dict[str, dict] = {}
+        ids = list(dict.fromkeys(ids))
+        for start in range(0, len(ids), 500):  # SQLite variable limit
+            chunk = ids[start : start + 500]
+            marks = ",".join("?" * len(chunk))
+            async with self._conn.execute(
+                f"SELECT match_id, data FROM valorant_games WHERE match_id IN ({marks})",
+                chunk,
+            ) as cursor:
+                for match_id, data in await cursor.fetchall():
+                    out[match_id] = json.loads(data)
+        return out
 
-    async def count_from(self, puuid: str, start: str) -> int:
+    async def seasons(self, ids: list[str]) -> dict[str, str | None]:
+        """Which of these games are saved, with each one's act."""
+        found: dict[str, str | None] = {}
+        ids = list(dict.fromkeys(ids))
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            marks = ",".join("?" * len(chunk))
+            async with self._conn.execute(
+                "SELECT match_id, season FROM valorant_games "
+                f"WHERE match_id IN ({marks})",
+                chunk,
+            ) as cursor:
+                found.update({r[0]: r[1] for r in await cursor.fetchall()})
+        return found
+
+    # ---------------- Match lists ----------------
+
+    async def add_history(self, puuid: str, rows: list[tuple[str, str]]) -> None:
+        if not rows:
+            return
+        async with self.db.transaction():
+            await self._conn.executemany(
+                "INSERT OR IGNORE INTO valorant_history (puuid, match_id, started_at) "
+                "VALUES (?, ?, ?)",
+                [(puuid, match_id, started) for match_id, started in rows],
+            )
+
+    async def history(self, puuid: str, since: str = "") -> list[tuple[str, str]]:
+        """(match id, start time), newest first, from `since` on."""
         async with self._conn.execute(
-            "SELECT COUNT(*) FROM valorant_matches WHERE puuid = ? AND started_at >= ?",
-            (puuid, start),
+            "SELECT match_id, started_at FROM valorant_history "
+            "WHERE puuid = ? AND started_at >= ? ORDER BY started_at DESC",
+            (puuid, since),
         ) as cursor:
-            return (await cursor.fetchone())[0]
+            return [(r[0], r[1]) for r in await cursor.fetchall()]
 
     async def sync_state(self, puuid: str) -> SyncState | None:
         async with self._conn.execute(
-            "SELECT complete_from, reached_end FROM valorant_sync WHERE puuid = ?",
+            "SELECT complete_from, list_end, deep_end FROM valorant_history_sync "
+            "WHERE puuid = ?",
             (puuid,),
         ) as cursor:
             row = await cursor.fetchone()
-        return SyncState(row[0], bool(row[1])) if row else None
+        return SyncState(row[0], bool(row[1]), bool(row[2])) if row else None
 
     async def set_sync(self, puuid: str, state: SyncState) -> None:
         async with self.db.transaction():
             await self._conn.execute(
-                "INSERT INTO valorant_sync (puuid, complete_from, reached_end) "
-                "VALUES (?, ?, ?) ON CONFLICT(puuid) DO UPDATE SET "
+                "INSERT INTO valorant_history_sync "
+                "(puuid, complete_from, list_end, deep_end) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(puuid) DO UPDATE SET "
                 "complete_from = excluded.complete_from, "
-                "reached_end = excluded.reached_end",
-                (puuid, state.complete_from, int(state.reached_end)),
+                "list_end = excluded.list_end, deep_end = excluded.deep_end",
+                (puuid, state.complete_from, int(state.list_end), int(state.deep_end)),
             )
 
 

@@ -22,13 +22,15 @@ from butterbot.features.valorant.api import (
     ValorantError,
     ValorantNotConfigured,
 )
-from butterbot.features.valorant.repository import MatchRepository, PlayerRepository
+from butterbot.features.valorant.repository import GameRepository, PlayerRepository
 from butterbot.features.valorant.service import NoMatches, ValorantService
 
 DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
 LEADERBOARD_CHANNEL = "leaderboard_announcements_channel_id"
 REFRESH_PAUSE = 60  # seconds between refresh batches, to leave room for commands
-FINISH_ROUNDS = 6  # background passes to load the rest of a big /valorant stats
+# A stats message keeps filling itself in for this long. Discord lets the bot
+# edit a command's reply for 15 minutes.
+FINISH_FOR = 13 * 60
 
 logger = setup_logger("Valorant")
 
@@ -89,7 +91,7 @@ class Valorant(commands.Cog):
         self.repo = PlayerRepository(bot.database)
         self._loading: set[asyncio.Task] = set()
         self.service = ValorantService(
-            self.api, self.repo, MatchRepository(bot.database)
+            self.api, self.repo, GameRepository(bot.database)
         )
 
     async def cog_load(self) -> None:
@@ -184,19 +186,25 @@ class Valorant(commands.Cog):
             task.add_done_callback(self._loading.discard)
 
     async def _finish_loading(self, view, name, tag, region, period) -> None:
-        """A big first lookup stops before the API limit. Wait for the limit to
-        reset, load more, and edit the message, until the period is complete."""
-        report = view.report
-        for round_ in range(FINISH_ROUNDS):
-            await asyncio.sleep(min(max(self.api.quota_resets_in() + 1, 5), 65))
+        """Load the rest of a big lookup in the background (lower priority than
+        people's commands, waiting for the API limit instead of failing) and
+        edit the message after each pass, until the period is complete."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + FINISH_FOR
+        report, shown = view.report, view.report.totals.matches
+        while loop.time() < deadline:
             try:
-                report = await self.service.stats(name, tag, region, period)
-            except ValorantError as e:
+                report = await asyncio.wait_for(
+                    self.service.stats(name, tag, region, period, background=True),
+                    timeout=max(1.0, deadline - loop.time()),
+                )
+            except (ValorantError, TimeoutError) as e:
                 logger.info(f"[VALORANT] finishing {name}#{tag}: {type(e).__name__}")
                 break
             done = not report.complete_from or report.source != "live"
-            last = done or round_ == FINISH_ROUNDS - 1
-            view.update(report, loading=not last)
+            stuck = report.totals.matches == shown and not done
+            shown = report.totals.matches
+            view.update(report, loading=not (done or stuck))
             try:
                 if view.is_finished():  # the buttons timed out; refresh the numbers
                     await view.message.edit(embed=views.stats_overview(report))
@@ -205,13 +213,13 @@ class Valorant(commands.Cog):
             except discord.HTTPException as e:
                 logger.info(f"[VALORANT] couldn't update {name}#{tag}: {e}")
                 return
-            if done:
+            if done or stuck:
                 logger.info(
                     f"[VALORANT] {name}#{tag} finished loading: "
-                    f"{report.totals.matches} matches"
+                    f"{report.totals.matches} matches, complete={done}"
                 )
                 return
-        if view.loading:  # gave up: show the "run it again" note instead
+        if view.loading:  # out of time: show the "run it again" note instead
             view.update(report, loading=False)
             try:
                 await view.message.edit(embed=view.embed(), view=view)
