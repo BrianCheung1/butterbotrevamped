@@ -1,7 +1,5 @@
 """Things that stop a shop or equip action. Each carries the message the user sees."""
 
-from datetime import datetime
-
 from butterbot.features.economy.errors import EconomyError
 
 
@@ -26,12 +24,9 @@ class AlreadyOwned(EconomyError):
         super().__init__(f"You already own **{item_name}**.")
 
 
-class StrongerBuffActive(EconomyError):
-    def __init__(self, expires_at: datetime) -> None:
-        super().__init__(
-            "You already have a stronger or equal boost active until "
-            f"<t:{int(expires_at.timestamp())}:f>."
-        )
+class BankMaxed(EconomyError):
+    def __init__(self) -> None:
+        super().__init__("Your bank is already as big as it gets.")
 
 
 class NotOwned(EconomyError):

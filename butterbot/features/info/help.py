@@ -9,7 +9,7 @@ OVERVIEW = "overview"  # Discord needs a non-empty option value
 CATEGORIES = {
     "economy": ("💰", "Economy", "Wallet, bank, daily rewards and giving money"),
     "gambling": ("🎲", "Gambling", "Dice, slots and blackjack"),
-    "work": ("⛏️", "Work & shop", "Mining, fishing, tools and buffs"),
+    "work": ("⛏️", "Work & shop", "Mining, fishing, tools and bank upgrades"),
     "steal": ("🕵️", "Steal", "Rob other players"),
     "heist": ("🦹", "Heist", "Team up to rob the bank"),
     "stats": ("📊", "Stats", "Your stats and the leaderboards"),

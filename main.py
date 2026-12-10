@@ -147,6 +147,9 @@ class MyBot(commands.Bot):
         self.channels = ChannelService(GuildSettingsRepository(self.database))
         self.message_logs = MessageLogRepository(self.database)
         self.command_usage = CommandUsageRepository(self.database)
+        resized = await self.economy.resize_banks()
+        if resized:
+            self.logger.info(f"Gave {resized} banks the space their level has now.")
         relevelled = await self.work.recalculate_levels()
         if relevelled:
             self.logger.info(f"Updated work levels for {relevelled} players.")

@@ -6,18 +6,18 @@ quick buys can't both pay the old price.
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 
-from butterbot.core.clock import to_db_time, utcnow
 from butterbot.core.database import DatabaseManager
 from butterbot.features.economy import buffs
+from butterbot.features.economy import rules as economy_rules
 from butterbot.features.economy.buffs import Buff
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.work import rules
 from butterbot.features.work.errors import (
     AlreadyOwned,
+    BankMaxed,
     NotOwned,
-    StrongerBuffActive,
     UnknownItem,
 )
 from butterbot.features.work.rules import WorkType
@@ -173,12 +173,14 @@ class WorkRepository:
                 "SELECT bank_level, bank_cap FROM user_bank_stats WHERE user_id = ?",
                 (user_id,),
             )
+            if level >= economy_rules.MAX_BANK_LEVEL:
+                raise BankMaxed()
             price = rules.bank_upgrade_price(level)
             await self.economy.debit_wallet(user_id, price)
             await self._conn.execute(
                 "UPDATE user_bank_stats SET bank_level = ?, bank_cap = ? "
                 "WHERE user_id = ?",
-                (level + 1, cap + 500_000, user_id),
+                (level + 1, max(cap or 0, economy_rules.bank_cap(level + 1)), user_id),
             )
         return price, level + 1
 
@@ -199,34 +201,6 @@ class WorkRepository:
                 (user_id, key),
             )
         return data["price"]
-
-    async def buy_buff(
-        self, user_id: int, key: str, now: datetime | None = None
-    ) -> datetime:
-        """Returns when the buff runs out. A weaker buff can't replace a stronger one."""
-        data = rules.item(key)
-        if data is None or "buff_type" not in data:
-            raise UnknownItem()
-        await self._ensure(user_id)
-        now = now or utcnow()
-        expires_at = now + timedelta(minutes=data["duration"])
-        async with self.db.transaction():
-            current = (await self.active_buffs(user_id, now)).get(data["buff_type"])
-            if current and _at_least_as_good(current.multiplier, data["multiplier"]):
-                raise StrongerBuffActive(current.expires_at)
-            await self.economy.debit_wallet(user_id, data["price"])
-            await self._conn.execute(
-                "INSERT INTO user_buffs (user_id, buff_type, multiplier, expires_at) "
-                "VALUES (?, ?, ?, ?) ON CONFLICT(user_id, buff_type) DO UPDATE SET "
-                "multiplier = excluded.multiplier, expires_at = excluded.expires_at",
-                (
-                    user_id,
-                    data["buff_type"],
-                    data["multiplier"],
-                    to_db_time(expires_at),
-                ),
-            )
-        return expires_at
 
     # ---------------- Equip ----------------
 
@@ -272,10 +246,3 @@ class WorkRepository:
                     (user_id, previous),
                 )
         return previous
-
-
-def _at_least_as_good(current: float, new: float) -> bool:
-    """Most buffs are better above 1; steal resistance is better below 1."""
-    if new < 1:
-        return current <= new
-    return current >= new

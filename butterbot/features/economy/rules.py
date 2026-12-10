@@ -24,7 +24,15 @@ STREAK_BONUS_DAYS = 30  # the bonus stops growing here: 32,000 a day
 REMINDER_BEFORE = timedelta(hours=6)
 REMINDER_MIN_STREAK = 3
 
-INTEREST_RATE = 0.001
+# ---- The bank ----
+# Interest is paid at midnight UTC, up to the bank's space. Each upgrade
+# doubles the space and costs a quarter of the space it adds, so a full bank
+# earns an upgrade back in UPGRADE_SHARE / INTEREST_RATE = 50 days.
+INTEREST_RATE = 0.005
+DEPOSIT_FEE_PERCENT = 1  # taken from each deposit; withdrawing is free
+BANK_START_CAP = 1_000_000
+UPGRADE_SHARE = 0.25
+MAX_BANK_LEVEL = 30  # $537B of space; keeps every amount inside SQLite's integers
 
 Period = tuple[datetime, datetime]
 
@@ -121,6 +129,38 @@ def check_affordable(amount: int | None, available: int) -> int:
 
 def interest(bank_balance: int) -> int:
     return int(bank_balance * INTEREST_RATE)
+
+
+def bank_cap(level: int) -> int:
+    """The bank's space at `level`: $1M, doubling each level."""
+    level = min(max(level, 1), MAX_BANK_LEVEL)
+    return BANK_START_CAP * 2 ** (level - 1)
+
+
+def bank_upgrade_price(level: int) -> int:
+    """What upgrading from `level` costs: a quarter of the space it adds."""
+    return int((bank_cap(level + 1) - bank_cap(level)) * UPGRADE_SHARE)
+
+
+def upgrade_payback_days() -> int:
+    """Days of interest on the added space that pay back an upgrade."""
+    return round(UPGRADE_SHARE / INTEREST_RATE)
+
+
+def deposit_fee(amount: int) -> int:
+    return amount * DEPOSIT_FEE_PERCENT // 100
+
+
+def split_deposit(taken: int, room: int) -> tuple[int, int, int]:
+    """(taken from the wallet, fee, landed in the bank) for a deposit of up to
+    `taken`. The fee comes out of what's taken; what lands never passes `room`."""
+    if taken - deposit_fee(taken) > room:
+        # The most that can be taken so what lands still fits.
+        taken = room * 100 // (100 - DEPOSIT_FEE_PERCENT) + 1
+        while taken - deposit_fee(taken) > room:
+            taken -= 1
+    fee = deposit_fee(taken)
+    return taken, fee, taken - fee
 
 
 # ---------------- Typed amounts: "5000", "5k", "2.5m", "50%", "half", "all" ----

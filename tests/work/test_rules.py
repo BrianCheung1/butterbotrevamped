@@ -81,7 +81,7 @@ def test_roll_catch_picks_an_item_from_its_tier():
 def test_catalog_keys_and_tool_names():
     keys = dict(rules.all_items())
     assert {"bank_upgrade", "pickaxe_wooden", "fishingrod_wooden"} <= set(keys)
-    assert "exp_exp_boost_50" in keys
+    assert not any(k.startswith(("exp_", "steal_")) for k in keys)  # buffs: none
     assert rules.is_tool("pickaxe_stone")
     assert not rules.is_tool("bank_upgrade")
     assert rules.tool_bonus("pickaxe_wooden") == 0.25
@@ -90,6 +90,6 @@ def test_catalog_keys_and_tool_names():
     assert rules.tool_display_name("fishingrod_stone") == "Stone Fishing Rod"
 
 
-def test_bank_upgrade_price_grows_with_level():
-    assert rules.bank_upgrade_price(1) == 500_000
-    assert rules.bank_upgrade_price(3) == 1_500_000
+def test_bank_upgrade_price_is_a_quarter_of_the_space_it_adds():
+    assert rules.bank_upgrade_price(1) == 250_000  # $1M -> $2M
+    assert rules.bank_upgrade_price(3) == 1_000_000  # $4M -> $8M

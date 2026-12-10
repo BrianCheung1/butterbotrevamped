@@ -91,12 +91,6 @@ def purchase_embed(
             value="Press **Equip now**, or use `/equip`.",
             inline=True,
         )
-    if bought.expires_at:
-        embed.add_field(
-            name=f"{Icon.BUFF} Buff active",
-            value=f"ends {embeds.relative(bought.expires_at)}",
-            inline=True,
-        )
     return embed
 
 

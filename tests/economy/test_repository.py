@@ -62,7 +62,8 @@ async def test_deposit_stops_at_the_cap(repo, db):
     await set_bank(db, 1, 900, cap=1_000)
     await repo.set_wallet(1, 500)
     moved = await repo.deposit(1, 500)
-    assert (moved.amount, moved.wallet, moved.bank) == (100, 400, 1_000)
+    # Takes only what fills the bank after its 1% fee.
+    assert (moved.amount, moved.fee, moved.wallet, moved.bank) == (100, 1, 399, 1_000)
     with pytest.raises(errors.BankFull):
         await repo.deposit(1, 1)
 
@@ -97,8 +98,8 @@ async def test_interest_stops_at_the_bank_cap(repo, db):
 
 async def test_interest_in_one_pass(repo, db):
     await set_bank(db, 1, 10_000)
-    await set_bank(db, 2, 999)  # 0.1% rounds down to 0: no interest
+    await set_bank(db, 2, 199)  # 0.5% rounds down to 0: no interest
     await set_bank(db, 3, 0)
     assert await repo.apply_interest() == 1
-    assert (await repo.bank(1)).balance == 10_010
-    assert (await repo.bank(2)).balance == 999
+    assert (await repo.bank(1)).balance == 10_050
+    assert (await repo.bank(2)).balance == 199

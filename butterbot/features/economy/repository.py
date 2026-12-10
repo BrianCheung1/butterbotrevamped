@@ -10,6 +10,7 @@ from datetime import datetime
 
 from butterbot.core.clock import to_db_time
 from butterbot.core.database import DatabaseManager
+from butterbot.features.economy import rules
 from butterbot.features.economy.errors import (
     AlreadyClaimed,
     BankFull,
@@ -36,9 +37,10 @@ class DailyState:
 class Moved:
     """Result of a deposit or withdrawal."""
 
-    amount: int
+    amount: int  # what reached its destination
     wallet: int
     bank: int
+    fee: int = 0  # deposits: taken from the wallet on top of `amount`
 
 
 class EconomyRepository:
@@ -115,22 +117,25 @@ class EconomyRepository:
         return BankAccount(*row)
 
     async def deposit(self, user_id: int, amount: int) -> Moved:
-        """Move up to `amount` into the bank, stopping at the bank's cap."""
+        """Take up to `amount` from the wallet into the bank. The deposit fee
+        comes out of it, and what lands stops at the bank's space."""
         await self._ensure(user_id)
         async with self.db.transaction():
             account = await self.bank(user_id)
-            moved = min(amount, account.cap - account.balance)
-            if moved <= 0:
+            taken, fee, landed = rules.split_deposit(
+                amount, account.cap - account.balance
+            )
+            if landed <= 0:
                 raise BankFull(account.balance, account.cap)
-            wallet = await self.debit_wallet(user_id, moved)
+            wallet = await self.debit_wallet(user_id, taken)
             bank = (
                 await self._one(
                     "UPDATE user_bank_stats SET bank_balance = bank_balance + ? "
                     "WHERE user_id = ? RETURNING bank_balance",
-                    (moved, user_id),
+                    (landed, user_id),
                 )
             )[0]
-        return Moved(moved, wallet, bank)
+        return Moved(landed, wallet, bank, fee)
 
     async def withdraw(self, user_id: int, amount: int) -> Moved:
         await self._ensure(user_id)
@@ -144,6 +149,25 @@ class EconomyRepository:
                 raise InsufficientFunds((await self.bank(user_id)).balance)
             wallet = await self.credit_wallet(user_id, amount)
         return Moved(amount, wallet, row[0])
+
+    async def resize_banks(self) -> int:
+        """Give every bank at least the space its level has now. Never shrinks
+        one. Returns how many grew."""
+        async with self._conn.execute(
+            "SELECT user_id, bank_level, bank_cap FROM user_bank_stats"
+        ) as cursor:
+            rows = await cursor.fetchall()
+        grown = [
+            (rules.bank_cap(level), user_id)
+            for user_id, level, cap in rows
+            if cap is not None and cap < rules.bank_cap(level)
+        ]
+        if grown:
+            async with self.db.transaction():
+                await self._conn.executemany(
+                    "UPDATE user_bank_stats SET bank_cap = ? WHERE user_id = ?", grown
+                )
+        return len(grown)
 
     async def apply_interest(self) -> int:
         """Add a day's interest to every bank account, never past its cap.

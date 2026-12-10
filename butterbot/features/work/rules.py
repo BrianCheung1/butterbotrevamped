@@ -7,6 +7,7 @@ import random
 from dataclasses import dataclass
 from enum import Enum
 
+from butterbot.features.economy import rules as economy_rules
 from butterbot.features.work.catalog import (
     FISHING_RARITY_TIERS,
     MINING_RARITY_TIERS,
@@ -177,8 +178,7 @@ def tool_display_name(key: str) -> str:
 
 
 def bank_upgrade_price(bank_level: int) -> int:
-    data = SHOP_ITEMS["bank_upgrade"]
-    return data["base_price"] + (max(1, bank_level) - 1) * data["price_increment"]
+    return economy_rules.bank_upgrade_price(bank_level)
 
 
 # ---------------- Shop screen ----------------
@@ -187,9 +187,7 @@ def bank_upgrade_price(bank_level: int) -> int:
 SHOP_CATEGORIES = {
     "pickaxe": ("⛏️", "Pickaxes", "+25% to +400% mining pay"),
     "fishingrod": ("🎣", "Fishing rods", "+25% to +400% fishing pay"),
-    "bank": ("🏦", "Bank", "Raise your bank cap"),
-    "exp": ("🧪", "XP boosts", "Level up mining and fishing faster"),
-    "steal": ("🕵️", "Steal boosts", "Better odds stealing, or defending"),
+    "bank": ("🏦", "Bank", "More space in your bank, earning more interest"),
 }
 CONFIRM_ABOVE = 100_000  # purchases above this ask for a confirm click
 
@@ -211,7 +209,6 @@ class ShopState:
     levels: dict[str, int]  # "mining_level" / "fishing_level" -> level
     owned: frozenset[str]  # tools in the inventory
     equipped: frozenset[str]
-    buffs: dict  # buff_type -> Buff
 
 
 class ItemStatus(Enum):
@@ -220,7 +217,7 @@ class ItemStatus(Enum):
     LOCKED = "locked"
     OWNED = "owned"
     EQUIPPED = "equipped"
-    ACTIVE = "active"
+    MAXED = "maxed"
 
 
 def price_of(key: str, state: ShopState) -> int:
@@ -237,7 +234,6 @@ def required_level(key: str) -> tuple[str, int] | None:
 
 
 def item_status(key: str, state: ShopState) -> ItemStatus:
-    data = item(key)
     if is_tool(key):
         if key in state.equipped:
             return ItemStatus.EQUIPPED
@@ -246,10 +242,8 @@ def item_status(key: str, state: ShopState) -> ItemStatus:
         stat, level = required_level(key)
         if state.levels.get(stat, 0) < level:
             return ItemStatus.LOCKED
-    if "buff_type" in data:
-        active = state.buffs.get(data["buff_type"])
-        if active is not None and active.multiplier == data["multiplier"]:
-            return ItemStatus.ACTIVE
+    if key == "bank_upgrade" and state.bank_level >= economy_rules.MAX_BANK_LEVEL:
+        return ItemStatus.MAXED
     if price_of(key, state) > state.wallet:
         return ItemStatus.TOO_POOR
     return ItemStatus.BUY
