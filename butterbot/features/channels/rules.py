@@ -11,6 +11,7 @@ class ChannelType:
     description: str  # what gets posted and when, shown on the /channels panel
     private: bool = False  # only mods should see it
     owner_only: bool = False  # only the bot owner sees it on the panel
+    needs_files: bool = False  # posts attachments: needs Attach Files too
 
 
 TYPES = (
@@ -60,6 +61,17 @@ TYPES = (
         private=True,
         owner_only=True,
     ),
+    ChannelType(
+        "backups_channel_id",
+        "Backups",
+        "🗄️",
+        "A copy of the bot's database every night at 04:45 UTC, so nothing is "
+        "lost if the server goes down. It holds every player's game data: use "
+        "a channel only you can see. Only you, the bot owner, see this option.",
+        private=True,
+        owner_only=True,
+        needs_files=True,
+    ),
 )
 BUTTONS_PER_ROW = 5
 BY_KEY = {t.key: t for t in TYPES}
@@ -97,7 +109,12 @@ NEEDED_IN_THREADS = {
 }
 
 
-def missing_permissions(perms, in_thread: bool = False) -> list[str]:
-    """The permissions from NEEDED that `perms` lacks, by their Discord names."""
-    needed = NEEDED_IN_THREADS if in_thread else NEEDED
+def missing_permissions(
+    perms, in_thread: bool = False, files: bool = False
+) -> list[str]:
+    """The permissions from NEEDED that `perms` lacks, by their Discord names.
+    `files`: the type posts attachments, so Attach Files is needed too."""
+    needed = dict(NEEDED_IN_THREADS if in_thread else NEEDED)
+    if files:
+        needed["attach_files"] = "Attach Files"
     return [label for name, label in needed.items() if not getattr(perms, name)]

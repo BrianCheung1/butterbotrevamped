@@ -170,6 +170,7 @@ async def test_old_databases_get_the_new_column(tmp_path):
         assert await add_missing_columns(conn) == [
             "guild_settings.error_log_channel_id",
             "guild_settings.crash_log_channel_id",
+            "guild_settings.backups_channel_id",
         ]
         assert await add_missing_columns(conn) == []  # safe on every start
         assert {"error_log_channel_id", "crash_log_channel_id"} <= await columns(
@@ -192,7 +193,7 @@ async def test_the_owners_panel_wraps_its_toggles_onto_a_second_row():
     here = SimpleNamespace(id=5, mention="<#5>")
     panel = ChannelsPanel(None, SimpleNamespace(id=1), here, settings, 1, kinds)
     rows = [panel.toggles[t.key].row for t in kinds]
-    assert rows == [0, 0, 0, 0, 0, 1]
+    assert rows == [0, 0, 0, 0, 0, 1, 1]
     assert (panel.kind_menu.row, panel.channel_menu.row) == (2, 3)
 
 

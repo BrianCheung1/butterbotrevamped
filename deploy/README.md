@@ -53,7 +53,8 @@ twice and fight over the database.
 | Live log | `journalctl -u butterbot -f` |
 | Deploy `main` now (skips the wait) | `~/butterbotrevamped/deploy/update.sh` |
 | Restart | `sudo systemctl restart butterbot` |
-| Backups | `~/butterbotrevamped/backups/` (daily, last 14 kept) |
+| Backups on the server | `~/butterbotrevamped/backups/` (daily at 04:30, last 14 kept) |
+| Backups off the server | The 🗄️ Backups channel in Discord (nightly at 04:45 UTC; `/backup` posts one now) |
 | Auto-deploy log | `journalctl -u butterbot-update` |
 | Pause auto-deploy | `sudo systemctl stop butterbot-update.timer` (`start` to resume) |
 
@@ -66,3 +67,35 @@ never deployed; the log says so once. While checks are still running it waits.
 
 So the whole flow is: merge the PR, and the bot is on the new code within about
 5 minutes of the checks finishing.
+
+## 5. Backups, and if the server dies
+
+Two kinds of backup run every night:
+
+- **On the server**: `deploy/backup.sh` keeps the last 14 days in
+  `~/butterbotrevamped/backups/`. Good for undoing a bad update; lost with
+  the server.
+- **In Discord**: the bot posts a checked, gzipped copy (`butterbot-<date>.db.gz`)
+  to the 🗄️ **Backups** channel. Connect it in `/notifications` (only the bot
+  owner sees the option) in a channel only you can see: it holds every
+  player's game data. The bot needs **Attach Files** there. Run `/backup` in
+  the development server to post one straight away.
+
+To restore from Discord on a new (or the same) server:
+
+1. Set the server up as in step 2, and copy `.env` across.
+2. Download the newest `butterbot-….db.gz` from the Backups channel.
+3. Unzip it, stop the bot, remove the old database's leftover journal files
+   (SQLite would otherwise replay them onto the restored copy), copy it over
+   and start the bot:
+
+   ```bash
+   gunzip butterbot-2026-12-11-0445.db.gz
+   ssh ubuntu@<public-ip> 'sudo systemctl stop butterbot && rm -f butterbotrevamped/database/database.db-wal butterbotrevamped/database/database.db-shm'
+   scp butterbot-2026-12-11-0445.db ubuntu@<public-ip>:butterbotrevamped/database/database.db
+   ssh ubuntu@<public-ip> sudo systemctl start butterbot
+   ```
+
+   (On Windows without `gunzip`, 7-Zip opens `.gz` files.)
+
+At most a day of progress is lost: whatever happened since the last backup.

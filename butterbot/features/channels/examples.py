@@ -105,6 +105,14 @@ def _crash_log(guild) -> list[discord.Embed]:
     ]
 
 
+def _backups() -> list[discord.Embed]:
+    from butterbot.features.backups.rules import Snapshot
+    from butterbot.features.backups.views import backup_embed
+
+    snap = Snapshot(b"0" * 480_000, 1_950_000, 7, datetime.now(UTC))
+    return [backup_embed(snap)]
+
+
 async def example_embeds(key: str, bot=None, guild=None) -> list[discord.Embed]:
     """Example posts for a channel type, each marked as an example."""
     if key == "patchnotes_channel_id":
@@ -119,6 +127,8 @@ async def example_embeds(key: str, bot=None, guild=None) -> list[discord.Embed]:
         found = _error_log()
     elif key == "crash_log_channel_id":
         found = _crash_log(guild)
+    elif key == "backups_channel_id":
+        found = _backups()  # the real post also has the .db.gz file
     else:
         found = []
     name = channel_type(key).name

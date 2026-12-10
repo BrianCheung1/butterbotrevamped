@@ -31,15 +31,19 @@ def can_post_in(channel) -> bool:
     return not (isinstance(channel, discord.Thread) and channel.archived)
 
 
-def problem_with(channel, me: discord.Member) -> str | None:
-    """Why the bot can't post in `channel`, or None if it can."""
+def problem_with(
+    channel, me: discord.Member, kind: ChannelType | None = None
+) -> str | None:
+    """Why the bot can't post `kind` in `channel`, or None if it can."""
     if not can_post_in(channel):
         return (
             f"{channel.mention} can't take notifications: use a text channel "
             "or an open thread."
         )
     missing = rules.missing_permissions(
-        channel.permissions_for(me), in_thread=isinstance(channel, discord.Thread)
+        channel.permissions_for(me),
+        in_thread=isinstance(channel, discord.Thread),
+        files=kind is not None and kind.needs_files,
     )
     if missing:
         return (
@@ -179,7 +183,7 @@ class ChannelsPanel(OwnedView):
 
     async def _move(self, kind: ChannelType, channel) -> str:
         """Post `kind` in `channel`, or say why not. Returns the notice to show."""
-        problem = problem_with(channel, self.guild.me)
+        problem = problem_with(channel, self.guild.me, kind)
         if problem:
             return f"❌ {problem}"
         before = self.settings[kind.key]
