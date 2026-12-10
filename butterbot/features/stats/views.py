@@ -55,7 +55,16 @@ def game_stats_embed(user: discord.abc.User, stats: dict) -> discord.Embed:
             inline=True,
         )
     embed.set_footer(text=f"Overall net: {signed(total_net)}")
+    if not any(stats.get(f"{key}_played", 0) for _, _, key in GAMES):
+        embed.description = NEW_PLAYER
     return embed
+
+
+NEW_PLAYER = (
+    "No games played yet. **New here?**\n"
+    "-# 💡 Claim /daily, earn with /mine or /fish, keep it safe in /bank, "
+    "then try /roll, /slots or /blackjack."
+)
 
 
 def work_stats_embed(
@@ -111,25 +120,43 @@ def _line(i: int, name: str, kind: str, row: dict) -> str:
     return f"{_rank(i)} {name} — {_value(kind, row)}"
 
 
+OVERVIEW = "overview"
+# What each board ranks and how to climb it: shown on the overview and the board.
 BOARD_CHOICES = {
-    "balance": ("Balance", Icon.WALLET),
-    "bank_balance": ("Bank balance", Icon.BANK),
-    "mining_level": ("Mining level", "⛏️"),
-    "fishing_level": ("Fishing level", "🎣"),
-    "gambling_profit": ("Gambling profit", Icon.DICE),
-    "biggest_win": ("Biggest win", Icon.WIN),
-    "best_win_streak": ("Longest win streak", Icon.STREAK),
-}
+    "balance": ("Balance", Icon.WALLET, "Cash in your wallet. Bank money doesn't count."),
+    "bank_balance": (
+        "Bank balance", Icon.BANK, "Money in /bank, which earns 0.1% interest a day."
+    ),
+    "mining_level": ("Mining level", "⛏️", "Level up with /mine. Ties go to more XP."),
+    "fishing_level": ("Fishing level", "🎣", "Level up with /fish. Ties go to more XP."),
+    "gambling_profit": (
+        "Gambling profit", Icon.DICE,
+        "Winnings minus losses across roll, slots, blackjack and heists.",
+    ),
+    "biggest_win": (
+        "Biggest win", Icon.WIN, "The most won in a single game or heist.",
+    ),
+    "best_win_streak": (
+        "Longest win streak", Icon.STREAK,
+        "Most games won in a row. A tie doesn't break a streak.",
+    ),
+}  # fmt: skip
+
+
+def rank_of(rows: list[dict], user_id: int | None) -> int | None:
+    return next((i for i, r in enumerate(rows, 1) if r["user_id"] == user_id), None)
 
 
 class LeaderboardView(PaginatedView):
-    """One leaderboard at a time, with a dropdown to switch boards."""
+    """An overview of every board, or one board at a time, with a menu to switch.
+
+    `boards` holds the rows loaded so far, by board key."""
 
     PER_PAGE = 10
 
     def __init__(
         self,
-        rows: list[dict],
+        boards: dict[str, list[dict]],
         kind: str,
         guild: discord.Guild | None,
         load: Callable[[str], Awaitable[list[dict]]],
@@ -137,33 +164,42 @@ class LeaderboardView(PaginatedView):
         timeout: float = 300,
     ) -> None:
         super().__init__(
-            rows,
+            [] if kind == OVERVIEW else boards[kind],
             interaction,
             entries_per_page=self.PER_PAGE,
             timeout=timeout,
             owner_hint="Run `/leaderboard` to get your own.",
         )
+        self.boards = boards
         self.kind = kind
         self.guild = guild
         self.load = load
         self.viewer_id = interaction.user.id if interaction else None
-        select = discord.ui.Select(
-            placeholder="Switch leaderboard",
-            options=[
-                discord.SelectOption(
-                    label=label, value=key, emoji=emoji, default=key == kind
-                )
-                for key, (label, emoji) in BOARD_CHOICES.items()
-            ],
-            row=0,
-        )
+        options = [
+            discord.SelectOption(
+                label="Overview", value=OVERVIEW, emoji="📋",
+                description="Every board's leader",
+            )
+        ] + [
+            discord.SelectOption(
+                label=label, value=key, emoji=emoji, description=about[:100]
+            )
+            for key, (label, emoji, about) in BOARD_CHOICES.items()
+        ]  # fmt: skip
+        select = discord.ui.Select(placeholder="Choose a leaderboard", options=options)
+        select.row = 0
         select.callback = self._switch
         self.board_select = select
         self.add_item(select)
+        self._mark()
 
     @property
     def rows(self) -> list[dict]:
         return self.data
+
+    def _mark(self) -> None:
+        for option in self.board_select.options:
+            option.default = option.value == self.kind
 
     def _name(self, user_id: int) -> str:
         member = self.guild.get_member(user_id) if self.guild else None
@@ -171,7 +207,30 @@ class LeaderboardView(PaginatedView):
             return "*someone who left*"
         return member.display_name
 
+    def overview_embed(self) -> discord.Embed:
+        embed = embeds.info(
+            "🏆 Leaderboards",
+            description="Choose a board from the menu to see the full ranking.",
+            footer="Updated live • Also posted daily if the server has a channel set",
+        )
+        for key, (label, emoji, about) in BOARD_CHOICES.items():
+            rows = self.boards.get(key, [])
+            if rows:
+                top = rows[0]
+                lead = f"🥇 {self._name(top['user_id'])} — {_value(key, top)}"
+            else:
+                lead = "No one yet. Be the first!"
+            if self.viewer_id is not None and rows:
+                rank = rank_of(rows, self.viewer_id)
+                lead += f" • You: #{rank}" if rank else " • You: not ranked"
+            embed.add_field(
+                name=f"{emoji} {label}", value=f"-# {about}\n{lead}", inline=False
+            )
+        return embed
+
     def generate_embed(self) -> discord.Embed:
+        if self.kind == OVERVIEW:
+            return self.overview_embed()
         start = self.page * self.PER_PAGE
         lines = [
             _line(i, self._name(row["user_id"]), self.kind, row)
@@ -179,15 +238,15 @@ class LeaderboardView(PaginatedView):
                 self.rows[start : start + self.PER_PAGE], start=start + 1
             )
         ]
+        about = BOARD_CHOICES[self.kind][2]
         footer = f"Page {self.page + 1}/{self.max_page + 1} • {len(self.rows)} players"
         if self.viewer_id is not None:
-            ranks = [
-                i for i, r in enumerate(self.rows, 1) if r["user_id"] == self.viewer_id
-            ]
-            footer += f" • Your rank: #{ranks[0]}" if ranks else " • You're not ranked"
+            rank = rank_of(self.rows, self.viewer_id)
+            footer += f" • Your rank: #{rank}" if rank else " • You're not ranked"
+        body = "\n".join(lines) if lines else "No one yet. Be the first!"
         return embeds.info(
             LEADERBOARD_TITLES.get(self.kind, "Leaderboard"),
-            description="\n".join(lines) if lines else "No data yet.",
+            description=f"-# {about}\n\n{body}",
             footer=footer,
         )
 
@@ -195,10 +254,20 @@ class LeaderboardView(PaginatedView):
         if not await self._allowed(interaction):
             return
         self.kind = interaction.data["values"][0]
-        for option in self.board_select.options:
-            option.default = option.value == self.kind
-        self.set_data(await self.load(self.kind))
+        self._mark()
+        if self.kind == OVERVIEW:
+            self.boards = await load_all(self.load)
+            self.set_data([])
+        else:
+            self.boards[self.kind] = await self.load(self.kind)
+            self.set_data(self.boards[self.kind])
         await interaction.response.edit_message(embed=self.generate_embed(), view=self)
+
+
+async def load_all(
+    load: Callable[[str], Awaitable[list[dict]]],
+) -> dict[str, list[dict]]:
+    return {key: await load(key) for key in BOARD_CHOICES}
 
 
 # ---------------- Records, and heists and steals ----------------

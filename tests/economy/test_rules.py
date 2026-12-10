@@ -86,5 +86,5 @@ def test_next_reset_is_next_utc_midnight():
 
 def test_messages_match_the_old_bot():
     assert errors.InsufficientFunds(1500).message == (
-        "You don't have enough balance for this action. Current balance is $1,500."
+        "You don't have enough money for that: you have $1,500."
     )

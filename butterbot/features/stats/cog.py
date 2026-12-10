@@ -9,10 +9,12 @@ from discord.ext import commands, tasks
 from butterbot.core.logger import setup_logger
 from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.stats.views import (
+    OVERVIEW,
     LeaderboardView,
     StatsView,
     game_stats_embed,
     heist_steal_embed,
+    load_all,
     records_embed,
     work_stats_embed,
 )
@@ -106,14 +108,16 @@ class Leaderboard(commands.Cog):
             app_commands.Choice(name="Longest Win Streak", value="best_win_streak"),
         ]
     )
-    @app_commands.describe(leaderboard_type="Which board to open (default: balance)")
+    @app_commands.describe(
+        leaderboard_type="Open one board directly (default: an overview of all)"
+    )
     async def leaderboard(
         self,
         interaction: discord.Interaction,
         leaderboard_type: app_commands.Choice[str] | None = None,
     ) -> None:
         await interaction.response.defer()
-        kind = leaderboard_type.value if leaderboard_type else "balance"
+        kind = leaderboard_type.value if leaderboard_type else OVERVIEW
         view = await self._board(kind, interaction.guild, interaction)
         view.message = await interaction.followup.send(
             embed=view.generate_embed(), view=view, wait=True
@@ -131,9 +135,8 @@ class Leaderboard(commands.Cog):
         async def load(board: str) -> list[dict]:
             return await self.repo.leaderboard(board, members)
 
-        return LeaderboardView(
-            await load(kind), kind, guild, load, interaction, timeout=timeout
-        )
+        boards = await load_all(load) if kind == OVERVIEW else {kind: await load(kind)}
+        return LeaderboardView(boards, kind, guild, load, interaction, timeout=timeout)
 
     @tasks.loop(time=datetime.time(0, 0, tzinfo=datetime.UTC))
     async def daily_post(self) -> None:
@@ -145,7 +148,7 @@ class Leaderboard(commands.Cog):
             if channel is None:
                 continue
             # One message; anyone can switch boards from the dropdown for a day.
-            view = await self._board("balance", guild, timeout=86400)
+            view = await self._board(OVERVIEW, guild, timeout=86400)
             try:
                 view.message = await channel.send(
                     embed=view.generate_embed(), view=view

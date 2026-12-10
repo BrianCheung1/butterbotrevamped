@@ -18,6 +18,7 @@ from butterbot.core.logger import setup_logger
 from butterbot.core.uptime import HEARTBEAT_EVERY
 from butterbot.features.economy import views
 from butterbot.features.economy.errors import EconomyError
+from butterbot.features.economy.hints import refusal_embed
 from butterbot.features.economy.service import EconomyService
 
 logger = setup_logger("Economy")
@@ -47,14 +48,15 @@ class Economy(commands.Cog):
         if not isinstance(original, EconomyError):
             return  # the bot's global handler deals with it
         interaction.extras["error_handled"] = True
+        embed = await refusal_embed(
+            self.bot.economy.repo, interaction.user.id, original
+        )
         if interaction.response.is_done():
             await interaction.edit_original_response(
-                content=None, embed=error_embed(original.message), view=None
+                content=None, embed=embed, view=None
             )
         else:
-            await interaction.response.send_message(
-                embed=error_embed(original.message), ephemeral=True
-            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
 
     async def _in_blackjack(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id not in self.bot.active_blackjack_players:

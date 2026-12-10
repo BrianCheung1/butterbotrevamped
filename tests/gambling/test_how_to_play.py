@@ -1,0 +1,68 @@
+"""Rules pages and the first screens a new player sees."""
+
+import random
+from datetime import UTC, datetime
+
+from butterbot.features.economy.repository import EconomyRepository
+from butterbot.features.gambling import rules
+from butterbot.features.gambling.blackjack import BlackjackGame
+from butterbot.features.gambling.repository import GamblingRepository
+from butterbot.features.gambling.service import BlackjackTable, GamblingService
+from butterbot.features.gambling.views import (
+    BlackjackView,
+    PlayAgainView,
+    blackjack_rules_embed,
+    roll_rules_embed,
+)
+from butterbot.features.heist.service import Heist
+from butterbot.features.heist.views import lobby_embed
+from butterbot.features.info.help import overview_embed
+from butterbot.features.stats.views import NEW_PLAYER, game_stats_embed
+
+
+class FakeUser:
+    display_name, accent_color = "Tester", None
+
+
+def test_rules_pages_match_the_game():
+    roll = roll_rules_embed().description
+    assert f"{rules.ROLL_MIN}–{rules.ROLL_MAX}" in roll and "tie" in roll
+    bj = blackjack_rules_embed().description
+    assert "3:2" in bj and "soft 17" in bj and "half your bet" in bj
+
+
+async def test_play_again_has_a_how_to_play_button(db):
+    economy = EconomyRepository(db)
+    service = GamblingService(GamblingRepository(db, economy), economy)
+
+    async def play(*args): ...
+
+    view = PlayAgainView(1, "roll", None, play, service, "Roll Again", roll_rules_embed)
+    labels = [c.label for c in view.children]
+    assert labels == ["Roll Again", "How to play"]
+    slots = PlayAgainView(
+        1, "slots", None, play, service, "Spin", roll_rules_embed, ("Paytable", "📜")
+    )
+    assert [c.label for c in slots.children] == ["Spin", "Paytable"]
+
+
+async def test_blackjack_rules_button_stays_usable(db):
+    economy = EconomyRepository(db)
+    service = GamblingService(GamblingRepository(db, economy), economy)
+    deck = ["9", "5", "7", "6", "10", "8"]  # drawn from the end: no blackjacks
+    table = BlackjackTable(1, 1, BlackjackGame(100, random.Random(1), deck))
+    view = BlackjackView(table, service, lambda: None)
+    rules_btn = next(c for c in view.children if c.label == "Rules")
+    assert not rules_btn.disabled and rules_btn.row == 1
+
+
+def test_new_players_get_a_starting_point():
+    assert game_stats_embed(FakeUser(), {}).description == NEW_PLAYER
+    played = {"rolls_played": 1, "rolls_won": 1}
+    assert game_stats_embed(FakeUser(), played).description is None
+    assert "Getting started" in overview_embed({}).description
+
+
+def test_heist_lobby_explains_the_crew_bonus():
+    lobby = lobby_embed(Heist(creator_id=1), datetime.now(UTC))
+    assert "$1,000+" in lobby.description and "4%" in lobby.description

@@ -66,25 +66,73 @@ async def test_leaderboard_outside_a_server_is_everyone_top_100(db):
     assert len(rows) == 100 and rows[0]["user_id"] == 150
 
 
-async def test_leaderboard_switches_boards_from_the_dropdown():
-    from butterbot.features.stats.views import BOARD_CHOICES, LeaderboardView
+class FakeMember:
+    def __init__(self, user_id):
+        self.display_name = f"P{user_id}"
+
+
+class FakeGuild:
+    def get_member(self, user_id):
+        return FakeMember(user_id)
+
+
+class Pick:
+    """An interaction choosing `value` from the board menu."""
+
+    def __init__(self, value):
+        from types import SimpleNamespace
+
+        self.data = {"values": [value]}
+        self.edits = []
+        self.response = SimpleNamespace(edit_message=self._edit)
+
+    async def _edit(self, **kwargs):
+        self.edits.append(kwargs)
+
+
+async def test_leaderboard_overview_then_a_board_and_back():
+    from types import SimpleNamespace
+
+    from butterbot.features.stats.views import (
+        BOARD_CHOICES,
+        OVERVIEW,
+        LeaderboardView,
+        load_all,
+    )
 
     boards = {
-        "balance": [{"user_id": 1, "balance": 50}],
+        "balance": [{"user_id": 1, "balance": 50}, {"user_id": 7, "balance": 5}],
         "mining_level": [{"user_id": 2, "mining_level": 9, "mining_xp": 900}] * 25,
     }
 
     async def load(kind):
         return boards.get(kind, [])
 
-    view = LeaderboardView(boards["balance"], "balance", None, load)
-    select = view.board_select
-    assert [o.value for o in select.options] == list(BOARD_CHOICES)
-    view.kind = "mining_level"
-    view.set_data(await load("mining_level"))
-    embed = view.generate_embed()
+    me = SimpleNamespace(user=SimpleNamespace(id=7))
+    view = LeaderboardView(
+        await load_all(load), OVERVIEW, FakeGuild(), load, interaction=None
+    )
+    view.viewer_id = me.user.id
+    options = [o.value for o in view.board_select.options]
+    assert options == [OVERVIEW, *BOARD_CHOICES]
+
+    overview = view.generate_embed()
+    fields = {f.name: f.value for f in overview.fields}
+    assert len(fields) == len(BOARD_CHOICES)
+    assert "Cash in your wallet" in fields["💰 Balance"]
+    assert "🥇 P1 — **$50** • You: #2" in fields["💰 Balance"]
+    assert "No one yet" in fields["🏦 Bank balance"]
+    assert view.first_button not in view.children  # no pages on the overview
+
+    await view._switch(pick := Pick("mining_level"))
+    embed = pick.edits[0]["embed"]
     assert "Top miners" in embed.title and "Level **9**" in embed.description
-    assert view.max_page == 2
+    assert embed.description.startswith("-# Level up with /mine")
+    assert view.max_page == 2 and view.first_button in view.children
+
+    await view._switch(pick := Pick(OVERVIEW))
+    assert pick.edits[0]["embed"].title == "🏆 Leaderboards"
+    assert view.first_button not in view.children
 
 
 async def test_stats_view_disables_the_page_on_screen():

@@ -36,9 +36,7 @@ class PaginatedView(discord.ui.View):
             self.max_page = len(pre_built_embeds) - 1
         else:
             self.max_page = max(0, (len(data) - 1) // entries_per_page)
-        if self.max_page + 1 < JUMP_BUTTONS_FROM:
-            self.remove_item(self.first_button)
-            self.remove_item(self.last_button)
+        self._layout()
         self._sync_buttons()
 
     # ---------------- For subclasses ----------------
@@ -54,9 +52,21 @@ class PaginatedView(discord.ui.View):
         self.data = data
         self.page = 0
         self.max_page = max(0, (len(data) - 1) // self.entries_per_page)
+        self._layout()
         self._sync_buttons()
 
     # ---------------- Internals ----------------
+
+    def _layout(self) -> None:
+        """Show First/Last only with enough pages, keeping the buttons in order."""
+        buttons = [self.first_button, self.prev_button, self.next_button]
+        buttons.append(self.last_button)
+        for button in buttons:
+            self.remove_item(button)
+        jumps = self.max_page + 1 >= JUMP_BUTTONS_FROM
+        for button in buttons:
+            if jumps or button not in (self.first_button, self.last_button):
+                self.add_item(button)
 
     def _sync_buttons(self) -> None:
         at_start, at_end = self.page == 0, self.page >= self.max_page

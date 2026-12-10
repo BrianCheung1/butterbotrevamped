@@ -39,7 +39,18 @@ def label(key: str) -> tuple[str, str, str]:
 def overview_embed(groups: dict[str, list]) -> discord.Embed:
     embed = make(
         "📖 Butterbot Help",
-        description="Pick a category from the menu below to see its commands.",
+        description=(
+            "**🚀 Getting started**\n"
+            "1. Claim **/daily** every day: the reward grows with your streak.\n"
+            "2. Earn with **/mine** and **/fish**, and buy better tools in "
+            "**/shop**.\n"
+            "3. Keep money safe in **/bank**: it earns interest and can't be "
+            "stolen.\n"
+            "4. Try your luck with **/roll**, **/slots**, **/blackjack** or "
+            "**/heist**.\n"
+            "5. Check **/stats** and **/leaderboard** to see how you're doing.\n\n"
+            "Pick a category from the menu below to see its commands."
+        ),
     )
     for key, cmds in groups.items():
         icon, name, about = label(key)

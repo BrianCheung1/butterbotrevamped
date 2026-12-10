@@ -6,6 +6,7 @@ from discord.ext import commands
 
 from butterbot.core.embeds import error_embed
 from butterbot.features.economy.errors import EconomyError
+from butterbot.features.economy.hints import refusal_embed
 from butterbot.features.steal.service import StealService
 from butterbot.features.steal.views import StealStatusView, steal_embed
 
@@ -26,14 +27,13 @@ class Steal(commands.Cog):
         if not isinstance(original, EconomyError):
             return
         interaction.extras["error_handled"] = True
+        embed = await refusal_embed(
+            self.bot.economy.repo, interaction.user.id, original
+        )
         if interaction.response.is_done():
-            await interaction.edit_original_response(
-                content=None, embed=error_embed(original.message)
-            )
+            await interaction.edit_original_response(content=None, embed=embed)
         else:
-            await interaction.response.send_message(
-                embed=error_embed(original.message), ephemeral=True
-            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
 
     async def _refuse(self, interaction: discord.Interaction, message: str) -> None:
         await interaction.response.send_message(

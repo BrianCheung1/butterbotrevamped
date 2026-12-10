@@ -7,6 +7,7 @@ from discord.ext import commands
 from butterbot.core import embeds
 from butterbot.core.embeds import Icon, error_embed
 from butterbot.features.economy.errors import EconomyError
+from butterbot.features.economy.hints import refusal_embed
 from butterbot.features.work import rules
 from butterbot.features.work.rules import WorkType
 from butterbot.features.work.service import WorkService
@@ -36,12 +37,13 @@ class Work(commands.Cog):
         if not isinstance(original, EconomyError):
             return
         interaction.extras["error_handled"] = True
+        embed = await refusal_embed(
+            self.bot.economy.repo, interaction.user.id, original
+        )
         if interaction.response.is_done():
-            await interaction.followup.send(embed=error_embed(original.message))
+            await interaction.followup.send(embed=embed)
         else:
-            await interaction.response.send_message(
-                embed=error_embed(original.message), ephemeral=True
-            )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # ---------------- Work ----------------
 

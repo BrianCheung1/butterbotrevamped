@@ -9,6 +9,7 @@ import discord
 from butterbot.core import embeds
 from butterbot.core.embeds import Icon, error_embed, money
 from butterbot.features.economy.errors import EconomyError
+from butterbot.features.economy.hints import refusal_embed
 from butterbot.features.heist import rules
 from butterbot.features.heist.service import Heist, HeistResult, HeistService
 
@@ -30,7 +31,11 @@ def lobby_embed(
             f"{Icon.HEIST} A heist is being planned!",
             description=(
                 f"Press **Join Heist** and name your bet.\n"
-                f"{Icon.TIME} Starts {embeds.relative(starts_at)}"
+                f"{Icon.TIME} Starts {embeds.relative(starts_at)}\n"
+                f"-# 💡 Each crew member betting {money(rules.CREW_MIN_BET)}+ "
+                f"raises everyone's escape chance by {rules.PER_CREW:.0%} "
+                f"(up to {rules.MAX_CHANCE:.0%}). Winners double their bet; "
+                "the rest lose it."
             ),
         )
     embed.add_field(
@@ -142,9 +147,10 @@ class HeistBetModal(discord.ui.Modal, title="Enter Your Heist Bet"):
                 lobby.heist, interaction.user.id, self.bet_input.value
             )
         except EconomyError as e:
-            await interaction.response.send_message(
-                embed=error_embed(e.message), ephemeral=True
+            embed = await refusal_embed(
+                lobby.service.repo.economy, interaction.user.id, e
             )
+            await interaction.response.send_message(embed=embed, ephemeral=True)
             return
         # Refresh the lobby so everyone sees the new crew member and pot.
         await interaction.response.edit_message(

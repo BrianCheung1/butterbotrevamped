@@ -10,7 +10,7 @@ from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Color, Icon, money, signed
 from butterbot.core.logger import setup_logger
 from butterbot.features.economy import rules
-from butterbot.features.economy.errors import EconomyError
+from butterbot.features.economy.errors import EconomyError, NothingAvailable
 from butterbot.features.economy.repository import BankAccount, Moved
 from butterbot.features.economy.service import DailyClaim, EconomyService, Profile
 
@@ -260,6 +260,14 @@ class BankPanel(discord.ui.View):
                 self.bank = await self.service.bank(user_id)
                 notice = moved_notice(action, moved, asked, self.bank)
                 change = moved.amount if action == "deposit" else -moved.amount
+            except NothingAvailable:
+                notice = (
+                    "❌ Your bank is empty."
+                    if action == "withdraw"
+                    else "❌ Your wallet is empty."
+                )
+                self.wallet = await self.service.wallet(user_id)
+                self.bank = await self.service.bank(user_id)
             except EconomyError as e:
                 notice = f"❌ {e.message.removeprefix('❌').strip()}"
                 self.wallet = await self.service.wallet(user_id)

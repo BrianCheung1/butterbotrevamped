@@ -6,7 +6,12 @@ from butterbot.core.embeds import money
 
 
 class EconomyError(Exception):
-    """An action the rules don't allow. `message` is shown to the user."""
+    """An action the rules don't allow. `message` is shown to the user.
+
+    `needs_money` errors get a hint on where to find money (see hints.py).
+    """
+
+    needs_money = False
 
     def __init__(self, message: str) -> None:
         super().__init__(message)
@@ -14,13 +19,15 @@ class EconomyError(Exception):
 
 
 class NothingAvailable(EconomyError):
+    needs_money = True
+
     def __init__(self) -> None:
-        super().__init__("You have no balance available for this action.")
+        super().__init__("You don't have any money for that.")
 
 
 class InvalidAmount(EconomyError):
     def __init__(self) -> None:
-        super().__init__("Invalid amount. Please enter a value greater than 0.")
+        super().__init__("The amount must be more than 0.")
 
 
 class UnreadableAmount(EconomyError):
@@ -33,15 +40,18 @@ class UnreadableAmount(EconomyError):
 
 
 class InsufficientFunds(EconomyError):
+    needs_money = True
+
     def __init__(self, available: int) -> None:
         super().__init__(
-            "You don't have enough balance for this action. "
-            f"Current balance is {money(available)}."
+            f"You don't have enough money for that: you have {money(available)}."
         )
         self.available = available
 
 
 class LastBetTooBig(EconomyError):
+    needs_money = True
+
     def __init__(self, last: int, available: int) -> None:
         super().__init__(
             f"Your last bet was {money(last)} but your wallet has "
@@ -52,9 +62,7 @@ class LastBetTooBig(EconomyError):
 class BankFull(EconomyError):
     def __init__(self, bank_balance: int, bank_cap: int) -> None:
         super().__init__(
-            "You cannot deposit more than your bank capacity.\n"
-            f"Current Bank Balance: {money(bank_balance)}.\n"
-            f"Current Bank Cap: {money(bank_cap)}"
+            f"Your bank is full at {money(bank_cap)}. Upgrade it in /shop to keep more."
         )
 
 
