@@ -3,7 +3,7 @@
 import discord
 from discord import app_commands
 
-from butterbot.core.embeds import make
+from butterbot.core.embeds import error_embed, make
 
 OVERVIEW = "overview"  # Discord needs a non-empty option value
 CATEGORIES = {
@@ -84,7 +84,10 @@ class HelpView(discord.ui.View):
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.owner_id:
             await interaction.response.send_message(
-                "Use /help to open your own menu.", ephemeral=True
+                embed=error_embed(
+                    "This menu isn't yours. Run `/help` to open your own."
+                ),
+                ephemeral=True,
             )
             return False
         return True

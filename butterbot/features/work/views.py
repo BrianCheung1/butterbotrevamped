@@ -180,7 +180,8 @@ class WorkAgainView(discord.ui.View):
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.user_id:
             await interaction.response.send_message(
-                "You cannot use this button.", ephemeral=True
+                embed=embeds.error_embed("These buttons aren't yours."),
+                ephemeral=True,
             )
             return False
         return True

@@ -34,9 +34,9 @@ def slots_left(guild: discord.Guild) -> str:
     return f"Static {limit - static}/{limit} • Animated {limit - animated}/{limit}"
 
 
-async def _dm(user: discord.abc.User, text: str) -> None:
+async def _dm(user: discord.abc.User, embed: discord.Embed) -> None:
     try:
-        await user.send(text)
+        await user.send(embed=embed)
     except discord.HTTPException:
         pass  # DMs closed
 
@@ -80,7 +80,10 @@ class ApprovalView(discord.ui.View):
             await interaction.response.edit_message(embed=embed, view=None)
             await _dm(
                 self.requester,
-                f"❌ Your emoji `{name}` was approved but couldn't be added.",
+                embeds.failure(
+                    "Emoji not added",
+                    description=f"`{name}` was approved but Discord couldn't add it.",
+                ),
             )
             return
         embed = embeds.success(
@@ -92,7 +95,10 @@ class ApprovalView(discord.ui.View):
             footer=f"Slots left: {slots_left(interaction.guild)}",
         )
         await interaction.response.edit_message(embed=embed, view=self)
-        await _dm(self.requester, f"✅ Your emoji `{name}` was added: {emoji}")
+        await _dm(
+            self.requester,
+            embeds.success("Emoji added", description=f"{emoji} `:{name}:` was added."),
+        )
 
     @discord.ui.button(label="Deny", emoji="❌", style=discord.ButtonStyle.danger)
     async def deny(self, interaction: discord.Interaction, button) -> None:
@@ -105,7 +111,13 @@ class ApprovalView(discord.ui.View):
             ),
         )
         await interaction.response.edit_message(embed=embed, view=self)
-        await _dm(self.requester, f"❌ Your emoji `{self.source.name}` was denied.")
+        await _dm(
+            self.requester,
+            embeds.failure(
+                "Emoji denied",
+                description=f"Your emoji `{self.source.name}` was denied.",
+            ),
+        )
 
     async def on_timeout(self) -> None:
         if self.message is None:
@@ -123,4 +135,10 @@ class ApprovalView(discord.ui.View):
             )
         except discord.HTTPException:
             pass
-        await _dm(self.requester, f"⚠️ Your emoji request `{self.source.name}` expired.")
+        await _dm(
+            self.requester,
+            embeds.warning(
+                "Emoji request expired",
+                description=f"Nobody answered your request for `{self.source.name}`.",
+            ),
+        )
