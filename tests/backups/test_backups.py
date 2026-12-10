@@ -1,10 +1,10 @@
 """Nightly database backups posted to Discord: the snapshot, the post, the
 size limit, and the Backups notification type."""
 
-import discord
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import discord
 import pytest
 
 from butterbot.core.checks import is_owner_check
