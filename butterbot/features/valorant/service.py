@@ -421,7 +421,13 @@ class ValorantService:
                 return len(got)
         count = 0
         for mid in wanted[:budget]:
-            game = rules.compact_game(await self.api.game(mid, region, priority))
+            try:
+                raw = await self.api.game(mid, region, priority)
+            except (PlayerNotFound, ApiUnavailable) as e:
+                # HenrikDev can't serve this one game (404 or an error): skip it.
+                logger.info(f"[VALORANT] game {mid}: {type(e).__name__}")
+                raw = {}
+            game = rules.compact_game(raw)
             if game is None or game["id"] != mid:
                 state["failed"].add(mid)
                 continue

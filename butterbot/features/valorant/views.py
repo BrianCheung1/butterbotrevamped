@@ -174,7 +174,7 @@ def loading_embed(report: StatsReport, loading: bool = True) -> discord.Embed:
     return _decorate(embed, report.name, report.tag, report.rank)
 
 
-def stats_overview(report: StatsReport) -> discord.Embed:
+def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
     t = report.totals
     description = f"**{_scope(report)}** • {t.matches} Competitive matches"
     rank = _rank_line(report.rank)
@@ -201,7 +201,10 @@ def stats_overview(report: StatsReport) -> discord.Embed:
         value=f"ACS **{t.acs:.0f}** • ADR **{t.adr:.0f}**\nHeadshots {t.hs:.1f}%",
         inline=True,
     )
-    if report.source == "live" and report.details_loaded < report.details_expected:
+    partial = (
+        report.source == "live" and report.details_loaded < report.details_expected
+    )
+    if partial and loading:
         embed.add_field(
             name="🩸 First bloods & placements",
             value=f"⏳ Loading ({report.details_loaded} of "
@@ -213,7 +216,12 @@ def stats_overview(report: StatsReport) -> discord.Embed:
         places = report.placements()
         avg = f"#{sum(places) / len(places):.1f}" if places else "–"
         embed.add_field(
-            name="🩸 Openers",
+            name="🩸 Openers"
+            + (
+                f" (from {report.details_loaded} of {report.details_expected} games)"
+                if partial
+                else ""
+            ),
             value=f"First bloods **{fb}** • First deaths **{fd}**\n"
             f"Average placement {avg}",
             inline=False,
@@ -296,7 +304,7 @@ class StatsView(discord.ui.View):
             return self.matches[self.page]
         if self.tab == "last" and self.board:
             return self.board
-        return stats_overview(self.report)
+        return stats_overview(self.report, self.loading)
 
     def _button(self, label, emoji, tab, row=0) -> discord.ui.Button:
         button = discord.ui.Button(

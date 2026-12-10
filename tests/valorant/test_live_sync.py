@@ -10,6 +10,7 @@ from butterbot.features.valorant.api import (
     LATER,
     NOW,
     HenrikClient,
+    PlayerNotFound,
     PriorityLock,
     RateLimited,
 )
@@ -66,6 +67,7 @@ class FakeApi:
         self.fail = set(fail)  # kinds that answer 429
         self.stored = stored or []
         self.calls = []
+        self.missing = set()  # games HenrikDev answers 404 for
 
     def _log(self, kind, arg):
         self.calls.append((kind, arg))
@@ -92,10 +94,13 @@ class FakeApi:
 
     async def live_matches(self, name, tag, region, start=0, priority=NOW, cost=11):
         self._log("page", start)
-        return self._mine(name, self.games)[start : start + 10]
+        page = self._mine(name, self.games)[start : start + 10]
+        return [g for g in page if g["metadata"]["match_id"] not in self.missing]
 
     async def game(self, match_id, region, priority=NOW):
         self._log("game", match_id)
+        if match_id in self.missing:
+            raise PlayerNotFound(match_id)  # HenrikDev's 404 for one game
         return next(g for g in self.games if g["metadata"]["match_id"] == match_id)
 
     async def matches(self, name, tag, region):
@@ -236,6 +241,18 @@ async def test_a_looked_up_player_is_saved_for_autocomplete(db, games_repo):
     await svc.stats("me", "NA1", "na", "act", T0)
     assert await players.search_names("m") == ["me"]
     assert await players.search_tags("me", "") == ["na1"]
+
+
+async def test_a_game_henrikdev_cant_serve_is_skipped(games_repo):
+    games = season_games()
+    stored = [summary(g) for g in games[:25]]  # totals are all stored
+    api = FakeApi(games, listed=20, stored=stored)
+    api.missing = {"n3"}
+    report = await load_all(api, games_repo)
+    assert report.totals_complete and report.details_loaded == 24
+    assert ("game", "n3") in api.calls  # tried, failed, others still loaded
+    openers = views.stats_overview(report).fields[3]
+    assert openers.name == "🩸 Openers (from 24 of 25 games)"
 
 
 async def test_last_24_hours(games_repo):
