@@ -122,6 +122,53 @@ def report_embed(report: Report) -> discord.Embed:
     return embed
 
 
+MERGE = re.compile(r"Merge pull request #(\d+) from ")
+MAX_CHANGES = 10
+FIELD = "\x1f"  # between a commit's subject and body in `git log` output
+RECORD = "\x1e"  # after each commit
+
+
+@dataclass(frozen=True)
+class Change:
+    """One update since the last start: a merged PR, or a plain commit."""
+
+    title: str
+    number: int | None = None  # the PR number, for merges
+
+
+def parse_changes(log: str) -> list[Change]:
+    """`git log --first-parent --format=%s%x1f%b%x1e`, newest first. A merge
+    reads as its PR's title (the first line of the merge's body)."""
+    changes = []
+    for entry in log.split(RECORD):
+        if not entry.strip():
+            continue
+        subject, _, body = entry.strip("\n").partition(FIELD)
+        if merge := MERGE.match(subject):
+            title = next((line for line in body.splitlines() if line.strip()), "")
+            changes.append(Change(title.strip() or subject, int(merge.group(1))))
+        else:
+            changes.append(Change(subject.strip()))
+    return changes
+
+
+def changes_text(changes: list[Change], repo_url: str | None = None) -> str:
+    """One line per change, newest first, with PRs linked when the repo is known."""
+    lines = []
+    for change in changes[:MAX_CHANGES]:
+        if change.number is None:
+            lines.append(f"• {change.title}")
+        elif repo_url:
+            lines.append(
+                f"• [#{change.number}]({repo_url}/pull/{change.number}) {change.title}"
+            )
+        else:
+            lines.append(f"• #{change.number} {change.title}")
+    if len(changes) > MAX_CHANGES:
+        lines.append(f"…and {len(changes) - MAX_CHANGES} more")
+    return clip("\n".join(lines))
+
+
 def overflow_embed(skipped: int) -> discord.Embed:
     return embeds.make(
         f"⚠️ {skipped} more error(s) not shown",
@@ -138,15 +185,32 @@ def startup_embed(
     version: str | None = None,
     failed: list[str] | None = None,
     servers: int = 0,
+    changes: list[Change] | None = None,
+    repo_url: str | None = None,
 ) -> discord.Embed:
+    """`changes`: what's new since the last start ([] for nothing new, None
+    when unknown, e.g. the first start that tracks it)."""
     if last_run is None:
         embed = embeds.make("🟢 Butterbot started", color=Color.SUCCESS)
+    elif last_run.clean and changes:
+        embed = embeds.make(
+            "🆕 Butterbot updated",
+            description=(
+                f"It restarted {embeds.relative(last_run.last_seen)} to install "
+                "the changes below."
+            ),
+            color=Color.SUCCESS,
+        )
     elif last_run.clean:
+        why = (
+            "a restart with no new code"
+            if changes == []
+            else "an update, a restart or /restart"
+        )
         embed = embeds.make(
             "🟢 Butterbot restarted",
             description=(
-                "It stopped cleanly (an update, a restart or /shutdown) "
-                f"{embeds.relative(last_run.last_seen)}."
+                f"It stopped cleanly ({why}) {embeds.relative(last_run.last_seen)}."
             ),
             color=Color.SUCCESS,
         )
@@ -171,6 +235,10 @@ def startup_embed(
     if version:
         embed.add_field(name="Version", value=clip(version, 200))
     embed.add_field(name="Servers", value=str(servers))
+    if changes:
+        embed.add_field(
+            name="📝 What changed", value=changes_text(changes, repo_url), inline=False
+        )
     if failed:
         embed.add_field(
             name="❌ Features that didn't load",

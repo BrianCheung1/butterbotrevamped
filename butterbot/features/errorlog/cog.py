@@ -10,6 +10,7 @@ can't flood the channel.
 
 import asyncio
 import logging
+import re
 import subprocess
 from collections import deque
 from datetime import UTC, datetime
@@ -54,18 +55,43 @@ class ErrorLogHandler(logging.Handler):
         return records, dropped
 
 
-def git_version() -> str | None:
-    """'a1b2c3d Merge pull request #33…', or None outside a git checkout."""
+def _git(*args: str) -> str | None:
+    """A git command's output, or None outside a git checkout or on failure."""
     try:
         out = subprocess.run(
-            ["git", "log", "-1", "--format=%h %s"],
+            ["git", *args],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    return out.stdout.strip() or None
+    return out.stdout if out.returncode == 0 else None
+
+
+def git_version() -> str | None:
+    """'a1b2c3d Merge pull request #33…', or None outside a git checkout."""
+    return (_git("log", "-1", "--format=%h %s") or "").strip() or None
+
+
+def head_commit() -> str | None:
+    return (_git("rev-parse", "HEAD") or "").strip() or None
+
+
+def changes_since(old: str) -> list[report.Change] | None:
+    """What was merged since `old`, newest first; None if git can't tell
+    (e.g. `old` is no longer in the history)."""
+    log = _git("log", "--first-parent", "--format=%s%x1f%b%x1e", f"{old}..HEAD")
+    return None if log is None else report.parse_changes(log)
+
+
+def repo_url() -> str | None:
+    """'https://github.com/owner/repo' from the origin remote, for PR links."""
+    url = (_git("remote", "get-url", "origin") or "").strip()
+    match = re.match(r"(?:https://|git@)github\.com[/:](.+?)(?:\.git)?/?$", url)
+    return f"https://github.com/{match.group(1)}" if match else None
 
 
 class ErrorLog(commands.Cog):
@@ -147,6 +173,8 @@ class ErrorLog(commands.Cog):
             return
         self.started = True
         uptime = getattr(self.bot, "uptime", None)
+        head = await asyncio.to_thread(head_commit)
+        changes = await self._changes(head)
         embed = report.startup_embed(
             uptime.last_run if uptime else None,
             datetime.now(UTC),
@@ -154,8 +182,34 @@ class ErrorLog(commands.Cog):
             version=await asyncio.to_thread(git_version),
             failed=getattr(self.bot, "failed_cogs", None),
             servers=len(self.bot.guilds),
+            changes=changes,
+            repo_url=await asyncio.to_thread(repo_url) if changes else None,
         )
         await self.post(embed, key=CRASH_KEY)
+        if head:
+            await self._save_commit(head)
+
+    # ---------------- What changed since the last start ----------------
+
+    async def _changes(self, head: str | None) -> list[report.Change] | None:
+        db = self.bot.database
+        async with db.connection.execute(
+            "SELECT commit_sha FROM bot_version WHERE id = 1"
+        ) as cursor:
+            row = await cursor.fetchone()
+        if head is None or row is None:
+            return None  # unknown: not a git checkout, or the first tracked start
+        if row[0] == head:
+            return []
+        return await asyncio.to_thread(changes_since, row[0])
+
+    async def _save_commit(self, head: str) -> None:
+        db = self.bot.database
+        async with db.transaction():
+            await db.connection.execute(
+                "INSERT OR REPLACE INTO bot_version (id, commit_sha) VALUES (1, ?)",
+                (head,),
+            )
 
     @commands.Cog.listener()
     async def on_disconnect(self) -> None:

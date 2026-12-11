@@ -265,3 +265,95 @@ async def test_crashes_and_connection_trouble_go_to_the_crash_log(db):
         report.reconnected_embed(timedelta(minutes=5)), key="crash_log_channel_id"
     )
     assert len(titles(50)) == 1 and len(titles(60)) == 2 and len(titles(70)) == 3
+
+
+# ---------------- What changed since the last start ----------------
+
+
+def git_log(*commits: tuple[str, str]) -> str:
+    """What `git log --format=%s%x1f%b%x1e` prints for these commits."""
+    return "".join(f"{s}{report.FIELD}{b}{report.RECORD}\n" for s, b in commits)
+
+
+def test_changes_read_merges_as_pr_titles():
+    log = git_log(
+        ("Merge pull request #44 from me/feat/help", "Help marks mod commands\n"),
+        ("Fix a typo", ""),
+        ("Merge pull request #43 from me/deploy", ""),
+    )
+    assert report.parse_changes(log) == [
+        report.Change("Help marks mod commands", 44),
+        report.Change("Fix a typo"),
+        report.Change("Merge pull request #43 from me/deploy", 43),
+    ]
+    assert report.parse_changes("") == []
+
+    url = "https://github.com/o/r"
+    text = report.changes_text(report.parse_changes(log), url)
+    assert text.splitlines()[0] == f"• [#44]({url}/pull/44) Help marks mod commands"
+    assert "• Fix a typo" in text
+
+    many = [report.Change(f"c{i}") for i in range(12)]
+    assert report.changes_text(many).endswith("…and 2 more")
+
+
+def test_startup_card_lists_what_changed():
+    seen = NOW - timedelta(minutes=1)
+    changes = [report.Change("Help marks mod commands", 44)]
+    updated = report.startup_embed(
+        LastRun(seen, clean=True), NOW, changes=changes, repo_url="https://x/r"
+    )
+    assert updated.title == "🆕 Butterbot updated"
+    fields = {f.name: f.value for f in updated.fields}
+    assert (
+        fields["📝 What changed"]
+        == "• [#44](https://x/r/pull/44) Help marks mod commands"
+    )
+
+    same = report.startup_embed(LastRun(seen, clean=True), NOW, changes=[])
+    assert same.title == "🟢 Butterbot restarted"
+    assert "no new code" in same.description
+    assert "📝 What changed" not in {f.name for f in same.fields}
+
+    unknown = report.startup_embed(LastRun(seen, clean=True), NOW)
+    assert "an update, a restart or /restart" in unknown.description
+
+
+async def test_startup_remembers_the_commit(db, monkeypatch):
+    from types import SimpleNamespace
+
+    from butterbot.features.errorlog import cog as errorlog
+
+    bot = SimpleNamespace(database=db)
+    log = errorlog.ErrorLog(bot)
+    assert await log._changes("aaa") is None  # nothing saved yet
+    await log._save_commit("aaa")
+    assert await log._changes("aaa") == []
+    monkeypatch.setattr(
+        errorlog, "changes_since", lambda old: [report.Change(f"since {old}")]
+    )
+    assert await log._changes("bbb") == [report.Change("since aaa")]
+
+
+def test_repo_url_from_remote(monkeypatch):
+    from butterbot.features.errorlog import cog as errorlog
+
+    for remote in (
+        "https://github.com/o/r.git\n",
+        "git@github.com:o/r.git\n",
+        "https://github.com/o/r\n",
+    ):
+        monkeypatch.setattr(errorlog, "_git", lambda *a, r=remote: r)
+        assert errorlog.repo_url() == "https://github.com/o/r"
+    monkeypatch.setattr(errorlog, "_git", lambda *a: "https://gitlab.com/o/r.git")
+    assert errorlog.repo_url() is None
+
+
+def test_changes_since_reads_real_git():
+    from butterbot.features.errorlog import cog as errorlog
+
+    head = errorlog.head_commit()
+    if head is None:
+        return  # not a git checkout
+    assert errorlog.changes_since(head) == []
+    assert errorlog.changes_since("0" * 40) is None  # not in the history
