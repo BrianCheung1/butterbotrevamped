@@ -164,6 +164,7 @@ Features that need nothing shared (movies, valorant) build their own in the cog.
 | `valorant` | `rules`, `api`, `repository`, `service`, `views`, `cog` | HenrikDev lookups with a rate limiter, every stored match, stats by period, rank refresh and leaderboard. |
 | `movies` | `api`, `repository`, `views`, `cog` | OMDb search, a picker to save a movie, and each server's list. |
 | `patchnotes` | `rules`, `github`, `repository`, `service`, `views`, `cog` | Drafts notes from merged PRs' `## Patch notes` sections; the owner approves and it's announced. |
+| `player` | `rules`, `repository`, `service`, `views`, `cog` | `/player`: the owner's view of one player (record, money ledger, stats) and fixes that are logged and can be undone. |
 | `emotes` | `rules`, `views`, `cog` | Copy an emote from another server after a moderator approves; delete one from a picker. |
 | `moderation` | `rules`, `cog` | Timeouts, refused for members at or above the moderator's top role. |
 | `logs` | `repository`, `cache`, `views`, `cog` | Logs messages to the log file and member, role and message changes to the mod-log channel. Only messages with attachments or stickers are kept in the database. |
