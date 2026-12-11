@@ -67,6 +67,9 @@ def test_parse_reads_versions_sections_and_wrapped_lines():
         "## 2.0.0 - 2026-12-12\n### New\n- x\n## 2.1.0 - 2026-12-11\n### New\n- y",
         "## 2.1.0 - 2026-12-10\n### New\n- x\n## 2.0.0 - 2026-12-11\n### New\n- y",
         "## 2.1.0 - 2026-12-12\n### New\nnot a bullet",
+        "## 2.1.0 - 2026-02-30\n### New\n- x",  # no such day
+        "## 2.1.0 - 2026-12-12\n### New\n### Fixed\n- x",  # an empty section
+        "## 2.1.0 - 2026-12-12\n### New\n- x\n\n  stray paragraph",
     ],
 )
 def test_parse_rejects_a_malformed_changelog(text):
@@ -92,24 +95,40 @@ def service(db, releases, branch=None) -> PatchNoteService:
     )
 
 
+async def announce(s: PatchNoteService) -> list[str]:
+    """What a start posts: each release, recorded once posted."""
+    posted = []
+    for r in await s.to_announce():
+        posted.append(r.version)
+        await s.announced(r)
+    return posted
+
+
 async def test_the_first_run_announces_only_the_newest(db):
     s = service(db, [release("2.1.0"), release("2.0.0")])
-    assert [r.version for r in await s.claim_new()] == ["2.1.0"]
-    assert await s.claim_new() == []  # and never again
+    assert await announce(s) == ["2.1.0"]
+    assert await announce(s) == []  # and never again
 
 
 async def test_new_versions_are_announced_once_oldest_first(db):
-    await service(db, [release("2.0.0")]).claim_new()
+    await announce(service(db, [release("2.0.0")]))
     s = service(db, [release("2.2.0"), release("2.1.0"), release("2.0.0")])
-    assert [r.version for r in await s.claim_new()] == ["2.1.0", "2.2.0"]
-    assert await s.claim_new() == []
+    assert await announce(s) == ["2.1.0", "2.2.0"]
+    assert await announce(s) == []
+
+
+async def test_a_version_older_than_the_newest_announced_is_never_posted(db):
+    """e.g. the database was restored from before 2.1.0 was announced."""
+    await announce(service(db, [release("2.2.0"), release("2.1.0")]))
+    s = service(db, [release("2.2.0"), release("2.1.0"), release("2.0.0")])
+    assert await announce(s) == []
 
 
 async def test_a_branch_under_test_announces_nothing_until_main(db):
-    await service(db, [release("2.0.0")]).claim_new()
+    await announce(service(db, [release("2.0.0")]))
     both = [release("2.1.0"), release("2.0.0")]
-    assert await service(db, both, branch="feat/x").claim_new() == []
-    assert [r.version for r in await service(db, both).claim_new()] == ["2.1.0"]
+    assert await announce(service(db, both, branch="feat/x")) == []
+    assert await announce(service(db, both)) == ["2.1.0"]
 
 
 async def test_a_broken_changelog_announces_nothing(db):
@@ -119,24 +138,44 @@ async def test_a_broken_changelog_announces_nothing(db):
     s = PatchNoteService(
         PatchNoteRepository(db), load=broken, branch_under_test=lambda: None
     )
-    assert await s.claim_new() == []
+    assert await s.to_announce() == []
 
 
-async def test_startup_posts_each_new_release(db, monkeypatch):
-    bot = FakeBot(db)
-    bot.patchnotes = service(db, [release("2.0.0")])
-    posted = []
+class Posts:
+    """The patch notes channels: what was broadcast, failing while `down`."""
 
-    async def broadcast(bot, key, embed):
-        posted.append((key, embed))
+    def __init__(self) -> None:
+        self.titles: list[str] = []
+        self.down = False
+
+    async def broadcast(self, bot, key, embed):
+        assert key == "patchnotes_channel_id"
+        if self.down:
+            raise RuntimeError("Discord is down")
+        self.titles.append(embed.title)
         return type("Stats", (), {"sent": 1})()
 
-    monkeypatch.setattr(bot.channels, "broadcast", broadcast)
+
+async def test_startup_posts_each_new_release_once(db, monkeypatch):
+    bot = FakeBot(db)
+    bot.patchnotes = service(db, [release("2.0.0")])
+    monkeypatch.setattr(bot.channels, "broadcast", (posts := Posts()).broadcast)
     cog = PatchNotes(bot)
     await cog.announce()
     await cog.announce()  # a second start: nothing new
-    [(key, embed)] = posted
-    assert key == "patchnotes_channel_id" and embed.title == "🛠️ Butterbot v2.0.0"
+    assert posts.titles == ["🛠️ Butterbot v2.0.0"]
+
+
+async def test_a_failed_post_is_tried_again_at_the_next_start(db, monkeypatch):
+    bot = FakeBot(db)
+    await announce(service(db, [release("2.0.0")]))
+    bot.patchnotes = service(db, [release("2.2.0"), release("2.1.0"), release("2.0.0")])
+    monkeypatch.setattr(bot.channels, "broadcast", (posts := Posts()).broadcast)
+    posts.down = True
+    await PatchNotes(bot).announce()  # logged, not raised
+    posts.down = False
+    await PatchNotes(bot).announce()
+    assert posts.titles == ["🛠️ Butterbot v2.1.0", "🛠️ Butterbot v2.2.0"]
 
 
 # ---------------- /patchnotes ----------------
@@ -162,6 +201,11 @@ async def test_patchnotes_opens_the_chosen_version(cog):
     [reply] = i.sent
     assert reply["embed"].title.endswith("v2.0.0")
     assert reply["view"].next_button.disabled  # the oldest
+
+
+async def test_a_version_can_be_typed_with_a_capital_v(cog):
+    await cog.patchnotes.callback(cog, i := FakeInteraction(), "V2.0.0")
+    assert i.sent[0]["embed"].title.endswith("v2.0.0")
 
 
 async def test_an_unknown_version_is_refused_privately(cog):

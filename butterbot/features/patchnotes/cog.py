@@ -42,14 +42,18 @@ class PatchNotes(commands.Cog):
         task.add_done_callback(self._tasks.discard)
 
     async def announce(self) -> None:
+        """Post each new release, recording it once posted. One that fails is
+        tried again at the next start; the ones after it wait, so versions
+        are always announced in order."""
         try:
-            for release in await self.service.claim_new():
+            for release in await self.service.to_announce():
                 stats = await self.bot.channels.broadcast(
                     self.bot, KEY, release_embed(release)
                 )
+                await self.service.announced(release)
                 logger.info(f"Announced v{release.version} in {stats.sent} server(s)")
         except Exception:
-            logger.exception("Announcing the new release failed")
+            logger.exception("Announcing a new release failed; trying at next start")
 
     @app_commands.command(
         name="patchnotes", description="Read what changed in each version."
@@ -71,7 +75,7 @@ class PatchNotes(commands.Cog):
             )
             return
         versions = [r.version for r in releases]
-        wanted = (version or "").strip().removeprefix("v")
+        wanted = (version or "").strip().lower().removeprefix("v")
         if wanted and wanted not in versions:
             await refuse(
                 interaction,
@@ -89,7 +93,7 @@ class PatchNotes(commands.Cog):
     ) -> list[app_commands.Choice[str]]:
         choices = []
         for release in await self.service.releases():
-            first = next(iter(release.changes.values()), [""])[0]
+            first = next(iter(release.changes.values()))[0]  # never empty
             label = f"v{release.version} ({release.released}) {first}"
             if current.lower().removeprefix("v") in label.lower():
                 choices.append(

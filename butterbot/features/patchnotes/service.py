@@ -32,16 +32,14 @@ class PatchNoteService:
             logger.error(f"CHANGELOG.md can't be read: {e}")
             return []
 
-    async def claim_new(self) -> list[Release]:
+    async def to_announce(self) -> list[Release]:
         """The releases to announce now, oldest first. Nothing on a branch
         under test: its release is announced once, when it's merged into main.
-
-        Every version in the file is recorded before posting, so a crash
-        mid-post can't announce a release twice.
-        """
+        Record each with `announced` once it's posted."""
         if await asyncio.to_thread(self._branch_under_test):
             return []
         releases = await self.releases()
-        new = rules.to_announce(releases, await self.repo.announced())
-        await self.repo.record([r.version for r in releases])
-        return new
+        return rules.to_announce(releases, await self.repo.announced())
+
+    async def announced(self, release: Release) -> None:
+        await self.repo.record([release.version])

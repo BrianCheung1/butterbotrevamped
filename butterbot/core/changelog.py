@@ -41,6 +41,7 @@ def parse(text: str) -> list[Release]:
     """Every release, newest first. Raises ChangelogError on a malformed file."""
     releases: list[Release] = []
     section: list[str] | None = None
+    in_bullet = False  # the previous line was part of a bullet
     for number, raw in enumerate(text.splitlines(), start=1):
         line = raw.rstrip()
         if line.startswith("## "):
@@ -48,7 +49,11 @@ def parse(text: str) -> list[Release]:
             if not match:
                 raise ChangelogError(f"line {number}: expected '## 1.2.3 - YYYY-MM-DD'")
             version, day = match.groups()
-            releases.append(Release(version, date.fromisoformat(day)))
+            try:
+                released = date.fromisoformat(day)
+            except ValueError:
+                raise ChangelogError(f"line {number}: {day} isn't a date") from None
+            releases.append(Release(version, released))
             section = None
         elif line.startswith("### "):
             name = SECTION.match(line).group(1)
@@ -62,10 +67,14 @@ def parse(text: str) -> list[Release]:
             if section is None:
                 raise ChangelogError(f"line {number}: a change goes under a section")
             section.append(match.group(1).strip())
-        elif line.startswith("  ") and section:
+            in_bullet = True
+            continue
+        elif line[:1].isspace() and in_bullet:
             section[-1] += " " + line.strip()  # a wrapped bullet
+            continue
         elif line and releases:
             raise ChangelogError(f"line {number}: expected a '- change' bullet")
+        in_bullet = False
     _check_order(releases)
     return releases
 
@@ -77,8 +86,11 @@ def _check_order(releases: list[Release]) -> None:
         if newer.released < older.released:
             raise ChangelogError(f"{newer.version} is dated before {older.version}")
     for release in releases:
-        if not any(release.changes.values()):
+        if not release.changes:
             raise ChangelogError(f"{release.version} lists no changes")
+        for name, lines in release.changes.items():
+            if not lines:
+                raise ChangelogError(f"{release.version}: {name} lists no changes")
 
 
 def load(path: Path = PATH) -> list[Release]:

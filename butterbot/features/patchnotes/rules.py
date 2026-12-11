@@ -7,14 +7,16 @@ MAX_TEXT = 3900  # leaves room in the 4096-character embed description
 
 
 def to_announce(releases: list[Release], announced: set[str]) -> list[Release]:
-    """Releases not announced yet, oldest first.
+    """Releases newer than the newest one announced, oldest first.
 
     The first time (nothing announced) only the newest: the older ones were
-    released before announcements were automatic.
+    released before announcements were automatic. A version older than the
+    newest announced (e.g. after restoring an old database) is never posted.
     """
-    if not announced:
+    known = [r.key for r in releases if r.version in announced]
+    if not announced or not known:
         return releases[:1]
-    return [r for r in reversed(releases) if r.version not in announced]
+    return [r for r in reversed(releases) if r.key > max(known)]
 
 
 def release_text(release: Release) -> str:

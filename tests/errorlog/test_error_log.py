@@ -394,16 +394,26 @@ def test_repo_url_from_remote(monkeypatch):
     assert git.repo_url() is None
 
 
-def test_a_detached_checkout_is_not_a_branch_under_test(monkeypatch):
+def test_which_checkouts_are_a_branch_under_test(monkeypatch):
     from butterbot.core import git
 
-    for branch, testing in (
-        ("main", None),
-        ("HEAD", None),
-        (None, None),
-        ("fix/x", "fix/x"),
-    ):
+    for branch, testing in (("main", None), (None, None), ("fix/x", "fix/x")):
         monkeypatch.setattr(git, "current_branch", lambda b=branch: b)
+        assert git.branch_under_test() == testing
+
+
+def test_a_detached_checkout_is_released_only_if_main_has_it(monkeypatch):
+    from butterbot.core import git
+
+    monkeypatch.setattr(git, "current_branch", lambda: "HEAD")
+    for on_main, testing in ((True, None), (False, "detached at abc1234")):
+
+        def run(*args, on_main=on_main):
+            if args[0] == "merge-base":
+                return "" if on_main else None  # exit 0 or 1
+            return "abc1234"
+
+        monkeypatch.setattr(git, "run", run)
         assert git.branch_under_test() == testing
 
 

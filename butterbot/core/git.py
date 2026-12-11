@@ -37,10 +37,14 @@ def current_branch() -> str | None:
 
 
 def branch_under_test() -> str | None:
-    """The branch's name when the bot runs one that isn't main: code that isn't
-    released yet. None on main, on a detached checkout or without git."""
+    """What the bot runs when it isn't released code: a branch's name, or a
+    detached commit that isn't on main. None on main, or without git."""
     branch = current_branch()
-    return branch if branch not in (None, "HEAD", MAIN_BRANCH) else None
+    if branch == "HEAD":  # detached: released if main already has this commit
+        on_main = run("merge-base", "--is-ancestor", "HEAD", f"origin/{MAIN_BRANCH}")
+        commit = run("rev-parse", "--short", "HEAD")
+        return None if on_main is not None else f"detached at {commit}"
+    return branch if branch not in (None, MAIN_BRANCH) else None
 
 
 def repo_url() -> str | None:
