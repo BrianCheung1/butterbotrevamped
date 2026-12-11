@@ -99,9 +99,7 @@ class Backups(commands.Cog):
         await self.bot.wait_until_ready()
 
     @owner_command
-    @app_commands.command(
-        name="backup", description="Post a database backup now (bot owner only)."
-    )
+    @app_commands.command(name="backup", description="Post a database backup now.")
     async def backup(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
         posted = await self.post_backup(

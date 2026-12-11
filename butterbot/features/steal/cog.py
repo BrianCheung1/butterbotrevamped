@@ -27,43 +27,43 @@ class Steal(EconomyRefusals, commands.Cog):
         )
 
     @app_commands.command(
-        name="steal", description="Rob a player, or see the odds and who you can rob"
+        name="steal", description="Rob a player, or see the odds and who you can rob."
     )
     @app_commands.describe(
-        player="Who to rob; leave empty for odds, targets and who is protected"
+        user="Who to rob; leave empty for the odds and who you can rob"
     )
     @app_commands.guild_only()
     async def steal(
-        self, interaction: discord.Interaction, player: discord.User | None = None
+        self, interaction: discord.Interaction, user: discord.User | None = None
     ) -> None:
-        if player is None:
+        if user is None:
             await self._protected(interaction)
             return
         thief_id = interaction.user.id
-        if player.id == thief_id:
+        if user.id == thief_id:
             return await self._refuse(interaction, "You can't steal from yourself!")
-        if player.bot:
+        if user.bot:
             return await self._refuse(interaction, "You can't steal from bots!")
         if thief_id in self.bot.active_blackjack_players:
             return await self._refuse(interaction, IN_BLACKJACK)
-        if player.id in self.bot.active_blackjack_players:
+        if user.id in self.bot.active_blackjack_players:
             return await self._refuse(
-                interaction, f"{player.mention} is in a Blackjack game right now."
+                interaction, f"{user.mention} is in a Blackjack game right now."
             )
 
         # Checked before deferring so these messages stay private; steal()
         # checks them again inside its transaction.
-        await self.service.check_cooldowns(thief_id, player.id)
-        await self.service.check_balances(thief_id, player.id)
+        await self.service.check_cooldowns(thief_id, user.id)
+        await self.service.check_balances(thief_id, user.id)
         await interaction.response.defer()
-        outcome = await self.service.steal(thief_id, player.id)
+        outcome = await self.service.steal(thief_id, user.id)
         view = ProtectedButton(self.service)
         view.message = await interaction.edit_original_response(
-            embed=steal_embed(interaction.user, player, outcome), view=view
+            embed=steal_embed(interaction.user, user, outcome), view=view
         )
 
     async def _protected(self, interaction: discord.Interaction) -> None:
-        """No player chosen: open the panel (private to the thief)."""
+        """No target chosen: open the panel (private to the thief)."""
         panel = StealPanel(
             self.service,
             interaction.guild,

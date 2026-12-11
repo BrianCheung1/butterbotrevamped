@@ -17,7 +17,7 @@ from butterbot.core.embeds import error_embed
 from butterbot.core.logger import setup_logger
 from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.core.uptime import HEARTBEAT_EVERY
-from butterbot.features.economy import views
+from butterbot.features.economy import rules, views
 from butterbot.features.economy.errors import AlreadyClaimed
 from butterbot.features.economy.hints import EconomyRefusals
 from butterbot.features.economy.service import EconomyService
@@ -53,7 +53,7 @@ class Economy(EconomyRefusals, commands.Cog):
     @app_commands.command(
         name="balance", description="Check your balance or someone else's."
     )
-    @app_commands.describe(user="The user to check the balance of.")
+    @app_commands.describe(user="Whose balance to check; leave empty for yours")
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
     async def balance(
@@ -84,9 +84,8 @@ class Economy(EconomyRefusals, commands.Cog):
         )
 
     @owner_command
-    @app_commands.command(
-        name="set-balance", description="Set a player's wallet (bot owner only)."
-    )
+    @app_commands.command(name="set-balance", description="Set a player's wallet.")
+    @app_commands.describe(user="Whose wallet to set", amount="The new wallet amount")
     async def set_balance(
         self, interaction: discord.Interaction, user: discord.User, amount: int
     ):
@@ -103,15 +102,18 @@ class Economy(EconomyRefusals, commands.Cog):
             embed=views.set_balance_embed(user, amount)
         )
 
-    @app_commands.command(name="give", description="Give another player money")
-    @app_commands.describe(amount="The amount to give")
+    @app_commands.command(name="give", description="Give another player money.")
+    @app_commands.describe(
+        user="Who gets the money",
+        amount="How much to give: 5000, 5k, 50% or all",
+    )
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
     async def give(
         self,
         interaction: discord.Interaction,
         user: discord.User,
-        amount: app_commands.Range[int, 1, None],
+        amount: app_commands.Range[str, 1, 20],
     ):
         if await self._in_blackjack(interaction):
             return
@@ -126,6 +128,8 @@ class Economy(EconomyRefusals, commands.Cog):
             )
             return
 
+        wallet = await self.economy.wallet(interaction.user.id)
+        amount = rules.parse_amount(amount, wallet)  # refusals reply privately
         await interaction.response.defer()
         mine, theirs = await self.economy.give(interaction.user.id, user.id, amount)
         logger.info(f"[GIVE] {interaction.user.id} -> {user.id}: {amount}")
@@ -194,7 +198,7 @@ class Economy(EconomyRefusals, commands.Cog):
     # ---------------- Bank ----------------
 
     @app_commands.command(name="bank", description="Deposit and withdraw money.")
-    @app_commands.describe(user="Look at someone else's bank instead")
+    @app_commands.describe(user="Whose bank to look at; leave empty for yours")
     async def bank(
         self, interaction: discord.Interaction, user: discord.User | None = None
     ):

@@ -6,7 +6,7 @@ the same way.
 """
 
 import math
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import discord
 
@@ -100,6 +100,33 @@ def relative(when: datetime) -> str:
 def clock(when: datetime) -> str:
     """A Discord timestamp that shows the time of day, e.g. 7:00 PM."""
     return discord.utils.format_dt(when, style="t")
+
+
+def date(moment: datetime) -> str:
+    """A Discord timestamp that shows the day, e.g. December 10, 2026."""
+    return discord.utils.format_dt(moment, style="D")
+
+
+def when(moment: datetime, now: datetime | None = None) -> str:
+    """'in 5 hours (7:00 PM)', with the date as well when it's over a day away.
+
+    Discord shows it in each reader's own time zone. It doesn't render in embed
+    titles, footers, field names or menu options: use plain text there.
+    """
+    now = now or datetime.now(UTC)
+    style = "t" if moment - now <= timedelta(days=1) else "f"
+    return f"{relative(moment)} ({discord.utils.format_dt(moment, style=style)})"
+
+
+def next_midnight(now: datetime | None = None) -> datetime:
+    """The next midnight UTC, when the daily, interest and lottery reset."""
+    now = now or datetime.now(UTC)
+    return (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def nightly(now: datetime | None = None) -> str:
+    """'every night at 7:00 PM', midnight UTC in the reader's own time."""
+    return f"every night at {clock(next_midnight(now))}"
 
 
 # ---------------- Builders ----------------

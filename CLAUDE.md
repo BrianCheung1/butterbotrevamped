@@ -32,6 +32,15 @@ code is laid out; this file covers how to work on it.
   - `@app_commands.check(is_owner_or_mod_check)` for mod commands (`/help` tags them)
 - A new table goes in `database/schema.sql` (`CREATE TABLE IF NOT EXISTS`); a new column on an
   existing table goes in `core/migrations.py`.
+- Database conventions: Discord ids are `INTEGER`; times are UTC text written with
+  `clock.to_db_time` (`2026-01-01 12:00:00`), except Valorant data, which keeps the API's
+  own format; table names start with their feature when it isn't obvious
+  (`valorant_players`). A renamed table goes in `RENAMED_TABLES`, a time format change in
+  `ISO_TIME_COLUMNS`, a type change in `RETYPED_COLUMNS`. Rehearse a migration on a copy
+  of the live database before deploying it.
+- Times shown to players use Discord timestamps (`embeds.when`, `relative`, `clock`,
+  `nightly`), so each reader sees their own time zone. They don't render in embed titles,
+  footers, field names or menu options; never write "UTC" in player text.
 - Adding, renaming or removing a command means updating the lists in
   `tests/test_cogs_load.py`.
 - Errors a player sees are private (`ephemeral=True`) and say what to do next.

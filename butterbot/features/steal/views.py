@@ -75,8 +75,7 @@ class StealStatusView(PaginatedView):
     def generate_embed(self) -> discord.Embed:
         start = self.page * self.entries_per_page
         lines = [
-            f"{i + 1}. {member.mention} • safe until "
-            f"{discord.utils.format_dt(ready, style='R')}"
+            f"{i + 1}. {member.mention} • safe until {embeds.relative(ready)}"
             for i, (member, ready) in enumerate(
                 self.data[start : start + self.entries_per_page], start=start
             )

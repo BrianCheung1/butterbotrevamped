@@ -86,7 +86,7 @@ def results_embed(results: list[HeistResult], rng: random.Random) -> discord.Emb
         )
     won = sum(r.bet for r in winners)
     lost = sum(r.bet for r in losers)
-    embed.set_footer(text=f"Paid out ${won:,} • Lost ${lost:,}")
+    embed.set_footer(text=f"Paid out {money(won)} • Lost {money(lost)}")
     return embed
 
 

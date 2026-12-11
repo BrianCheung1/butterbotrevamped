@@ -1,14 +1,10 @@
 """Saved messages (the message_logs table)."""
 
 import json
-from datetime import UTC, datetime
+from datetime import datetime
 
+from butterbot.core.clock import to_db_time
 from butterbot.core.database import DatabaseManager
-
-
-def to_db_time(moment: datetime) -> str:
-    """UTC ISO time without an offset, the format existing rows use."""
-    return moment.astimezone(UTC).replace(tzinfo=None).isoformat()
 
 
 class MessageLogRepository:

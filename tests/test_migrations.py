@@ -6,7 +6,13 @@ import sqlite3
 import aiosqlite
 import pytest
 
-from butterbot.core.migrations import UNUSED_COLUMNS, columns, drop_unused_columns
+from butterbot.core.migrations import (
+    UNUSED_COLUMNS,
+    columns,
+    convert_iso_times,
+    drop_unused_columns,
+    rename_tables,
+)
 
 SCHEMA = pathlib.Path(__file__).resolve().parents[1] / "database" / "schema.sql"
 
@@ -113,3 +119,38 @@ async def test_indexes_that_repeat_a_primary_key_are_dropped(tmp_path):
             ("idx_users_user_id",),
         ) as cur:
             assert await cur.fetchone() is None
+
+
+async def test_valorant_players_are_renamed_before_the_schema_runs(tmp_path):
+    async with aiosqlite.connect(tmp_path / "old.db") as db:
+        await db.executescript(
+            "CREATE TABLE players (name TEXT, tag TEXT, rank TEXT, elo INTEGER, "
+            "last_updated TIMESTAMP, PRIMARY KEY (name, tag));"
+            "INSERT INTO players VALUES ('bob', 'na1', 'Gold 2', 1000, NULL);"
+        )
+        assert await rename_tables(db) == ["players -> valorant_players"]
+        await db.executescript(SCHEMA.read_text(encoding="utf-8"))
+        assert await rename_tables(db) == []  # nothing left to do
+        assert not await columns(db, "players")
+        async with db.execute("SELECT name, elo FROM valorant_players") as cursor:
+            assert await cursor.fetchall() == [("bob", 1000)]
+
+
+async def test_saved_message_times_move_to_the_shared_format(tmp_path):
+    async with aiosqlite.connect(tmp_path / "old.db") as db:
+        await db.executescript(SCHEMA.read_text(encoding="utf-8"))
+        await db.executescript(
+            "INSERT INTO message_logs (message_id, guild_id, channel_id, author_id, "
+            "created_at, deleted_at) VALUES "
+            "(1, 2, 3, 4, '2026-01-01T12:00:00.123456', '2026-01-02T08:30:00'),"
+            "(2, 2, 3, 4, '2026-01-03 09:00:00', NULL);"
+        )
+        assert await convert_iso_times(db) == 2
+        assert await convert_iso_times(db) == 0  # safe to run on every start
+        async with db.execute(
+            "SELECT created_at, deleted_at FROM message_logs ORDER BY message_id"
+        ) as cursor:
+            assert await cursor.fetchall() == [
+                ("2026-01-01 12:00:00", "2026-01-02 08:30:00"),
+                ("2026-01-03 09:00:00", None),
+            ]

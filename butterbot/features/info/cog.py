@@ -38,7 +38,7 @@ class Info(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
 
-    @app_commands.command(name="help", description="Browse the bot's commands")
+    @app_commands.command(name="help", description="Browse the bot's commands.")
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
     async def help_command(self, interaction: discord.Interaction) -> None:
@@ -47,7 +47,7 @@ class Info(commands.Cog):
         await interaction.response.send_message(embed=overview_embed(groups), view=view)
         view.message = await interaction.original_response()
 
-    @app_commands.command(name="ping", description="Get the bot's latency.")
+    @app_commands.command(name="ping", description="Check the bot's latency.")
     async def ping(self, interaction: discord.Interaction) -> None:
         await interaction.response.send_message(
             embed=embeds.info(
@@ -55,7 +55,7 @@ class Info(commands.Cog):
             )
         )
 
-    @app_commands.command(name="invite", description="Get the bot's invite link")
+    @app_commands.command(name="invite", description="Get the bot's invite link.")
     async def invite(self, interaction: discord.Interaction) -> None:
         app = await self.bot.application_info()
         url = discord.utils.oauth_url(
@@ -70,9 +70,7 @@ class Info(commands.Cog):
         )
 
     @owner_command
-    @app_commands.command(
-        name="bot-stats", description="Show stats of the bot (bot owner only)."
-    )
+    @app_commands.command(name="bot-stats", description="Show the bot's stats.")
     async def stats(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
         bot = self.bot

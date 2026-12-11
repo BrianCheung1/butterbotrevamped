@@ -261,7 +261,7 @@ class Channels(commands.Cog):
 
     @app_commands.command(
         name="notifications",
-        description="Choose what the bot posts in which channel (mods only).",
+        description="Choose what the bot posts in which channel.",
     )
     @app_commands.guild_only()
     # Hidden from members who can't time people out, matching the check below.

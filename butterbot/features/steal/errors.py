@@ -2,14 +2,13 @@
 
 from datetime import datetime
 
-from butterbot.core.embeds import money
+from butterbot.core.embeds import money, when
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.steal.config import MIN_BALANCE_TO_STEAL
 
 
 def _when(moment: datetime) -> str:
-    stamp = int(moment.timestamp())
-    return f"<t:{stamp}:R> (<t:{stamp}:F>)."
+    return f"{when(moment)}."
 
 
 class TargetOnCooldown(EconomyError):

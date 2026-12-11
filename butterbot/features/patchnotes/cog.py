@@ -85,7 +85,7 @@ class PatchNotes(commands.Cog):
     @owner_command
     @app_commands.command(
         name="patchnote-check",
-        description="Look for newly merged PRs and DM a patch notes draft",
+        description="Look for newly merged PRs and DM a patch notes draft.",
     )
     async def patchnote_check(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
@@ -101,12 +101,12 @@ class PatchNotes(commands.Cog):
         await interaction.followup.send(embed=embed, ephemeral=True)
 
     @app_commands.command(
-        name="patchnotes", description="Read what changed in each update"
+        name="patchnotes", description="Read what changed in each update."
     )
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
     @app_commands.describe(
-        patch_number="(Optional) Patch number to view (1 is the oldest)"
+        patch_number="Which patch to read (1 is the oldest); leave empty for the latest"
     )
     async def patchnote_view(
         self, interaction: discord.Interaction, patch_number: int | None = None

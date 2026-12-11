@@ -6,6 +6,7 @@ from datetime import datetime
 
 from butterbot.core.clock import from_db_time, to_db_time
 from butterbot.core.database import DatabaseManager
+from butterbot.core.embeds import next_midnight, when
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.lottery import rules
@@ -15,7 +16,7 @@ class TicketLimit(EconomyError):
     def __init__(self) -> None:
         super().__init__(
             f"You've bought the most tickets allowed ({rules.MAX_TICKETS}) for "
-            "today's draw. Try again after midnight UTC."
+            f"today's draw. Try again {when(next_midnight())}."
         )
 
 

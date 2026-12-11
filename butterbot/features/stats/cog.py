@@ -40,7 +40,7 @@ class Stats(commands.Cog):
         name="stats", description="Check your stats or someone else's."
     )
     @app_commands.describe(
-        user="The user to check stats for",
+        user="Whose stats to check; leave empty for yours",
         page="Which page to open first",
     )
     @app_commands.choices(
@@ -103,7 +103,7 @@ class Leaderboard(commands.Cog):
     def cog_unload(self) -> None:
         self.daily_post.cancel()
 
-    @app_commands.command(name="leaderboard", description="View the leaderboard")
+    @app_commands.command(name="leaderboard", description="See the leaderboards.")
     @app_commands.choices(
         board=[
             app_commands.Choice(name="Balance", value="balance"),
@@ -116,9 +116,7 @@ class Leaderboard(commands.Cog):
             app_commands.Choice(name="Lottery winnings", value="lottery_winnings"),
         ]
     )
-    @app_commands.describe(
-        board="Open one board directly (default: an overview of all)"
-    )
+    @app_commands.describe(board="Open one board directly; leave empty for an overview")
     async def leaderboard(
         self,
         interaction: discord.Interaction,

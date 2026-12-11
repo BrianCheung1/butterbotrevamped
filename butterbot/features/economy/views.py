@@ -104,7 +104,7 @@ def daily_embed(user: discord.abc.User, claim: DailyClaim) -> discord.Embed:
     )
     embed.add_field(
         name=f"{Icon.TIME} Next claim",
-        value=f"{embeds.relative(claim.next_claim_at)} ({embeds.clock(claim.next_claim_at)})",
+        value=embeds.when(claim.next_claim_at),
         inline=False,
     )
     if claim.streak_reset:
@@ -137,7 +137,7 @@ def already_claimed_embed(
         f"{Icon.TIME} Already claimed today",
         description=(
             "You've already claimed your daily today. Come back "
-            f"{embeds.relative(next_claim_at)} ({embeds.clock(next_claim_at)})."
+            f"{embeds.when(next_claim_at)}."
         ),
         color=Color.WARNING,
         user=user,
@@ -160,8 +160,9 @@ def streak_reminder_embed(streak: int) -> discord.Embed:
     return embeds.warning(
         "Your streak is about to break",
         description=(
-            f"{Icon.STREAK} Your **{streak}-day** daily streak ends in a few hours "
-            "(at midnight UTC). Use `/daily` before then to keep it going!"
+            f"{Icon.STREAK} Your **{streak}-day** daily streak ends "
+            f"{embeds.when(embeds.next_midnight())}. Use `/daily` before then to "
+            "keep it going!"
         ),
     )
 
@@ -198,7 +199,7 @@ def bank_embed(
         description=notice,
         user=user,
         footer=(
-            "Interest is paid at midnight UTC • Steals can't touch your bank • "
+            "Interest is paid every night • Steals can't touch your bank • "
             "Bigger banks are in /shop"
         ),
     )

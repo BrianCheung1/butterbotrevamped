@@ -14,6 +14,7 @@ from butterbot.core import embeds
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
+from butterbot.core.replies import send_private
 from butterbot.core.scheduling import is_live, keep_running, start_jobs
 from butterbot.features.valorant import rules, views
 from butterbot.features.valorant.api import (
@@ -140,19 +141,11 @@ class Valorant(commands.Cog):
         return [app_commands.Choice(name=t, value=t) for t in tags]
 
     async def _fail(self, interaction, text: str, title: str = "Can't do that") -> None:
-        """Errors are private: drop the public "thinking…" message, then tell
-        only the person who ran the command."""
-        try:
-            await interaction.delete_original_response()
-        except discord.HTTPException:
-            pass
-        await interaction.followup.send(
-            embed=embeds.failure(title, description=text), ephemeral=True
-        )
+        await send_private(interaction, embeds.failure(title, description=text))
 
     # ---------------- Commands ----------------
 
-    @group.command(name="stats", description="A player's Competitive stats")
+    @group.command(name="stats", description="See a player's Competitive stats.")
     @app_commands.describe(
         name="Riot name (without the #tag)",
         tag="Riot tag (the part after #)",
@@ -322,7 +315,7 @@ class Valorant(commands.Cog):
             except discord.HTTPException:
                 pass
 
-    @group.command(name="mmr", description="A player's rank and recent RR changes")
+    @group.command(name="mmr", description="See a player's rank and recent RR changes.")
     @app_commands.describe(
         name="Riot name (without the #tag)",
         tag="Riot tag (the part after #)",
@@ -363,7 +356,9 @@ class Valorant(commands.Cog):
                 embed=pages[0], view=views.Pages(pages, interaction)
             )
 
-    @group.command(name="leaderboard", description="The server's Valorant leaderboard")
+    @group.command(
+        name="leaderboard", description="See the server's Valorant leaderboard."
+    )
     @app_commands.describe(
         name="Riot name, to find one player's position",
         tag="Riot tag (needed with name)",
@@ -406,9 +401,12 @@ class Valorant(commands.Cog):
         await interaction.followup.send(embed=view.generate_embed(), view=view)
 
     @app_commands.command(
-        name="valorant-remove", description="Remove a Valorant player from the database"
+        name="valorant-remove",
+        description="Remove a Valorant player from the leaderboard.",
     )
-    @app_commands.describe(name="Player's username", tag="Player's tag")
+    @app_commands.describe(
+        name="Riot name (without the #tag)", tag="Riot tag (the part after #)"
+    )
     @app_commands.autocomplete(name=name_autocomplete, tag=tag_autocomplete)
     @app_commands.guilds(DEV_GUILD_ID)
     @app_commands.check(is_owner_or_mod_check)
@@ -419,10 +417,10 @@ class Valorant(commands.Cog):
 
     @app_commands.command(
         name="valorant-bulk-remove",
-        description="Remove multiple players from the leaderboard",
+        description="Remove several players from the leaderboard.",
     )
     @app_commands.describe(
-        players="Comma-separated list of players (format: name#tag,name#tag)"
+        players="Players separated by commas, e.g. name#tag, name#tag"
     )
     @app_commands.guilds(DEV_GUILD_ID)
     @app_commands.check(is_owner_or_mod_check)

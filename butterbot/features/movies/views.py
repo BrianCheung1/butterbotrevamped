@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 import discord
 
+from butterbot.core import embeds
 from butterbot.core.embeds import Color, clip, error_embed, make
 from butterbot.core.notice import Notice
 from butterbot.core.pagination import PaginatedView
@@ -153,7 +154,7 @@ def _added(saved: SavedMovie) -> str:
         moment = datetime.fromisoformat(saved.added_at).replace(tzinfo=UTC)
     except ValueError:
         return ""
-    return f" {discord.utils.format_dt(moment, 'R')}"
+    return f" {embeds.relative(moment)}"
 
 
 class MovieListView(PaginatedView):

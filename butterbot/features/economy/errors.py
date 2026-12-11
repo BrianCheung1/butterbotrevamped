@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from butterbot.core.embeds import money
+from butterbot.core.embeds import money, when
 
 
 class EconomyError(Exception):
@@ -68,10 +68,8 @@ class BankFull(EconomyError):
 
 class AlreadyClaimed(EconomyError):
     def __init__(self, next_reset: datetime) -> None:
-        stamp = int(next_reset.timestamp())
         super().__init__(
-            "🕒 You've already claimed your daily today! "
-            f"Come back <t:{stamp}:R> (at <t:{stamp}:t> your time)."
+            f"🕒 You've already claimed your daily today! Come back {when(next_reset)}."
         )
         self.next_reset = next_reset
 

@@ -111,8 +111,10 @@ CREATE TABLE IF NOT EXISTS user_work_stats (
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
--- Valorant players the bot tracks, for the leaderboard.
-CREATE TABLE IF NOT EXISTS players (
+-- Valorant players the bot tracks, for the leaderboard. Valorant tables keep the
+-- times the Henrik API gives (ISO 8601), not clock.to_db_time.
+-- (Called "players" until it was renamed; see migrations.RENAMED_TABLES.)
+CREATE TABLE IF NOT EXISTS valorant_players (
     name TEXT NOT NULL,
     tag TEXT NOT NULL,
     rank TEXT,

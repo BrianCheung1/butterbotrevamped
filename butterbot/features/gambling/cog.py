@@ -20,7 +20,7 @@ from butterbot.features.gambling.views import (
     slots_rules_embed,
 )
 
-AMOUNT_HELP = "How much to bet: 5000, 5k, 50% or all. Leave empty for your last bet"
+AMOUNT_HELP = "How much to bet: 5000, 5k, 50% or all; leave empty for your last bet"
 IN_BLACKJACK = "You're in a Blackjack game! Finish that first."
 
 
@@ -81,7 +81,7 @@ class Gambling(EconomyRefusals, commands.Cog):
         await interaction.response.defer()
         await play(interaction, bet, amount)
 
-    @app_commands.command(name="roll", description="Roll a dice against the dealer")
+    @app_commands.command(name="roll", description="Roll a die against the dealer.")
     @app_commands.describe(amount=AMOUNT_HELP)
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
@@ -92,7 +92,7 @@ class Gambling(EconomyRefusals, commands.Cog):
     async def _roll_amounts(self, interaction: discord.Interaction, current: str):
         return await self._suggest(interaction, current, "roll")
 
-    @app_commands.command(name="slots", description="Play a game of slots")
+    @app_commands.command(name="slots", description="Play a game of slots.")
     @app_commands.describe(amount=AMOUNT_HELP)
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
@@ -105,7 +105,7 @@ class Gambling(EconomyRefusals, commands.Cog):
 
     # ---------------- Blackjack ----------------
 
-    @app_commands.command(name="blackjack", description="Play a game of blackjack")
+    @app_commands.command(name="blackjack", description="Play a game of blackjack.")
     @app_commands.describe(amount=AMOUNT_HELP)
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)

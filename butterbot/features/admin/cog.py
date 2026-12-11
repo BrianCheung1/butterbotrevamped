@@ -80,8 +80,10 @@ class Admin(commands.Cog):
         await interaction.followup.send(embed=embed, ephemeral=True)
 
     @owner_command
-    @app_commands.command(name="reload", description="Reloads a cog or all cogs.")
-    @app_commands.describe(cog="The feature or cog to reload (empty for all)")
+    @app_commands.command(
+        name="reload", description="Reload one feature, or all of them."
+    )
+    @app_commands.describe(cog="The feature to reload; leave empty for all")
     @app_commands.autocomplete(cog=cog_autocomplete)
     async def reload(
         self, interaction: discord.Interaction, cog: str | None = None
@@ -91,9 +93,11 @@ class Admin(commands.Cog):
     @owner_command
     @app_commands.command(
         name="sync",
-        description="Synchronizes the slash commands globally or in this guild.",
+        description="Send the slash commands to Discord, everywhere or to this server.",
     )
-    @app_commands.describe(scope="Where to sync the commands: `global` or `guild`")
+    @app_commands.describe(
+        scope="Where to send them: `global` or `guild` (this server)"
+    )
     @app_commands.choices(scope=SCOPES)
     async def sync(
         self, interaction: discord.Interaction, scope: app_commands.Choice[str]

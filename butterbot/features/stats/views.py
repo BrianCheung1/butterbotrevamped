@@ -336,11 +336,8 @@ def records_embed(
     embed = embeds.info(
         f"{Icon.WIN} Records",
         user=user,
-        footer=(
-            f"Roll, slots, blackjack and heists • since {since:%b %d, %Y}"
-            if since
-            else "Roll, slots, blackjack and heists"
-        ),
+        description=f"-# Since {embeds.date(since)}" if since else None,
+        footer="Roll, slots, blackjack and heists",
     )
     if not records.get("games"):
         embed.description = "No games played since records started. Go play one!"
