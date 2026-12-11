@@ -12,7 +12,7 @@ from pathlib import Path
 
 import discord
 
-from butterbot.core import changelog, embeds, git
+from butterbot.core import embeds, git
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Icon, compact, money
 from butterbot.core.views import OwnedView
@@ -101,7 +101,6 @@ class Version:
     branch: str | None
     message: str | None
     committed: datetime | None
-    release: str | None = None  # the newest CHANGELOG.md version, e.g. '1.18.0'
 
 
 def version() -> Version:
@@ -111,8 +110,6 @@ def version() -> Version:
         branch=git.current_branch(),
         message=git.run("log", "-1", "--format=%s") or None,
         committed=datetime.fromtimestamp(int(stamp), UTC) if stamp else None,
-        # A branch under test hasn't released its version yet.
-        release=None if git.branch_under_test() else changelog.current_version(),
     )
 
 
@@ -125,6 +122,8 @@ def version() -> Version:
 def _header(bot, title: str) -> discord.Embed:
     embed = embeds.info(f"{Icon.STATS} {bot.user.display_name} • {title}")
     embed.set_thumbnail(url=bot.user.display_avatar.url)
+    if version := getattr(bot, "version", None):
+        embed.set_footer(text=f"Butterbot v{version}")
     return embed
 
 
@@ -136,7 +135,9 @@ def overview_embed(bot) -> discord.Embed:
     voice = sum(len(g.voice_channels) for g in guilds)
     largest = max(guilds, key=lambda g: g.member_count or 0, default=None)
     started = embeds.relative(bot.start_time)
+    version = getattr(bot, "version", None)
     fields = {
+        "🔖 Version": f"v{version}" if version else "Testing a branch",
         "🏓 Ping": f"{bot.latency * 1000:.0f} ms",
         "⏱️ Uptime": f"{format_uptime(utcnow() - bot.start_time)}\nsince {started}",
         "📅 Bot created": embeds.date(bot.user.created_at),
@@ -172,7 +173,7 @@ def system_embed(bot, ver: Version) -> discord.Embed:
         when = f" • {embeds.relative(ver.committed)}" if ver.committed else ""
         embed.add_field(
             name="🔖 Version",
-            value=(f"**v{ver.release}** • " if ver.release else "")
+            value=(f"**v{bot.version}** • " if getattr(bot, "version", None) else "")
             + f"`{ver.commit}` on `{ver.branch}`{when}\n"
             f"{embeds.clip(ver.message or '', 200)}",
             inline=False,

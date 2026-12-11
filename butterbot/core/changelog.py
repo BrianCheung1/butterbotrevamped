@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
+from butterbot.core import git
+
 PATH = Path(__file__).resolve().parents[2] / "CHANGELOG.md"
 SECTIONS = ("New", "Changed", "Fixed", "Removed")
 RELEASE = re.compile(r"^## v?(\d+\.\d+\.\d+)\s+[-–—]\s+(\d{4}-\d{2}-\d{2})\s*$")
@@ -112,6 +114,13 @@ def load(path: Path = PATH) -> list[Release]:
     except FileNotFoundError:
         return []
     return parse(text)
+
+
+def released_version() -> str | None:
+    """The version players are running, e.g. '1.17.0'. None on a branch under
+    test, whose newest version isn't released until it reaches main. Runs git:
+    main.py calls it once at startup and keeps it as `bot.version`."""
+    return None if git.branch_under_test() else current_version()
 
 
 def current_version(path: Path = PATH) -> str | None:

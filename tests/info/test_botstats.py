@@ -33,6 +33,7 @@ def fake_bot():
         command_uses=Counter({"valorant stats": 5, "ping": 2}),
         command_errors=1,
         get_cog=lambda name: None,
+        version="1.17.0",
     )
 
 
@@ -81,6 +82,9 @@ async def test_tabs_build_and_switch():
         "data": botstats.data_embed(bot, botstats.DataStats()),
         "commands": botstats.commands_embed(bot, {"info": [1, 2], "valorant": [3]}),
     }
+    assert "🔖 Version: v1.17.0" in values(pages["overview"])
+    assert all(p.footer.text == "Butterbot v1.17.0" for p in pages.values())
+    assert "**v1.17.0** • `abc1234` on `main`" in values(pages["system"])
     assert "42 ms" in values(pages["overview"])
     assert "Apes (12)" in values(pages["overview"])
     system = values(pages["system"])
@@ -154,3 +158,11 @@ async def test_bot_stats_counts_itself(db):
     totals = await bot.command_usage.totals()
     assert totals.top == [("bot-stats", 1)]
     assert events
+
+
+def test_a_branch_under_test_shows_no_version():
+    bot = fake_bot()
+    bot.version = None  # main.py's released_version() on a test branch
+    embed = botstats.overview_embed(bot)
+    assert "🔖 Version: Testing a branch" in values(embed)
+    assert not embed.footer.text

@@ -16,7 +16,7 @@ from datetime import datetime
 import discord
 from discord.ext import commands, tasks
 
-from butterbot.core import changelog, git
+from butterbot.core import git
 from butterbot.core.clock import utcnow
 from butterbot.core.crash import take_crash
 from butterbot.core.logger import setup_logger
@@ -56,14 +56,11 @@ class ErrorLogHandler(logging.Handler):
         return records, dropped
 
 
-def git_version(testing: bool = False) -> str | None:
-    """'v1.18.0 • `a1b2c3d`', or None outside a git checkout.
-
-    No commit message: "What changed" lists the merges. On a branch under test
-    only the commit: its version isn't released until it reaches main.
-    """
+def git_version(version: str | None) -> str | None:
+    """'v1.17.0 • `a1b2c3d`', or None outside a git checkout. `version` is the
+    bot's (None on a branch under test). No commit message: "What changed"
+    lists the merges."""
     commit = git.run("rev-parse", "--short", "HEAD")
-    version = None if testing else changelog.current_version()
     parts = (version and f"v{version}", commit and f"`{commit}`")
     return " • ".join(x for x in parts if x) or None
 
@@ -155,7 +152,9 @@ class ErrorLog(commands.Cog):
             uptime.last_run if uptime else None,
             utcnow(),
             crash=take_crash(),
-            version=await asyncio.to_thread(git_version, bool(testing)),
+            version=await asyncio.to_thread(
+                git_version, getattr(self.bot, "version", None)
+            ),
             failed=getattr(self.bot, "failed_cogs", None),
             servers=len(self.bot.guilds),
             changes=changes,

@@ -355,11 +355,13 @@ async def test_a_test_branch_lists_nothing_and_the_merge_lists_it_once(db, monke
     )
     monkeypatch.setattr(errorlog, "take_crash", lambda: None)
     monkeypatch.setattr(git, "run", lambda *args: where["head"])  # the short sha
-    monkeypatch.setattr(errorlog.changelog, "current_version", lambda: "1.18.0")
 
     async def start(branch: str, head: str):
         where.update(branch=branch, head=head)
-        log = errorlog.ErrorLog(SimpleNamespace(database=db, guilds=[]))
+        version = "1.18.0" if branch == "main" else None  # as main.py sets it
+        log = errorlog.ErrorLog(
+            SimpleNamespace(database=db, guilds=[], version=version)
+        )
         posted = []
 
         async def post(*embeds, key=None):

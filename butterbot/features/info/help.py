@@ -56,7 +56,9 @@ def label(key: str) -> tuple[str, str, str]:
     return CATEGORIES.get(key, ("📁", key.title(), "Other commands"))
 
 
-def overview_embed(groups: dict[str, list]) -> discord.Embed:
+def overview_embed(
+    groups: dict[str, list], version: str | None = None
+) -> discord.Embed:
     embed = make(
         "📖 Butterbot Help",
         description=(
@@ -82,7 +84,8 @@ def overview_embed(groups: dict[str, list]) -> discord.Embed:
             count += f" • 🛡️ {mods} for mods"
         embed.add_field(name=f"{icon} {name}", value=f"{about}\n-# {count}")
     total = sum(len(c) for c in groups.values())
-    embed.set_footer(text=f"{total} commands • Type / to see them all")
+    about = f"Butterbot v{version} • " if version else ""
+    embed.set_footer(text=f"{about}{total} commands • Type / to see them all")
     return embed
 
 

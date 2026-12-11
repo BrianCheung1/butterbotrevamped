@@ -214,6 +214,21 @@ def test_git_runs_in_one_place():
     assert found == []
 
 
+def test_the_version_comes_from_the_bot():
+    """main.py works out the version once (bot.version); features show that,
+    instead of running git and reading CHANGELOG.md on every command."""
+    found = [
+        _where(path, node)
+        for path, tree in _files()
+        if path != CORE / "changelog.py"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and getattr(node.func, "attr", getattr(node.func, "id", None))
+        in ("current_version", "released_version")
+    ]
+    assert found == []
+
+
 # ---------------- Times ----------------
 
 

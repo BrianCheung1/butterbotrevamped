@@ -160,6 +160,7 @@ class FakeBot:
         self.active_blackjack_players: set[int] = set()
         self.user = FakeUser(999, "Butterbot")
         self.guilds: list = []
+        self.version: str | None = "1.17.0"
 
     async def wallet(self, user_id: int) -> int:
         return await self.economy.repo.wallet(user_id)

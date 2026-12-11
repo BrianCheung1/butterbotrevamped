@@ -84,7 +84,9 @@ class PatchNotes(commands.Cog):
                 f"e.g. {versions[0]}.",
             )
             return
-        view = PatchNotesView(releases, interaction, wanted or None)
+        view = PatchNotesView(
+            releases, interaction, wanted or None, current=self.bot.version
+        )
         await interaction.response.send_message(embed=view.embed(), view=view)
 
     @patchnotes.autocomplete("version")

@@ -221,6 +221,7 @@ async def test_patchnotes_lists_versions_with_their_summaries(db):
     text = reply["embed"].description
     assert text.index("v1.2.0") < text.index("v1.1.0") < text.index("v1.0.0")
     assert "Summary of 1.1.0" in text
+    assert text.startswith("Butterbot is on **v1.17.0**.")  # FakeBot's version
     assert menu_values(view) == ["1.2.0", "1.1.0", "1.0.0"]
     assert not [c for c in view.children if getattr(c, "label", "") == "Next"]
 
