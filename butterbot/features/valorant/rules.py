@@ -13,6 +13,7 @@ DEFAULT_REGION = "na"
 # /valorant stats periods: key -> (label, hours back or None). "act" is the
 # latest act in the player's matches; "all" is every stored Competitive match.
 PERIODS = {
+    "session": ("Last 8 hours", 8),
     "day": ("Last 24 hours", 24),
     "week": ("Last 7 days", 24 * 7),
     "month": ("Last 30 days", 24 * 30),
@@ -21,8 +22,8 @@ PERIODS = {
 }
 DEFAULT_PERIOD = "act"
 # /valorant mmr periods: MMR history only reaches back so far.
-MMR_PERIODS = {k: PERIODS[k] for k in ("day", "week", "month")}
-DEFAULT_MMR_PERIOD = "day"
+MMR_PERIODS = {k: PERIODS[k] for k in ("session", "day", "week", "month")}
+DEFAULT_MMR_PERIOD = "session"
 
 
 def period_hours(period: str) -> int | None:

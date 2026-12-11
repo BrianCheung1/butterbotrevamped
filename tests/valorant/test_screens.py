@@ -49,7 +49,8 @@ def test_periods_and_labels():
     assert rules.period_hours("week") == 168
     assert rules.period_hours("act") is None
     assert rules.period_label("all") == "All stored matches"
-    assert set(rules.MMR_PERIODS) == {"day", "week", "month"}
+    assert set(rules.MMR_PERIODS) == {"session", "day", "week", "month"}
+    assert rules.DEFAULT_MMR_PERIOD == "session" and rules.period_hours("session") == 8
 
 
 @pytest.mark.parametrize(
