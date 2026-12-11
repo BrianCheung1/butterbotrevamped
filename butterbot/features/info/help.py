@@ -15,7 +15,7 @@ CATEGORIES = {
     "steal": ("🕵️", "Steal", "Rob other players"),
     "heist": ("🦹", "Heist", "Team up to rob the bank"),
     "lottery": ("🎟️", "Lottery", "A nightly jackpot that grows until someone hits"),
-    "stats": ("📊", "Stats", "Your stats and the leaderboards"),
+    "stats": ("📊", "Stats", "Your profile, stats and the leaderboards"),
     "patchnotes": ("🛠️", "Patch notes", "What changed in each update"),
     "movies": ("🎬", "Movies", "The server's movie list"),
     "valorant": ("🎯", "Valorant", "Ranks, matches and leaderboards"),

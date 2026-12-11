@@ -33,6 +33,7 @@ GLOBAL_COMMANDS = {
     "notifications",
     "patchnotes",
     "ping",
+    "profile",
     "roll",
     "shop",
     "slots",

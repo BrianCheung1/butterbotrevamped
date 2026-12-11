@@ -13,6 +13,19 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.20.0 - 2026-12-11
+
+A profile card for every player.
+
+### New
+- 👤 `/profile` shows anyone's card in one place: when they joined Discord and the server,
+  their money, mining and fishing levels, daily streak, every leaderboard they're in the
+  top 10 of, their titles and their roles.
+
+### Fixed
+- 📊 The mining and fishing bars in `/stats` show progress through your current level,
+  instead of looking almost full right after a level-up.
+
 ## 1.19.0 - 2026-12-11
 
 Mutes show up in the mod log.

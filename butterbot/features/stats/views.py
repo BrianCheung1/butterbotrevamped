@@ -14,7 +14,12 @@ from butterbot.features.economy import titles
 from butterbot.features.economy.rules import INTEREST_RATE
 from butterbot.features.gambling.rules import daily_nets
 from butterbot.features.gambling.views import streak_text
-from butterbot.features.work.rules import next_level_xp, tool_bonus, tool_display_name
+from butterbot.features.work.rules import (
+    level_progress,
+    next_level_xp,
+    tool_bonus,
+    tool_display_name,
+)
 
 GAMES = [
     (Icon.DICE, "Rolls", "rolls"),
@@ -87,7 +92,7 @@ def work_stats_embed(
         embed.add_field(
             name=f"{emoji} {title} • Level {level}",
             value=(
-                f"`{embeds.progress_bar(xp, next_xp)}`\n"
+                f"`{embeds.progress_bar(*level_progress(level, xp))}`\n"
                 f"{xp:,} / {next_xp:,} XP\n"
                 f"Trips: **{stats.get(f'total_{key}', 0):,}**\n"
                 f"Earned: **{money(stats.get(f'total_{key}_value', 0))}**\n"
@@ -98,11 +103,11 @@ def work_stats_embed(
     return embed
 
 
-def _rank(i: int) -> str:
+def rank_label(i: int) -> str:
     return Icon.MEDALS[i - 1] if i <= len(Icon.MEDALS) else f"`#{i:<2}`"
 
 
-def _value(kind: str, row: dict) -> str:
+def board_value(kind: str, row: dict) -> str:
     if kind == "mining_level":
         return f"Level **{row['mining_level']}** • {row['mining_xp']:,} XP"
     if kind == "fishing_level":
@@ -128,7 +133,7 @@ def _named(name: str, row: dict) -> str:
 
 
 def _line(i: int, name: str, kind: str, row: dict) -> str:
-    return f"{_rank(i)} {_named(name, row)} — {_value(kind, row)}"
+    return f"{rank_label(i)} {_named(name, row)} — {board_value(kind, row)}"
 
 
 OVERVIEW = "overview"
@@ -232,9 +237,7 @@ class LeaderboardView(PaginatedView):
             rows = self.boards.get(key, [])
             if rows:
                 top = rows[0]
-                lead = (
-                    f"🥇 {_named(self._name(top['user_id']), top)} — {_value(key, top)}"
-                )
+                lead = f"🥇 {_named(self._name(top['user_id']), top)} — {board_value(key, top)}"
             else:
                 lead = "No one yet. Be the first!"
             if self.viewer_id is not None and rows:
