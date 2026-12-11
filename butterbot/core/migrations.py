@@ -6,7 +6,7 @@ Each step checks first, so running them on every start is safe.
 import aiosqlite
 
 # Columns no feature reads any more: games and settings (Steam, OSRS) that
-# were removed.
+# were removed, and heist betrayals.
 UNUSED_COLUMNS = {
     "user_game_stats": [
         "wordles_won", "wordles_lost", "wordles_played",
@@ -18,6 +18,7 @@ UNUSED_COLUMNS = {
         "osrs_margin_channel_id",
         "osrs_below_avg_channel_id",
     ],
+    "user_heist_stats": ["backstabs", "times_betrayed"],
 }  # fmt: skip
 
 

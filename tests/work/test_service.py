@@ -2,11 +2,9 @@
 
 import asyncio
 import random
-from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from butterbot.features.economy import buffs
 from butterbot.features.economy.errors import InsufficientFunds
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.work import rules
@@ -15,7 +13,6 @@ from butterbot.features.work.errors import (
     BankMaxed,
     LevelTooLow,
     NotOwned,
-    UnknownItem,
 )
 from butterbot.features.work.repository import WorkRepository
 from butterbot.features.work.rules import WorkType
@@ -62,7 +59,7 @@ async def test_work_pays_and_records_xp_together(service, repo, economy):
     stats = await repo.work_stats(1)
     assert stats["total_mining"] == 1
     assert stats["total_mining_value"] == result.catch.value
-    assert stats["mining_xp"] == result.total_xp
+    assert stats["mining_xp"] == result.catch.xp
     # The balance shown is the one in the database.
     assert result.record.balance == await economy.wallet(1)
     assert result.prev_balance == 1_000
@@ -193,55 +190,6 @@ async def test_failure_applying_an_item_refunds_the_money(
         await repo.buy_tool(1, "pickaxe_wooden")
     monkeypatch.undo()
     assert await economy.wallet(1) == 100_000
-
-
-# ---------------- Buffs ----------------
-
-
-async def test_buffs_are_not_sold_for_now(service, economy):
-    await economy.set_wallet(1, 1_000_000)
-    with pytest.raises(UnknownItem):
-        await service.buy(1, "exp_exp_boost_50")
-    assert await economy.wallet(1) == 1_000_000
-
-
-async def test_a_buff_bought_earlier_still_boosts_xp(service, db):
-    await db._create_user_if_not_exists(1)
-    later = datetime.now(UTC) + timedelta(hours=1)
-    await db.connection.execute(
-        "INSERT INTO user_buffs (user_id, buff_type, multiplier, expires_at) "
-        "VALUES (1, 'exp', 2.0, ?)",
-        (later.isoformat(),),
-    )
-    await db.connection.commit()
-    result = await service.work(1, WorkType.MINING)
-    assert result.total_xp == result.catch.xp * 2
-
-
-async def test_old_iso_buff_rows_still_expire_on_time(repo, db):
-    await db._create_user_if_not_exists(1)
-    expires = datetime(2026, 1, 1, 12, 30, tzinfo=UTC)
-    await db.connection.execute(
-        "INSERT INTO user_buffs (user_id, buff_type, multiplier, expires_at) "
-        "VALUES (1, 'exp', 1.5, ?)",
-        (expires.isoformat(),),
-    )
-    await db.connection.commit()
-    buffs = await repo.active_buffs(1, datetime(2026, 1, 1, 12, 29, tzinfo=UTC))
-    assert buffs["exp"].expires_at == expires
-    assert not await repo.active_buffs(1, datetime(2026, 1, 1, 12, 31, tzinfo=UTC))
-
-
-async def test_buff_reader_skips_expired_old_rows(db):
-    await db._create_user_if_not_exists(1)
-    past = (datetime.now(UTC) - timedelta(minutes=5)).isoformat()
-    await db.connection.execute(
-        "INSERT INTO user_buffs (user_id, buff_type, multiplier, expires_at) "
-        "VALUES (1, 'steal_success', 1.1, ?)",
-        (past,),
-    )
-    await db.connection.commit()
-    assert await buffs.active_buffs(db.connection, 1) == {}
 
 
 # ---------------- Equip ----------------

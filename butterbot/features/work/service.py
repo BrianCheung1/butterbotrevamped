@@ -4,7 +4,6 @@ import random
 from dataclasses import dataclass
 
 from butterbot.features.economy import titles
-from butterbot.features.economy.buffs import Buff
 from butterbot.features.work import rules
 from butterbot.features.work.errors import LevelTooLow, NotOwned, UnknownItem
 from butterbot.features.work.repository import WorkRecord, WorkRepository
@@ -17,9 +16,6 @@ class WorkResult:
     catch: rules.Catch
     record: WorkRecord
     tool: str | None
-    buff: Buff | None
-    buff_bonus_xp: int
-    total_xp: int
 
     @property
     def prev_balance(self) -> int:
@@ -42,13 +38,11 @@ class WorkService:
 
     async def work(self, user_id: int, kind: WorkType) -> WorkResult:
         catch = rules.roll_catch(kind, self.rng)
-        buff = (await self.repo.active_buffs(user_id)).get("exp")
         tool = (await self.repo.equipped(user_id)).get(kind.tool_type)
-        buff_bonus, total_xp = rules.xp_gain(catch.xp, buff.multiplier if buff else 1.0)
         record = await self.repo.record_work(
-            user_id, kind, catch.value, total_xp, rules.tool_bonus(tool)
+            user_id, kind, catch.value, catch.xp, rules.tool_bonus(tool)
         )
-        return WorkResult(kind, catch, record, tool, buff, buff_bonus, total_xp)
+        return WorkResult(kind, catch, record, tool)
 
     # ---------------- Shop ----------------
 

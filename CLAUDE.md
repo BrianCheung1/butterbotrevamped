@@ -25,7 +25,8 @@ code is laid out; this file covers how to work on it.
 - Reuse what's in `core/` instead of writing it again:
   - `embeds.*` for every reply (`success`, `failure`, `error_embed`, `make`, money formats)
   - `OwnedView` for buttons and menus that belong to one person; `PaginatedView` for pages
-  - `@keep_running` under every `@tasks.loop`
+  - `@keep_running` under every `@tasks.loop`, started with `start_jobs(self.bot, ...)` in
+    `cog_load` (it skips them in tests, where they'd wait forever for a login)
   - `Notice` for a panel's one-line result
   - `@owner_command` for owner tools (owner only, dev server only, hidden)
   - `@app_commands.check(is_owner_or_mod_check)` for mod commands (`/help` tags them)

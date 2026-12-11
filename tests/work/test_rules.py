@@ -15,11 +15,6 @@ def test_pay_with_no_level_or_tool_is_the_base_value():
     assert rules.pay(80, level=0, tool_bonus_pct=0.0).total == 80
 
 
-def test_xp_buff_doubles_xp():
-    assert rules.xp_gain(7, 2.0) == (7, 14)
-    assert rules.xp_gain(7, 1.0) == (0, 7)
-
-
 def test_xp_curve():
     assert rules.xp_for_level(1) == 0
     assert rules.next_level_xp(1) == 52
@@ -81,7 +76,6 @@ def test_roll_catch_picks_an_item_from_its_tier():
 def test_catalog_keys_and_tool_names():
     keys = dict(rules.all_items())
     assert {"bank_upgrade", "pickaxe_wooden", "fishingrod_wooden"} <= set(keys)
-    assert not any(k.startswith(("exp_", "steal_")) for k in keys)  # buffs: none
     assert rules.is_tool("pickaxe_stone")
     assert not rules.is_tool("bank_upgrade")
     assert rules.tool_bonus("pickaxe_wooden") == 0.25
@@ -93,3 +87,20 @@ def test_catalog_keys_and_tool_names():
 def test_bank_upgrade_price_is_a_quarter_of_the_space_it_adds():
     assert rules.bank_upgrade_price(1) == 250_000  # $1M -> $2M
     assert rules.bank_upgrade_price(3) == 1_000_000  # $4M -> $8M
+
+
+def test_screens_show_the_real_level_bonus():
+    """2% a level, as paid; the screens once said 10%."""
+    from butterbot.features.work import views
+    from butterbot.features.work.repository import WorkRecord
+    from butterbot.features.work.service import WorkResult
+    from tests.fakes import FakeUser
+
+    assert views.level_bonus_pct(20) == round(20 * rules.LEVEL_BONUS * 100) == 40
+    record = WorkRecord(20, 0, 100, True, rules.pay(100, 20, 0.0), 1_000)
+    result = WorkResult(
+        rules.WorkType.MINING, rules.Catch("Coal", 100, 5), record, None
+    )
+    earnings = views.work_embed(FakeUser(), result).fields[0].value
+    assert "Level bonus (40%): +$40" in earnings
+    assert "**40%**" in views.level_up_embed(FakeUser(), result).description

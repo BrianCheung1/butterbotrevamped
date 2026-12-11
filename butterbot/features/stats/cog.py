@@ -7,7 +7,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from butterbot.core.logger import setup_logger
-from butterbot.core.scheduling import keep_running
+from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.stats.views import (
     OVERVIEW,
@@ -96,7 +96,9 @@ class Leaderboard(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.repo: StatsRepository = bot.stats
-        self.daily_post.start()
+
+    async def cog_load(self) -> None:
+        start_jobs(self.bot, self.daily_post)
 
     def cog_unload(self) -> None:
         self.daily_post.cancel()

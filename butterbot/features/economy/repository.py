@@ -191,13 +191,6 @@ class EconomyRepository:
         shown = next((key for key, on in rows if on), None)
         return {key for key, _ in rows}, shown
 
-    async def shown_titles(self) -> dict[int, str]:
-        """Every player's shown title, by user id."""
-        async with self._conn.execute(
-            "SELECT user_id, title_key FROM user_titles WHERE shown = 1"
-        ) as cursor:
-            return dict(await cursor.fetchall())
-
     async def buy_title(self, user_id: int, key: str, price: int) -> int:
         """Pay for a title and show it. Returns the wallet after. Raises
         TitleOwned if they have it already."""

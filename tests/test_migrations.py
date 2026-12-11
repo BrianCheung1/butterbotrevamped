@@ -25,6 +25,11 @@ async def test_old_columns_are_dropped_and_data_kept(tmp_path):
                 guild_id INTEGER PRIMARY KEY, interest_channel_id INTEGER,
                 steam_games_channel_id INTEGER, osrs_margin_channel_id INTEGER,
                 osrs_below_avg_channel_id INTEGER);
+            CREATE TABLE user_heist_stats (
+                user_id INTEGER PRIMARY KEY, heists_joined INTEGER DEFAULT 0,
+                backstabs INTEGER DEFAULT 0, times_betrayed INTEGER DEFAULT 0);
+            CREATE TABLE user_buffs (user_id INTEGER, buff_type TEXT);
+            INSERT INTO user_heist_stats (user_id, heists_joined) VALUES (1, 4);
             CREATE TABLE user_player_stats (user_id INTEGER PRIMARY KEY);
             CREATE TABLE steam_games (id INTEGER);
             INSERT INTO user_game_stats (user_id, rolls_played) VALUES (1, 17);
@@ -41,6 +46,12 @@ async def test_old_columns_are_dropped_and_data_kept(tmp_path):
         )
         async with db.execute("SELECT rolls_played FROM user_game_stats") as cur:
             assert (await cur.fetchone())[0] == 17
+        async with db.execute("SELECT * FROM user_heist_stats") as cur:
+            assert (await cur.fetchone())[:2] == (1, 4)
+        assert not await columns(db, "user_heist_stats") & {
+            "backstabs",
+            "times_betrayed",
+        }
         async with db.execute("SELECT * FROM guild_settings") as cur:
             assert await cur.fetchall() == [(9, 55)]
         async with db.execute(
@@ -48,6 +59,7 @@ async def test_old_columns_are_dropped_and_data_kept(tmp_path):
         ) as cur:
             tables = {row[0] for row in await cur.fetchall()}
         assert "user_player_stats" not in tables and "steam_games" not in tables
+        assert "user_buffs" not in tables
         assert "command_usage" in tables
 
 

@@ -8,9 +8,8 @@ import random
 from dataclasses import dataclass
 from datetime import datetime
 
-from butterbot.core.clock import to_db_time, utcnow
+from butterbot.core.clock import parse_stored_time, to_db_time, utcnow
 from butterbot.core.database import DatabaseManager
-from butterbot.features.economy import buffs
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.steal import rules
 from butterbot.features.steal.config import MIN_BALANCE_TO_STEAL
@@ -28,8 +27,7 @@ class StealOutcome:
     amount: int
     thief_balance: int  # before the steal
     target_balance: int  # before the steal
-    base_rate: float
-    final_rate: float
+    chance: float
     next_steal_at: datetime | None = None  # when the thief can try again
     protected_until: datetime | None = None  # when the target can be robbed again
 
@@ -114,13 +112,9 @@ class StealRepository:
             if thief_balance < MIN_BALANCE_TO_STEAL:
                 raise ThiefTooPoor()
 
-            base, final = rules.success_rate(
-                target_balance,
-                await buffs.active_buffs(self._conn, thief_id, now),
-                await buffs.active_buffs(self._conn, target_id, now),
-            )
+            chance = rules.success_rate(target_balance)
             take = rules.amount_at_stake(target_balance, thief_balance, rng)
-            success = rng.random() < final
+            success = rng.random() < chance
             if success:
                 amount = take
                 await self.economy.debit_wallet(target_id, amount)
@@ -162,8 +156,7 @@ class StealRepository:
             amount,
             thief_balance,
             target_balance,
-            base,
-            final,
+            chance,
             rules.thief_ready_at(now),
             rules.target_ready_at(now),
         )
@@ -187,7 +180,7 @@ class StealRepository:
 
 
 def _read(text: str | None) -> datetime | None:
-    return buffs.parse_time(text) if text else None
+    return parse_stored_time(text) if text else None
 
 
 @dataclass(frozen=True)
@@ -216,7 +209,6 @@ async def targets(
     now = now or utcnow()
     protected = {user_id for user_id, _ in await repo.recently_stolen_from(now)}
     thief_wallet = await repo.economy.wallet(thief_id)
-    thief_buffs = await buffs.active_buffs(repo._conn, thief_id, now)
     async with repo._conn.execute(
         "SELECT user_id, balance FROM users WHERE balance >= ? ORDER BY balance DESC",
         (MIN_BALANCE_TO_STEAL,),
@@ -226,9 +218,7 @@ async def targets(
     for user_id, wallet in rows:
         if user_id == thief_id or user_id not in member_ids or user_id in protected:
             continue
-        _, chance = rules.success_rate(
-            wallet, thief_buffs, await buffs.active_buffs(repo._conn, user_id, now)
-        )
+        chance = rules.success_rate(wallet)
         low, high, most = rules.take_range(wallet, thief_wallet)
         found.append(Target(user_id, wallet, chance, (low, high), most))
     return found

@@ -123,7 +123,7 @@ tests/                   pytest, mirroring butterbot/features/
 | `extensions.py` | Finds every `butterbot/features/*/cog.py` for startup and `/reload`. |
 | `command_sync.py` | Syncs slash commands at startup when their definitions changed. |
 | `migrations.py` | Column changes `schema.sql` can't express, safe to run on every start. |
-| `scheduling.py` | `@keep_running`: a `tasks.loop` job that logs its error instead of stopping for good. |
+| `scheduling.py` | `@keep_running`: a `tasks.loop` job that logs its error instead of stopping for good. `start_jobs`: starts a cog's jobs, only on a logged-in bot (not in tests). |
 | `uptime.py` | A heartbeat, clean-stop and downtime record, so cooldowns and streaks don't count time the bot was offline, and a restart can be told from a crash. |
 | `crash.py` | Saves a crash's traceback so the next start can report it. |
 | `clock.py` | UTC time helpers that match SQLite's timestamp format. |
@@ -154,7 +154,7 @@ Features that need nothing shared (movies, valorant) build their own in the cog.
 |---|---|---|
 | `admin` | `cog`, `events` | Owner tools (reload, sync, restart, error-test). `events.py` logs every command and turns errors into a reply. |
 | `channels` | `rules`, `repository`, `service`, `examples`, `cog` | `/notifications`: which channel gets each kind of post, with a permission check and an example of each. `ChannelService.broadcast` posts to every server that set one. |
-| `economy` | `rules`, `repository`, `service`, `buffs`, `titles`, `hints`, `errors`, `views`, `cog` | Wallet, bank panel and upgrades, daily streaks, `/give`, titles and interest. Every money change goes through `EconomyService`; `hints.py` turns refusals into "what to do next" replies. |
+| `economy` | `rules`, `repository`, `service`, `titles`, `hints`, `errors`, `views`, `cog` | Wallet, bank panel and upgrades, daily streaks, `/give`, titles and interest. Every money change goes through `EconomyService`; `hints.py` turns refusals into "what to do next" replies. |
 | `gambling` | `rules`, `blackjack`, `records`, `repository`, `service`, `views`, `cog` | Roll, slots, blackjack (standard casino rules) and game records. Bets are held in `open_bets` and refunded if the bot stops mid-game. |
 | `heist` | `rules`, `repository`, `service`, `errors`, `views`, `cog` | A 60-second window to join, then everyone rolls. |
 | `lottery` | `rules`, `repository`, `service`, `views`, `cog` | Tickets, the growing jackpot, the nightly draw and a live public panel. |

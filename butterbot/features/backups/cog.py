@@ -16,7 +16,7 @@ from butterbot.core import embeds
 from butterbot.core.checks import owner_command
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
-from butterbot.core.scheduling import keep_running
+from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.backups import rules
 from butterbot.features.backups.rules import Snapshot, size_text
 from butterbot.features.backups.views import backup_embed, too_big_embed
@@ -42,8 +42,7 @@ class Backups(commands.Cog):
         self.bot = bot
 
     async def cog_load(self) -> None:
-        if self.bot.application_id is not None:  # not in tests
-            self.nightly.start()
+        start_jobs(self.bot, self.nightly)
 
     async def cog_unload(self) -> None:
         self.nightly.cancel()

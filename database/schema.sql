@@ -55,8 +55,6 @@ CREATE TABLE IF NOT EXISTS user_heist_stats (
     heists_lost INTEGER DEFAULT 0,
     total_loot_gained INTEGER DEFAULT 0,
     total_loot_lost INTEGER DEFAULT 0,
-    backstabs INTEGER DEFAULT 0,
-    times_betrayed INTEGER DEFAULT 0,
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
@@ -119,16 +117,6 @@ CREATE TABLE IF NOT EXISTS user_work_stats (
 );
 
 -- User Buffs Table
-CREATE TABLE IF NOT EXISTS user_buffs (
-    user_id INTEGER,
-    buff_type TEXT NOT NULL,
-    multiplier REAL NOT NULL DEFAULT 1,
-    expires_at TIMESTAMP,
-    uses_left INTEGER DEFAULT NULL,
-    PRIMARY KEY (user_id, buff_type),
-    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
-);
-
 -- Valorant Player Table
 CREATE TABLE IF NOT EXISTS players (
     name TEXT NOT NULL,
@@ -192,6 +180,7 @@ DROP TABLE IF EXISTS steam_games;
 DROP TABLE IF EXISTS reminders;
 DROP TABLE IF EXISTS interactions;
 DROP TABLE IF EXISTS user_player_stats;
+DROP TABLE IF EXISTS user_buffs;  -- shop buffs, removed
 
 -- Tables from an unreleased draft of the above.
 DROP TABLE IF EXISTS valorant_matches;

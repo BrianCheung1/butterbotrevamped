@@ -30,7 +30,6 @@ class Icon:
     WIN = "🏆"
     LOSS = "💸"
     TOOL = "🛠️"
-    BUFF = "🧪"
     DICE = "🎲"
     SLOTS = "🎰"
     CARDS = "🃏"

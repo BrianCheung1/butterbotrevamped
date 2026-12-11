@@ -98,7 +98,6 @@ def test_steal_shows_both_wallets_and_cooldowns():
         100,
         1000,
         2000,
-        0.4,
         0.5,
         now + timedelta(hours=1),
         now + timedelta(hours=3),
@@ -107,13 +106,13 @@ def test_steal_shows_both_wallets_and_cooldowns():
     values = fields(embed)
     assert values["💰 Your wallet"] == "**$1,100** (+$100)"
     assert values["💰 bob's wallet"] == "**$1,900** (−$100)"
-    assert values["🎯 Odds"] == "40.0% → **50.0%**"
+    assert values["🎯 Odds"] == "**50%**"
     assert "⏳ Steal again" in values
     assert embed.color == Color.SUCCESS
 
 
 def test_failed_steal_moves_money_the_other_way():
-    outcome = StealOutcome(False, 100, 1000, 2000, 0.4, 0.5)
+    outcome = StealOutcome(False, 100, 1000, 2000, 0.5)
     assert (outcome.thief_after, outcome.target_after) == (900, 2100)
 
 

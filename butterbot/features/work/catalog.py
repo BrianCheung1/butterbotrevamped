@@ -6,9 +6,6 @@ SHOP_ITEMS = {
         "description": "Doubles your bank's space.",
         "effect": "bank_cap_increase",
     },
-    # Buffs are out of the shop while a new system is designed. Buffs already
-    # bought keep working until they run out (economy/buffs.py).
-    "buffs": {},
     "tools": {
         "pickaxe": {
             "wooden": {

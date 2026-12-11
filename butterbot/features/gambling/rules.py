@@ -151,11 +151,6 @@ def hand_value(hand: list[str]) -> int:
     return _total(hand)[0]
 
 
-def is_soft(hand: list[str]) -> bool:
-    """An ace still counts as 11, so one more card can't bust the hand."""
-    return _total(hand)[1]
-
-
 def is_soft_17(hand: list[str]) -> bool:
     """A+6 is soft 17 and the dealer hits it; A+6+10 is a hard 17 and stands."""
     value, soft = _total(hand)
@@ -165,10 +160,6 @@ def is_soft_17(hand: list[str]) -> bool:
 def is_blackjack(hand: list[str]) -> bool:
     """21 on two cards."""
     return len(hand) == 2 and hand_value(hand) == 21
-
-
-def is_bust(hand: list[str]) -> bool:
-    return hand_value(hand) > 21
 
 
 def can_split_cards(hand: list[str]) -> bool:

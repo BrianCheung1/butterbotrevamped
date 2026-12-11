@@ -12,7 +12,7 @@ from discord.ext import commands, tasks
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
 from butterbot.core.notice import Notice
-from butterbot.core.scheduling import keep_running
+from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.core.views import OwnedView
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.hints import explain
@@ -231,8 +231,7 @@ class Lottery(commands.Cog):
 
     async def cog_load(self) -> None:
         self.bot.add_view(PublicPanel(self))  # old panels' buttons keep working
-        self.midnight_draw.start()
-        self.close_idle_panels.start()
+        start_jobs(self.bot, self.midnight_draw, self.close_idle_panels)
 
     async def cog_unload(self) -> None:
         self.midnight_draw.cancel()

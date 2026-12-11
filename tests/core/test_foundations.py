@@ -156,3 +156,14 @@ async def test_refuse_leaves_other_errors_alone(db):
     i = FakeInteraction()
     assert not await refuse(EconomyRepository(db), i, ValueError("boom"))
     assert i.sent == [] and "error_handled" not in i.extras
+
+
+def test_stored_times_read_in_both_formats():
+    from datetime import UTC, datetime
+
+    from butterbot.core.clock import parse_stored_time, to_db_time
+
+    moment = datetime(2026, 1, 1, 12, 30, tzinfo=UTC)
+    assert parse_stored_time(to_db_time(moment)) == moment  # the DB format
+    assert parse_stored_time(moment.isoformat()) == moment  # older ISO rows
+    assert parse_stored_time("2026-01-01T12:30:00") == moment  # no zone: UTC

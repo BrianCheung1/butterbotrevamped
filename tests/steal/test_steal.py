@@ -6,7 +6,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from butterbot.features.economy.buffs import Buff
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.steal import config, rules
 from butterbot.features.steal.errors import (
@@ -53,20 +52,8 @@ class FixedRng(random.Random):
 
 
 def test_success_rate_grows_with_target_wealth():
-    base_poor, _ = rules.success_rate(100_000, {}, {})
-    base_rich, _ = rules.success_rate(10_000_000, {}, {})
-    assert base_poor == pytest.approx(0.40 + 0.20 * 0.02)
-    assert base_rich == pytest.approx(0.60)
-
-
-def test_buffs_change_the_final_rate_up_to_the_cap():
-    far = NOW + timedelta(hours=1)
-    lucky = {"steal_success": Buff(1.1, far)}
-    guarded = {"steal_resistance": Buff(0.9, far)}
-    base, final = rules.success_rate(500_000, lucky, guarded)
-    assert final == pytest.approx(base * 1.1 * 0.9)
-    _, boosted = rules.success_rate(10_000_000, {"steal_success": Buff(2, far)}, {})
-    assert boosted == config.MAX_SUCCESS_RATE
+    assert rules.success_rate(100_000) == pytest.approx(0.40 + 0.20 * 0.02)
+    assert rules.success_rate(10_000_000) == pytest.approx(0.60)
 
 
 def test_take_is_within_tiers_and_capped():
@@ -84,9 +71,9 @@ def test_take_has_no_cliff_at_a_million():
     assert rules.stealable(3_000_000) == pytest.approx(1_200_000)
 
 
-def test_steal_never_pays_on_average_without_buffs():
+def test_steal_never_pays_on_average():
     for wallet in (100_000, 500_000, 1_000_000, 5_000_000, 50_000_000):
-        _, p = rules.success_rate(wallet, {}, {})
+        p = rules.success_rate(wallet)
         take = 10_000
         assert p * take - (1 - p) * rules.penalty(take, 10**9) <= 1e-9
 

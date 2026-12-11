@@ -20,6 +20,7 @@ from discord.ext import commands, tasks
 
 from butterbot.core.crash import take_crash
 from butterbot.core.logger import setup_logger
+from butterbot.core.scheduling import is_live
 from butterbot.features.errorlog import report
 from butterbot.features.errorlog.report import OWN_LOGGER
 
@@ -102,8 +103,8 @@ class ErrorLog(commands.Cog):
         self.disconnected_at: datetime | None = None
 
     async def cog_load(self) -> None:
-        if self.bot.application_id is None:
-            return  # not logged in (tests): nowhere to post
+        if not is_live(self.bot):
+            return  # tests: nowhere to post
         logging.getLogger().addHandler(self.handler)
         self.post_errors.start()
 
