@@ -38,6 +38,15 @@ async def test_old_columns_are_dropped_and_data_kept(tmp_path):
                 backstabs INTEGER DEFAULT 0, times_betrayed INTEGER DEFAULT 0);
             CREATE TABLE user_buffs (user_id INTEGER, buff_type TEXT);
             INSERT INTO user_heist_stats (user_id, heists_joined) VALUES (1, 4);
+            CREATE TABLE user_work_stats (
+                user_id INTEGER PRIMARY KEY, total_mining INTEGER DEFAULT 0,
+                total_mining_value INTEGER DEFAULT 0, mining_level INTEGER DEFAULT 1,
+                mining_xp INTEGER DEFAULT 0, mining_next_level_xp INTEGER DEFAULT 52,
+                total_fishing INTEGER DEFAULT 0, total_fishing_value INTEGER DEFAULT 0,
+                fishing_level INTEGER DEFAULT 1, fishing_xp INTEGER DEFAULT 0,
+                fishing_next_level_xp INTEGER DEFAULT 52);
+            INSERT INTO user_work_stats (user_id, mining_level, mining_xp)
+                VALUES (1, 7, 4000);
             CREATE TABLE user_player_stats (user_id INTEGER PRIMARY KEY);
             CREATE TABLE steam_games (id INTEGER);
             INSERT INTO user_game_stats (user_id, rolls_played) VALUES (1, 17);
@@ -62,6 +71,10 @@ async def test_old_columns_are_dropped_and_data_kept(tmp_path):
         }
         async with db.execute("SELECT * FROM guild_settings") as cur:
             assert await cur.fetchall() == [(9, 55)]
+        async with db.execute(
+            "SELECT user_id, mining_level, mining_xp FROM user_work_stats"
+        ) as cur:
+            assert await cur.fetchall() == [(1, 7, 4000)]
         async with db.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table'"
         ) as cur:

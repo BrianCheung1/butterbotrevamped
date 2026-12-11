@@ -152,9 +152,7 @@ class PlayerService:
         reason = rules.reason_text(reason)
         level = rules.whole_number(text, 1, rules.MAX_WORK_LEVEL, "The level")
         old = (await self.state(user_id)).work[kind]
-        new = WorkLevel(
-            level, work_rules.xp_for_level(level), work_rules.next_level_xp(level)
-        )
+        new = WorkLevel(level, work_rules.xp_for_level(level))
 
         async def run() -> Undo:
             await self.repo.set_work_level(user_id, kind, new)

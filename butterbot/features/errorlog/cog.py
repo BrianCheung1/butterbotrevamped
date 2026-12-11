@@ -116,16 +116,8 @@ class ErrorLog(commands.Cog):
 
     async def _channels(self, key: str) -> list:
         fallback = KEY if key == CRASH_KEY else None
-        channels = []
-        for channel_id in await self.bot.channels.repo.everywhere(key, fallback):
-            channel = self.bot.get_channel(channel_id)
-            if channel is None:
-                try:
-                    channel = await self.bot.fetch_channel(channel_id)
-                except discord.HTTPException:
-                    continue
-            channels.append(channel)
-        return channels
+        channels, _ = await self.bot.channels.channels_for(self.bot, key, fallback)
+        return channels  # missing ones aren't logged: that would post here again
 
     async def post(self, *embeds: discord.Embed, key: str = KEY) -> None:
         for channel in await self._channels(key):

@@ -97,7 +97,7 @@ async def test_recalculating_levels_only_raises_them(repo, db):
     assert await repo.recalculate_levels() == 1
     stats = await repo.work_stats(1)
     assert (stats["mining_level"], stats["fishing_level"]) == (12, 10)
-    assert stats["fishing_next_level_xp"] == rules.xp_for_level(11)
+    assert "fishing_next_level_xp" not in stats  # worked out from the level
     assert await repo.recalculate_levels() == 0  # nothing left to change
 
 

@@ -12,6 +12,7 @@ from butterbot.features.backups import rules
 from butterbot.features.backups.cog import KEY, Backups, snapshot
 from butterbot.features.channels import rules as channel_rules
 from butterbot.features.channels.repository import GuildSettingsRepository
+from butterbot.features.channels.service import ChannelService
 from butterbot.features.economy.repository import EconomyRepository
 from tests.fakes import FakeChannel
 
@@ -52,7 +53,7 @@ async def setup(db):
     channel = FakeChannel(50)
     bot = SimpleNamespace(
         database=db,
-        channels=SimpleNamespace(repo=repo),
+        channels=ChannelService(repo),
         get_channel=lambda channel_id: channel if channel_id == 50 else None,
         application_id=None,
     )

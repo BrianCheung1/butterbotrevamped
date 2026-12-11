@@ -14,6 +14,7 @@ from butterbot.core import embeds
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
+from butterbot.core.lookup import find_channel
 from butterbot.core.replies import send_private
 from butterbot.core.scheduling import is_live, keep_running, start_jobs
 from butterbot.features.valorant import rules, views
@@ -256,9 +257,7 @@ class Valorant(commands.Cog):
         """Too old to keep loading (or resuming failed): show the final state
         through the channel. Works in servers the bot is in; DMs of the user
         app can't be reached. Returns None: the entry is forgotten either way."""
-        channel = self.bot.get_channel(
-            entry.channel_id
-        ) or await self.bot.fetch_channel(entry.channel_id)
+        channel = await find_channel(self.bot, entry.channel_id)
         message = await channel.fetch_message(entry.message_id)
         report = await self.service.stats(
             entry.name, entry.tag, entry.region, entry.period

@@ -44,8 +44,9 @@ TABS = {
 
 def _level_line(state: PlayerState, kind: str, slot: str) -> str:
     work = state.work[kind]
-    span = max(work.next_xp - work_rules.xp_for_level(work.level), 1)
-    done = (work.xp - work_rules.xp_for_level(work.level)) / span
+    start = work_rules.xp_for_level(work.level)
+    span = max(work_rules.next_level_xp(work.level) - start, 1)
+    done = (work.xp - start) / span
     tool = state.equipped.get(slot)
     held = work_rules.tool_display_name(tool) if tool else "no tool"
     return f"Level {work.level} ({max(done, 0):.0%} to {work.level + 1}) • {held}"

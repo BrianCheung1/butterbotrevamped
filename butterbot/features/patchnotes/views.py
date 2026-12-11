@@ -9,7 +9,7 @@ import discord
 from butterbot.core import embeds
 from butterbot.core.checks import is_owner_check
 from butterbot.core.logger import setup_logger
-from butterbot.core.views import OwnedView
+from butterbot.core.pagination import PaginatedView
 from butterbot.features.patchnotes import rules
 from butterbot.features.patchnotes.repository import (
     Draft,
@@ -231,34 +231,22 @@ class EditDraftModal(discord.ui.Modal, title="Edit patch notes"):
         )
 
 
-class HistoryView(OwnedView):
-    """Pages through saved patch notes, newest first."""
+class HistoryView(PaginatedView):
+    """Pages through saved patch notes, newest first, one per page."""
 
-    def __init__(self, notes: list[Note], owner: discord.abc.User) -> None:
-        super().__init__(owner.id, hint="Run `/patchnotes` yourself.", timeout=60)
-        self.notes = list(reversed(notes))
-        self.owner = owner
-        self.page = 0
-        self.message: discord.Message | None = None
-        self._update()
-
-    def embed(self) -> discord.Embed:
-        return note_embed(
-            self.notes[self.page], page=self.page + 1, total=len(self.notes)
+    def __init__(self, notes: list[Note], interaction: discord.Interaction) -> None:
+        super().__init__(
+            list(reversed(notes)),
+            interaction,
+            entries_per_page=1,
+            timeout=120,
+            owner_hint="Run `/patchnotes` yourself.",
         )
 
-    def _update(self) -> None:
-        self.prev_button.disabled = self.page == 0
-        self.next_button.disabled = self.page >= len(self.notes) - 1
+    def generate_embed(self) -> discord.Embed:
+        return note_embed(
+            self.data[self.page], page=self.page + 1, total=len(self.data)
+        )
 
-    @discord.ui.button(label="⬅ Previous", style=discord.ButtonStyle.gray)
-    async def prev_button(self, interaction: discord.Interaction, button) -> None:
-        self.page = max(self.page - 1, 0)
-        self._update()
-        await interaction.response.edit_message(embed=self.embed(), view=self)
-
-    @discord.ui.button(label="➡ Next", style=discord.ButtonStyle.gray)
-    async def next_button(self, interaction: discord.Interaction, button) -> None:
-        self.page = min(self.page + 1, len(self.notes) - 1)
-        self._update()
-        await interaction.response.edit_message(embed=self.embed(), view=self)
+    def embed(self) -> discord.Embed:
+        return self.generate_embed()

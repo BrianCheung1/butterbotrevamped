@@ -107,22 +107,20 @@ class WorkRepository:
             row = await self._one(
                 f"UPDATE user_work_stats SET total_{k} = total_{k} + 1, "
                 f"total_{k}_value = total_{k}_value + ?, {k}_xp = {k}_xp + ? "
-                f"WHERE user_id = ? RETURNING {k}_xp, {k}_level, {k}_next_level_xp",
+                f"WHERE user_id = ? RETURNING {k}_xp, {k}_level",
                 (base_value, xp, user_id),
             )
-            new_xp, level, next_xp = row
-            # The curve decides, not the stored threshold; a big XP gain can
-            # cross more than one level.
+            new_xp, level = row
+            # A big XP gain can cross more than one level.
             new_level = max(level, rules.level_for_xp(new_xp))
             leveled_up = new_level > level
-            if leveled_up or next_xp != rules.next_level_xp(level):
+            if leveled_up:
                 level = new_level
-                next_xp = rules.next_level_xp(level)
                 await self._conn.execute(
-                    f"UPDATE user_work_stats SET {k}_level = ?, {k}_next_level_xp = ? "
-                    "WHERE user_id = ?",
-                    (level, next_xp, user_id),
+                    f"UPDATE user_work_stats SET {k}_level = ? WHERE user_id = ?",
+                    (level, user_id),
                 )
+            next_xp = rules.next_level_xp(level)
             earned = rules.pay(base_value, level, tool_bonus_pct)
             balance = await self.economy.credit_wallet(
                 user_id, earned.total, Reason.WORK, note=k
@@ -133,26 +131,24 @@ class WorkRepository:
         """Bring every level in line with the current XP curve. Levels only go
         up. Returns how many rows changed; running it again changes nothing."""
         async with self._conn.execute(
-            "SELECT user_id, mining_xp, mining_level, mining_next_level_xp, "
-            "fishing_xp, fishing_level, fishing_next_level_xp FROM user_work_stats"
+            "SELECT user_id, mining_xp, mining_level, fishing_xp, fishing_level "
+            "FROM user_work_stats"
         ) as cursor:
             rows = await cursor.fetchall()
         changed = 0
         async with self.db.transaction():
             for user_id, *stats in rows:
                 updates = []
-                for k, (xp, level, next_xp) in zip(
-                    ("mining", "fishing"), (stats[0:3], stats[3:6]), strict=True
+                for k, (xp, level) in zip(
+                    ("mining", "fishing"), (stats[0:2], stats[2:4]), strict=True
                 ):
                     new_level = max(level or 1, rules.level_for_xp(xp or 0))
-                    new_next = rules.next_level_xp(new_level)
-                    if (new_level, new_next) != (level, next_xp):
-                        updates.append((k, new_level, new_next))
-                for k, new_level, new_next in updates:
+                    if new_level != level:
+                        updates.append((k, new_level))
+                for k, new_level in updates:
                     await self._conn.execute(
-                        f"UPDATE user_work_stats SET {k}_level = ?, "
-                        f"{k}_next_level_xp = ? WHERE user_id = ?",
-                        (new_level, new_next, user_id),
+                        f"UPDATE user_work_stats SET {k}_level = ? WHERE user_id = ?",
+                        (new_level, user_id),
                     )
                 changed += bool(updates)
         return changed

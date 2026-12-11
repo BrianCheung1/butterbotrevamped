@@ -134,9 +134,8 @@ class PatchNotes(commands.Cog):
                 embed=note_embed(notes[patch_number - 1])
             )
             return
-        view = HistoryView(notes, interaction.user)
+        view = HistoryView(notes, interaction)
         await interaction.response.send_message(embed=view.embed(), view=view)
-        view.message = await interaction.original_response()
 
     @patchnote_view.autocomplete("patch_number")
     async def patch_number_autocomplete(

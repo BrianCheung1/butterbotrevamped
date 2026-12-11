@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import discord
 
 from butterbot.core.logger import setup_logger
+from butterbot.core.lookup import find_channel
 from butterbot.features.channels.repository import GuildSettingsRepository
 
 logger = setup_logger("Channels")
@@ -42,7 +43,7 @@ class ChannelService:
                 stats.no_channel += 1
                 continue
             try:
-                channel = await bot.fetch_channel(channel_id)  # works for threads
+                channel = await find_channel(bot, channel_id)
                 if isinstance(channel, discord.Thread) and channel.archived:
                     await channel.edit(archived=False)
                 own = view() if callable(view) else view
@@ -61,6 +62,20 @@ class ChannelService:
                 stats.failed += 1
         logger.info(f"Broadcast {key}: {stats}")
         return stats
+
+    async def channels_for(
+        self, bot: discord.Client, key: str, fallback: str | None = None
+    ) -> tuple[list, list[int]]:
+        """Every server's channel for `key` (or `fallback` where `key` isn't
+        set): (the channels found, the ids Discord couldn't give). Logs
+        nothing, so the error log can use it without logging about itself."""
+        found, missing = [], []
+        for channel_id in await self.repo.everywhere(key, fallback):
+            try:
+                found.append(await find_channel(bot, channel_id))
+            except discord.HTTPException:
+                missing.append(channel_id)
+        return found, missing
 
     async def mod_log(self, guild: discord.Guild | None, embed: discord.Embed) -> bool:
         """Post to the server's mod log channel, if it has one."""

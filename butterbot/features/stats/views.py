@@ -14,7 +14,7 @@ from butterbot.features.economy import titles
 from butterbot.features.economy.rules import INTEREST_RATE
 from butterbot.features.gambling.records import daily_nets
 from butterbot.features.gambling.views import streak_text
-from butterbot.features.work.rules import tool_bonus, tool_display_name
+from butterbot.features.work.rules import next_level_xp, tool_bonus, tool_display_name
 
 GAMES = [
     (Icon.DICE, "Rolls", "rolls"),
@@ -77,7 +77,7 @@ def work_stats_embed(
     for emoji, title, key, tool_key in WORK:
         level = stats.get(f"{key}_level", 1)
         xp = stats.get(f"{key}_xp", 0)
-        next_xp = stats.get(f"{key}_next_level_xp", 100)
+        next_xp = next_level_xp(level)
         tool = equipped.get(tool_key)
         tool_text = (
             f"{tool_display_name(tool)} (+{int(tool_bonus(tool) * 100)}%)"

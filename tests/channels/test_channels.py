@@ -52,6 +52,7 @@ async def test_broadcast_skips_servers_without_a_channel(repo):
     bot = SimpleNamespace(
         guilds=[SimpleNamespace(id=1), SimpleNamespace(id=2), SimpleNamespace(id=3)],
         fetch_channel=fetch_channel,
+        get_channel=lambda channel_id: None,  # nothing cached
     )
     await repo.set(1, "patchnotes_channel_id", 10)
     await repo.set(2, "patchnotes_channel_id", 20)
@@ -70,3 +71,19 @@ async def test_mod_log_needs_a_channel(repo):
     await repo.set(1, "mod_log_channel_id", 7)
     assert await service.mod_log(guild, "e") is True
     assert channel.sent == [{"embed": "e"}]
+
+
+async def test_channels_for_returns_the_ones_discord_cant_give(db):
+    repo = GuildSettingsRepository(db)
+    await repo.set(1, "backups_channel_id", 50)
+    await repo.set(2, "backups_channel_id", 60)  # deleted since
+    found = FakeChannel(50)
+
+    async def fetch_channel(channel_id):
+        raise discord.NotFound(SimpleNamespace(status=404, reason="gone"), "gone")
+
+    bot = SimpleNamespace(get_channel={50: found}.get, fetch_channel=fetch_channel)
+    channels, missing = await ChannelService(repo).channels_for(
+        bot, "backups_channel_id"
+    )
+    assert (channels, missing) == ([found], [60])
