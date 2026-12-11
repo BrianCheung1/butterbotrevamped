@@ -353,8 +353,9 @@ async def test_a_test_branch_lists_nothing_and_the_merge_lists_it_once(db, monke
         "changes_since",
         lambda old: [report.Change(f"{old}..{where['head']}")],
     )
-    for quiet in ("git_version", "take_crash"):
-        monkeypatch.setattr(errorlog, quiet, lambda: None)
+    monkeypatch.setattr(errorlog, "take_crash", lambda: None)
+    monkeypatch.setattr(git, "run", lambda *args: where["head"])  # the short sha
+    monkeypatch.setattr(errorlog.changelog, "current_version", lambda: "1.18.0")
 
     async def start(branch: str, head: str):
         where.update(branch=branch, head=head)
@@ -375,9 +376,11 @@ async def test_a_test_branch_lists_nothing_and_the_merge_lists_it_once(db, monke
     test = fields(await start("fix/thing", "b1"))
     assert "📝 What changed" not in test
     assert "fix/thing" in test["🧪 Testing a branch"]
+    assert test["Version"] == "`b1`"  # not the branch's unreleased version
     merged = fields(await start("main", "m1"))
     assert "m0..m1" in merged["📝 What changed"]  # since the last main start
     assert "🧪 Testing a branch" not in merged
+    assert merged["Version"] == "v1.18.0 • `m1`"
 
 
 def test_repo_url_from_remote(monkeypatch):

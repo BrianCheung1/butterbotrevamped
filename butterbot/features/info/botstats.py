@@ -111,7 +111,8 @@ def version() -> Version:
         branch=git.current_branch(),
         message=git.run("log", "-1", "--format=%s") or None,
         committed=datetime.fromtimestamp(int(stamp), UTC) if stamp else None,
-        release=changelog.current_version(),
+        # A branch under test hasn't released its version yet.
+        release=None if git.branch_under_test() else changelog.current_version(),
     )
 
 

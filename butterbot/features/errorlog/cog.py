@@ -56,11 +56,16 @@ class ErrorLogHandler(logging.Handler):
         return records, dropped
 
 
-def git_version() -> str | None:
-    """'v1.18.0 • a1b2c3d Merge pull request #33…', or None outside a git checkout."""
-    commit = git.run("log", "-1", "--format=%h %s")
-    version = changelog.current_version()
-    return " • ".join(x for x in (version and f"v{version}", commit) if x) or None
+def git_version(testing: bool = False) -> str | None:
+    """'v1.18.0 • `a1b2c3d`', or None outside a git checkout.
+
+    No commit message: "What changed" lists the merges. On a branch under test
+    only the commit: its version isn't released until it reaches main.
+    """
+    commit = git.run("rev-parse", "--short", "HEAD")
+    version = None if testing else changelog.current_version()
+    parts = (version and f"v{version}", commit and f"`{commit}`")
+    return " • ".join(x for x in parts if x) or None
 
 
 def changes_since(old: str) -> list[report.Change] | None:
@@ -150,7 +155,7 @@ class ErrorLog(commands.Cog):
             uptime.last_run if uptime else None,
             utcnow(),
             crash=take_crash(),
-            version=await asyncio.to_thread(git_version),
+            version=await asyncio.to_thread(git_version, bool(testing)),
             failed=getattr(self.bot, "failed_cogs", None),
             servers=len(self.bot.guilds),
             changes=changes,
