@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import discord
 
-from butterbot.core import embeds
+from butterbot.core import embeds, git
 from butterbot.core.embeds import Color, clip
 from butterbot.core.uptime import LastRun
 
@@ -123,7 +123,6 @@ def report_embed(report: Report) -> discord.Embed:
 
 
 MERGE = re.compile(r"Merge pull request #(\d+) from ")
-MAIN_BRANCH = "main"  # restarts on another branch are tests
 MAX_CHANGES = 10
 FIELD = "\x1f"  # between a commit's subject and body in `git log` output
 RECORD = "\x1e"  # after each commit
@@ -242,7 +241,7 @@ def startup_embed(
         embed.add_field(
             name="🧪 Testing a branch",
             value=f"`{clip(testing, 100)}`. What changed is listed once it's merged "
-            f"into {MAIN_BRANCH}.",
+            f"into {git.MAIN_BRANCH}.",
             inline=False,
         )
     if changes:

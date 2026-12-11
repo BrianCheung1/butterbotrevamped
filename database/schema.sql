@@ -204,6 +204,10 @@ DROP TABLE IF EXISTS reminders;
 DROP TABLE IF EXISTS interactions;
 DROP TABLE IF EXISTS user_player_stats;
 DROP TABLE IF EXISTS user_buffs;  -- shop buffs, removed
+-- Patch notes drafted from PRs, replaced by CHANGELOG.md (patch_releases).
+DROP TABLE IF EXISTS patch_notes;
+DROP TABLE IF EXISTS patch_drafts;
+DROP TABLE IF EXISTS announced_prs;
 
 -- Tables from an unreleased draft of the above.
 DROP TABLE IF EXISTS valorant_matches;
@@ -231,16 +235,6 @@ CREATE TABLE IF NOT EXISTS guild_settings (
     error_log_channel_id INTEGER,
     crash_log_channel_id INTEGER,
     backups_channel_id INTEGER
-);
-
--- Posted patch notes, for /patchnotes.
-CREATE TABLE IF NOT EXISTS patch_notes (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    author_id INTEGER,
-    author_name TEXT,
-    changes TEXT,
-    image_url TEXT DEFAULT NULL,
-    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- Messages with attachments or stickers, so delete and edit logs can show
@@ -376,20 +370,10 @@ CREATE TABLE IF NOT EXISTS open_bets (
     placed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- Automated patch notes: a draft per batch of merged PRs, approved by the owner.
-CREATE TABLE IF NOT EXISTS patch_drafts (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    changes TEXT NOT NULL,
-    pr_numbers TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
--- PRs already handled: 'baseline' (before automation), 'drafted', 'posted', 'skipped'.
-CREATE TABLE IF NOT EXISTS announced_prs (
-    pr_number INTEGER PRIMARY KEY,
-    status TEXT NOT NULL,
-    draft_id INTEGER
+-- CHANGELOG.md versions already posted to the patch notes channels.
+CREATE TABLE IF NOT EXISTS patch_releases (
+    version TEXT PRIMARY KEY,
+    announced_at TEXT NOT NULL
 );
 
 -- The shape of the slash commands last sent to Discord, per scope, so startup

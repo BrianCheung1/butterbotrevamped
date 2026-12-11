@@ -10,14 +10,13 @@ can't flood the channel.
 
 import asyncio
 import logging
-import re
-import subprocess
 from collections import deque
 from datetime import datetime
 
 import discord
 from discord.ext import commands, tasks
 
+from butterbot.core import changelog, git
 from butterbot.core.clock import utcnow
 from butterbot.core.crash import take_crash
 from butterbot.core.logger import setup_logger
@@ -57,48 +56,18 @@ class ErrorLogHandler(logging.Handler):
         return records, dropped
 
 
-def _git(*args: str) -> str | None:
-    """A git command's output, or None outside a git checkout or on failure."""
-    try:
-        out = subprocess.run(
-            ["git", *args],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=5,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return out.stdout if out.returncode == 0 else None
-
-
 def git_version() -> str | None:
-    """'a1b2c3d Merge pull request #33…', or None outside a git checkout."""
-    return (_git("log", "-1", "--format=%h %s") or "").strip() or None
-
-
-def head_commit() -> str | None:
-    return (_git("rev-parse", "HEAD") or "").strip() or None
-
-
-def current_branch() -> str | None:
-    """'main', a test branch's name, or 'HEAD' when no branch is checked out."""
-    return (_git("rev-parse", "--abbrev-ref", "HEAD") or "").strip() or None
+    """'v1.18.0 • a1b2c3d Merge pull request #33…', or None outside a git checkout."""
+    commit = git.run("log", "-1", "--format=%h %s")
+    version = changelog.current_version()
+    return " • ".join(x for x in (version and f"v{version}", commit) if x) or None
 
 
 def changes_since(old: str) -> list[report.Change] | None:
     """What was merged since `old`, newest first; None if git can't tell
     (e.g. `old` is no longer in the history)."""
-    log = _git("log", "--first-parent", "--format=%s%x1f%b%x1e", f"{old}..HEAD")
+    log = git.run("log", "--first-parent", "--format=%s%x1f%b%x1e", f"{old}..HEAD")
     return None if log is None else report.parse_changes(log)
-
-
-def repo_url() -> str | None:
-    """'https://github.com/owner/repo' from the origin remote, for PR links."""
-    url = (_git("remote", "get-url", "origin") or "").strip()
-    match = re.match(r"(?:https://|git@)github\.com[/:](.+?)(?:\.git)?/?$", url)
-    return f"https://github.com/{match.group(1)}" if match else None
 
 
 class ErrorLog(commands.Cog):
@@ -172,12 +141,10 @@ class ErrorLog(commands.Cog):
             return
         self.started = True
         uptime = getattr(self.bot, "uptime", None)
-        head = await asyncio.to_thread(head_commit)
-        branch = await asyncio.to_thread(current_branch)
+        head = await asyncio.to_thread(git.head_commit)
         # A branch under test isn't released: list nothing and remember nothing,
-        # so its changes are listed once, when the merge reaches main. A
-        # detached checkout ("HEAD") isn't a test branch: it reports as before.
-        testing = branch if branch not in (None, "HEAD", report.MAIN_BRANCH) else None
+        # so its changes are listed once, when the merge reaches main.
+        testing = await asyncio.to_thread(git.branch_under_test)
         changes = None if testing else await self._changes(head)
         embed = report.startup_embed(
             uptime.last_run if uptime else None,
@@ -187,7 +154,7 @@ class ErrorLog(commands.Cog):
             failed=getattr(self.bot, "failed_cogs", None),
             servers=len(self.bot.guilds),
             changes=changes,
-            repo_url=await asyncio.to_thread(repo_url) if changes else None,
+            repo_url=await asyncio.to_thread(git.repo_url) if changes else None,
             testing=testing,
         )
         await self.post(embed, key=CRASH_KEY)

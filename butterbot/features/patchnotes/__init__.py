@@ -1,1 +1,1 @@
-"""Patch notes built from merged pull requests."""
+"""Patch notes from CHANGELOG.md, announced once per version."""

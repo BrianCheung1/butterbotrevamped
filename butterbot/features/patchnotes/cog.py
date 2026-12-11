@@ -1,4 +1,9 @@
-"""/patchnotes, /patchnote-check, and the startup check that drafts new notes."""
+"""/patchnotes, and announcing each new release when the bot starts on main.
+
+The releases come from CHANGELOG.md: each player-facing PR adds its version
+there, and the first start on main after the merge posts it to every
+server's patch notes channel.
+"""
 
 import asyncio
 
@@ -7,144 +12,92 @@ from discord import app_commands
 from discord.ext import commands
 
 from butterbot.core import embeds
-from butterbot.core.checks import OWNER_ID, owner_command
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
-from butterbot.features.patchnotes.github import GitHubUnavailable
 from butterbot.features.patchnotes.service import PatchNoteService
-from butterbot.features.patchnotes.views import (
-    EditDraft,
-    HistoryView,
-    PostDraft,
-    SkipDraft,
-    draft_embed,
-    draft_view,
-    note_embed,
-)
+from butterbot.features.patchnotes.views import PatchNotesView, release_embed
 
 logger = setup_logger("PatchNotes")
-RECHECK_AFTER = 600  # seconds before a second startup check when GitHub is down
-DRAFT_BUTTONS = (PostDraft, EditDraft, SkipDraft)
+KEY = "patchnotes_channel_id"
 
 
 class PatchNotes(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.service: PatchNoteService = bot.patchnotes
+        self.started = False
         self._tasks: set[asyncio.Task] = set()
 
-    async def cog_load(self) -> None:
-        self.bot.add_dynamic_items(*DRAFT_BUTTONS)
-
     async def cog_unload(self) -> None:
-        self.bot.remove_dynamic_items(*DRAFT_BUTTONS)
         for task in self._tasks:
             task.cancel()
 
-    async def run_check(self) -> str:
-        """Look for new merged PRs and DM the owner a draft. Returns a summary."""
-        result = await self.service.check()
-        if result.draft is None:
-            return result.message
-        owner = self.bot.get_user(OWNER_ID) or await self.bot.fetch_user(OWNER_ID)
-        await owner.send(
-            embed=draft_embed(result.draft),
-            view=draft_view(result.draft.id),
-        )
-        return f"{result.message} Sent the draft to your DMs."
-
     @commands.Cog.listener()
     async def on_ready(self) -> None:
-        # on_ready fires again on reconnects; check once per start.
-        if getattr(self.bot, "_patchnotes_checked", False):
-            return
-        self.bot._patchnotes_checked = True
-        task = asyncio.create_task(self._startup_check())
+        if self.started:
+            return  # on_ready fires again on reconnects
+        self.started = True
+        task = asyncio.create_task(self.announce())
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    async def _startup_check(self) -> None:
-        """The check after a start. If GitHub is down, one line in the log and
-        one more try later, instead of a traceback."""
-        for attempt in range(2):
-            try:
-                logger.info(f"Patch notes check: {await self.run_check()}")
-                return
-            except GitHubUnavailable as e:
-                if attempt == 0:
-                    logger.warning(
-                        f"Patch notes check: {e} Trying again in "
-                        f"{RECHECK_AFTER // 60} minutes."
-                    )
-                    await asyncio.sleep(RECHECK_AFTER)
-                else:
-                    logger.warning(f"Patch notes check skipped: {e}")
-            except Exception:
-                logger.exception("Patch notes check failed")
-                return
-
-    @owner_command
-    @app_commands.command(
-        name="patchnote-check",
-        description="Look for newly merged PRs and DM a patch notes draft.",
-    )
-    async def patchnote_check(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(ephemeral=True)
+    async def announce(self) -> None:
+        """Post each new release, recording it once posted. One that fails is
+        tried again at the next start; the ones after it wait, so versions
+        are always announced in order."""
         try:
-            embed = embeds.info("Patch notes check", description=await self.run_check())
-        except GitHubUnavailable as e:
-            embed = embeds.failure(
-                "Patch notes check failed", description=f"{e} Try again later."
-            )
-        except Exception as e:
-            logger.exception("Patch notes check failed")
-            embed = embeds.failure("Patch notes check failed", description=str(e))
-        await interaction.followup.send(embed=embed, ephemeral=True)
+            for release in await self.service.to_announce():
+                stats = await self.bot.channels.broadcast(
+                    self.bot, KEY, release_embed(release)
+                )
+                await self.service.announced(release)
+                logger.info(f"Announced v{release.version} in {stats.sent} server(s)")
+        except Exception:
+            logger.exception("Announcing a new release failed; trying at next start")
 
     @app_commands.command(
-        name="patchnotes", description="Read what changed in each update."
+        name="patchnotes",
+        description="See every version, and read what changed in each.",
     )
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
-    @app_commands.describe(
-        patch_number="Which patch to read (1 is the oldest); leave empty for the latest"
-    )
-    async def patchnote_view(
-        self, interaction: discord.Interaction, patch_number: int | None = None
+    @app_commands.describe(version="Open one version; leave empty for the list")
+    async def patchnotes(
+        self, interaction: discord.Interaction, version: str | None = None
     ) -> None:
-        notes = await self.service.repo.notes()
-        if not notes:
+        releases = await self.service.releases()
+        if not releases:
             await interaction.response.send_message(
                 embed=embeds.info(
-                    "No patch notes yet", description="Nothing has been posted so far."
+                    "No patch notes yet",
+                    description="Nothing has been released so far.",
                 ),
                 ephemeral=True,
             )
             return
-        if patch_number is not None:
-            if not 1 <= patch_number <= len(notes):
-                await refuse(
-                    interaction,
-                    f"There's no patch note #{patch_number}. Pick 1 to {len(notes)}.",
-                )
-                return
-            await interaction.response.send_message(
-                embed=note_embed(notes[patch_number - 1])
+        versions = [r.version for r in releases]
+        wanted = (version or "").strip().lower().removeprefix("v")
+        if wanted and wanted not in versions:
+            await refuse(
+                interaction,
+                f"There's no version {version}. Pick one from the list, "
+                f"e.g. {versions[0]}.",
             )
             return
-        view = HistoryView(notes, interaction)
+        view = PatchNotesView(releases, interaction, wanted or None)
         await interaction.response.send_message(embed=view.embed(), view=view)
 
-    @patchnote_view.autocomplete("patch_number")
-    async def patch_number_autocomplete(
+    @patchnotes.autocomplete("version")
+    async def version_autocomplete(
         self, interaction: discord.Interaction, current: str
-    ) -> list[app_commands.Choice[int]]:
+    ) -> list[app_commands.Choice[str]]:
         choices = []
-        for note in reversed(await self.service.repo.notes()):
-            snippet = note.changes[:50].strip().replace("\n", " ")
-            label = f"Patch #{note.number} - {snippet}"
-            if current.lower() in label.lower():
-                choices.append(app_commands.Choice(name=label[:100], value=note.number))
+        for release in await self.service.releases():
+            label = f"v{release.version}: {release.summary}"
+            if current.lower().removeprefix("v") in label.lower():
+                choices.append(
+                    app_commands.Choice(name=label[:100], value=release.version)
+                )
         return choices[:25]
 
 

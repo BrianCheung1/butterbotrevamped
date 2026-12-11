@@ -341,17 +341,19 @@ async def test_a_test_branch_lists_nothing_and_the_merge_lists_it_once(db, monke
     once: at the merge, not at the test too."""
     from types import SimpleNamespace
 
+    from butterbot.core import git
     from butterbot.features.errorlog import cog as errorlog
 
     where = {"branch": "main", "head": "m0"}
-    monkeypatch.setattr(errorlog, "head_commit", lambda: where["head"])
-    monkeypatch.setattr(errorlog, "current_branch", lambda: where["branch"])
+    monkeypatch.setattr(git, "head_commit", lambda: where["head"])
+    monkeypatch.setattr(git, "current_branch", lambda: where["branch"])
+    monkeypatch.setattr(git, "repo_url", lambda: None)
     monkeypatch.setattr(
         errorlog,
         "changes_since",
         lambda old: [report.Change(f"{old}..{where['head']}")],
     )
-    for quiet in ("git_version", "repo_url", "take_crash"):
+    for quiet in ("git_version", "take_crash"):
         monkeypatch.setattr(errorlog, quiet, lambda: None)
 
     async def start(branch: str, head: str):
@@ -379,23 +381,47 @@ async def test_a_test_branch_lists_nothing_and_the_merge_lists_it_once(db, monke
 
 
 def test_repo_url_from_remote(monkeypatch):
-    from butterbot.features.errorlog import cog as errorlog
+    from butterbot.core import git
 
     for remote in (
-        "https://github.com/o/r.git\n",
-        "git@github.com:o/r.git\n",
-        "https://github.com/o/r\n",
+        "https://github.com/o/r.git",
+        "git@github.com:o/r.git",
+        "https://github.com/o/r",
     ):
-        monkeypatch.setattr(errorlog, "_git", lambda *a, r=remote: r)
-        assert errorlog.repo_url() == "https://github.com/o/r"
-    monkeypatch.setattr(errorlog, "_git", lambda *a: "https://gitlab.com/o/r.git")
-    assert errorlog.repo_url() is None
+        monkeypatch.setattr(git, "run", lambda *a, r=remote: r)
+        assert git.repo_url() == "https://github.com/o/r"
+    monkeypatch.setattr(git, "run", lambda *a: "https://gitlab.com/o/r.git")
+    assert git.repo_url() is None
+
+
+def test_which_checkouts_are_a_branch_under_test(monkeypatch):
+    from butterbot.core import git
+
+    for branch, testing in (("main", None), (None, None), ("fix/x", "fix/x")):
+        monkeypatch.setattr(git, "current_branch", lambda b=branch: b)
+        assert git.branch_under_test() == testing
+
+
+def test_a_detached_checkout_is_released_only_if_main_has_it(monkeypatch):
+    from butterbot.core import git
+
+    monkeypatch.setattr(git, "current_branch", lambda: "HEAD")
+    for on_main, testing in ((True, None), (False, "detached at abc1234")):
+
+        def run(*args, on_main=on_main):
+            if args[0] == "merge-base":
+                return "" if on_main else None  # exit 0 or 1
+            return "abc1234"
+
+        monkeypatch.setattr(git, "run", run)
+        assert git.branch_under_test() == testing
 
 
 def test_changes_since_reads_real_git():
+    from butterbot.core import git
     from butterbot.features.errorlog import cog as errorlog
 
-    head = errorlog.head_commit()
+    head = git.head_commit()
     if head is None:
         return  # not a git checkout
     assert errorlog.changes_since(head) == []

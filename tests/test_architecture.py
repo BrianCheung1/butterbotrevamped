@@ -197,6 +197,23 @@ def test_pages_use_the_shared_pager():
     assert found == ["core/pagination.py"]
 
 
+# ---------------- Git and the changelog ----------------
+
+
+def test_git_runs_in_one_place():
+    """core/git.py runs every git command, so the checks for a missing git or a
+    branch under test live in one place."""
+    allowed = {CORE / "git.py"}
+    found = [
+        _where(path, node)
+        for path, tree in _files()
+        if path not in allowed
+        for node in _strings(tree)
+        if node.value == "git"
+    ]
+    assert found == []
+
+
 # ---------------- Times ----------------
 
 

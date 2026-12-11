@@ -1,55 +1,45 @@
-"""Finds merged PRs that are running but not yet announced, and drafts a note."""
+"""Reads CHANGELOG.md and decides which releases to announce."""
 
-from dataclasses import dataclass
+import asyncio
+from collections.abc import Callable
 
+from butterbot.core import changelog, git
+from butterbot.core.changelog import ChangelogError, Release
+from butterbot.core.logger import setup_logger
 from butterbot.features.patchnotes import rules
-from butterbot.features.patchnotes.github import Git, GitHub
-from butterbot.features.patchnotes.repository import Draft, PatchNoteRepository
+from butterbot.features.patchnotes.repository import PatchNoteRepository
 
-
-@dataclass(frozen=True)
-class CheckResult:
-    draft: Draft | None
-    baseline: int = 0  # PRs recorded as already handled on the first run
-    message: str = ""
+logger = setup_logger("PatchNotes")
 
 
 class PatchNoteService:
     def __init__(
         self,
         repo: PatchNoteRepository,
-        github: GitHub | None = None,
-        git: Git | None = None,
+        load: Callable[[], list[Release]] = changelog.load,
+        branch_under_test: Callable[[], str | None] = git.branch_under_test,
     ) -> None:
         self.repo = repo
-        self.github = github or GitHub()
-        self.git = git or Git()
+        self._load = load
+        self._branch_under_test = branch_under_test
 
-    async def check(self) -> CheckResult:
-        repo_name = await self.git.repo()
-        if repo_name is None:
-            return CheckResult(None, message="Couldn't tell which GitHub repo this is.")
-        pulls = await self.github.merged_pulls(repo_name)
-        handled = await self.repo.handled()
+    async def releases(self) -> list[Release]:
+        """Every release, newest first; [] if the changelog is broken (the
+        tests catch that before a merge, so this is only a safety net)."""
+        try:
+            return await asyncio.to_thread(self._load)
+        except ChangelogError as e:
+            logger.error(f"CHANGELOG.md can't be read: {e}")
+            return []
 
-        if not handled:
-            # First run: PRs written before automation have no '## Patch notes'
-            # section; count them as announced instead of drafting them all.
-            old = [p.number for p in pulls if not rules.has_section(p.body)]
-            await self.repo.record_baseline(old)
-            handled = set(old)
-            if len(old) == len(pulls):
-                return CheckResult(
-                    None, baseline=len(old), message="Baseline recorded."
-                )
+    async def to_announce(self) -> list[Release]:
+        """The releases to announce now, oldest first. Nothing on a branch
+        under test: its release is announced once, when it's merged into main.
+        Record each with `announced` once it's posted."""
+        if await asyncio.to_thread(self._branch_under_test):
+            return []
+        releases = await self.releases()
+        return rules.to_announce(releases, await self.repo.announced())
 
-        new = [
-            p
-            for p in pulls
-            if p.number not in handled and await self.git.contains(p.merge_sha)
-        ]
-        if not new:
-            return CheckResult(None, message="No new merged PRs to announce.")
-        lines = rules.draft_lines(new)
-        draft = await self.repo.create_draft(lines, sorted(p.number for p in new))
-        return CheckResult(draft, message=f"Drafted from {len(new)} PR(s).")
+    async def announced(self, release: Release) -> None:
+        await self.repo.record([release.version])
