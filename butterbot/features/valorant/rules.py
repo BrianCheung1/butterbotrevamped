@@ -95,6 +95,22 @@ def season_key(code: str) -> tuple[int, int]:
     return (ep, act_num)
 
 
+IMMORTAL = 24  # competitive tier of Immortal 1: from here RR has no 100 cap
+
+
+def tier_name(tier: int) -> str:
+    """Competitive tier number -> 'Gold 3' (RANK_ORDER counts one higher)."""
+    for name, value in RANK_ORDER.items():
+        if value == tier + 1:
+            return name.title()
+    return "Unrated"
+
+
+def elo_tier(elo: int) -> int:
+    """The tier an elo falls in: Iron 1 is 0-99, then 100 a tier up to Immortal."""
+    return min(max(elo, 0) // 100 + 3, IMMORTAL)
+
+
 @dataclass(frozen=True)
 class Rank:
     name: str
@@ -102,6 +118,18 @@ class Rank:
     games_needed: int = 0
     shields: int = 0
     tier: int | None = None  # competitive tier number, for the rank icon
+    peak: str | None = None  # "Platinum 1 (V26 Act 2)"
+    act_wins: int | None = None  # this act's ranked record
+    act_games: int | None = None
+    leaderboard: int | None = None  # Immortal and up: position in the region
+
+    @property
+    def to_next(self) -> int | None:
+        """RR left to rank up, below Immortal (where RR isn't capped at 100)."""
+        unranked = not self.tier or self.tier < 3  # 0 is Unrated, 3 is Iron 1
+        if unranked or self.games_needed or self.tier >= IMMORTAL:
+            return None
+        return max(100 - self.rr, 0)
 
 
 def parse_rank(mmr: dict) -> Rank:
@@ -111,8 +139,14 @@ def parse_rank(mmr: dict) -> Rank:
         raise ValueError("MMR data has no current rank")
     games_needed = current.get("games_needed_for_rating", 0) or 0
     shields = current.get("rank_protection_shields", 0) or 0
+    data = mmr["data"]
+    extras = {
+        "peak": _peak(data.get("peak")),
+        "leaderboard": (current.get("leaderboard_placement") or {}).get("rank"),
+        **_act_record(data.get("seasonal")),
+    }
     if games_needed > 0:
-        return Rank("Unrated", 0, games_needed, shields)
+        return Rank("Unrated", 0, games_needed, shields, **extras)
     tier = current.get("tier") or {}
     return Rank(
         tier.get("name", "Unknown"),
@@ -120,7 +154,26 @@ def parse_rank(mmr: dict) -> Rank:
         0,
         shields,
         tier.get("id"),
+        **extras,
     )
+
+
+def _peak(peak: dict | None) -> str | None:
+    """'Platinum 1 (V26 Act 2)' from v3 mmr's peak, or None."""
+    name = ((peak or {}).get("tier") or {}).get("name")
+    if not name:
+        return None
+    act = act_label((peak.get("season") or {}).get("short"))
+    return f"{name} ({act})" if act else name
+
+
+def _act_record(seasonal: list | None) -> dict:
+    """This act's wins and games, from v3 mmr's seasonal list (the latest act)."""
+    acts = [s for s in seasonal or [] if (s.get("season") or {}).get("short")]
+    if not acts:
+        return {}
+    latest = max(acts, key=lambda s: season_key(s["season"]["short"]))
+    return {"act_wins": latest.get("wins") or 0, "act_games": latest.get("games") or 0}
 
 
 def account_name(mmr: dict | None) -> tuple[str, str] | None:
@@ -186,6 +239,21 @@ class MMRSummary:
     def win_rate(self) -> float:
         return self.wins / len(self.matches) if self.matches else 0.0
 
+    def _average(self, won: bool) -> float | None:
+        changes = [m.get("last_change", 0) for m in self.matches]
+        picked = [c for c in changes if (c > 0 if won else c < 0)]
+        return sum(picked) / len(picked) if picked else None
+
+    @property
+    def avg_gain(self) -> float | None:
+        """Average RR a win gave, or None without wins."""
+        return self._average(won=True)
+
+    @property
+    def avg_loss(self) -> float | None:
+        """Average RR a loss took (negative), or None without losses."""
+        return self._average(won=False)
+
 
 def summarize_mmr(history: list[dict], since: datetime) -> MMRSummary | None:
     """RR movement inside the window, or None if no matches were played in it."""
@@ -193,10 +261,15 @@ def summarize_mmr(history: list[dict], since: datetime) -> MMRSummary | None:
     if not inside:
         return None
     before = next((m for m in history if parse_time(m["date"]) < since), None)
-    start_elo = before["elo"] if before else inside[-1]["elo"]
-    start_rank = (
-        (before.get("tier") or {}).get("name", "Unknown") if before else "Unknown"
-    )
+    if before:
+        start_elo = before["elo"]
+        start_rank = (before.get("tier") or {}).get("name") or tier_name(
+            elo_tier(start_elo)
+        )
+    else:  # nothing older: start from before the first game's change
+        first = inside[-1]
+        start_elo = first["elo"] - (first.get("last_change", 0) or 0)
+        start_rank = tier_name(elo_tier(start_elo))
     changes = [m.get("last_change", 0) for m in inside]
     return MMRSummary(
         matches=inside,
@@ -300,6 +373,8 @@ class Totals:
     score: int = 0
     rounds: int = 0
     damage: int = 0
+    received: int = 0  # damage taken
+    received_known: int = 0  # matches that say how much damage was taken
     maps: dict = field(default_factory=lambda: defaultdict(lambda: [0, 0, 0]))
     # agent -> [matches, wins, kills, deaths]
     agents: dict = field(default_factory=lambda: defaultdict(lambda: [0, 0, 0, 0]))
@@ -323,6 +398,17 @@ class Totals:
     @property
     def adr(self) -> float:
         return ratio(self.damage, self.rounds)
+
+    @property
+    def dd_delta(self) -> float | None:
+        """Damage dealt minus taken, per round. None unless every match says
+        how much was taken (older saved games don't)."""
+        if not self.matches or self.received_known < self.matches:
+            return None
+        return ratio(self.damage - self.received, self.rounds)
+
+    def per_game(self, value: int) -> float:
+        return ratio(value, self.matches)
 
     def top_agents(self, n: int = 3) -> list[tuple[str, int, float, float]]:
         """(agent, matches, win %, K/D), most played first."""
@@ -348,7 +434,11 @@ def totals(matches: list[dict]) -> Totals:
         t.body += shots.get("body", 0)
         t.leg += shots.get("leg", 0)
         t.score += stats.get("score", 0)
-        t.damage += (stats.get("damage") or {}).get("made", 0) or 0
+        damage = stats.get("damage") or {}
+        t.damage += damage.get("made", 0) or 0
+        if damage.get("received") is not None:
+            t.received += damage["received"] or 0
+            t.received_known += 1
         t.rounds += o.rounds
         index = ("win", "loss", "draw").index(o.result)
         t.wins += index == 0
@@ -363,6 +453,11 @@ def totals(matches: list[dict]) -> Totals:
         a[2] += stats.get("kills", 0)
         a[3] += stats.get("deaths", 0)
     return t
+
+
+def recent_form(matches: list[dict], n: int = 10) -> list[str]:
+    """'win', 'loss' or 'draw' for the newest `n` matches, newest first."""
+    return [outcome(m).result for m in matches[:n]]
 
 
 def select_period(
@@ -395,16 +490,6 @@ def act_label(code: str | None) -> str:
             return f"V{episode - FIRST_YEAR_EPISODE + 25} Act {act}"
         return f"Episode {episode} Act {act}"
     return code
-
-
-def sparkline(values: list[int]) -> str:
-    """A small ▁▂▃▄▅▆▇█ trend line for a list of numbers (oldest first)."""
-    if not values:
-        return ""
-    bars = "▁▂▃▄▅▆▇█"
-    low, high = min(values), max(values)
-    span = high - low or 1
-    return "".join(bars[round((v - low) / span * (len(bars) - 1))] for v in values)
 
 
 # ---------------- Match details (v2 /match) ----------------
@@ -541,6 +626,7 @@ def compact_game(match: dict) -> dict | None:
                 "body": stats.get("bodyshots", 0) or 0,
                 "leg": stats.get("legshots", 0) or 0,
                 "damage": (stats.get("damage") or {}).get("dealt", 0) or 0,
+                "received": (stats.get("damage") or {}).get("received", 0) or 0,
             }
         )
     return {
@@ -592,7 +678,8 @@ def record_for(game: dict, puuid: str) -> dict | None:
             "assists": me["assists"],
             "score": me["score"],
             "shots": {"head": me["head"], "body": me["body"], "leg": me["leg"]},
-            "damage": {"made": me["damage"]},
+            # Games saved before damage taken was kept don't have it.
+            "damage": {"made": me["damage"], "received": me.get("received")},
             "character": {"name": me["agent"]},
             "tier": me["tier"],
         },

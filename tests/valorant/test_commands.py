@@ -148,6 +148,7 @@ async def test_mmr_with_matches_has_pages(cog):
     await cog.mmr.callback(cog, i := FakeInteraction(), "bob", "na1", None, None)
     [reply] = i.followups
     assert "BoB" in reply["embed"].title and reply["view"] is not None
+    assert reply["file"].filename == "rr.png"  # the chart every page shows
 
 
 async def test_mmr_without_matches_is_one_page(cog):

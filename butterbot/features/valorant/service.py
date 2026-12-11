@@ -66,6 +66,7 @@ class StatsReport:
     details_expected: int = 0  # games that get first bloods: every game
     failed: int = 0  # games that couldn't be downloaded
     expected_exact: bool = True  # False: "up to" expected (act start not found)
+    region: str = rules.DEFAULT_REGION
 
     @property
     def loaded(self) -> int:
@@ -207,31 +208,43 @@ class ValorantService:
         self.games = games  # None: use HenrikDev's stored list only
         self._locks: dict[str, asyncio.Lock] = {}
 
-    async def _rank(self, name: str, tag: str, region: str) -> dict | None:
+    async def locate(
+        self, name: str, tag: str, region: str | None = None
+    ) -> tuple[str, str | None]:
+        """(region, puuid) from the account lookup, cached for a day. The
+        region given wins; otherwise the account's own, so players outside NA
+        don't have to type it. If the lookup is busy, carries on by name in the
+        region given; with none given it raises, rather than guess NA."""
+        try:
+            account = (await self.api.account(name, tag)).get("data") or {}
+        except PlayerNotFound:
+            raise
+        except ValorantError:
+            if region is None:
+                raise
+            return region, None
+        found = (account.get("region") or "").lower()
+        return region or found or rules.DEFAULT_REGION, account.get("puuid")
+
+    async def _rank(
+        self, name: str, tag: str, region: str, puuid: str | None = None
+    ) -> dict | None:
         """The v3 mmr payload, or None: stats still work without it."""
         try:
-            return await self.api.mmr(name, tag, region)
+            return await self.api.mmr(name, tag, region, puuid)
         except ValorantError as e:
             logger.info(f"[VALORANT] {name}#{tag} rank unavailable: {type(e).__name__}")
             return None
 
-    async def _puuid(self, name: str, tag: str, mmr: dict | None) -> str | None:
-        puuid = (((mmr or {}).get("data") or {}).get("account") or {}).get("puuid")
-        if puuid:
-            return puuid
-        try:
-            account = await self.api.account(name, tag)
-        except PlayerNotFound:
-            raise
-        except ValorantError:
-            return None
-        return (account.get("data") or {}).get("puuid")
+    @staticmethod
+    def _puuid(mmr: dict | None) -> str | None:
+        return (((mmr or {}).get("data") or {}).get("account") or {}).get("puuid")
 
     async def stats(
         self,
         name: str,
         tag: str,
-        region: str,
+        region: str | None,
         period: str = rules.DEFAULT_PERIOD,
         now: datetime | None = None,
         background: bool = False,
@@ -243,17 +256,18 @@ class ValorantService:
         in full, for first bloods and placements. Check report.totals_complete
         before showing totals."""
         now = now or utcnow()
+        region, puuid = await self.locate(name, tag, region)
         if self.games is None:
-            return await self._stored_stats(name, tag, region, period, now)
-        mmr = await self._rank(name, tag, region)
-        puuid = await self._puuid(name, tag, mmr)
+            return await self._stored_stats(name, tag, region, period, now, puuid=puuid)
+        mmr = await self._rank(name, tag, region, puuid)
+        puuid = puuid or self._puuid(mmr)
         if puuid is None:
             return await self._stored_stats(name, tag, region, period, now, mmr)
         lock = self._locks.setdefault(puuid, asyncio.Lock())
         async with lock:
             sync = await self._sync(name, tag, region, puuid, period, now, background)
         if not sync.records and sync.source == "saved":
-            return await self._stored_stats(name, tag, region, period, now, mmr)
+            return await self._stored_stats(name, tag, region, period, now, mmr, puuid)
         if sync.expected == 0:
             raise NoMatches(
                 f"**{name}#{tag}** has no Competitive matches "
@@ -288,6 +302,7 @@ class ValorantService:
             details_expected=sync.details_expected,
             failed=sync.failed,
             expected_exact=sync.exact,
+            region=region,
         )
 
     async def _remember(self, name: str, tag: str, rank: rules.Rank | None) -> None:
@@ -366,10 +381,12 @@ class ValorantService:
 
     # ---------------- Games ----------------
 
-    async def _stored_records(self, name, tag, region) -> dict[str, dict]:
+    async def _stored_records(
+        self, name, tag, region, puuid: str | None = None
+    ) -> dict[str, dict]:
         """HenrikDev's stored Competitive summaries by match id ({} if busy)."""
         try:
-            payload = await self.api.matches(name, tag, region)
+            payload = await self.api.matches(name, tag, region, puuid)
         except ValorantError as e:
             logger.info(f"[VALORANT] {name}#{tag} stored list: {type(e).__name__}")
             return {}
@@ -397,6 +414,7 @@ class ValorantService:
         priority: int,
         budget: int,
         state: dict,
+        puuid: str | None = None,
     ) -> int:
         """Download up to `budget` of the wanted games, newest first: the whole
         page when PAGE_WHEN_MISSING+ of its 10 are wanted, else one by one."""
@@ -410,8 +428,9 @@ class ValorantService:
             ]  # fmt: skip
             if len(in_block) >= PAGE_WHEN_MISSING:
                 page = await self.api.live_matches(
-                    name, tag, region, block, priority=priority, cost=1 + len(in_block)
-                )
+                    name, tag, region, block, priority=priority,
+                    cost=1 + len(in_block), puuid=puuid,
+                )  # fmt: skip
                 games = [g for g in (rules.compact_game(m) for m in page) if g]
                 await self.games.save_games(games)
                 got = {g["id"] for g in games} & set(in_block)
@@ -457,7 +476,7 @@ class ValorantService:
         except (RateLimited, ApiUnavailable) as e:
             logger.info(f"[VALORANT] {name}#{tag} match list: {type(e).__name__}")
             source = "saved"
-        stored = await self._stored_records(name, tag, region)
+        stored = await self._stored_records(name, tag, region, puuid)
         work = {"pages": True, "failed": set()}
         downloaded = list_reads = 0
         while True:
@@ -487,7 +506,7 @@ class ValorantService:
                         break
                     downloaded += await self._download(
                         name, tag, region, plan, missing, NOW,
-                        budget - downloaded, work,
+                        budget - downloaded, work, puuid,
                     )  # fmt: skip
                     continue
                 # 2. Stored-only games in full (background): first bloods, and
@@ -499,7 +518,7 @@ class ValorantService:
                 if detail and background and downloaded < budget:
                     downloaded += await self._download(
                         name, tag, region, plan, detail, LATER,
-                        budget - downloaded, work,
+                        budget - downloaded, work, puuid,
                     )  # fmt: skip
                     continue
             except (RateLimited, ApiUnavailable) as e:
@@ -546,15 +565,17 @@ class ValorantService:
         period: str,
         now: datetime,
         mmr: dict | None = None,
+        puuid: str | None = None,
     ) -> StatsReport:
         """HenrikDev's stored list (it misses matches nobody fetched live), plus
         details for the newest DETAILED_MATCHES."""
         if mmr is None:
             payload, mmr = await asyncio.gather(
-                self.api.matches(name, tag, region), self._rank(name, tag, region)
+                self.api.matches(name, tag, region, puuid),
+                self._rank(name, tag, region, puuid),
             )
         else:
-            payload = await self.api.matches(name, tag, region)
+            payload = await self.api.matches(name, tag, region, puuid)
         matches = payload.get("data") or []
         if not matches:
             raise NoMatches(f"No matches found for **{name}#{tag}**.")
@@ -590,22 +611,24 @@ class ValorantService:
             source="stored",
             expected=len(recent),
             details_expected=len(details),
+            region=region,
         )
 
     async def mmr(
         self,
         name: str,
         tag: str,
-        region: str,
+        region: str | None,
         period: str = rules.DEFAULT_MMR_PERIOD,
         now: datetime | None = None,
     ) -> MMRReport:
         """Looks the player up and saves them for the leaderboard."""
         now = now or utcnow()
+        region, puuid = await self.locate(name, tag, region)
         current, recent, stored = await asyncio.gather(
-            self.api.mmr(name, tag, region),
-            self.api.mmr_history(name, tag, region),
-            self.api.stored_mmr(name, tag, region),
+            self.api.mmr(name, tag, region, puuid),
+            self.api.mmr_history(name, tag, region, puuid),
+            self.api.stored_mmr(name, tag, region, puuid),
         )
         rank = rules.parse_rank(current)
         await self.repo.save(name, tag, rank.name, rank.rr)
@@ -624,11 +647,13 @@ class ValorantService:
             self.api.forget(name, tag)
         return removed
 
+    async def _current_rank(self, name: str, tag: str) -> dict:
+        """v3 mmr in the player's own region (not everyone is in NA)."""
+        region, puuid = await self.locate(name, tag)
+        return await self.api.mmr(name, tag, region, puuid)
+
     async def refresh(
-        self,
-        now: datetime | None = None,
-        region: str = rules.DEFAULT_REGION,
-        pause: float = 0,
+        self, now: datetime | None = None, pause: float = 0
     ) -> RefreshResult:
         """Update stale ranks. A player is removed only when the API says they
         don't exist; other errors leave them for the next run."""
@@ -642,7 +667,7 @@ class ValorantService:
         for start in range(0, len(due), REFRESH_BATCH):
             batch = due[start : start + REFRESH_BATCH]
             answers = await asyncio.gather(
-                *(self.api.mmr(p["name"], p["tag"], region) for p in batch),
+                *(self._current_rank(p["name"], p["tag"]) for p in batch),
                 return_exceptions=True,
             )
             updates, gone = [], []

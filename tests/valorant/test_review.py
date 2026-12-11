@@ -1,0 +1,198 @@
+"""The 1.21.0 review: rank details, averages, recent form, the RR chart, the
+starting RR, and finding a player's region and puuid."""
+
+from datetime import timedelta
+from io import BytesIO
+
+import pytest
+from PIL import Image
+
+from butterbot.features.valorant import api as api_module
+from butterbot.features.valorant import chart, rules, views
+from butterbot.features.valorant.api import ApiUnavailable, PlayerNotFound
+from butterbot.features.valorant.service import ValorantService
+from tests.valorant.test_rules import NOW, iso, stored_match
+
+# ---------------- Rank details ----------------
+
+
+def mmr(tier=(14, "Gold 3"), rr=54, **data):
+    current = {"tier": {"id": tier[0], "name": tier[1]}, "rr": rr}
+    current |= data.pop("current", {})
+    return {"data": {"current": current, **data}}
+
+
+def test_rank_shows_peak_this_act_and_rr_to_go():
+    rank = rules.parse_rank(mmr(
+        peak={"season": {"short": "e10a2"}, "tier": {"name": "Platinum 1"}},
+        seasonal=[
+            {"season": {"short": "e10a6"}, "wins": 34, "games": 60},
+            {"season": {"short": "e11a1"}, "wins": 5, "games": 9},  # the latest
+            {"season": {"short": "e9a3"}, "wins": 50, "games": 90},
+        ],
+    ))  # fmt: skip
+    assert rank.peak == "Platinum 1 (V25 Act 2)"
+    assert (rank.act_wins, rank.act_games) == (5, 9)
+    assert rank.to_next == 46
+    line = views._rank_line(rank)
+    assert line.startswith("**Gold 3** • 54 RR (46 to rank up)")
+    assert "-# 🏔️ Peak Platinum 1 (V25 Act 2) • This act 5W in 9 games" in line
+
+
+def test_immortal_has_no_rr_cap_and_shows_the_leaderboard():
+    rank = rules.parse_rank(mmr(
+        (24, "Immortal 1"), 140,
+        current={"leaderboard_placement": {"rank": 1234}},
+    ))  # fmt: skip
+    assert rank.to_next is None and rank.leaderboard == 1234
+    assert "#1,234 on the leaderboard" in views._rank_line(rank)
+    assert "-#" not in views._rank_line(rank)  # no peak or act data
+
+
+def test_unrated_has_nothing_to_rank_up_to():
+    assert rules.parse_rank(mmr((0, "Unrated"), 0)).to_next is None
+
+
+def test_tiers_and_elo():
+    assert rules.tier_name(14) == "Gold 3" and rules.tier_name(3) == "Iron 1"
+    assert rules.elo_tier(1150) == 14 and rules.elo_tier(-5) == 3
+    assert rules.elo_tier(9999) == rules.IMMORTAL
+
+
+# ---------------- /valorant mmr ----------------
+
+
+def history(*changes, first_elo=1150):
+    """MMR history rows, newest first, for games 1 hour apart ending now."""
+    rows, elo = [], first_elo
+    for i, change in enumerate(changes):  # oldest first
+        if i:
+            elo += change
+        rows.insert(0, {"match_id": str(i), "date": iso(len(changes) - i),
+                        "elo": elo, "last_change": change})  # fmt: skip
+    return rows
+
+
+def test_the_first_game_counts_when_nothing_came_before_it():
+    """The start is before the first game's change, not after it."""
+    s = rules.summarize_mmr(history(20, -10, 15), NOW - timedelta(days=7))
+    assert s.start_elo == 1130 and s.start_rank == "Gold 3"
+    assert s.rr_change == 25  # +20 -10 +15
+    assert (round(s.avg_gain), s.avg_loss) == (18, -10.0)
+
+
+def test_no_losses_means_no_average_loss():
+    s = rules.summarize_mmr(history(20, 15), NOW - timedelta(days=7))
+    assert s.avg_loss is None
+    assert views._per_result(s) == "Average per win **+18 RR**"
+
+
+@pytest.mark.parametrize("games, first_elo", [(1, 1150), (3, 1150), (40, 1150),
+                                              (5, 2250)])  # fmt: skip
+def test_the_chart_is_a_png(games, first_elo):
+    changes = [(-1) ** i * (10 + i) for i in range(games)]
+    summary = rules.summarize_mmr(
+        history(*changes, first_elo=first_elo), NOW - timedelta(days=7)
+    )
+    image = Image.open(BytesIO(chart.rr_chart(summary)))
+    assert image.format == "PNG" and image.size == (chart.WIDTH, chart.HEIGHT)
+
+
+# ---------------- /valorant stats ----------------
+
+
+def totals(*matches):
+    return rules.totals(list(matches))
+
+
+def played(made, received, red=13, blue=5):
+    m = stored_match("m", 1, red, blue)
+    m["stats"]["damage"] = {"made": made, "received": received}
+    return m
+
+
+def test_averages_per_game_and_per_round():
+    t = totals(played(3000, 2000), played(1500, 2500, red=5, blue=13))
+    text = views.averages(t)
+    assert "K/D/A a game **" in text
+    assert "DDΔ **+0**" in text  # 4500 dealt, 4500 taken
+    assert text.endswith(f"Headshots **{t.hs:.1f}%**")
+
+
+def test_no_ddelta_when_a_game_doesnt_say_damage_taken():
+    old = played(3000, 0)
+    old["stats"]["damage"] = {"made": 3000}  # saved before damage taken was kept
+    assert totals(old, played(3000, 2000)).dd_delta is None
+    assert "DDΔ" not in views.averages(totals(old))
+
+
+def test_recent_form_newest_first():
+    games = [stored_match(str(i), i, red=r, blue=b)
+             for i, (r, b) in enumerate([(13, 5), (5, 13), (12, 12)])]  # fmt: skip
+    assert views.form_line(games) == "🟩🟥⬜"
+
+
+# ---------------- Region and puuid ----------------
+
+
+class Accounts:
+    """An API that answers the account lookup with `answer` (or raises it)."""
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.mmr_calls = []
+
+    async def account(self, name, tag):
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return {"data": self.answer}
+
+    async def mmr(self, name, tag, region, puuid=None):
+        self.mmr_calls.append((region, puuid))
+        return mmr()
+
+
+async def test_the_accounts_region_is_used_unless_one_is_given():
+    service = ValorantService(Accounts({"puuid": "p1", "region": "EU"}), None)
+    assert await service.locate("bob", "1") == ("eu", "p1")
+    assert await service.locate("bob", "1", "ap") == ("ap", "p1")
+
+
+async def test_a_failed_account_lookup_carries_on_by_name():
+    service = ValorantService(Accounts(ApiUnavailable()), None)
+    assert await service.locate("bob", "1", "eu") == ("eu", None)
+    with pytest.raises(ApiUnavailable):  # no region given: don't guess NA
+        await service.locate("bob", "1")
+    with pytest.raises(PlayerNotFound):
+        await ValorantService(Accounts(PlayerNotFound()), None).locate("x", "1")
+
+
+async def test_the_refresh_asks_in_each_players_own_region():
+    api = Accounts({"puuid": "p1", "region": "eu"})
+    assert await ValorantService(api, None)._current_rank("bob", "1")
+    assert api.mmr_calls == [("eu", "p1")]
+
+
+def test_player_routes_use_the_puuid_when_known():
+    path = api_module._player_path
+    assert path("v3", "mmr", "eu", "bob", "1", "p1") == "/v3/by-puuid/mmr/eu/pc/p1"
+    assert path("v3", "mmr", "eu", "bob", "1", None) == "/v3/mmr/eu/pc/bob/1"
+    assert (
+        path("v1", "stored-matches", "na", "bob", "1", "p1", platform=False)
+        == "/v1/by-puuid/stored-matches/na/p1"
+    )
+
+
+async def test_stored_matches_ask_for_competitive_only(monkeypatch):
+    client = api_module.HenrikClient(api_key="k")
+    asked = []
+
+    async def get(path, key, ttl):
+        asked.append((path, key))
+        return {}
+
+    monkeypatch.setattr(client, "_get", get)
+    await client.matches("Bob", "NA1", "na", "p1")
+    assert asked == [
+        ("/v1/by-puuid/stored-matches/na/p1?mode=competitive", "matches:na:bob:na1")
+    ]

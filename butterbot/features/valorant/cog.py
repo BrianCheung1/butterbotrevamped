@@ -5,6 +5,7 @@ import asyncio
 import os
 from datetime import UTC
 from datetime import time as clock_time
+from io import BytesIO
 
 import discord
 from discord import app_commands
@@ -16,7 +17,7 @@ from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import find_channel
 from butterbot.core.replies import refuse
 from butterbot.core.scheduling import is_live, keep_running, start_jobs
-from butterbot.features.valorant import rules, views
+from butterbot.features.valorant import chart, rules, views
 from butterbot.features.valorant.api import (
     ApiUnavailable,
     HenrikClient,
@@ -75,11 +76,12 @@ def _choices(periods: dict) -> list[app_commands.Choice[str]]:
     ]
 
 
-def _clean(name: str, tag: str, region: str | None) -> tuple[str, str, str]:
+def _clean(name: str, tag: str, region: str | None) -> tuple[str, str, str | None]:
+    """No region: the service uses the player's own, from their account."""
     return (
         name.strip().lstrip("@"),
         tag.strip().lstrip("#"),
-        (region or rules.DEFAULT_REGION).strip().lower(),
+        region.strip().lower() if region and region.strip() else None,
     )
 
 
@@ -147,7 +149,7 @@ class Valorant(commands.Cog):
         name="Riot name (without the #tag)",
         tag="Riot tag (the part after #)",
         time="Which matches to count (default: this act)",
-        region="Region: na, eu, ap, kr, latam or br (default: na)",
+        region="Region: na, eu, ap, kr, latam or br (default: the player's own)",
     )
     @app_commands.choices(time=_choices(rules.PERIODS))
     @app_commands.autocomplete(name=name_autocomplete, tag=tag_autocomplete)
@@ -184,7 +186,7 @@ class Valorant(commands.Cog):
         if loading:
             entry = LoadingMessage(
                 view.message.id, interaction.channel_id, interaction.token,
-                interaction.user.id, name, tag, region, period, utcnow(),
+                interaction.user.id, name, tag, report.region, period, utcnow(),
             )  # fmt: skip
             await self.loading.add(entry)
             self._track(self._run_loading(view, entry, FINISH_FOR))
@@ -315,7 +317,7 @@ class Valorant(commands.Cog):
         name="Riot name (without the #tag)",
         tag="Riot tag (the part after #)",
         time="How far back to look (default: last 24 hours)",
-        region="Region: na, eu, ap, kr, latam or br (default: na)",
+        region="Region: na, eu, ap, kr, latam or br (default: the player's own)",
     )
     @app_commands.choices(time=_choices(rules.MMR_PERIODS))
     @app_commands.autocomplete(name=name_autocomplete, tag=tag_autocomplete)
@@ -344,12 +346,17 @@ class Valorant(commands.Cog):
             return
         logger.info(f"[VALORANT] {name}#{tag}: {report.rank.name} {report.rank.rr} RR")
         pages = views.mmr_pages(report)
-        if len(pages) == 1:
-            await interaction.followup.send(embed=pages[0])
-        else:
-            await interaction.followup.send(
-                embed=pages[0], view=views.Pages(pages, interaction)
-            )
+        extras = {}
+        if report.summary is not None:
+            try:
+                png = await asyncio.to_thread(chart.rr_chart, report.summary)
+            except Exception:  # the rank still matters more than the picture
+                logger.exception(f"[VALORANT] RR chart failed for {name}#{tag}")
+            else:
+                extras["file"] = discord.File(BytesIO(png), filename=views.CHART_FILE)
+        if len(pages) > 1:
+            extras["view"] = views.Pages(pages, interaction)
+        await interaction.followup.send(embed=pages[0], **extras)
 
     @group.command(
         name="leaderboard", description="See the server's Valorant leaderboard."
