@@ -28,6 +28,8 @@ code is laid out; this file covers how to work on it.
   - `@keep_running` under every `@tasks.loop`, started with `start_jobs(self.bot, ...)` in
     `cog_load` (it skips them in tests, where they'd wait forever for a login)
   - `Notice` for a panel's one-line result
+  - `replies.send_private` for an error after a public `defer()` (a plain follow-up would be
+    public too)
   - `@owner_command` for owner tools (owner only, dev server only, hidden)
   - `@app_commands.check(is_owner_or_mod_check)` for mod commands (`/help` tags them)
 - A new table goes in `database/schema.sql` (`CREATE TABLE IF NOT EXISTS`); a new column on an
@@ -75,6 +77,12 @@ Tests use a temporary database and the stand-ins in `tests/fakes.py`, never the 
    the crash log lists what changed. Don't chain server steps onto `gh pr merge` in one command.
 5. Changing `deploy/*.service` or `*.timer` needs the units reinstalled on the server (the
    `sed`/`tee` loop in `deploy/setup.sh`, then `sudo systemctl daemon-reload`).
+6. A PR built on another branch (stacked): before merging the base PR, point the stacked one
+   at `main` (`gh pr edit N --base main`), so deleting the base branch can't close it. Then
+   merge the base, then the stacked one.
+7. Fix a player's account with `/player` (logged, undoable, written to the ledger), not by
+   editing the database. To read the database on the server, open it read-only:
+   `sqlite3.connect("file:database/database.db?mode=ro", uri=True)`.
 
 ## Windows quirks
 
@@ -87,4 +95,6 @@ Tests use a temporary database and the stand-ins in `tests/fakes.py`, never the 
 
 ## Before suggesting "next steps"
 
-Read `git log --first-parent origin/main` first: an older plan may already be done.
+Read `git log --first-parent origin/main` first: an older plan may already be done. Then
+check each idea against the code itself (grep for it), and say which ones you checked: a plan,
+memory or PR title can be stale in either direction.
