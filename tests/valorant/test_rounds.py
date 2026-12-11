@@ -221,11 +221,13 @@ async def test_old_games_are_downloaded_again_newest_first(games_repo):
 
     first = await service.refetch_old_games(batch=2)
     assert (first.saved, first.failed, first.left) == (1, 1, True)
+    assert (first.waiting, first.total) == (1, 3)  # only c is left
     assert [a[0] for a in api.asked] == ["a", "b"]
     assert all(priority == 1 for _, _, priority in api.asked)  # LATER
 
     second = await service.refetch_old_games(batch=2)
     assert (second.saved, second.failed, second.left) == (1, 0, False)
+    assert (second.waiting, second.total) == (0, 3)
     assert await games_repo.without_extras(10) == []  # b failed: not asked again
     saved = await games_repo.games(["a", "b"])
     assert rounds.has_extras(saved["a"]) and not rounds.has_extras(saved["b"])

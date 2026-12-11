@@ -1,10 +1,11 @@
-"""/bot-stats: the data it collects and its four tabs."""
+"""/bot-stats: the data it collects and its five tabs."""
 
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import discord
+import pytest
 
 from butterbot.features.info import botstats, repository
 
@@ -96,7 +97,7 @@ async def test_tabs_build_and_switch():
     assert "By feature" not in commands
     view = botstats.BotStatsView(1, pages)
     assert [c.label for c in view.children] == [
-        "Overview", "System", "Data", "Commands"
+        "Overview", "System", "Data", "Commands", "Jobs"
     ]  # fmt: skip
     assert view.embed() is pages["overview"]
 
@@ -167,3 +168,80 @@ def test_a_branch_under_test_shows_no_version():
     embed = botstats.overview_embed(bot)
     assert "🔖 Version: –" in values(embed)
     assert not embed.footer.text
+
+
+# ---------------- Jobs ----------------
+
+
+@pytest.fixture
+def no_jobs(monkeypatch):
+    from butterbot.core import scheduling
+
+    for name in ("_runs", "_notes", "_loops", "_activities"):
+        monkeypatch.setattr(scheduling, name, {})
+    return scheduling
+
+
+def fake_loop(qualname, running=True, hours=None, minutes=None, time=()):
+    coro = SimpleNamespace(__qualname__=qualname)
+    return SimpleNamespace(
+        coro=coro,
+        time=list(time),
+        hours=hours,
+        minutes=minutes,
+        seconds=None,
+        is_running=lambda: running,
+        next_iteration=datetime(2030, 1, 1, tzinfo=UTC) if running else None,
+    )
+
+
+async def test_jobs_tab_shows_each_job_and_its_progress(no_jobs):
+    scheduling = no_jobs
+    refetch = fake_loop("Valorant.refetch_games", running=False, minutes=2)
+    ranks = fake_loop("Valorant.refresh_ranks", hours=6)
+    backup = fake_loop("Backups.nightly", time=[1])
+    for loop in (refetch, ranks, backup):
+        scheduling._loops[loop.coro.__qualname__] = loop
+
+    @scheduling.keep_running
+    async def refetch_games():
+        pass
+
+    @scheduling.keep_running
+    async def refresh_ranks():
+        raise RuntimeError("API down")
+
+    refetch_games.__wrapped__.__qualname__ = "Valorant.refetch_games"
+    refresh_ranks.__wrapped__.__qualname__ = "Valorant.refresh_ranks"
+    await refetch_games()
+    await refresh_ranks()
+    scheduling.note(refetch, "**371 of 371** saved games checked")
+    scheduling.activity("Valorant stats loading", "2 screens still downloading games")
+
+    embed = botstats.jobs_embed(fake_bot())
+    fields = {f.name: f.value for f in embed.fields}
+    assert list(fields)[:3] == [
+        "🟢 Backups • Nightly",
+        "✅ Valorant • Refetch games",
+        "⚠️ Valorant • Refresh ranks",
+    ]
+    assert fields["🟢 Backups • Nightly"].startswith(
+        "Daily • hasn't run yet • next <t:"
+    )
+    done = fields["✅ Valorant • Refetch games"]
+    assert done.startswith("Every 2 min • last ran <t:") and "• finished" in done
+    assert done.endswith("\n**371 of 371** saved games checked")
+    failed = fields["⚠️ Valorant • Refresh ranks"]
+    assert "Every 6 h • last run **failed** <t:" in failed and "next <t:" in failed
+    assert fields["⏳ Other background work"] == (
+        "**Valorant stats loading** • 2 screens still downloading games"
+    )
+    scheduling.activity("Valorant stats loading", None)
+    scheduling.note(refetch, None)
+    assert scheduling.activities() == {} and scheduling.jobs()[1].note is None
+
+
+def test_no_jobs_running(no_jobs):
+    assert (
+        botstats.jobs_embed(fake_bot()).description == "No scheduled jobs are running."
+    )
