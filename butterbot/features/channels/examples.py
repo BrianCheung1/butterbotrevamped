@@ -22,7 +22,7 @@ def _patch_notes() -> list[discord.Embed]:
     from butterbot.features.patchnotes.views import release_embed
 
     release = Release(
-        "2.4.0",
+        "1.18.0",
         utcnow().date(),
         {
             "New": ["🎟️ `/lottery`: buy tickets for a nightly jackpot."],

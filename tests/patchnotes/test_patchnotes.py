@@ -19,6 +19,9 @@ Intro text.
 
 ## 2.1.0 - 2026-12-12
 
+The lottery
+update.
+
 ### New
 - 🎟️ `/lottery` shows a public panel,
   with every ticket bought.
@@ -54,6 +57,7 @@ def test_parse_reads_versions_sections_and_wrapped_lines():
         "Fixed": ["🔇 `/mute` works again."],
     }
     assert older.changes == {"Changed": ["🔒 Errors are private."]}
+    assert newest.summary == "The lottery update." and older.summary == ""
 
 
 @pytest.mark.parametrize(
@@ -82,6 +86,7 @@ def test_release_text_lists_sections_in_order():
     text = rules.release_text(newest)
     assert text.index("✨ New") < text.index("🐛 Fixed")
     assert "- 🔇 `/mute` works again." in text
+    assert text.startswith("The lottery update.")
 
 
 # ---------------- Announcing ----------------

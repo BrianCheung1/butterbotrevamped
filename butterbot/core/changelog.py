@@ -1,6 +1,8 @@
 """CHANGELOG.md: the player-facing changes in each released version.
 
-    ## 2.1.0 - 2026-12-12
+    ## 1.18.0 - 2026-12-12
+    An optional one-line summary.
+
     ### New
     - 🎟️ `/lottery` shows a public panel.
     ### Fixed
@@ -28,9 +30,15 @@ class ChangelogError(ValueError):
 
 @dataclass(frozen=True)
 class Release:
-    version: str  # '2.1.0'
+    version: str  # '1.18.0'
     released: date
     changes: dict[str, list[str]] = field(default_factory=dict)  # section: lines
+    summary_lines: list[str] = field(default_factory=list)
+
+    @property
+    def summary(self) -> str:
+        """The optional sentence between the version and its first section."""
+        return " ".join(self.summary_lines)
 
     @property
     def key(self) -> tuple[int, ...]:
@@ -72,6 +80,8 @@ def parse(text: str) -> list[Release]:
         elif line[:1].isspace() and in_bullet:
             section[-1] += " " + line.strip()  # a wrapped bullet
             continue
+        elif line and releases and section is None:
+            releases[-1].summary_lines.append(line.strip())
         elif line and releases:
             raise ChangelogError(f"line {number}: expected a '- change' bullet")
         in_bullet = False
@@ -103,7 +113,7 @@ def load(path: Path = PATH) -> list[Release]:
 
 
 def current_version(path: Path = PATH) -> str | None:
-    """The newest version, e.g. '2.1.0'; None without a changelog."""
+    """The newest version, e.g. '1.18.0'; None without a changelog."""
     try:
         releases = load(path)
     except ChangelogError:

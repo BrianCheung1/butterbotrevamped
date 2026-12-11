@@ -101,7 +101,7 @@ class Version:
     branch: str | None
     message: str | None
     committed: datetime | None
-    release: str | None = None  # the newest CHANGELOG.md version, e.g. '2.1.0'
+    release: str | None = None  # the newest CHANGELOG.md version, e.g. '1.18.0'
 
 
 def version() -> Version:

@@ -57,7 +57,7 @@ class ErrorLogHandler(logging.Handler):
 
 
 def git_version() -> str | None:
-    """'v2.1.0 • a1b2c3d Merge pull request #33…', or None outside a git checkout."""
+    """'v1.18.0 • a1b2c3d Merge pull request #33…', or None outside a git checkout."""
     commit = git.run("log", "-1", "--format=%h %s")
     version = changelog.current_version()
     return " • ".join(x for x in (version and f"v{version}", commit) if x) or None

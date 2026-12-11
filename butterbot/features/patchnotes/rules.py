@@ -20,12 +20,13 @@ def to_announce(releases: list[Release], announced: set[str]) -> list[Release]:
 
 
 def release_text(release: Release) -> str:
-    """Each section with its changes as bullets, in the changelog's order."""
+    """The summary, then each section with its changes as bullets, in the
+    changelog's order."""
     parts = [
         f"**{ICONS[section]} {section}**\n"
         + "\n".join(f"- {line}" for line in release.changes[section])
         for section in SECTIONS
         if release.changes.get(section)
     ]
-    text = "\n\n".join(parts)
+    text = "\n\n".join([release.summary, *parts] if release.summary else parts)
     return text if len(text) <= MAX_TEXT else text[: MAX_TEXT - 1] + "…"

@@ -208,7 +208,7 @@ If players will notice the change, the PR adds a version at the top of
 [`CHANGELOG.md`](CHANGELOG.md):
 
 ```markdown
-## 2.1.0 - 2026-12-12
+## 1.18.0 - 2026-12-12
 
 ### New
 - 🎬 `/movie add` now shows the poster and IMDb rating.
