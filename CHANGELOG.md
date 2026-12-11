@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.25.0 - 2026-12-11
+
+Valorant MMR shows your last 8 hours by default.
+
+### Changed
+- `/valorant mmr` looks at the last 8 hours unless you pick another `time`, so it shows tonight's games. "Last 8 hours" is also a `time` choice on `/valorant stats`.
+- With no ranked games in the period, `/valorant mmr` suggests picking a longer `time`.
+
 ## 1.24.0 - 2026-12-11
 
 Open the full scoreboard of any game in your Valorant match history.

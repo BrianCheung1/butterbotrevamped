@@ -345,7 +345,7 @@ class Valorant(commands.Cog):
     @app_commands.describe(
         name="Riot name (without the #tag)",
         tag="Riot tag (the part after #)",
-        time="How far back to look (default: last 24 hours)",
+        time="How far back to look (default: last 8 hours)",
         region="Region: na, eu, ap, kr, latam or br (default: the player's own)",
     )
     @app_commands.choices(time=_choices(rules.MMR_PERIODS))

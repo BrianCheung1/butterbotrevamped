@@ -676,7 +676,8 @@ def mmr_pages(report: MMRReport) -> list[discord.Embed]:
     if s is None:
         embed = make(
             f"🎯 {who}",
-            description=f"{_rank_line(rank)}\n\nNo ranked matches ({label.lower()}).",
+            description=f"{_rank_line(rank)}\n\nNo ranked matches ({label.lower()}). "
+            "Pick a longer `time` to see older games.",
             color=Color.INFO,
         )
         return [_decorate(embed, report.name, report.tag, rank)]
