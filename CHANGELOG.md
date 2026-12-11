@@ -13,6 +13,23 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.21.0 - 2026-12-11
+
+Clearer Valorant stats: an RR chart, peak rank and per-game averages.
+
+### New
+- `/valorant mmr` draws a chart of your RR after each game, with rank lines and game numbers, and shows your average RR per win and per loss.
+- Your rank now shows your peak rank, this act's wins and games, the RR you need to rank up, and your leaderboard place once you're Immortal or higher.
+- `/valorant stats` shows your last 10 games as 🟩🟥⬜ and your damage delta (DDΔ: damage dealt minus damage taken, per round).
+- You no longer need to pick a region: the bot finds each player's own.
+
+### Changed
+- `/valorant stats` averages now say what they're per: kills, deaths and assists per game; ACS, ADR and DDΔ per round; headshots on their own line.
+
+### Fixed
+- The RR change over a period left out the first game when there were no earlier games.
+- Players outside North America could drop off the Valorant leaderboard when ranks refreshed.
+
 ## 1.20.0 - 2026-12-11
 
 A profile card for every player.

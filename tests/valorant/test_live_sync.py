@@ -77,7 +77,7 @@ class FakeApi:
     def _mine(self, puuid, games):
         return [g for g in games if any(p["puuid"] == puuid for p in g["players"])]
 
-    async def mmr(self, name, tag, region):
+    async def mmr(self, name, tag, region, puuid=None):
         return {"data": {"account": {"name": name, "tag": tag, "puuid": name},
                          "current": {"tier": {"id": 14, "name": "Gold 3"}, "rr": 40}}}  # fmt: skip
 
@@ -92,7 +92,9 @@ class FakeApi:
             {"MatchID": g["metadata"]["match_id"], "GameStartTime": ms(g)} for g in rows
         ]}}  # fmt: skip
 
-    async def live_matches(self, name, tag, region, start=0, priority=NOW, cost=11):
+    async def live_matches(
+        self, name, tag, region, start=0, priority=NOW, cost=11, puuid=None
+    ):
         self._log("page", start)
         page = self._mine(name, self.games)[start : start + 10]
         return [g for g in page if g["metadata"]["match_id"] not in self.missing]
@@ -103,7 +105,7 @@ class FakeApi:
             raise PlayerNotFound(match_id)  # HenrikDev's 404 for one game
         return next(g for g in self.games if g["metadata"]["match_id"] == match_id)
 
-    async def matches(self, name, tag, region):
+    async def matches(self, name, tag, region, puuid=None):
         return {"data": self.stored}
 
     async def matches_by_id(self, ids):
@@ -150,7 +152,7 @@ def test_compact_game_and_record():
     game = rules.compact_game(v4("a", 1))
     assert game["rounds"] == {"red": 13, "blue": 5}
     record = rules.record_for(game, "me")
-    assert record["stats"]["damage"] == {"made": 2700}
+    assert record["stats"]["damage"] == {"made": 2700, "received": 0}
     detail = rules.record_detail(record)
     assert detail.first_bloods == {"me": 1} and detail.first_deaths == {"you": 1}
     assert detail.placement("me") == 1
@@ -260,7 +262,9 @@ async def test_a_game_henrikdev_cant_serve_is_skipped(games_repo):
     report = await load_all(api, games_repo)
     assert report.totals_complete and report.details_loaded == 24
     assert ("game", "n3") in api.calls  # tried, failed, others still loaded
-    openers = views.stats_overview(report).fields[3]
+    openers = next(
+        f for f in views.stats_overview(report).fields if "Openers" in f.name
+    )
     assert openers.name == "🩸 Openers (from 24 of 25 games)"
 
 

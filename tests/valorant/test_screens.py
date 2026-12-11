@@ -62,12 +62,6 @@ def test_act_label(code, label):
     assert rules.act_label(code) == label
 
 
-def test_sparkline_scales_low_to_high():
-    assert rules.sparkline([]) == ""
-    assert rules.sparkline([1, 2, 3]) == "▁▅█"
-    assert rules.sparkline([5, 5]) == "▁▁"
-
-
 def test_select_period():
     matches = [
         match("a", 1, season="e9a3"),
@@ -121,10 +115,13 @@ class FakeApi:
         self._matches, self._mmr = matches, mmr
         self.details = details
 
-    async def matches(self, name, tag, region):
+    async def account(self, name, tag):
+        return {"data": {"puuid": "p1", "region": "na"}}
+
+    async def matches(self, name, tag, region, puuid=None):
         return {"data": self._matches}
 
-    async def mmr(self, name, tag, region):
+    async def mmr(self, name, tag, region, puuid=None):
         if isinstance(self._mmr, Exception):
             raise self._mmr
         return self._mmr
@@ -181,7 +178,7 @@ async def test_overview_shows_act_adr_agents_and_rank_icon():
     embed = views.stats_overview(report)
     assert "Episode 9 Act 3" in embed.description
     assert "Gold 3" in embed.description
-    assert "ADR" in embed.fields[2].value
+    assert "ADR" in next(f for f in embed.fields if "Averages" in f.name).value
     assert any("Jett" in f.value for f in embed.fields)
     assert embed.thumbnail.url == rules.rank_icon(14)
     assert embed.url == rules.tracker_link("BoB", "NA1")
@@ -231,8 +228,9 @@ def test_mmr_pages_trend_and_legend():
     pages = views.mmr_pages(mmr_report([20, -10, 15]))
     first = pages[0]
     assert "Last 7 days" in first.title
-    trend = next(f for f in first.fields if f.name.startswith("Trend"))
-    assert trend.value.startswith("`▁")
+    rr = next(f for f in first.fields if f.name == "📈 RR over the period")
+    assert "per win **+18 RR** • per loss **-10 RR**" in rr.value
+    assert all(p.image.url == "attachment://rr.png" for p in pages)
     assert ":f>" in next(f for f in first.fields if f.name == "First match").value
     assert len(pages) == 2 and "refunded" not in pages[1].footer.text
     with_refund = views.mmr_pages(mmr_report([20, -10], refund=True))

@@ -120,8 +120,10 @@ async def test_forget_drops_only_that_player():
                      "/abob/1": FakeResponse(200, mmr_body())})  # fmt: skip
     await api.mmr("bob", "1", "na")
     await api.mmr("abob", "1", "na")
+    for who in ("bob", "abob"):  # account keys have no region
+        api.cache._items[f"account:{who}:1"] = api.cache._items["mmr:na:abob:1"]
     api.forget("Bob", "1")
-    assert list(api.cache._items) == ["mmr:na:abob:1"]
+    assert list(api.cache._items) == ["mmr:na:abob:1", "account:abob:1"]
 
 
 async def test_matches_by_id_keeps_ids_aligned():

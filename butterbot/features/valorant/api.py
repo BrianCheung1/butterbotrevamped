@@ -122,6 +122,23 @@ def _key(*parts: str) -> str:
     return ":".join(p.lower() for p in parts)
 
 
+def _player_path(
+    version: str,
+    endpoint: str,
+    region: str,
+    name: str,
+    tag: str,
+    puuid: str | None,
+    platform: bool = True,
+) -> str:
+    """The by-puuid route when the puuid is known (the API skips looking the
+    Riot ID up, and a renamed player still works), else the by-name route."""
+    pc = "/pc" if platform else ""
+    if puuid:
+        return f"/{version}/by-puuid/{endpoint}/{region}{pc}/{puuid}"
+    return f"/{version}/{endpoint}/{region}{pc}/{name}/{tag}"
+
+
 class HenrikClient:
     def __init__(self, api_key: str | None = None, session=None) -> None:
         self.api_key = api_key if api_key is not None else os.getenv("VAL_KEY")
@@ -256,30 +273,43 @@ class HenrikClient:
 
     # ---------------- Endpoints ----------------
 
-    async def mmr(self, name: str, tag: str, region: str) -> dict:
+    # Cache keys stay by name and tag, so forget() can drop a player's entries.
+
+    async def mmr(
+        self, name: str, tag: str, region: str, puuid: str | None = None
+    ) -> dict:
         return await self._get(
-            f"/v3/mmr/{region}/pc/{name}/{tag}",
+            _player_path("v3", "mmr", region, name, tag, puuid),
             _key("mmr", region, name, tag),
             TTL["mmr"],
         )
 
-    async def mmr_history(self, name: str, tag: str, region: str) -> dict:
+    async def mmr_history(
+        self, name: str, tag: str, region: str, puuid: str | None = None
+    ) -> dict:
         return await self._get(
-            f"/v2/mmr-history/{region}/pc/{name}/{tag}",
+            _player_path("v2", "mmr-history", region, name, tag, puuid),
             _key("mmr_history", region, name, tag),
             TTL["mmr_history"],
         )
 
-    async def stored_mmr(self, name: str, tag: str, region: str) -> dict:
+    async def stored_mmr(
+        self, name: str, tag: str, region: str, puuid: str | None = None
+    ) -> dict:
         return await self._get(
-            f"/v2/stored-mmr-history/{region}/pc/{name}/{tag}",
+            _player_path("v2", "stored-mmr-history", region, name, tag, puuid),
             _key("stored_mmr", region, name, tag),
             TTL["stored_mmr"],
         )
 
-    async def matches(self, name: str, tag: str, region: str) -> dict:
+    async def matches(
+        self, name: str, tag: str, region: str, puuid: str | None = None
+    ) -> dict:
+        """HenrikDev's stored Competitive matches (the API filters the mode, so
+        deathmatches and unrated games aren't downloaded)."""
+        path = _player_path("v1", "stored-matches", region, name, tag, puuid, False)
         return await self._get(
-            f"/v1/stored-matches/{region}/{name}/{tag}",
+            f"{path}?mode=competitive",
             _key("matches", region, name, tag),
             TTL["matches"],
         )
@@ -312,13 +342,14 @@ class HenrikClient:
         start: int = 0,
         priority: int = NOW,
         cost: int = 1 + LIVE_PAGE_SIZE,
+        puuid: str | None = None,
     ) -> list[dict]:
         """Ten Competitive games straight from Riot, newest first, from
         position `start`. Costs 1 plus 1 per game HenrikDev hasn't cached. Not
         cached here: a page is about 5 MB, so callers keep only what they need."""
         payload = await self._queued(
-            f"/v4/matches/{region}/pc/{name}/{tag}"
-            f"?mode=competitive&size={LIVE_PAGE_SIZE}&start={start}",
+            _player_path("v4", "matches", region, name, tag, puuid)
+            + f"?mode=competitive&size={LIVE_PAGE_SIZE}&start={start}",
             _key("live", region, name, tag, str(start)),
             cost,
             priority,
@@ -359,5 +390,6 @@ class HenrikClient:
         name, tag = name.lower(), tag.lower()
         for key in list(self.cache._items):
             kind, _, rest = key.partition(":")
-            if kind != "match" and rest.endswith(f":{name}:{tag}"):
+            player = rest == f"{name}:{tag}" or rest.endswith(f":{name}:{tag}")
+            if kind != "match" and player:  # account keys have no region
                 self.cache.drop(key)

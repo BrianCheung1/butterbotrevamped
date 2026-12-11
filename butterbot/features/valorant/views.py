@@ -32,12 +32,45 @@ def player(name: str, tag: str) -> str:
 
 
 def _rank_line(rank: rules.Rank | None) -> str:
+    """The rank, RR to the next one and shields; then peak and this act."""
     if rank is None:
         return ""
     line = f"**{rank.name}** • {rank.rr} RR"
     if rank.games_needed:
         line += f" • {rank.games_needed} placement games left"
+    elif rank.to_next is not None:
+        line += f" ({rank.to_next} to rank up)"
+    if rank.shields:
+        line += f" • 🛡️ {rank.shields} shields"
+    if rank.leaderboard:
+        line += f" • #{rank.leaderboard:,} on the leaderboard"
+    extras = []
+    if rank.peak:
+        extras.append(f"🏔️ Peak {rank.peak}")
+    if rank.act_games:
+        extras.append(f"This act {rank.act_wins}W in {rank.act_games} games")
+    if extras:
+        line += "\n-# " + " • ".join(extras)
     return line
+
+
+FORM = {"win": "🟩", "loss": "🟥", "draw": "⬜"}
+
+
+def form_line(matches: list[dict]) -> str:
+    """🟩🟩🟥🟩⬜ for the newest 10 matches, newest first."""
+    return "".join(FORM[r] for r in rules.recent_form(matches))
+
+
+def averages(t: rules.Totals) -> str:
+    """Per game K/D/A, then ACS, ADR and DDΔ, which are per round by definition."""
+    per_game = " / ".join(
+        f"**{t.per_game(v):.1f}**" for v in (t.kills, t.deaths, t.assists)
+    )
+    per_round = f"ACS **{t.acs:.0f}** • ADR **{t.adr:.0f}**"
+    if (delta := t.dd_delta) is not None:
+        per_round += f" • DDΔ **{delta:+.0f}**"
+    return f"K/D/A a game {per_game}\n{per_round} a round\nHeadshots **{t.hs:.1f}%**"
 
 
 def _decorate(embed: discord.Embed, name: str, tag: str, rank) -> discord.Embed:
@@ -193,10 +226,11 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         inline=True,
     )
     embed.add_field(
-        name="🎯 Per round",
-        value=f"ACS **{t.acs:.0f}** • ADR **{t.adr:.0f}**\nHeadshots {t.hs:.1f}%",
+        name="📅 Last 10 (newest first)",
+        value=form_line(report.matches) or "–",
         inline=True,
     )
+    embed.add_field(name="📈 Averages", value=averages(t), inline=False)
     partial = (
         report.source == "live" and report.details_loaded < report.details_expected
     )
@@ -477,9 +511,16 @@ def _chunks(rows: list[str], limit: int = FIELD_LIMIT) -> list[str]:
     return chunks
 
 
-def elo_trend(summary: rules.MMRSummary) -> list[int]:
-    """Elo after each match in the window, oldest first, from the starting elo."""
-    return [summary.start_elo] + [m["elo"] for m in reversed(summary.matches)]
+CHART_FILE = "rr.png"  # the chart.rr_chart image the cog attaches
+
+
+def _per_result(s: rules.MMRSummary) -> str:
+    parts = []
+    if s.avg_gain is not None:
+        parts.append(f"per win **{s.avg_gain:+.0f} RR**")
+    if s.avg_loss is not None:
+        parts.append(f"per loss **{s.avg_loss:+.0f} RR**")
+    return ("Average " + " • ".join(parts)) if parts else ""
 
 
 def mmr_pages(report: MMRReport) -> list[discord.Embed]:
@@ -503,20 +544,14 @@ def mmr_pages(report: MMRReport) -> list[discord.Embed]:
         else Color.INFO
     )
     moment = embeds.clock if hours <= 24 else embeds.full
-    trend = elo_trend(s)
-    first = make(
-        f"🎯 {who} • {label}",
-        description=_rank_line(rank)
-        + (f" • 🛡️ {rank.shields} shields" if rank.shields else ""),
-        color=color,
-    )
+    first = make(f"🎯 {who} • {label}", description=_rank_line(rank), color=color)
     first.add_field(name="RR change", value=f"**{s.rr_change:+d} RR**")
     first.add_field(name="Record", value=f"{s.wins}W - {s.losses}L - {s.draws}D")
     first.add_field(name="Win rate", value=f"{s.win_rate * 100:.0f}%")
     first.add_field(
-        name="Trend (oldest → newest)",
-        value=f"`{rules.sparkline(trend)}`\n"
-        f"{s.start_rank} {s.start_elo % 100} RR → {rank.name} {rank.rr} RR",
+        name="📈 RR over the period",
+        value=f"{s.start_rank} {s.start_elo % 100} RR → {rank.name} {rank.rr} RR\n"
+        + _per_result(s),
         inline=False,
     )
     first.add_field(name="First match", value=moment(s.first_at))
@@ -535,6 +570,8 @@ def mmr_pages(report: MMRReport) -> list[discord.Embed]:
             )
         )
     for i, page in enumerate(pages):
+        # On every page: an attachment no embed shows appears as a loose file.
+        page.set_image(url=f"attachment://{CHART_FILE}")
         text = f"Page {i + 1}/{len(pages)}"
         if i == 0:
             text += " • RR per match on the next page"
