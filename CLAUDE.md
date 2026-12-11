@@ -32,6 +32,8 @@ code is laid out; this file covers how to work on it.
     one, a short sentence on what it does); a job shows progress with `scheduling.note(loop,
     text)`, and background work with no loop with `scheduling.activity(name, text)`
   - `Notice` for a panel's one-line result
+  - `database.like(text)` for a `LIKE ? ESCAPE '\'` pattern from what a player typed
+    (autocomplete, search)
   - `replies.refuse(interaction, message)` for every error a player sees: private, even
     after a public `defer()` (a plain follow-up would be public too). `send_private` does
     the same for any other embed

@@ -5,7 +5,7 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 
-from butterbot.core.database import DatabaseManager
+from butterbot.core.database import DatabaseManager, like
 
 UPSERT = (
     "INSERT INTO valorant_players (name, tag, rank, elo, last_updated) "
@@ -71,7 +71,7 @@ class PlayerRepository:
         rows = await self._rows(
             "SELECT DISTINCT name FROM valorant_players WHERE name LIKE ? ESCAPE '\\' "
             "ORDER BY name LIMIT ?",
-            (_like(prefix), limit),
+            (like(prefix), limit),
         )
         return [r["name"] for r in rows]
 
@@ -79,7 +79,7 @@ class PlayerRepository:
         rows = await self._rows(
             "SELECT tag FROM valorant_players WHERE name = ? AND tag LIKE ? ESCAPE '\\' "
             "ORDER BY tag LIMIT ?",
-            (name.strip().lower(), _like(prefix), limit),
+            (name.strip().lower(), like(prefix), limit),
         )
         return [r["tag"] for r in rows]
 
@@ -234,11 +234,6 @@ class GameRepository:
                 "list_end = excluded.list_end, deep_end = excluded.deep_end",
                 (puuid, state.complete_from, int(state.list_end), int(state.deep_end)),
             )
-
-
-def _like(prefix: str) -> str:
-    escaped = prefix.strip().lower().replace("\\", "\\\\")
-    return escaped.replace("%", "\\%").replace("_", "\\_") + "%"
 
 
 @dataclass

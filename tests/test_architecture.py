@@ -340,3 +340,15 @@ def test_scheduled_jobs_say_what_they_do():
             if "keep_running" in names and not ast.get_docstring(node):
                 missing.append(_where(path, node))
     assert not missing, f"Scheduled jobs without a docstring: {missing}"
+
+
+def test_like_patterns_come_from_the_database_module():
+    """Escaping what a player typed for LIKE is done once, in core.database.like."""
+    found = [
+        _where(path, node)
+        for path, tree in _files()
+        if path.parent != CORE
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and node.value == r"\%"
+    ]
+    assert not found, f"Use core.database.like instead: {found}"
