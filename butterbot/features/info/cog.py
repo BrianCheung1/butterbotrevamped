@@ -10,7 +10,6 @@ from discord.ext import commands
 from butterbot.core import embeds
 from butterbot.core.checks import owner_command
 from butterbot.features.info import botstats, repository
-from butterbot.features.info.botstats import format_uptime  # noqa: F401
 from butterbot.features.info.help import (
     CATEGORIES,
     HelpView,

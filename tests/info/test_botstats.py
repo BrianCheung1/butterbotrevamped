@@ -44,6 +44,7 @@ def values(embed: discord.Embed) -> str:
 def test_size_and_uptime():
     assert botstats.size(512) == "512 B"
     assert botstats.size(1536) == "1.5 KB"
+    assert botstats.format_uptime(timedelta(seconds=5)) == "5s"
     assert botstats.format_uptime(timedelta(days=1, seconds=61)) == "1d 0h 1m 1s"
 
 

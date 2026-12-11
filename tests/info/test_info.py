@@ -1,12 +1,5 @@
-from datetime import timedelta
-
-from butterbot.features.info.cog import command_groups, format_uptime
+from butterbot.features.info.cog import command_groups
 from main import MyBot
-
-
-def test_format_uptime():
-    assert format_uptime(timedelta(seconds=5)) == "5s"
-    assert format_uptime(timedelta(days=1, seconds=61)) == "1d 0h 1m 1s"
 
 
 async def test_help_groups_by_feature(tmp_path):

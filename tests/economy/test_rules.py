@@ -41,19 +41,19 @@ def test_first_claim_is_new():
 def test_offline_time_does_not_count():
     # 10 days since the claim, 9 of them with the bot down.
     down = [(T0 + 12 * HOUR, T0 + 9 * DAY + 12 * HOUR)]
-    assert r.effective_elapsed(T0, T0 + 10 * DAY, down) == DAY
+    assert r.overlap(T0, T0 + 10 * DAY, down) == 9 * DAY
     assert r.streak_status(T0, T0 + 10 * DAY, down) is StreakStatus.CLAIMABLE
     assert r.streak_status(T0, T0 + 11 * DAY, down) is StreakStatus.BROKEN
 
 
 def test_downtime_outside_the_gap_is_ignored():
     down = [(T0 - 5 * DAY, T0 - DAY), (T0 + 20 * DAY, T0 + 30 * DAY)]
-    assert r.effective_elapsed(T0, T0 + 3 * DAY, down) == 3 * DAY
+    assert r.overlap(T0, T0 + 3 * DAY, down) == timedelta(0)
 
 
 def test_downtime_partly_inside_the_gap_counts_partly():
     down = [(T0 - DAY, T0 + DAY), (T0 + 2 * DAY, T0 + 10 * DAY)]
-    assert r.effective_elapsed(T0, T0 + 4 * DAY, down) == DAY
+    assert r.overlap(T0, T0 + 4 * DAY, down) == 3 * DAY  # 1 day + 2 days
 
 
 def test_reminder_in_the_last_six_hours_once():
