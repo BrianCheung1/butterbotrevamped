@@ -1,0 +1,113 @@
+"""Nightly database backups posted to Discord: the snapshot, the post, the
+size limit, and the Backups notification type."""
+
+from datetime import UTC, datetime
+from types import SimpleNamespace
+
+import discord
+import pytest
+
+from butterbot.core.checks import is_owner_check
+from butterbot.features.backups import rules
+from butterbot.features.backups.cog import KEY, Backups, snapshot
+from butterbot.features.channels import rules as channel_rules
+from butterbot.features.channels.repository import GuildSettingsRepository
+from butterbot.features.economy.repository import EconomyRepository
+from tests.fakes import FakeChannel
+
+NOW = datetime(2026, 12, 11, 4, 45, tzinfo=UTC)
+
+
+async def test_a_snapshot_is_a_checked_gzipped_copy(db):
+    economy = EconomyRepository(db)
+    await economy.set_wallet(1, 500)
+    await economy.set_wallet(2, 900)
+    snap = await snapshot(db.connection, NOW)
+    assert snap.players == 2 and snap.fits
+    assert snap.size < snap.raw_size  # compressed
+    assert snap.filename() == "butterbot-2026-12-11-0445.db.gz"
+
+    copy = rules.unpack(snap.data)  # a working database again
+    balances = copy.execute("SELECT user_id, balance FROM users ORDER BY 1")
+    assert balances.fetchall() == [(1, 500), (2, 900)]
+
+
+def test_a_damaged_copy_is_refused():
+    class Damaged:
+        def execute(self, sql):
+            return SimpleNamespace(fetchone=lambda: ("row 3 missing from index",))
+
+    with pytest.raises(ValueError, match="integrity"):
+        rules.pack(Damaged(), NOW)
+
+
+def test_sizes_read_naturally():
+    assert rules.size_text(480_000) == "480 KB"
+    assert rules.size_text(2_500_000) == "2.5 MB"
+
+
+@pytest.fixture
+async def setup(db):
+    repo = GuildSettingsRepository(db)
+    channel = FakeChannel(50)
+    bot = SimpleNamespace(
+        database=db,
+        channels=SimpleNamespace(repo=repo),
+        get_channel=lambda channel_id: channel if channel_id == 50 else None,
+        application_id=None,
+    )
+    await EconomyRepository(db).set_wallet(1, 500)
+    return Backups(bot), repo, channel
+
+
+async def test_nothing_is_made_without_a_backups_channel(setup):
+    cog, _, channel = setup
+    assert await cog.post_backup() == 0
+    assert channel.sent == []
+
+
+async def test_the_backup_is_posted_as_a_file(setup):
+    cog, repo, channel = setup
+    await repo.set(1, KEY, 50)
+    assert await cog.post_backup() == 1
+    [post] = channel.sent
+    file: discord.File = post["file"]
+    assert file.filename.endswith(".db.gz")
+    restored = rules.unpack(file.fp.read())
+    assert restored.execute("SELECT balance FROM users").fetchone() == (500,)
+    fields = {f.name: f.value for f in post["embed"].fields}
+    assert fields["👥 Players"] == "1" and "Integrity" in fields["✅ Check"]
+    assert "deploy/README.md" in post["embed"].footer.text
+
+
+async def test_a_backup_too_big_for_discord_warns_instead(setup, monkeypatch):
+    cog, repo, channel = setup
+    await repo.set(1, KEY, 50)
+    monkeypatch.setattr(rules, "MAX_UPLOAD", 10)
+    assert await cog.post_backup() == 1
+    [post] = channel.sent
+    assert "file" not in post
+    assert post["embed"].title == "⚠️ Backup too big to post"
+
+
+async def test_a_failed_post_is_logged_and_skipped(setup, caplog):
+    cog, repo, channel = setup
+    await repo.set(1, KEY, 50)
+    channel.fail = discord.Forbidden(SimpleNamespace(status=403, reason="no"), "no")
+    assert await cog.post_backup() == 0
+    assert "Couldn't post the backup" in caplog.text
+
+
+def test_backup_now_is_owner_only_in_the_dev_server():
+    command = Backups.backup
+    assert is_owner_check in command.checks
+    assert command._guild_ids == [1]  # DEV_GUILD_ID in tests
+
+
+def test_the_backups_type_is_owner_only_and_needs_attach_files():
+    kind = channel_rules.channel_type(KEY)
+    assert kind.owner_only and kind.private and kind.needs_files
+    assert kind not in channel_rules.visible_types(owner=False)
+    perms = discord.Permissions(view_channel=True, send_messages=True, embed_links=True)
+    assert channel_rules.missing_permissions(perms) == []
+    assert channel_rules.missing_permissions(perms, files=True) == ["Attach Files"]
