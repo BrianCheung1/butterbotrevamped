@@ -639,6 +639,12 @@ class ValorantService:
             region=region,
         )
 
+    async def saved_game(self, match_id: str) -> dict | None:
+        """One saved game (every player's numbers), or None if it isn't saved."""
+        if self.games is None:
+            return None
+        return (await self.games.games([match_id])).get(match_id)
+
     async def refetch_old_games(
         self, batch: int = REFETCH_BATCH, region: str = rules.DEFAULT_REGION
     ) -> RefetchResult:

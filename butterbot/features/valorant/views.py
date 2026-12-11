@@ -1,5 +1,7 @@
 """Valorant embeds: stats, scoreboard, MMR history, leaderboard, removals."""
 
+from collections.abc import Awaitable, Callable
+
 import discord
 
 from butterbot.core import embeds
@@ -12,6 +14,7 @@ from butterbot.core.embeds import (
     relative,
 )
 from butterbot.core.pagination import PaginatedView, page_buttons
+from butterbot.core.replies import refuse
 from butterbot.core.views import OwnedView
 from butterbot.features.valorant import breakdowns, rules
 from butterbot.features.valorant.service import MMRReport, StatsReport
@@ -139,6 +142,21 @@ def _match_line(match: dict, report: StatsReport) -> str:
         f"└ `{stats.get('kills', 0)}/{stats.get('deaths', 0)}/{stats.get('assists', 0)}`"
         f" • ACS {acs} • ADR {adr} • HS {hs:.0f}%{extra}"
     )
+
+
+def _match_option(match: dict) -> tuple[str, str]:
+    """A game as a menu option: "✅ Ascent 13-5 • Jett" over "K/D/A 18/12/4 •
+    ACS 260" (menus can't show Discord timestamps)."""
+    stats = match.get("stats") or {}
+    o = rules.outcome(match)
+    acs = round(rules.ratio(stats.get("score", 0), o.rounds))
+    map_name = ((match.get("meta") or {}).get("map") or {}).get("name", "Unknown")
+    label = (
+        f"{RESULT_EMOJI[o.result]} {map_name} {o.team_score}-{o.enemy_score} "
+        f"• {_agent(stats)}"
+    )
+    kda = "/".join(str(stats.get(k, 0)) for k in ("kills", "deaths", "assists"))
+    return label[:100], f"K/D/A {kda} • ACS {acs}"
 
 
 def _detail_note(report: StatsReport) -> str:
@@ -324,10 +342,17 @@ def match_pages(report: StatsReport) -> list[discord.Embed]:
 
 
 class StatsView(OwnedView):
-    """Overview / Matches / Last game tabs on one /valorant stats message."""
+    """Overview / Matches / Last game tabs on one /valorant stats message.
+
+    `load_game` reads one saved game by id: with it, the Matches tab can open
+    any listed game's scoreboard."""
 
     def __init__(
-        self, report: StatsReport, owner_id: int | None, loading: bool = False
+        self,
+        report: StatsReport,
+        owner_id: int | None,
+        loading: bool = False,
+        load_game: Callable[[str], Awaitable[dict | None]] | None = None,
     ) -> None:
         super().__init__(
             owner_id,
@@ -338,8 +363,11 @@ class StatsView(OwnedView):
         self.message: discord.Message | None = None
         self.tab = "overview"
         self.page = 0
-        self.picked: str | None = None  # the map or agent open on its tab
+        # The map or agent open on its tab, or the game open on Matches.
+        self.picked: str | None = None
         self.board: discord.Embed | None = None
+        self.load_game = load_game
+        self.game_board: discord.Embed | None = None  # the picked game's
         self.update(report, loading)
 
     def update(self, report: StatsReport, loading: bool = False) -> None:
@@ -362,6 +390,8 @@ class StatsView(OwnedView):
         if not report.totals_complete:
             return loading_embed(report, self.loading)
         if self.tab == "matches":
+            if self.picked and self.game_board:
+                return self.game_board
             return self.matches[self.page]
         if self.tab == "last" and self.board:
             return self.board
@@ -389,7 +419,9 @@ class StatsView(OwnedView):
         )
 
         async def show(interaction: discord.Interaction) -> None:
-            self.tab, self.page, self.picked = tab, 0, None
+            if tab != self.tab:
+                self.tab, self.page = tab, 0
+            self.picked = None  # back to the list (same page)
             await self._redraw(interaction)
 
         button.callback = show
@@ -426,6 +458,52 @@ class StatsView(OwnedView):
                 self.add_item(button)
         if self.tab in TAB_KEY:
             self.add_item(self._picker())
+        if self.tab == "matches" and self.load_game and self._page_matches():
+            self.add_item(self._game_picker())
+
+    def _page_matches(self) -> list[dict]:
+        """This page's games that have an id (needed to open one)."""
+        start = self.page * MATCHES_PER_PAGE
+        chunk = self.report.matches[start : start + MATCHES_PER_PAGE]
+        return [m for m in chunk if (m.get("meta") or {}).get("id")]
+
+    def _game_picker(self) -> discord.ui.Select:
+        """Open one of this page's games: its full scoreboard."""
+        options = []
+        for match in self._page_matches():
+            mid = match["meta"]["id"]
+            if mid not in {o.value for o in options}:
+                label, about = _match_option(match)
+                options.append(
+                    discord.SelectOption(
+                        label=label,
+                        description=about,
+                        value=mid,
+                        default=mid == self.picked,
+                    )
+                )
+        select = discord.ui.Select(
+            placeholder="Pick a game for its scoreboard…", options=options, row=3
+        )
+
+        async def pick(interaction: discord.Interaction) -> None:
+            mid = select.values[0]
+            game = await self.load_game(mid)
+            if not game:
+                await refuse(
+                    interaction,
+                    "That game's scoreboard isn't saved yet. "
+                    "Try again once the stats finish loading.",
+                )
+                return
+            self.game_board = scoreboard_embed(
+                rules.game_scoreboard(game), self.report.puuid, rules.game_detail(game)
+            )
+            self.picked = mid
+            await self._redraw(interaction)
+
+        select.callback = pick
+        return select
 
     def _picker(self) -> discord.ui.Select:
         """Open one map or agent: its agents or maps, sides and guns."""
@@ -452,7 +530,7 @@ class StatsView(OwnedView):
         return select
 
     async def _turn(self, interaction: discord.Interaction, page: int) -> None:
-        self.page = page
+        self.page, self.picked = page, None
         await self._redraw(interaction)
 
     async def _redraw(self, interaction: discord.Interaction) -> None:

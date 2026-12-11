@@ -192,7 +192,7 @@ class Valorant(commands.Cog):
             f"source={report.source}"
         )
         loading = not report.complete and report.source == "live"
-        view = views.StatsView(report, interaction.user.id, loading=loading)
+        view = self._stats_view(report, interaction.user.id, loading)
         view.message = await interaction.original_response()
         await view.message.edit(embed=view.embed(), view=view)
         if loading:
@@ -221,6 +221,11 @@ class Valorant(commands.Cog):
         finally:
             self._count_screens(-1)
         await self.loading.remove(entry.message_id)
+
+    def _stats_view(self, report, owner_id, loading: bool) -> views.StatsView:
+        return views.StatsView(
+            report, owner_id, loading=loading, load_game=self.service.saved_game
+        )
 
     def _count_screens(self, change: int) -> None:
         """Keep /bot-stats' count of stats screens still loading games."""
@@ -265,7 +270,7 @@ class Valorant(commands.Cog):
             entry.name, entry.tag, entry.region, entry.period
         )
         loading = not report.complete and report.source == "live"
-        view = views.StatsView(report, entry.owner_id, loading=loading)
+        view = self._stats_view(report, entry.owner_id, loading)
         view.message = message
         await message.edit(embed=view.embed(), view=view)
         logger.info(f"[VALORANT] resumed loading {entry.name}#{entry.tag}")
@@ -284,7 +289,7 @@ class Valorant(commands.Cog):
         report = await self.service.stats(
             entry.name, entry.tag, entry.region, entry.period
         )
-        view = views.StatsView(report, entry.owner_id, loading=False)
+        view = self._stats_view(report, entry.owner_id, False)
         view.message = message
         await message.edit(embed=view.embed(), view=view)
         logger.info(f"[VALORANT] closed stale loading message {entry.name}#{entry.tag}")

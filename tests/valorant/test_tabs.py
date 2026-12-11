@@ -203,3 +203,52 @@ async def test_current_act_has_no_note(games_repo):
     report = await report_for(games_repo)
     assert report.current_act is None
     assert "No games in" not in views.stats_overview(report).description
+
+
+async def test_matches_open_any_saved_games_scoreboard(games_repo):
+    from tests.fakes import FakeInteraction, pick, press
+
+    async def load(match_id):
+        return (await games_repo.games([match_id])).get(match_id)
+
+    report = await report_for(games_repo)
+    view = views.StatsView(report, owner_id=None, load_game=load)
+    view.tab = "matches"
+    view._build()
+    menu = next(c for c in view.children if isinstance(c, views.discord.ui.Select))
+    assert [o.value for o in menu.options] == ["a", "b", "c", "d", "e"]
+    assert menu.options[2].label == "❌ Ascent 5-13 • Sova"
+    assert menu.options[2].description.startswith("K/D/A ")
+
+    hit = FakeInteraction(values=["c"])
+    await pick(view, "c", hit)
+    board = hit.edits[-1]["embed"]
+    assert board.title == "🎮 Ascent" and "Blue Victory 13-5" in board.description
+    assert view.picked == "c"
+
+    back = FakeInteraction()
+    await press(view, "Matches", back)  # enabled while a game is open
+    assert view.picked is None and back.edits[-1]["embed"].title.endswith("Matches")
+
+
+async def test_a_game_that_isnt_saved_is_refused(games_repo):
+    from tests.fakes import FakeInteraction, pick
+
+    async def nothing(match_id):
+        return None
+
+    report = await report_for(games_repo)
+    view = views.StatsView(report, owner_id=None, load_game=nothing)
+    view.tab = "matches"
+    view._build()
+    hit = FakeInteraction(values=["a"])
+    await pick(view, "a", hit)
+    assert not hit.edits and "isn't saved yet" in hit.sent[-1]["embed"].description
+    assert view.picked is None
+
+
+async def test_no_game_menu_without_saved_games(games_repo):
+    view = views.StatsView(await report_for(games_repo), owner_id=None)
+    view.tab = "matches"
+    view._build()
+    assert not any(isinstance(c, views.discord.ui.Select) for c in view.children)

@@ -41,6 +41,9 @@ class Service:
             raise answer
         return answer
 
+    async def saved_game(self, match_id):
+        return None
+
     async def mmr(self, name, tag, region, period):
         if isinstance(self._mmr, Exception):
             raise self._mmr

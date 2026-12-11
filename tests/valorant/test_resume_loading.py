@@ -57,6 +57,8 @@ def make_cog(db):
             async def stats(self, *args, background=False):
                 return await svc.stats(*args, T0, background=background)
 
+            saved_game = svc.saved_game
+
         cog = object.__new__(cog_module.Valorant)
         cog.bot, cog.service, cog.api = bot, Service(), api
         cog.loading = LoadingRepository(db)
