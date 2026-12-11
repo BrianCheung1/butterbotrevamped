@@ -164,5 +164,5 @@ def test_a_branch_under_test_shows_no_version():
     bot = fake_bot()
     bot.version = None  # main.py's released_version() on a test branch
     embed = botstats.overview_embed(bot)
-    assert "🔖 Version: Testing a branch" in values(embed)
+    assert "🔖 Version: –" in values(embed)
     assert not embed.footer.text

@@ -137,7 +137,7 @@ def overview_embed(bot) -> discord.Embed:
     started = embeds.relative(bot.start_time)
     version = getattr(bot, "version", None)
     fields = {
-        "🔖 Version": f"v{version}" if version else "Testing a branch",
+        "🔖 Version": f"v{version}" if version else "–",  # e.g. a test branch
         "🏓 Ping": f"{bot.latency * 1000:.0f} ms",
         "⏱️ Uptime": f"{format_uptime(utcnow() - bot.start_time)}\nsince {started}",
         "📅 Bot created": embeds.date(bot.user.created_at),
