@@ -6,6 +6,7 @@ stats, all in one transaction. Open bets left by a restart are refunded.
 """
 
 from butterbot.core.database import DatabaseManager
+from butterbot.features.economy.ledger import Reason
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.gambling.records import GameRecords, Progress
 from butterbot.features.gambling.rules import GameEventType
@@ -31,7 +32,9 @@ class GamblingRepository:
         """Take the stake. Returns (bet_id, wallet after)."""
         await self.db._create_user_if_not_exists(user_id)
         async with self.db.transaction():
-            wallet = await self.economy.debit_wallet(user_id, amount)
+            wallet = await self.economy.debit_wallet(
+                user_id, amount, Reason.BET, note=game
+            )
             async with self._conn.execute(
                 "INSERT INTO open_bets (user_id, game, amount) VALUES (?, ?, ?) RETURNING id",
                 (user_id, game, amount),
@@ -56,7 +59,13 @@ class GamblingRepository:
     async def add_to_bet(self, bet_id: int, user_id: int, amount: int) -> int:
         """Take more stake for an open bet (double down, split). Returns wallet after."""
         async with self.db.transaction():
-            wallet = await self.economy.debit_wallet(user_id, amount)
+            async with self._conn.execute(
+                "SELECT game FROM open_bets WHERE id = ?", (bet_id,)
+            ) as cursor:
+                row = await cursor.fetchone()
+            wallet = await self.economy.debit_wallet(
+                user_id, amount, Reason.BET, note=row[0] if row else None
+            )
             await self._conn.execute(
                 "UPDATE open_bets SET amount = amount + ? WHERE id = ?",
                 (amount, bet_id),
@@ -86,7 +95,9 @@ class GamblingRepository:
             if row is None:
                 raise BetAlreadySettled(bet_id)
             game, staked = row[0], row[1]
-            wallet = await self.economy.credit_wallet(user_id, payout)
+            wallet = await self.economy.credit_wallet(
+                user_id, payout, Reason.PAYOUT, note=game
+            )
             await self._record(user_id, event, win, stat_amount)
             if roll is not None:
                 await self._log_roll(user_id, *roll)
@@ -97,11 +108,13 @@ class GamblingRepository:
         """Give back every stake that was never settled. Returns how many."""
         async with self.db.transaction():
             async with self._conn.execute(
-                "DELETE FROM open_bets RETURNING user_id, amount"
+                "DELETE FROM open_bets RETURNING user_id, amount, game"
             ) as cursor:
                 rows = await cursor.fetchall()
-            for user_id, amount in rows:
-                await self.economy.credit_wallet(user_id, amount)
+            for user_id, amount, game in rows:
+                await self.economy.credit_wallet(
+                    user_id, amount, Reason.REFUND, note=game
+                )
         return len(rows)
 
     async def _record(

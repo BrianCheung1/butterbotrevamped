@@ -8,6 +8,7 @@ from butterbot.core.clock import from_db_time, to_db_time
 from butterbot.core.database import DatabaseManager
 from butterbot.core.embeds import next_midnight, when
 from butterbot.features.economy.errors import EconomyError
+from butterbot.features.economy.ledger import Reason
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.lottery import rules
 
@@ -130,7 +131,10 @@ class LotteryRepository:
             if count <= 0:
                 raise TicketLimit()
             wallet = await self.economy.debit_wallet(
-                user_id, count * rules.TICKET_PRICE
+                user_id,
+                count * rules.TICKET_PRICE,
+                Reason.LOTTERY_TICKETS,
+                note=str(count),
             )
             await self._add_to_jackpot(rules.jackpot_cut(count))
             await self._log(draw_date, user_id, count, 0, now)
@@ -243,7 +247,7 @@ class LotteryRepository:
             if cursor.rowcount == 0:
                 return None
             for user_id, amount in shares.items():
-                await self.economy.credit_wallet(user_id, amount)
+                await self.economy.credit_wallet(user_id, amount, Reason.LOTTERY_WIN)
                 await self._conn.execute(
                     "INSERT INTO lottery_winners (draw_date, user_id, amount) "
                     "VALUES (?, ?, ?)",

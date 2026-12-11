@@ -4,6 +4,8 @@ streak, tomorrow's reward, the wallet and the lottery tickets."""
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import discord
+
 from butterbot.features.economy import rules, views
 from butterbot.features.economy.repository import BankAccount
 from butterbot.features.economy.service import Profile
@@ -32,3 +34,12 @@ def test_already_claimed_shows_when_to_come_back_and_the_streak():
 def test_already_claimed_at_the_max_streak():
     embed = views.already_claimed_embed(USER, NEXT, profile(40))
     assert "Max bonus reached!" in embed.fields[0].value
+
+
+def test_the_best_streak_shows_once_the_streak_is_below_it():
+    embed = discord.Embed()
+    views.streak_field(embed, 2, best=9)
+    assert "Best: 9 day(s)" in embed.fields[0].value
+    current = discord.Embed()
+    views.streak_field(current, 9, best=9)
+    assert "Best" not in current.fields[0].value

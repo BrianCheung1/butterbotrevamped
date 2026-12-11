@@ -3,7 +3,36 @@ CREATE TABLE IF NOT EXISTS users (
     balance INTEGER DEFAULT 0,
     daily_streak INTEGER DEFAULT 0,
     last_daily_at TIMESTAMP DEFAULT NULL,
-    daily_reminder_sent_date DATE DEFAULT NULL
+    daily_reminder_sent_date DATE DEFAULT NULL,
+    best_daily_streak INTEGER NOT NULL DEFAULT 0
+);
+
+-- Every wallet and bank change and why (economy/ledger.py has the reasons).
+-- Work clicks close together share one row (count). Kept for 90 days.
+CREATE TABLE IF NOT EXISTS money_ledger (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    at TEXT NOT NULL,
+    account TEXT NOT NULL DEFAULT 'wallet',  -- 'wallet' or 'bank'
+    change INTEGER NOT NULL,
+    balance INTEGER NOT NULL,  -- the account's balance after
+    reason TEXT NOT NULL,
+    other_id INTEGER,  -- the other player in a gift or steal; who set an admin change
+    note TEXT,  -- the game, tool, title...
+    count INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS idx_money_ledger_user ON money_ledger(user_id, id);
+
+-- The economy's totals, taken each night after interest. Kept for good.
+CREATE TABLE IF NOT EXISTS economy_snapshots (
+    day TEXT PRIMARY KEY,
+    players INTEGER NOT NULL,
+    wallets INTEGER NOT NULL,
+    banks INTEGER NOT NULL,
+    active INTEGER NOT NULL,  -- players whose money moved that day
+    richest_id INTEGER,
+    richest_total INTEGER NOT NULL,
+    taken_at TEXT NOT NULL
 );
 
 -- Wins, losses and totals per game (roll, blackjack, slots).

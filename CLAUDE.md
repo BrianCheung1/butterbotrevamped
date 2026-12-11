@@ -32,6 +32,9 @@ code is laid out; this file covers how to work on it.
   - `@app_commands.check(is_owner_or_mod_check)` for mod commands (`/help` tags them)
 - A new table goes in `database/schema.sql` (`CREATE TABLE IF NOT EXISTS`); a new column on an
   existing table goes in `core/migrations.py`.
+- Money only moves through `EconomyRepository.debit_wallet`/`credit_wallet` (or a method
+  that calls `record`), each with a `ledger.Reason`, so the money ledger always adds up to
+  every balance. Never `UPDATE users SET balance` or `bank_balance` anywhere else.
 - Database conventions: Discord ids are `INTEGER`; times are UTC text written with
   `clock.to_db_time` (`2026-01-01 12:00:00`), except Valorant data, which keeps the API's
   own format; table names start with their feature when it isn't obvious

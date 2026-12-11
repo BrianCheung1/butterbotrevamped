@@ -94,7 +94,7 @@ class Economy(EconomyRefusals, commands.Cog):
                 embed=error_embed("Amount must be positive."), ephemeral=True
             )
             return
-        await self.economy.set_wallet(user.id, amount)
+        await self.economy.set_wallet(user.id, amount, by=interaction.user.id)
         logger.info(
             f"[ADMIN_SET_BALANCE] {interaction.user.id} set {user.id} to {amount}"
         )
@@ -225,6 +225,11 @@ class Economy(EconomyRefusals, commands.Cog):
     async def daily_interest(self):
         count = await self.economy.apply_interest()
         logger.info(f"💸 Daily interest applied for {count} users.")
+        snap = await self.economy.close_the_day()
+        logger.info(
+            f"Economy: {snap.players} players, {snap.wallets:,} in wallets, "
+            f"{snap.banks:,} in banks, {snap.active} active today."
+        )
         await self.bot.channels.broadcast(
             self.bot, "interest_channel_id", views.interest_embed(count)
         )

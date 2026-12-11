@@ -168,6 +168,9 @@ class MyBot(commands.Bot):
         resized = await self.economy.resize_banks()
         if resized:
             self.logger.info(f"Gave {resized} banks the space their level has now.")
+        best = await self.economy.record_best_streaks()
+        if best:
+            self.logger.info(f"Recorded best daily streaks for {best} players.")
         relevelled = await self.work.recalculate_levels()
         if relevelled:
             self.logger.info(f"Updated work levels for {relevelled} players.")

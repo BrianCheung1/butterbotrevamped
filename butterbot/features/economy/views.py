@@ -43,7 +43,8 @@ def profile_embed(user: discord.abc.User, profile: Profile) -> discord.Embed:
     )
     embed.add_field(
         name=f"{Icon.STREAK} Daily Streak",
-        value=f"{profile.streak} day(s)",
+        value=f"{profile.streak} day(s)"
+        + (f"\n-# Best: {profile.best}" if profile.best > profile.streak else ""),
         inline=True,
     )
     return embed
@@ -96,7 +97,7 @@ def daily_embed(user: discord.abc.User, claim: DailyClaim) -> discord.Embed:
         ),
         inline=True,
     )
-    streak_field(embed, claim.streak)
+    streak_field(embed, claim.streak, claim.best)
     embed.add_field(
         name=f"{Icon.WALLET} Wallet",
         value=embeds.wallet_line(claim.balance, claim.balance - claim.total),
@@ -113,8 +114,8 @@ def daily_embed(user: discord.abc.User, claim: DailyClaim) -> discord.Embed:
     return embed
 
 
-def streak_field(embed: discord.Embed, streak: int) -> None:
-    """The streak bar and what tomorrow's claim pays."""
+def streak_field(embed: discord.Embed, streak: int, best: int = 0) -> None:
+    """The streak bar, what tomorrow's claim pays, and the best streak."""
     base, next_bonus = rules.daily_reward(streak)
     embed.add_field(
         name=f"{Icon.STREAK} Streak: {streak} day(s)",
@@ -125,6 +126,7 @@ def streak_field(embed: discord.Embed, streak: int) -> None:
                 if streak > STREAK_GOAL
                 else f"Tomorrow: **{money(base + next_bonus)}**"
             )
+            + (f"\n-# Best: {best} day(s)" if best > streak else "")
         ),
         inline=True,
     )
@@ -142,7 +144,7 @@ def already_claimed_embed(
         color=Color.WARNING,
         user=user,
     )
-    streak_field(embed, profile.streak)
+    streak_field(embed, profile.streak, profile.best)
     embed.add_field(
         name=f"{Icon.WALLET} Wallet", value=f"**{money(profile.wallet)}**", inline=True
     )
