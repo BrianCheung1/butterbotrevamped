@@ -13,6 +13,19 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.22.0 - 2026-12-11
+
+Valorant stats by map, agent and gun, plus round stats like KAST and clutches.
+
+### New
+- `/valorant stats` has **Maps**, **Agents** and **Weapons** tabs: your record, K/D/A per game, ACS, attack and defense win rates and first bloods on every map and agent, and kills and win rate for every gun.
+- Pick a map to see how each of your agents does on it and your top guns there, or pick an agent to see its record on each map.
+- The overview now shows round stats: attack and defense win rates, pistol rounds, KAST, clutches, 3Ks, 4Ks, aces, plants and defuses.
+- First bloods and first deaths per game, and how often you win the round after getting the first kill.
+
+### Changed
+- The overview shows your best map and agent in one line instead of the Top agents and Maps lists; every map and agent is in the new tabs.
+
 ## 1.21.0 - 2026-12-11
 
 Clearer Valorant stats: an RR chart, peak rank and per-game averages.

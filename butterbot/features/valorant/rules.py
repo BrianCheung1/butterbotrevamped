@@ -382,14 +382,18 @@ class Totals:
     damage: int = 0
     received: int = 0  # damage taken
     received_known: int = 0  # matches that say how much damage was taken
-    maps: dict = field(default_factory=lambda: defaultdict(lambda: [0, 0, 0]))
-    # agent -> [matches, wins, kills, deaths]
-    agents: dict = field(default_factory=lambda: defaultdict(lambda: [0, 0, 0, 0]))
     # Sides, guns, KAST and clutches (rounds.py), summed over the games that
     # have them: extras_games of them, with extras_rounds rounds.
     extras: dict = field(default_factory=dict)
     extras_games: int = 0
     extras_rounds: int = 0
+    # First bloods and deaths, from the games with match details.
+    fb: int = 0
+    fd: int = 0
+    fb_games: int = 0
+    # Rounds won after a first blood, over games with both details and extras.
+    fb_won: int = 0
+    fb_won_of: int = 0
 
     @property
     def win_rate(self) -> float:
@@ -430,22 +434,25 @@ class Totals:
             return None
         return ratio(self.extras.get("kast", 0), self.extras_rounds) * 100
 
-    def side_rate(self, side: str) -> float | None:
-        """Round win % on "atk" or "def" (None: no rounds on that side)."""
-        won, played = self.extras.get(side, [0, 0])
+    @property
+    def fb_conversion(self) -> float | None:
+        """% of rounds won after getting the first kill."""
+        return ratio(self.fb_won, self.fb_won_of) * 100 if self.fb_won_of else None
+
+    def rate(self, key: str) -> float | None:
+        """Win % of an extras [won, played] pair ("atk", "def", "pistol",
+        "clutch"); None when there were none."""
+        won, played = self.extras.get(key, [0, 0])
         return ratio(won, played) * 100 if played else None
 
-    def top_agents(self, n: int = 3) -> list[tuple[str, int, float, float]]:
-        """(agent, matches, win %, K/D), most played first."""
-        rows = sorted(self.agents.items(), key=lambda kv: (-kv[1][0], kv[0]))[:n]
-        return [
-            (agent, games, ratio(wins, games) * 100, kd(kills, deaths))
-            for agent, (games, wins, kills, deaths) in rows
-        ]
 
-
-def totals(matches: list[dict]) -> Totals:
-    """Record, K/D/A, HS%, ACS and per-map W/L/D over v1 stored matches."""
+def totals(
+    matches: list[dict],
+    details: dict[str, "MatchDetail"] | None = None,
+    puuid: str | None = None,
+) -> Totals:
+    """Record, K/D/A, HS%, ACS, damage and round data over v1 stored matches;
+    first bloods from `details` (match id -> MatchDetail) for `puuid`."""
     t = Totals()
     for m in matches:
         stats = m.get("stats") or {}
@@ -469,19 +476,35 @@ def totals(matches: list[dict]) -> Totals:
         t.wins += index == 0
         t.losses += index == 1
         t.draws += index == 2
-        map_name = ((m.get("meta") or {}).get("map") or {}).get("name", "Unknown")
-        t.maps[map_name][index] += 1
-        agent = (stats.get("character") or {}).get("name") or "Unknown"
-        a = t.agents[agent]
-        a[0] += 1
-        a[1] += index == 0
-        a[2] += stats.get("kills", 0)
-        a[3] += stats.get("deaths", 0)
+        detail = (details or {}).get((m.get("meta") or {}).get("id"))
+        if detail and puuid:
+            t.fb += detail.first_bloods.get(puuid, 0)
+            t.fd += detail.first_deaths.get(puuid, 0)
+            t.fb_games += 1
         if stats.get("extras"):
             rounds.merge(t.extras, stats["extras"])
             t.extras_games += 1
             t.extras_rounds += o.rounds
+            if detail and puuid:
+                t.fb_won += stats["extras"].get("fb_won", 0)
+                t.fb_won_of += detail.first_bloods.get(puuid, 0)
     return t
+
+
+def map_of(match: dict) -> str:
+    return ((match.get("meta") or {}).get("map") or {}).get("name") or "Unknown"
+
+
+def agent_of(match: dict) -> str:
+    return ((match.get("stats") or {}).get("character") or {}).get("name") or "Unknown"
+
+
+def group(matches: list[dict], key) -> dict[str, list[dict]]:
+    """Matches by key(match) (map_of, agent_of), most played first."""
+    out: dict[str, list[dict]] = defaultdict(list)
+    for m in matches:
+        out[key(m)].append(m)
+    return dict(sorted(out.items(), key=lambda kv: (-len(kv[1]), kv[0])))
 
 
 def recent_form(matches: list[dict], n: int = 10) -> list[str]:

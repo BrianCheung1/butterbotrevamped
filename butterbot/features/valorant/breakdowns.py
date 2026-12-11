@@ -1,0 +1,202 @@
+"""The /valorant stats Maps, Agents and Weapons tabs, and one map's or one
+agent's page. Built from a StatsReport; views.StatsView shows them."""
+
+import discord
+
+from butterbot.core.embeds import Color, clip, make
+from butterbot.features.valorant import rounds, rules
+from butterbot.features.valorant.service import StatsReport
+
+FIELDS_SHOWN = 20  # maps or agents on one tab (Discord allows 25 fields)
+LINES_SHOWN = 15  # guns on the Weapons tab
+MIN_GAMES_FOR_BEST = 3  # a "best" map or agent needs this many games
+MIN_ROUNDS_HELD = 3  # guns with no kills show once held this many rounds
+
+
+def pct(value: float | None) -> str:
+    return "–" if value is None else f"{value:.0f}%"
+
+
+def games(n: int) -> str:
+    return f"{n} game" if n == 1 else f"{n} games"
+
+
+def record(t: rules.Totals) -> str:
+    text = f"**{t.wins}W-{t.losses}L**"
+    if t.draws:
+        text = f"**{t.wins}W-{t.losses}L-{t.draws}D**"
+    return f"{text} ({t.win_rate:.0f}%)"
+
+
+def kda(t: rules.Totals) -> str:
+    return "/".join(f"{t.per_game(v):.1f}" for v in (t.kills, t.deaths, t.assists))
+
+
+def fb_per_game(t: rules.Totals) -> str | None:
+    if not t.fb_games:
+        return None
+    return f"{rules.ratio(t.fb, t.fb_games):.1f}"
+
+
+def sides(t: rules.Totals) -> str | None:
+    """Attack and defense round win %, or None before any round data."""
+    if not t.extras_games:
+        return None
+    return f"Attack **{pct(t.rate('atk'))}** • Defense **{pct(t.rate('def'))}**"
+
+
+def group_line(t: rules.Totals) -> str:
+    """A map's or agent's line: record, K/D/A, ACS; then sides and openers."""
+    first = f"{record(t)} • K/D/A **{kda(t)}** • ACS **{t.acs:.0f}**"
+    second = [part for part in (sides(t),) if part]
+    if (fb := fb_per_game(t)) is not None:
+        second.append(f"First bloods **{fb}** a game")
+    return first + ("\n" + " • ".join(second) if second else "")
+
+
+def rounds_summary(t: rules.Totals) -> str | None:
+    """Sides, pistols, KAST, clutches, multi-kills and objectives, or None
+    before any game has round data."""
+    if not t.extras_games:
+        return None
+    x, n = t.extras, t.extras_games
+    multi = x.get("multi") or {}
+    won, played = x.get("clutch", [0, 0])
+    return (
+        f"{sides(t)} • Pistols **{pct(t.rate('pistol'))}** • KAST **{pct(t.kast)}**\n"
+        f"Clutches won **{won}** (last alive {played} times) • "
+        f"3K **{multi.get('3', 0)}** • 4K **{multi.get('4', 0)}** • "
+        f"Aces **{multi.get('5', 0)}**\n"
+        f"Plants **{rules.ratio(x.get('plants', 0), n):.1f}** • "
+        f"Defuses **{rules.ratio(x.get('defuses', 0), n):.1f}** a game"
+    )
+
+
+def coverage_note(t: rules.Totals) -> str | None:
+    """Which games the round numbers come from, when it isn't all of them."""
+    if t.extras_games >= t.matches:
+        return None
+    if not t.extras_games:
+        return "Rounds, sides and guns need the full games, which aren't saved yet."
+    return (
+        f"Rounds, sides and guns from {t.extras_games} of {games(t.matches)}: "
+        "older games are still being downloaded."
+    )
+
+
+def best(breakdown: dict[str, rules.Totals]) -> tuple[str, rules.Totals] | None:
+    """The highest win rate among those with MIN_GAMES_FOR_BEST games (None
+    when none has that many yet)."""
+    enough = {k: t for k, t in breakdown.items() if t.matches >= MIN_GAMES_FOR_BEST}
+    if not enough:
+        return None
+    return max(enough.items(), key=lambda kv: (kv[1].win_rate, kv[1].matches))
+
+
+def guns(t: rules.Totals, n: int = LINES_SHOWN) -> list[str]:
+    """One line per gun, most kills first; ability and melee kills last."""
+    rows = (t.extras.get("guns") or {}).items()
+    total = sum(kills for kills, _, _ in (v for _, v in rows)) or 1
+    shown = [
+        (name, v) for name, v in rows
+        if v[0] or v[1] >= MIN_ROUNDS_HELD
+    ]  # fmt: skip
+    special = (rounds.ABILITIES, rounds.MELEE)
+    shown.sort(key=lambda kv: (-kv[1][0], -kv[1][1], kv[0]))
+    # The top n guns, then ability and melee kills, which always show.
+    shown = [kv for kv in shown if kv[0] not in special][:n] + [
+        kv for kv in shown if kv[0] in special
+    ]
+    lines = []
+    for name, (kills, held, won) in shown:
+        share = kills / total * 100
+        tiny = kills and share < 0.5
+        line = f"**{name}** • **{kills}** kills ({'<1' if tiny else f'{share:.0f}'}%)"
+        if held:
+            line += f" • held {held} rounds, **{won / held * 100:.0f}%** won"
+        lines.append(line)
+    return lines
+
+
+# ---------------- Tabs ----------------
+
+
+def scope(report: StatsReport) -> str:
+    """The period's name: "V26 Act 6", "Last 7 days", ..."""
+    if report.period == "act" and report.season:
+        return rules.act_label(report.season)
+    return rules.period_label(report.period)
+
+
+def _tab(
+    report: StatsReport,
+    title: str,
+    footer: str | None,
+    totals: rules.Totals | None = None,
+) -> discord.Embed:
+    """A tab's embed; the footer notes games without round data among
+    `totals` (default: the whole period)."""
+    note = coverage_note(totals or report.totals)
+    text = " • ".join(p for p in (scope(report), footer, note) if p)
+    return make(title, color=Color.INFO, footer=text)
+
+
+def maps_embed(report: StatsReport, who: str) -> discord.Embed:
+    embed = _tab(report, f"🗺️ {who} • Maps", "Pick a map below for agents and guns")
+    for name, t in list(report.breakdown(rules.map_of).items())[:FIELDS_SHOWN]:
+        embed.add_field(
+            name=f"{name} • {games(t.matches)}", value=group_line(t), inline=False
+        )
+    return embed
+
+
+def agents_embed(report: StatsReport, who: str) -> discord.Embed:
+    embed = _tab(report, f"🧑‍🚀 {who} • Agents", "Pick an agent below for maps")
+    for name, t in list(report.breakdown(rules.agent_of).items())[:FIELDS_SHOWN]:
+        embed.add_field(
+            name=f"{name} • {games(t.matches)}",
+            value=group_line(t) + f"\nADR **{t.adr:.0f}** • HS **{t.hs:.0f}%**",
+            inline=False,
+        )
+    return embed
+
+
+def weapons_embed(report: StatsReport, who: str) -> discord.Embed:
+    lines = guns(report.totals)
+    embed = _tab(report, f"🔫 {who} • Weapons", None)
+    embed.description = clip(
+        "\n".join(lines) if lines else "No gun data in this period yet.", 4096
+    )
+    return embed
+
+
+def detail_embed(report: StatsReport, who: str, kind: str, key: str) -> discord.Embed:
+    """One map (kind "map": its agents and guns) or one agent (kind "agent":
+    its maps)."""
+    pick, split, icon, other = (
+        (rules.map_of, rules.agent_of, "🗺️", "🧑‍🚀 Agents")
+        if kind == "map"
+        else (rules.agent_of, rules.map_of, "🧑‍🚀", "🗺️ Maps")
+    )
+    matches = [m for m in report.matches if pick(m) == key]
+    t = rules.totals(matches, report.details, report.puuid)
+    summary = [
+        f"{record(t)} in {games(t.matches)}",
+        f"K/D/A **{kda(t)}** a game • ACS **{t.acs:.0f}** • ADR **{t.adr:.0f}** "
+        f"• HS **{t.hs:.0f}%**",
+    ]
+    if (fb := fb_per_game(t)) is not None:
+        summary.append(f"First bloods **{fb}** a game")
+    embed = _tab(report, f"{icon} {key} • {who}", None, t)
+    embed.description = "\n".join(summary)
+    if extra := rounds_summary(t):
+        embed.add_field(name="🧭 Rounds", value=extra, inline=False)
+    rows = [
+        f"**{name}** {games(s.matches)} • {s.win_rate:.0f}% wins • KD {s.kd:.2f} "
+        f"• ACS {s.acs:.0f}"
+        for name, s in report.breakdown(split, matches).items()
+    ]
+    embed.add_field(name=other, value=clip("\n".join(rows), 1024), inline=False)
+    if kind == "map" and (top := guns(t, 3)):
+        embed.add_field(name="🔫 Top guns", value="\n".join(top), inline=False)
+    return embed

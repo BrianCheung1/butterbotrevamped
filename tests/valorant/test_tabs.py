@@ -1,0 +1,185 @@
+"""/valorant stats Maps, Agents and Weapons tabs, and one map's or agent's page."""
+
+import pytest
+
+from butterbot.features.valorant import breakdowns, rules, views
+from tests.valorant.test_live_sync import FakeApi, load_all, v4
+from tests.valorant.test_rounds import kill, rnd
+
+
+@pytest.fixture
+def games_repo(db):
+    from butterbot.features.valorant.repository import GameRepository
+
+    return GameRepository(db)
+
+
+def played(match_id, hours_ago, map_name, agent, won=True, rounds=True):
+    """A game "me" (Red) played: Red won 13-5 or lost 5-13."""
+    raw = v4(match_id, hours_ago, won=13 if won else 5, lost=5 if won else 13)
+    raw["metadata"]["map"]["name"] = map_name
+    raw["players"][0]["agent"]["name"] = agent
+    if rounds:
+        winner = "Red" if won else "Blue"
+        raw["rounds"] = [
+            rnd(0, winner, "Attacker" if won else "Defender", guns={"me": "Vandal"}),
+            rnd(12, winner, "Defender" if won else "Attacker", guns={"me": "Phantom"}),
+        ]
+        raw["kills"] = [
+            kill(0, 100, "me", "you", gun="Vandal"),
+            kill(12, 100, "me", "you", gun="Phantom"),
+            kill(12, 900, "you", "me", gun="Sheriff"),
+        ]
+    return raw
+
+
+GAMES = [
+    played("a", 1, "Ascent", "Jett"),
+    played("b", 2, "Ascent", "Jett"),
+    played("c", 3, "Ascent", "Sova", won=False),
+    played("d", 4, "Bind", "Jett"),
+    played("e", 5, "Bind", "Sova", won=False),
+]
+
+
+async def report_for(games_repo, games=GAMES):
+    return await load_all(FakeApi(games), games_repo)
+
+
+def labels(view):
+    return [getattr(c, "label", None) or getattr(c, "placeholder", None)
+            for c in view.children]  # fmt: skip
+
+
+async def test_tabs_row_and_the_overview(games_repo):
+    report = await report_for(games_repo)
+    view = views.StatsView(report, owner_id=1)
+    assert labels(view)[:5] == ["Overview", "Maps", "Agents", "Weapons", "Matches"]
+    overview = view.embed()
+    fields = {f.name: f.value for f in overview.fields}
+    assert "Pistols **60%**" in fields["🧭 Rounds"]  # 3 of 5 games won both
+    assert "Map **Ascent** 67% (3 games)" in fields["⭐ Best"]
+    assert "a game" in next(v for k, v in fields.items() if "Openers" in k)
+    assert "Top agents" not in fields and "🗺️ Maps" not in fields
+
+
+async def test_maps_tab_and_one_maps_page(games_repo):
+    view = views.StatsView(await report_for(games_repo), owner_id=1)
+    view.tab = "maps"
+    view._build()
+    maps = view.embed()
+    assert [f.name for f in maps.fields] == ["Ascent • 3 games", "Bind • 2 games"]
+    ascent = maps.fields[0].value
+    assert ascent.startswith("**2W-1L** (67%) • K/D/A **20.0/10.0/4.0**")
+    assert "Attack **" in ascent and "First bloods **" in ascent
+    picker = view.children[-1]
+    assert [o.label for o in picker.options] == ["Ascent", "Bind"]
+
+    view.picked = "Ascent"
+    view._build()
+    page = view.embed()
+    assert page.title.startswith("🗺️ Ascent")
+    agents = next(f.value for f in page.fields if f.name == "🧑‍🚀 Agents")
+    assert agents.splitlines()[0].startswith("**Jett** 2 games • 100% wins")
+    assert "Vandal" in next(f.value for f in page.fields if f.name == "🔫 Top guns")
+    maps_button = next(c for c in view.children if c.label == "Maps")
+    assert not maps_button.disabled  # back to the list
+
+
+async def test_agents_tab_and_one_agents_page(games_repo):
+    view = views.StatsView(await report_for(games_repo), owner_id=1)
+    view.tab, view.picked = "agents", "Sova"
+    view._build()
+    page = view.embed()
+    assert "**0W-2L** (0%) in 2 games" in page.description
+    maps = next(f.value for f in page.fields if f.name == "🗺️ Maps")
+    assert {line.split("**")[1] for line in maps.splitlines()} == {"Ascent", "Bind"}
+
+
+async def test_weapons_tab(games_repo):
+    view = views.StatsView(await report_for(games_repo), owner_id=1)
+    view.tab = "weapons"
+    lines = view.embed().description.splitlines()
+    assert lines[0] == "**Phantom** • **5** kills (50%) • held 5 rounds, **60%** won"
+    assert lines[1].startswith("**Vandal** • **5** kills")
+
+
+async def test_switching_tabs_closes_the_open_map(games_repo):
+    view = views.StatsView(await report_for(games_repo), owner_id=1)
+    view.tab, view.picked = "maps", "Bind"
+    view._build()
+    agents_button = next(c for c in view.children if c.label == "Agents")
+
+    class Response:
+        async def edit_message(self, **kw):
+            self.kw = kw
+
+    class Interaction:
+        response = Response()
+
+    await agents_button.callback(Interaction())
+    assert (view.tab, view.picked) == ("agents", None)
+
+
+async def test_no_weapons_tab_or_rounds_without_round_data(games_repo):
+    games = [played("x", 1, "Ascent", "Jett", rounds=False)]
+    report = await report_for(games_repo, games)
+    view = views.StatsView(report, owner_id=1)
+    assert "Weapons" not in labels(view)
+    assert "🧭 Rounds" not in [f.name for f in view.embed().fields]
+    view.tab = "maps"
+    assert "aren't saved yet" in view.embed().footer.text
+
+
+async def test_some_games_without_round_data_are_noted(games_repo):
+    games = GAMES[:2] + [played("x", 9, "Bind", "Jett", rounds=False)]
+    report = await report_for(games_repo, games)
+    note = breakdowns.coverage_note(report.totals)
+    assert note.startswith("Rounds, sides and guns from 2 of 3 games")
+    assert note in views.stats_overview(report).footer.text
+
+
+def test_best_needs_three_games():
+    def t(wins, games):
+        return rules.Totals(matches=games, wins=wins)
+
+    assert breakdowns.best({"A": t(2, 4), "B": t(3, 3), "C": t(1, 1)})[0] == "B"
+    assert breakdowns.best({"A": t(1, 2), "B": t(1, 1)}) is None  # too few games
+    assert breakdowns.best({}) is None
+
+
+async def test_a_maps_page_notes_only_its_own_games(games_repo):
+    games = GAMES[:2] + [played("x", 9, "Bind", "Jett", rounds=False)]
+    view = views.StatsView(await report_for(games_repo, games), owner_id=1)
+    view.tab, view.picked = "maps", "Ascent"
+    view._build()
+    assert "of 3 games" not in (view.embed().footer.text or "")
+    view.picked = "Bind"
+    assert "aren't saved yet" in view.embed().footer.text
+
+
+async def test_no_gun_promise_without_round_data(games_repo):
+    games = [played(f"x{i}", i + 1, "Ascent", "Jett", rounds=False) for i in range(3)]
+    report = await report_for(games_repo, games)
+    best = next(
+        f.value for f in views.stats_overview(report).fields if "Best" in f.name
+    )
+    assert "Every map and agent is in the tabs below" in best
+
+
+def test_gun_lines_keep_abilities_and_show_tiny_shares():
+    t = rules.Totals(extras={"guns": {
+        "Vandal": [300, 200, 100], "Ghost": [1, 5, 2], "Classic": [0, 1, 0],
+        "Abilities": [4, 0, 0], "Melee": [1, 0, 0],
+    }})  # fmt: skip
+    lines = breakdowns.guns(t, n=1)
+    assert lines[0].startswith("**Vandal** • **300** kills (98%)")
+    assert lines[1:] == [
+        "**Abilities** • **4** kills (1%)",
+        "**Melee** • **1** kills (<1%)",
+    ]
+    assert not any("Classic" in line for line in breakdowns.guns(t))  # 1 round
+
+
+def test_one_game_reads_as_one_game():
+    assert (breakdowns.games(1), breakdowns.games(2)) == ("1 game", "2 games")
