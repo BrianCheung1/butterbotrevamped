@@ -1,0 +1,278 @@
+"""Rounds, sides, guns, KAST and clutches saved with each game, and the
+background job that downloads old saved games again to add them."""
+
+import json
+
+import pytest
+
+from butterbot.features.valorant import rounds, rules
+from butterbot.features.valorant.api import ApiUnavailable, PlayerNotFound, RateLimited
+from butterbot.features.valorant.repository import GameRepository
+from butterbot.features.valorant.service import ValorantService
+from tests.valorant.test_live_sync import v4
+
+RED, BLUE = ("me", "mate"), ("you", "foe", "third")
+
+
+def kill(rnd, at, killer, victim, gun="Vandal", kind="Weapon", assists=()):
+    return {
+        "round": rnd, "time_in_round_in_ms": at,
+        "killer": {"puuid": killer}, "victim": {"puuid": victim},
+        "assistants": [{"puuid": a} for a in assists],
+        "weapon": {"name": gun, "type": kind},
+    }  # fmt: skip
+
+
+def rnd(number, winner, role, plant=None, defuse=None, guns=None):
+    return {
+        "id": number, "winning_team": winner, "winning_team_role": role,
+        "plant": {"player": {"puuid": plant}} if plant else None,
+        "defuse": {"player": {"puuid": defuse}} if defuse else None,
+        "stats": [
+            {"player": {"puuid": p}, "economy": {"weapon": {"name": g}}}
+            for p, g in (guns or {}).items()
+        ],
+    }  # fmt: skip
+
+
+def game(round_list, kills):
+    players = [{"puuid": p, "team_id": "Red"} for p in RED]
+    players += [{"puuid": p, "team_id": "Blue"} for p in BLUE]
+    return {"players": players, "rounds": round_list, "kills": kills}
+
+
+def extras(round_list, kills=()):
+    return rounds.player_extras(game(round_list, list(kills)))
+
+
+def test_sides_and_pistol_rounds():
+    x = extras([
+        rnd(0, "Red", "Attacker"),    # pistol: Red attacks first
+        rnd(1, "Blue", "Defender"),
+        rnd(12, "Red", "Defender"),  # pistol: sides swap
+        rnd(13, "Blue", "Attacker"),
+    ])  # fmt: skip
+    assert (x["me"]["atk"], x["me"]["def"], x["me"]["pistol"]) == (
+        [1, 2], [1, 2], [2, 2],
+    )  # fmt: skip
+    assert (x["you"]["atk"], x["you"]["def"], x["you"]["pistol"]) == (
+        [1, 2], [1, 2], [0, 2],
+    )  # fmt: skip
+
+
+def test_guns_count_kills_and_rounds_bought():
+    x = extras(
+        [
+            rnd(0, "Red", "Attacker", guns={"me": "Vandal", "mate": "Ghost"}),
+            rnd(1, "Blue", "Defender", guns={"me": "Vandal"}),
+        ],
+        [
+            kill(0, 100, "me", "you"),
+            kill(0, 200, "me", "foe", gun="Melee"),
+            kill(0, 300, "mate", "third", gun="Shock Bolt", kind="Ability"),
+            kill(1, 100, "me", "mate"),  # a teammate: not a kill
+            kill(1, 40000, None, "me", gun="Spike", kind="Bomb"),
+        ],
+    )
+    assert x["me"]["guns"] == {"Vandal": [1, 2, 1], "Melee": [1, 0, 0]}
+    assert x["mate"]["guns"] == {"Ghost": [0, 1, 1], rounds.ABILITIES: [1, 0, 0]}
+
+
+def test_kast_counts_kills_assists_survival_and_trades():
+    x = extras(
+        [rnd(0, "Red", "Attacker")],
+        [
+            kill(0, 1000, "foe", "mate"),
+            kill(0, 2500, "me", "foe", assists=["mate"]),  # trades mate
+            kill(0, 9000, "you", "me"),  # nobody trades me in time
+            kill(0, 15000, "third", "you"),  # a teammate: no trade for me
+        ],
+    )
+    kast = {p: x[p]["kast"] for p in RED + BLUE}
+    # me: a kill. mate: traded (and an assist). foe: a kill. you: a kill.
+    # third: survived.
+    assert kast == {"me": 1, "mate": 1, "you": 1, "foe": 1, "third": 1}
+    y = extras([rnd(0, "Blue", "Defender")], [kill(0, 100, "you", "me")])
+    assert y["me"]["kast"] == 0  # died, no kill, assist or trade
+
+
+def test_late_trades_dont_count():
+    x = extras(
+        [rnd(0, "Red", "Attacker")],
+        [
+            kill(0, 1000, "foe", "mate"),
+            kill(0, 1000 + rounds.TRADE_MS + 1, "me", "foe"),
+        ],
+    )
+    assert x["mate"]["kast"] == 0
+
+
+def test_multikills_and_first_blood_rounds_won():
+    x = extras(
+        [rnd(0, "Red", "Attacker"), rnd(1, "Blue", "Defender")],
+        [
+            kill(0, 100, "me", "you"), kill(0, 200, "me", "foe"),
+            kill(0, 300, "me", "third"),
+            kill(1, 100, "me", "you"), kill(1, 900, "foe", "me"),
+        ],
+    )  # fmt: skip
+    assert x["me"]["multi"] == {"3": 1}
+    assert x["me"]["fb_won"] == 1  # first blood in both, won only round 0
+
+
+def test_clutches_from_the_kill_order():
+    x = extras(
+        [rnd(0, "Red", "Attacker"), rnd(1, "Blue", "Defender")],
+        [
+            # Round 0: mate dies, me alone against 3 and wins.
+            kill(0, 100, "you", "mate"), kill(0, 200, "me", "you"),
+            kill(0, 300, "me", "foe"), kill(0, 400, "me", "third"),
+            # Round 1: me alone again and loses; the spike kill doesn't count.
+            kill(1, 100, "you", "mate"), kill(1, 200, "foe", "me"),
+            kill(1, 40000, None, "third", gun="Spike", kind="Bomb"),
+        ],
+    )  # fmt: skip
+    assert x["me"]["clutch"] == [1, 2]
+    assert x["third"]["clutch"] == [0, 0]  # the 1v1 was my clutch, not theirs
+    assert x["you"]["clutch"] == [0, 0]
+
+
+def test_plants_and_defuses():
+    x = extras([rnd(0, "Red", "Attacker", plant="me"), rnd(1, "Blue", "Defender",
+                                                         plant="mate", defuse="foe")])  # fmt: skip
+    assert (x["me"]["plants"], x["mate"]["plants"], x["foe"]["defuses"]) == (1, 1, 1)
+
+
+def test_saved_games_carry_extras_and_old_ones_dont():
+    raw = v4("a", 1)
+    raw["rounds"] = [rnd(0, "Red", "Attacker")]
+    raw["players"][0]["party_id"] = "party1"
+    game_ = rules.compact_game(raw)
+    assert rounds.has_extras(game_) and game_["players"][0]["party"] == "party1"
+    record = rules.record_for(game_, "me")
+    assert record["stats"]["extras"]["atk"] == [1, 1]
+    old = {k: v for k, v in game_.items() if k != "v"}
+    assert rules.record_for(old, "me")["stats"]["extras"] is None
+
+
+def test_period_totals_add_up_the_games_that_have_extras():
+    def played(atk_won, kast):
+        raw = v4("a", 1)
+        # "me" is Red and attacks: Red wins attacking, or Blue wins defending.
+        won = ("Red", "Attacker") if atk_won else ("Blue", "Defender")
+        raw["rounds"] = [rnd(0, *won)]
+        game_ = rules.compact_game(raw)
+        record = rules.record_for(game_, "me")
+        record["stats"]["extras"]["kast"] = kast
+        return record
+
+    old = rules.record_for(old_game("o", 3), "me")
+    t = rules.totals([played(True, 10), played(False, 8), old])
+    assert (t.matches, t.extras_games, t.extras_rounds) == (3, 2, 36)
+    assert t.extras["atk"] == [1, 2] and t.side_rate("atk") == 50
+    assert t.side_rate("def") is None
+    assert t.kast == pytest.approx(18 / 36 * 100)
+    assert rules.totals([old]).kast is None
+
+
+def test_merge_adds_lists_dicts_and_numbers():
+    total = rounds.merge({}, {"atk": [1, 2], "multi": {"3": 1}, "kast": 5})
+    rounds.merge(total, {"atk": [0, 1], "multi": {"3": 1, "4": 1}, "kast": 2})
+    assert total == {"atk": [1, 3], "multi": {"3": 2, "4": 1}, "kast": 7}
+
+
+# ---------------- Downloading old games again ----------------
+
+
+@pytest.fixture
+def games_repo(db):
+    return GameRepository(db)
+
+
+def full(match_id, hours_ago):
+    """A v4 game with round data, as HenrikDev sends it."""
+    raw = v4(match_id, hours_ago)
+    raw["rounds"] = [rnd(0, "Red", "Attacker")]
+    return raw
+
+
+def old_game(match_id, hours_ago):
+    """Saved before round data was kept."""
+    return rules.compact_game(v4(match_id, hours_ago))
+
+
+class Refetch:
+    def __init__(self, answers):
+        self.answers = answers  # match id -> raw game or an exception
+        self.asked = []
+
+    async def game(self, match_id, region, priority):
+        self.asked.append((match_id, region, priority))
+        answer = self.answers[match_id]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+async def test_old_games_are_downloaded_again_newest_first(games_repo):
+    await games_repo.save_games([old_game("a", 1), old_game("b", 2), old_game("c", 3)])
+    api = Refetch({"a": full("a", 1), "b": PlayerNotFound(), "c": full("c", 3)})
+    service = ValorantService(api, None, games_repo)
+
+    first = await service.refetch_old_games(batch=2)
+    assert (first.saved, first.failed, first.left) == (1, 1, True)
+    assert [a[0] for a in api.asked] == ["a", "b"]
+    assert all(priority == 1 for _, _, priority in api.asked)  # LATER
+
+    second = await service.refetch_old_games(batch=2)
+    assert (second.saved, second.failed, second.left) == (1, 0, False)
+    assert await games_repo.without_extras(10) == []  # b failed: not asked again
+    saved = await games_repo.games(["a", "b"])
+    assert rounds.has_extras(saved["a"]) and not rounds.has_extras(saved["b"])
+    assert json.dumps(saved["b"]).count("refetch_failed") == 1
+
+
+async def test_refetch_stops_when_rate_limited(games_repo):
+    await games_repo.save_games([old_game("a", 1), old_game("b", 2)])
+    api = Refetch({"a": RateLimited(30), "b": PlayerNotFound()})
+    result = await ValorantService(api, None, games_repo).refetch_old_games()
+    assert result.rate_limited and result.left and result.saved == 0
+    assert await games_repo.without_extras(10) == ["a", "b"]  # nothing marked
+
+
+async def test_refetch_waits_out_an_outage_instead_of_giving_up(games_repo):
+    await games_repo.save_games([old_game("a", 1)])
+    api = Refetch({"a": ApiUnavailable()})
+    result = await ValorantService(api, None, games_repo).refetch_old_games()
+    assert result.left and not result.rate_limited and result.failed == 0
+    assert await games_repo.without_extras(10) == ["a"]  # tried again next run
+
+
+async def test_a_game_that_comes_back_without_rounds_isnt_asked_for_again(
+    games_repo,
+):
+    await games_repo.save_games([old_game("a", 1)])
+    api = Refetch({"a": v4("a", 1)})  # no round data again
+    result = await ValorantService(api, None, games_repo).refetch_old_games()
+    assert result.failed == 1 and await games_repo.without_extras(10) == []
+
+
+def test_games_without_round_data_are_saved_without_extras():
+    game_ = rules.compact_game(v4("a", 1))  # the v4 fixture has no rounds
+    assert not rounds.has_extras(game_)
+    assert rules.record_for(game_, "me")["stats"]["extras"] is None
+
+
+def test_first_blood_round_won_uses_the_saved_first_blood():
+    x = extras(
+        [rnd(0, "Red", "Attacker")],
+        [{**kill(0, 0, "you", "mate"), "time_in_round_in_ms": None},  # no time
+         kill(0, 500, "me", "you")],
+    )  # fmt: skip
+    assert x["me"]["fb_won"] == 1
+
+
+async def test_refetch_with_nothing_left(games_repo):
+    await games_repo.save_games([rules.compact_game(full("new", 1))])
+    result = await ValorantService(Refetch({}), None, games_repo).refetch_old_games()
+    assert (result.saved, result.left) == (0, False)

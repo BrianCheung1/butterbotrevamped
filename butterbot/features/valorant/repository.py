@@ -136,6 +136,29 @@ class GameRepository:
                     out[match_id] = json.loads(data)
         return out
 
+    async def without_extras(self, limit: int) -> list[str]:
+        """Saved games from before rounds, sides and guns were kept (newest
+        first), leaving out ones HenrikDev couldn't serve again."""
+        async with self._conn.execute(
+            "SELECT match_id FROM valorant_games "
+            "WHERE json_extract(data, '$.v') IS NULL "
+            "AND json_extract(data, '$.refetch_failed') IS NULL "
+            "ORDER BY started_at DESC LIMIT ?",
+            (limit,),
+        ) as cursor:
+            return [r[0] for r in await cursor.fetchall()]
+
+    async def mark_refetch_failed(self, ids: list[str]) -> None:
+        """Keep these games as they are and stop asking for them again."""
+        if not ids:
+            return
+        async with self.db.transaction():
+            await self._conn.executemany(
+                "UPDATE valorant_games SET data = "
+                "json_set(data, '$.refetch_failed', 1) WHERE match_id = ?",
+                [(i,) for i in ids],
+            )
+
     async def seasons(self, ids: list[str]) -> dict[str, str | None]:
         """Which of these games are saved, with each one's act."""
         found: dict[str, str | None] = {}
