@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.23.0 - 2026-12-11
+
+Valorant stats show wins and losses for the best map and agent, and say when a player hasn't played this act.
+
+### Changed
+- `/valorant stats`: the ⭐ Best map and agent are on their own lines, each with its wins, losses and win rate (e.g. **5W-2L** (71%)).
+- `/valorant stats` for someone with no games in the current act still shows their last act, and now says so, with the date of their last game.
+
 ## 1.22.0 - 2026-12-11
 
 Valorant stats by map, agent and gun, plus round stats like KAST and clutches.

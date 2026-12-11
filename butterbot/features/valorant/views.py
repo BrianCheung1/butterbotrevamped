@@ -211,6 +211,8 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
     rank = _rank_line(report.rank)
     if rank:
         description = f"{rank}\n{description}"
+    if old := _old_act_note(report):
+        description = f"{old}\n{description}"
     embed = make(
         f"{Icon.STATS} {player(report.name, report.tag)}",
         description=description,
@@ -274,19 +276,30 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
     return _decorate(embed, report.name, report.tag, report.rank)
 
 
+def _old_act_note(report: StatsReport) -> str:
+    """Says so when "This act" shows an older act because the player has no
+    games in the act running now."""
+    if not report.current_act or not report.season or not report.matches:
+        return ""
+    started = (report.matches[0].get("meta") or {}).get("started_at")
+    last = f" (last game {embeds.date(rules.parse_time(started))})" if started else ""
+    return (
+        f"⏸️ **No games in {rules.act_label(report.current_act)} yet.** Showing "
+        f"{rules.act_label(report.season)}, the last act they played{last}."
+    )
+
+
 def _best_line(report: StatsReport) -> str:
     """The best map and agent (win rate over 3+ games); the tabs show the rest."""
     parts = []
     for label, key in (("Map", rules.map_of), ("Agent", rules.agent_of)):
         if found := breakdowns.best(report.breakdown(key)):
             name, s = found
-            parts.append(
-                f"{label} **{name}** {s.win_rate:.0f}% ({breakdowns.games(s.matches)})"
-            )
+            parts.append(f"{label} **{name}** • {breakdowns.record(s)}")
     if not parts:
         return ""
     things = "map, agent and gun" if report.totals.extras_games else "map and agent"
-    return " • ".join(parts) + f"\n-# Every {things} is in the tabs below"
+    return "\n".join(parts) + f"\n-# Every {things} is in the tabs below"
 
 
 def match_pages(report: StatsReport) -> list[discord.Embed]:
