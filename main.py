@@ -25,25 +25,9 @@ from butterbot.core.migrations import (
     retype_columns,
 )
 from butterbot.core.uptime import Uptime
-from butterbot.features.channels.repository import GuildSettingsRepository
-from butterbot.features.channels.service import ChannelService
-from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.economy.service import EconomyService
-from butterbot.features.gambling.repository import GamblingRepository
 from butterbot.features.gambling.service import GamblingService
-from butterbot.features.heist.repository import HeistRepository
-from butterbot.features.heist.service import HeistService
-from butterbot.features.info.repository import CommandUsageRepository
-from butterbot.features.logs.repository import MessageLogRepository
-from butterbot.features.lottery.repository import LotteryRepository
-from butterbot.features.lottery.service import LotteryService
-from butterbot.features.patchnotes.repository import PatchNoteRepository
-from butterbot.features.patchnotes.service import PatchNoteService
-from butterbot.features.stats.repository import StatsRepository
-from butterbot.features.steal.repository import StealRepository
-from butterbot.features.steal.service import StealService
-from butterbot.features.work.repository import WorkRepository
-from butterbot.features.work.service import WorkService
+from butterbot.services import build_services
 
 load_dotenv()
 
@@ -153,19 +137,18 @@ class MyBot(commands.Bot):
         downtime = await self.uptime.record_startup()
         if downtime:
             self.logger.info(f"Bot was offline from {downtime[0]} to {downtime[1]}.")
-        economy_repo = EconomyRepository(self.database)
-        self.economy = EconomyService(economy_repo, self.uptime)
-        bets = GamblingRepository(self.database, economy_repo)
-        self.gambling = GamblingService(bets, economy_repo)
-        self.work = WorkService(WorkRepository(self.database, economy_repo))
-        self.steal = StealService(StealRepository(self.database, economy_repo))
-        self.heist = HeistService(HeistRepository(self.database, economy_repo, bets))
-        self.lottery = LotteryService(LotteryRepository(self.database, economy_repo))
-        self.stats = StatsRepository(self.database)
-        self.patchnotes = PatchNoteService(PatchNoteRepository(self.database))
-        self.channels = ChannelService(GuildSettingsRepository(self.database))
-        self.message_logs = MessageLogRepository(self.database)
-        self.command_usage = CommandUsageRepository(self.database)
+        services = build_services(self.database, self.uptime)
+        self.economy = services.economy
+        self.gambling = services.gambling
+        self.work = services.work
+        self.steal = services.steal
+        self.heist = services.heist
+        self.lottery = services.lottery
+        self.stats = services.stats
+        self.patchnotes = services.patchnotes
+        self.channels = services.channels
+        self.message_logs = services.message_logs
+        self.command_usage = services.command_usage
         resized = await self.economy.resize_banks()
         if resized:
             self.logger.info(f"Gave {resized} banks the space their level has now.")

@@ -10,6 +10,7 @@ from butterbot.features.steal import config, rules
 from butterbot.features.steal.panel import StealPanel, how_it_works, target_label
 from butterbot.features.steal.repository import StealRepository
 from butterbot.features.steal.service import StealService
+from tests.fakes import FakeGuild
 
 THIEF, RICH, POOR, BOT = 1, 2, 3, 4
 
@@ -24,14 +25,6 @@ def member(user_id, bot=False):
         display_avatar=SimpleNamespace(url="https://example.com/a.png"),
         accent_color=None,
     )  # fmt: skip
-
-
-class Guild:
-    def __init__(self, *members):
-        self.members = list(members)
-
-    def get_member(self, user_id):
-        return next((m for m in self.members if m.id == user_id), None)
 
 
 class Click:
@@ -56,7 +49,7 @@ async def setup(db):
                             (BOT, 9_000_000)]:  # fmt: skip
         await economy.set_wallet(user_id, wallet)
     service = StealService(StealRepository(db, economy), random.Random(4))
-    guild = Guild(member(THIEF), member(RICH), member(POOR), member(BOT, bot=True))
+    guild = FakeGuild(member(THIEF), member(RICH), member(POOR), member(BOT, bot=True))
     panel = StealPanel(service, guild, guild.members[0])
     await panel.refresh()
     return panel, economy

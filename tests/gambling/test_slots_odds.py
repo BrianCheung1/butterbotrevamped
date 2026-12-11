@@ -1,29 +1,32 @@
-"""Counts every one of the 8^9 slot boards (grouped by symbol pattern) to pin
-the return to player and check every advertised prize can happen."""
+"""Counts every one of the 8^9 slot boards to pin the return to player and
+check every advertised prize can happen.
 
+A board's result only depends on which cells match and which of those groups
+are special fruits, not on which fruit is which. So the boards are grouped by
+how the 9 cells split into matching groups (21,147 ways) and which groups are
+specials, and the real judge_slots scores one board of each kind.
+"""
+
+import itertools
 from collections import Counter
+from math import perm
 
 from butterbot.features.gambling import rules as r
 
-OTHERS = len(r.SLOT_EMOJIS) - len(r.SPECIAL_EMOJIS)
 
-
-def _patterns():
-    """(board, number of real boards it stands for). Specials are 0..2; the
-    other symbols are interchangeable, so they're labelled in first-use order."""
+def _splits():
+    """Every way to split the 9 cells into groups of matching symbols: the
+    group of each cell, groups numbered in first-use order, and the count."""
     out = []
 
-    def rec(board: list[int], used: int) -> None:
-        if len(board) == 9:
-            ways = 1
-            for i in range(used):
-                ways *= OTHERS - i
-            out.append((tuple(board), ways))
+    def rec(cells: list[int], groups: int) -> None:
+        if len(cells) == 9:
+            out.append((tuple(cells), groups))
             return
-        for s in range(3 + used + (1 if used < OTHERS else 0)):
-            board.append(s)
-            rec(board, max(used, s - 2) if s >= 3 else used)
-            board.pop()
+        for g in range(groups + 1):
+            cells.append(g)
+            rec(cells, max(groups, g + 1))
+            cells.pop()
 
     rec([], 0)
     return out
@@ -32,11 +35,21 @@ def _patterns():
 def _distribution() -> Counter:
     specials = r.SPECIAL_EMOJIS
     others = [e for e in r.SLOT_EMOJIS if e not in specials]
-    symbol = specials + others
     dist: Counter = Counter()
-    for pattern, ways in _patterns():
-        out = r.judge_slots([symbol[s] for s in pattern])
-        dist[(out.kind, out.multiplier)] += ways
+    for cells, groups in _splits():
+        for j in range(min(groups, len(specials)) + 1):
+            if groups - j > len(others):
+                continue
+            # Real boards like this one: which specials and others fill the groups.
+            ways = perm(len(specials), j) * perm(len(others), groups - j)
+            for chosen in itertools.combinations(range(groups), j):
+                fill_special, fill_other = iter(specials), iter(others)
+                symbol = [
+                    next(fill_special) if g in chosen else next(fill_other)
+                    for g in range(groups)
+                ]
+                out = r.judge_slots([symbol[g] for g in cells])
+                dist[(out.kind, out.multiplier)] += ways
     return dist
 
 

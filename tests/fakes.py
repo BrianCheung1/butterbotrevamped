@@ -27,13 +27,20 @@ class FakeMessage:
         self.id = message_id
         self.edits: list[dict] = []
         self.deleted = False
+        self.replies: list[dict] = []
         self.flags = SimpleNamespace(loading=False)
+        self.jump_url = f"https://discord.com/channels/1/1/{message_id}"
 
     async def edit(self, **kwargs) -> None:
         self.edits.append(kwargs)
 
     async def delete(self) -> None:
         self.deleted = True
+
+    async def reply(self, **kwargs) -> "FakeMessage":
+        self.replies.append(kwargs)
+        FakeInteraction.next_message_id += 1
+        return FakeMessage(FakeInteraction.next_message_id)
 
 
 class FakeChannel:
@@ -108,14 +115,19 @@ class FakeInteraction:
         self.modals: list = []
         self.deferred = False
         self.original_deleted = False
+        self.message = None  # the message a button is on
         self.response = FakeResponse(self)
         self.followup = SimpleNamespace(send=self._followup)
 
-    async def _followup(self, content=None, **kwargs) -> None:
+    async def _followup(self, content=None, **kwargs) -> FakeMessage:
         self.followups.append({"content": content, **kwargs} if content else kwargs)
+        FakeInteraction.next_message_id += 1
+        return FakeMessage(FakeInteraction.next_message_id)
 
-    async def edit_original_response(self, **kwargs) -> None:
+    async def edit_original_response(self, **kwargs) -> FakeMessage:
         self.original_edits.append(kwargs)
+        FakeInteraction.next_message_id += 1
+        return FakeMessage(FakeInteraction.next_message_id)
 
     async def delete_original_response(self) -> None:
         self.original_deleted = True
@@ -126,3 +138,130 @@ class FakeInteraction:
         thinking = discord.InteractionResponseType.deferred_channel_message
         message.flags.loading = self.response.type is thinking and not self.followups
         return message
+
+
+class FakeBot:
+    """The bot's services (the same build_services main.py uses) over a test
+    database, with seeded dice.
+
+    Give a cog this as its bot to run its real commands and buttons:
+    `await cog.roll.callback(cog, interaction, "100")`.
+    """
+
+    def __init__(self, db, seed: int = 1) -> None:
+        from butterbot.core.uptime import Uptime
+        from butterbot.services import build_services
+
+        self.database = db
+        self.uptime = Uptime(db)
+        services = build_services(db, self.uptime, seed)
+        for name, service in vars(services).items():
+            setattr(self, name, service)
+        self.active_blackjack_players: set[int] = set()
+        self.user = FakeUser(999, "Butterbot")
+        self.guilds: list = []
+
+    async def wallet(self, user_id: int) -> int:
+        return await self.economy.repo.wallet(user_id)
+
+
+class FakeGuild:
+    """A server with these members."""
+
+    def __init__(self, *members, guild_id: int = 1) -> None:
+        self.id = guild_id
+        self.members = list(members)
+
+    def get_member(self, user_id: int):
+        return next((m for m in self.members if m.id == user_id), None)
+
+
+# ---------------- Driving views ----------------
+
+
+async def press(view, label: str, interaction: "FakeInteraction") -> None:
+    """Click the view's button with this label, as Discord would."""
+    button = next(
+        (c for c in view.children if getattr(c, "label", None) == label), None
+    )
+    assert button is not None, f"no {label!r} button on the view"
+    assert not button.disabled, f"the {label!r} button is disabled"
+    await button.callback(interaction)
+
+
+async def pick(view, value: str, interaction: "FakeInteraction") -> None:
+    """Choose `value` in whichever of the view's menus offers it."""
+    menu = next(
+        (
+            c
+            for c in view.children
+            if isinstance(c, discord.ui.Select)
+            and value in [o.value for o in c.options]
+        ),
+        None,
+    )
+    assert menu is not None, f"no menu on the view offers {value!r}"
+    assert not menu.disabled, f"the menu offering {value!r} is disabled"
+    interaction.data["values"] = [value]
+    await menu.callback(interaction)
+
+
+def fill(modal, field: str, text: str) -> None:
+    """Type `text` into a modal's text box, as the player would."""
+    getattr(modal, field)._value = text  # discord.py keeps what was typed here
+
+
+async def refused(cog, interaction: "FakeInteraction", call) -> dict:
+    """Run a command the way discord.py does: an EconomyError it raises goes to
+    the cog's error handler. Returns the private refusal it sent."""
+    from butterbot.features.economy.errors import EconomyError
+
+    try:
+        await call
+    except EconomyError as e:
+        await cog.cog_app_command_error(interaction, e)
+    [reply] = interaction.sent or interaction.followups
+    assert reply["ephemeral"], "a refusal must be private"
+    return reply
+
+
+# ---------------- The database ----------------
+
+
+async def set_stat(db, user_id: int, column: str, value) -> None:
+    """Set one user_work_stats column, e.g. mining_level."""
+    await db._create_user_if_not_exists(user_id)
+    await db.connection.execute(
+        f"UPDATE user_work_stats SET {column} = ? WHERE user_id = ?", (value, user_id)
+    )
+    await db.connection.commit()
+
+
+async def ledger_sums(db, user_id: int) -> dict[str, int]:
+    """What the money ledger recorded for each of the user's accounts."""
+    async with db.connection.execute(
+        "SELECT account, SUM(change) FROM money_ledger WHERE user_id = ? "
+        "GROUP BY account",
+        (user_id,),
+    ) as cursor:
+        return {account: total for account, total in await cursor.fetchall()}
+
+
+async def open_bets(db) -> int:
+    async with db.connection.execute("SELECT COUNT(*) FROM open_bets") as cursor:
+        return (await cursor.fetchone())[0]
+
+
+async def assert_books_balance(bot, *user_ids: int) -> None:
+    """Each wallet and bank equals what the money ledger recorded for it, and no
+    bet is left open: nothing was paid or taken without a ledger row."""
+    repo = bot.economy.repo
+    for user_id in user_ids:
+        recorded = await ledger_sums(bot.database, user_id)
+        held = {"wallet": await repo.wallet(user_id)}
+        held["bank"] = (await repo.bank(user_id)).balance
+        for account, balance in held.items():
+            assert balance == recorded.get(account, 0), (
+                f"{account} of {user_id} drifted"
+            )
+    assert await open_bets(bot.database) == 0, "a bet was left open"

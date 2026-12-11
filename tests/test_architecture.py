@@ -150,6 +150,19 @@ def test_balances_only_change_in_the_economy_repository():
     assert found == []
 
 
+def test_services_are_built_in_one_place():
+    """main.py and the tests' FakeBot both use services.build_services, so the
+    tests run the same wiring as the bot."""
+    main = ast.parse((ROOT.parent / "main.py").read_text(encoding="utf-8"))
+    built = [
+        ast.unparse(node.func)
+        for node in ast.walk(main)
+        if isinstance(node, ast.Call)
+        and ast.unparse(node.func).endswith(("Service", "Repository"))
+    ]
+    assert built == []
+
+
 # ---------------- Shared helpers ----------------
 
 
