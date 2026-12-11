@@ -4,7 +4,6 @@ channel in /notifications, and can post one now with /backup."""
 
 import asyncio
 import io
-import os
 import sqlite3
 from datetime import UTC, datetime, time
 
@@ -14,7 +13,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from butterbot.core import embeds
-from butterbot.core.checks import is_owner_check
+from butterbot.core.checks import owner_command
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
 from butterbot.core.scheduling import keep_running
@@ -26,7 +25,6 @@ logger = setup_logger("Backups")
 
 KEY = "backups_channel_id"
 NIGHTLY = time(4, 45, tzinfo=UTC)  # after the midnight jobs, a quiet hour
-DEV_GUILD = discord.Object(int(os.getenv("DEV_GUILD_ID")))
 
 
 async def snapshot(conn: aiosqlite.Connection, now: datetime) -> Snapshot:
@@ -101,11 +99,10 @@ class Backups(commands.Cog):
     async def _wait_until_ready(self) -> None:
         await self.bot.wait_until_ready()
 
+    @owner_command
     @app_commands.command(
         name="backup", description="Post a database backup now (bot owner only)."
     )
-    @app_commands.guilds(DEV_GUILD)
-    @app_commands.check(is_owner_check)
     async def backup(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
         posted = await self.post_backup(

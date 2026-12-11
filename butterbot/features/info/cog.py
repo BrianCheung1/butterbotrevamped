@@ -8,7 +8,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from butterbot.core import embeds
-from butterbot.core.checks import is_owner_or_mod_check
+from butterbot.core.checks import owner_command
 from butterbot.features.info import botstats
 from butterbot.features.info.botstats import format_uptime  # noqa: F401
 from butterbot.features.info.help import (
@@ -69,8 +69,10 @@ class Info(commands.Cog):
             )
         )
 
-    @app_commands.command(name="bot-stats", description="Show stats of the bot.")
-    @app_commands.check(is_owner_or_mod_check)
+    @owner_command
+    @app_commands.command(
+        name="bot-stats", description="Show stats of the bot (bot owner only)."
+    )
     async def stats(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
         bot = self.bot

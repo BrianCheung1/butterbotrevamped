@@ -15,7 +15,8 @@ async def test_help_groups_by_feature(tmp_path):
         await bot.setup_hook()
         groups = command_groups(bot.tree)
         names = {k: {c.qualified_name for c in v} for k, v in groups.items()}
-        assert {"help", "ping", "invite", "bot-stats"} <= names["info"]
+        assert {"help", "ping", "invite"} <= names["info"]
+        assert "bot-stats" not in names["info"]  # an owner tool, not in /help
         assert names["channels"] == {"notifications"}
         assert "mute" in names["moderation"]
         assert "emote copy" in names["emotes"]

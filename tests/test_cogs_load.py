@@ -14,7 +14,6 @@ GLOBAL_COMMANDS = {
     "balance",
     "bank",
     "blackjack",
-    "bot-stats",
     "daily",
     "emote delete",
     "emote copy",
@@ -46,12 +45,14 @@ GLOBAL_COMMANDS = {
     "valorant stats",
 }  # fmt: skip
 
-# Owner and moderator commands, registered only in the development server.
-DEV_COMMANDS = {
-    "load", "unload", "reload", "reload-dev", "shutdown", "sync", "unsync",
-    "error-test", "backup",
-    "set-balance", "patchnote-check", "valorant-remove", "valorant-bulk-remove",
+# Registered only in the development server: owner tools (owner_command),
+# plus two Valorant clean-up commands that moderators can use too.
+OWNER_COMMANDS = {
+    "reload", "sync", "error-test", "restart", "backup", "bot-stats",
+    "set-balance", "patchnote-check",
 }  # fmt: skip
+MOD_COMMANDS = {"valorant-remove", "valorant-bulk-remove"}
+DEV_COMMANDS = OWNER_COMMANDS | MOD_COMMANDS
 
 
 async def test_every_cog_loads_with_every_command(tmp_path):
@@ -95,4 +96,25 @@ async def test_reload_all_reloads_every_cog(tmp_path):
     finally:
         for name in list(bot.extensions):
             await bot.unload_extension(name)
+        await bot.close()
+
+
+async def test_owner_tools_are_owner_only_and_hidden(tmp_path):
+    from butterbot.core.checks import is_owner_check
+
+    bot = MyBot(db_path=str(tmp_path / "test.db"))
+    try:
+        await bot.setup_hook()
+        dev = {c.name: c for c in bot.tree.get_commands(guild=discord.Object(1))}
+        for name in OWNER_COMMANDS:
+            command = dev[name]
+            assert is_owner_check in command.checks, name
+            assert command.default_permissions.administrator, name
+            assert (
+                command.default_permissions.value
+                == discord.Permissions(administrator=True).value
+            ), name
+        for name in MOD_COMMANDS:
+            assert is_owner_check not in dev[name].checks
+    finally:
         await bot.close()
