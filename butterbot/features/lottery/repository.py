@@ -93,6 +93,15 @@ class LotteryRepository:
             (draw_date, user_id, paid, free, to_db_time(at)),
         )
 
+    async def prune_activity(self, before: str) -> int:
+        """Drop the activity of draws before `before` (a draw date); returns
+        how many rows. Only the current draw's panel shows it."""
+        async with self.db.transaction():
+            cursor = await self._conn.execute(
+                "DELETE FROM lottery_activity WHERE draw_date < ?", (before,)
+            )
+        return cursor.rowcount
+
     async def activity(self, draw_date: str, limit: int = 5) -> list[Activity]:
         """The latest purchases and free tickets used for this draw, newest first."""
         async with self._conn.execute(

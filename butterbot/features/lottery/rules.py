@@ -29,6 +29,9 @@ JACKPOT_SHARE_PERCENT = 50  # of each ticket's price; the rest leaves the econom
 JACKPOT_START = 50_000  # what the jackpot resets to once it's won
 
 
+KEEP_ACTIVITY_DAYS = 7  # the panel only shows tonight's; a week is plenty
+
+
 def draw_date(now: datetime) -> str:
     """The draw a ticket bought now goes into: today's (UTC) date."""
     return now.date().isoformat()

@@ -1,8 +1,10 @@
 """Removing unused tables and columns, without losing anything in use."""
 
 import pathlib
+import sqlite3
 
 import aiosqlite
+import pytest
 
 from butterbot.core.migrations import UNUSED_COLUMNS, columns, drop_unused_columns
 
@@ -67,3 +69,47 @@ async def test_a_fresh_database_has_nothing_to_drop(tmp_path):
     async with aiosqlite.connect(tmp_path / "new.db") as db:
         await db.executescript(SCHEMA.read_text(encoding="utf-8"))
         assert await drop_unused_columns(db) == []
+
+
+async def test_movie_ids_become_integers_and_rows_keep(tmp_path):
+    from butterbot.core.migrations import retype_columns
+
+    async with aiosqlite.connect(tmp_path / "old.db") as db:
+        await db.executescript(
+            """
+            CREATE TABLE movies (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT NOT NULL,
+                title TEXT NOT NULL, imdb_id TEXT NOT NULL, imdb_link TEXT,
+                added_by_id TEXT NOT NULL, added_by_name TEXT NOT NULL,
+                added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, notes TEXT,
+                UNIQUE (guild_id, imdb_id));
+            INSERT INTO movies (guild_id, title, imdb_id, added_by_id, added_by_name)
+            VALUES ('123', 'Alien', 'tt1', '77', 'bob');
+            """
+        )
+        await db.executescript(SCHEMA.read_text(encoding="utf-8"))
+        assert await retype_columns(db) == ["movies.guild_id", "movies.added_by_id"]
+        assert await retype_columns(db) == []  # safe on every start
+        async with db.execute(
+            "SELECT typeof(guild_id), guild_id, added_by_id, title FROM movies"
+        ) as cur:
+            assert await cur.fetchall() == [("integer", 123, 77, "Alien")]
+        with pytest.raises(sqlite3.IntegrityError):  # UNIQUE kept
+            await db.execute(
+                "INSERT INTO movies (guild_id, title, imdb_id, added_by_id, "
+                "added_by_name) VALUES (123, 'Alien', 'tt1', 1, 'x')"
+            )
+
+
+async def test_indexes_that_repeat_a_primary_key_are_dropped(tmp_path):
+    async with aiosqlite.connect(tmp_path / "old.db") as db:
+        await db.executescript(
+            "CREATE TABLE users (user_id INTEGER PRIMARY KEY, balance INTEGER);"
+            "CREATE INDEX idx_users_user_id ON users(user_id);"
+        )
+        await db.executescript(SCHEMA.read_text(encoding="utf-8"))
+        async with db.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?",
+            ("idx_users_user_id",),
+        ) as cur:
+            assert await cur.fetchone() is None

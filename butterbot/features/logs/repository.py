@@ -62,6 +62,15 @@ class MessageLogRepository:
                 (to_db_time(at), message_id),
             )
 
+    async def prune(self, before: datetime) -> int:
+        """Forget messages sent before `before`; returns how many. Saved
+        messages only serve delete and edit logs, so old ones aren't kept."""
+        async with self.db.transaction():
+            cursor = await self._conn.execute(
+                "DELETE FROM message_logs WHERE created_at < ?", (to_db_time(before),)
+            )
+        return cursor.rowcount
+
     async def get(self, message_id: int) -> dict | None:
         async with self._conn.execute(
             "SELECT * FROM message_logs WHERE message_id = ?", (message_id,)

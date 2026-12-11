@@ -60,3 +60,11 @@ def test_edit_and_delete_embeds_clip_long_content():
     for embed in (edited, deleted):
         assert len(embed) <= 6000
         assert all(len(f.value) <= 1024 for f in embed.fields)
+
+
+async def test_messages_older_than_the_cutoff_are_forgotten(db):
+    repo = MessageLogRepository(db)
+    await repo.save(1, 2, 3, 4, "old", [], datetime(2025, 11, 1, tzinfo=UTC))
+    await repo.save(2, 2, 3, 4, "new", [], NOW)
+    assert await repo.prune(datetime(2025, 12, 2, tzinfo=UTC)) == 1
+    assert await repo.get(1) is None and await repo.get(2) is not None

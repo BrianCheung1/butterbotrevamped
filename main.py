@@ -16,7 +16,11 @@ from butterbot.core.crash import save_crash
 from butterbot.core.database import DatabaseManager
 from butterbot.core.extensions import discover
 from butterbot.core.logger import setup_logger
-from butterbot.core.migrations import add_missing_columns, drop_unused_columns
+from butterbot.core.migrations import (
+    add_missing_columns,
+    drop_unused_columns,
+    retype_columns,
+)
 from butterbot.core.uptime import Uptime
 from butterbot.features.channels.repository import GuildSettingsRepository
 from butterbot.features.channels.service import ChannelService
@@ -114,6 +118,9 @@ class MyBot(commands.Bot):
             dropped = await drop_unused_columns(db)
             if dropped:
                 self.logger.info(f"Dropped unused columns: {', '.join(dropped)}")
+            retyped = await retype_columns(db)
+            if retyped:
+                self.logger.info(f"Changed column types: {', '.join(retyped)}")
 
         # Apply performance pragmas before handing the connection to the manager.
         # WAL mode allows concurrent reads during writes and is safer for bots
