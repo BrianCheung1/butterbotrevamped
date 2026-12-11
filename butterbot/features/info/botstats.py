@@ -185,7 +185,7 @@ async def collect_data(conn, db_path: str | None) -> DataStats:
     stats.stolen = await v("SELECT SUM(total_amount_stolen) FROM user_steal_stats")
     stats.mined = await v("SELECT SUM(total_mining) FROM user_work_stats")
     stats.fished = await v("SELECT SUM(total_fishing) FROM user_work_stats")
-    stats.valorant_players = stats.tables.get("players", 0)
+    stats.valorant_players = stats.tables.get("valorant_players", 0)
     stats.valorant_games = stats.tables.get("valorant_games", 0)
     stats.movies = stats.tables.get("movies", 0)
     stats.patch_notes = stats.tables.get("patch_notes", 0)

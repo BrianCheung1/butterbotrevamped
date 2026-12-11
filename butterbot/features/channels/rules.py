@@ -25,14 +25,14 @@ TYPES = (
         "leaderboard_announcements_channel_id",
         "Daily leaderboards",
         "🏆",
-        "The top players and the lottery draw at midnight UTC, with a "
+        "The top players and the lottery draw every night, with a "
         "dropdown to switch boards.",
     ),
     ChannelType(
         "interest_channel_id",
         "Bank interest",
         "🏦",
-        "A note at midnight UTC when everyone's bank interest is paid.",
+        "A note every night when everyone's bank interest is paid.",
     ),
     ChannelType(
         "mod_log_channel_id",

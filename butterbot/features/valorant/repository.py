@@ -1,4 +1,4 @@
-"""Saved Valorant players (the players table, names and tags lower-case) and
+"""Saved Valorant players (the valorant_players table, names and tags lower-case) and
 the live matches saved per player (valorant_matches, valorant_sync)."""
 
 import json
@@ -8,7 +8,7 @@ from datetime import datetime
 from butterbot.core.database import DatabaseManager
 
 UPSERT = (
-    "INSERT INTO players (name, tag, rank, elo, last_updated) "
+    "INSERT INTO valorant_players (name, tag, rank, elo, last_updated) "
     "VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP) "
     "ON CONFLICT(name, tag) DO UPDATE SET rank = excluded.rank, "
     "elo = excluded.elo, last_updated = CURRENT_TIMESTAMP"
@@ -54,7 +54,8 @@ class PlayerRepository:
         async with self.db.transaction():
             for name, tag in players:
                 cursor = await self._conn.execute(
-                    "DELETE FROM players WHERE name = ? AND tag = ?", _clean(name, tag)
+                    "DELETE FROM valorant_players WHERE name = ? AND tag = ?",
+                    _clean(name, tag),
                 )
                 if cursor.rowcount:
                     removed.append(_clean(name, tag))
@@ -63,12 +64,12 @@ class PlayerRepository:
     async def all(self) -> list[dict]:
         """Every player with a known rank."""
         return await self._rows(
-            f"SELECT {COLUMNS} FROM players WHERE rank IS NOT NULL AND elo IS NOT NULL"
+            f"SELECT {COLUMNS} FROM valorant_players WHERE rank IS NOT NULL AND elo IS NOT NULL"
         )
 
     async def search_names(self, prefix: str, limit: int = 25) -> list[str]:
         rows = await self._rows(
-            "SELECT DISTINCT name FROM players WHERE name LIKE ? ESCAPE '\\' "
+            "SELECT DISTINCT name FROM valorant_players WHERE name LIKE ? ESCAPE '\\' "
             "ORDER BY name LIMIT ?",
             (_like(prefix), limit),
         )
@@ -76,7 +77,7 @@ class PlayerRepository:
 
     async def search_tags(self, name: str, prefix: str, limit: int = 25) -> list[str]:
         rows = await self._rows(
-            "SELECT tag FROM players WHERE name = ? AND tag LIKE ? ESCAPE '\\' "
+            "SELECT tag FROM valorant_players WHERE name = ? AND tag LIKE ? ESCAPE '\\' "
             "ORDER BY tag LIMIT ?",
             (name.strip().lower(), _like(prefix), limit),
         )

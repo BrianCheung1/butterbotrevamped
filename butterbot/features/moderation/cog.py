@@ -46,13 +46,11 @@ class Moderation(commands.Cog):
             )
         return bool(refused)
 
-    @app_commands.command(
-        name="mute", description="Mute a member for a certain duration."
-    )
+    @app_commands.command(name="mute", description="Mute a member for a while.")
     @app_commands.describe(
-        member="The member to mute",
-        duration="Mute duration in minutes (leave empty for the maximum, 28 days)",
-        reason="Reason for the mute",
+        member="Who to mute",
+        duration="How many minutes; leave empty for the most (28 days)",
+        reason="Why they're muted",
     )
     @app_commands.guild_only()
     @app_commands.default_permissions(moderate_members=True)
@@ -94,7 +92,7 @@ class Moderation(commands.Cog):
     @app_commands.command(
         name="unmute", description="Unmute a member (remove their timeout)."
     )
-    @app_commands.describe(member="The member to unmute", reason="Reason for unmuting")
+    @app_commands.describe(member="Who to unmute", reason="Why they're unmuted")
     @app_commands.guild_only()
     @app_commands.default_permissions(moderate_members=True)
     @app_commands.check(is_owner_or_mod_check)

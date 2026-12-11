@@ -43,6 +43,17 @@ RETYPED_COLUMNS = {
 }
 
 
+# Time columns once saved as ISO text ('2026-01-01T12:00:00.123456'); every
+# table now uses clock.to_db_time's '2026-01-01 12:00:00' (UTC).
+ISO_TIME_COLUMNS = {
+    "message_logs": ["created_at", "edited_at", "deleted_at"],
+}
+
+# Tables renamed. Runs before schema.sql, which would otherwise create the new
+# name empty beside the old one.
+RENAMED_TABLES = {"players": "valorant_players"}
+
+
 async def columns(conn: aiosqlite.Connection, table: str) -> set[str]:
     async with conn.execute(f'PRAGMA table_info("{table}")') as cursor:
         return {row[1] for row in await cursor.fetchall()}
@@ -122,3 +133,32 @@ async def retype_columns(conn: aiosqlite.Connection) -> list[str]:
         await conn.commit()
         changed += [f"{table}.{c}" for c in wrong]
     return changed
+
+
+async def rename_tables(conn: aiosqlite.Connection) -> list[str]:
+    """Rename RENAMED_TABLES still under their old name; returns 'old -> new'."""
+    renamed = []
+    for old, new in RENAMED_TABLES.items():
+        if await columns(conn, old) and not await columns(conn, new):
+            await conn.execute(f'ALTER TABLE "{old}" RENAME TO "{new}"')
+            renamed.append(f"{old} -> {new}")
+    await conn.commit()
+    return renamed
+
+
+async def convert_iso_times(conn: aiosqlite.Connection) -> int:
+    """Rewrite ISO_TIME_COLUMNS values still in ISO form; returns how many."""
+    converted = 0
+    for table, names in ISO_TIME_COLUMNS.items():
+        present = await columns(conn, table)
+        for column in names:
+            if column not in present:
+                continue
+            cursor = await conn.execute(
+                f'UPDATE "{table}" SET "{column}" = '
+                f"substr(replace(\"{column}\", 'T', ' '), 1, 19) "
+                f"WHERE \"{column}\" LIKE '%T%'"
+            )
+            converted += cursor.rowcount
+    await conn.commit()
+    return converted

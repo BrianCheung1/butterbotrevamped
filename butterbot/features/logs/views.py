@@ -2,6 +2,7 @@
 
 import discord
 
+from butterbot.core import embeds
 from butterbot.core.embeds import Color, clip, make
 
 
@@ -15,7 +16,7 @@ def member_joined(member: discord.Member) -> discord.Embed:
     embed.set_thumbnail(url=member.display_avatar.url)
     embed.add_field(
         name="Account created",
-        value=discord.utils.format_dt(member.created_at, style="R"),
+        value=embeds.relative(member.created_at),
     )
     embed.add_field(name="Members", value=f"{member.guild.member_count:,}")
     return embed

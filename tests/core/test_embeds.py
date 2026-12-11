@@ -150,3 +150,19 @@ def test_help_groups_commands_by_feature():
     assert category_of(Cmd("butterbot.features.economy.cog")) == "economy"
     assert category_of(Cmd("butterbot.features.movies.cog")) == "movies"
     assert category_of(Cmd("somewhere.else")) == "other"
+
+
+def test_when_adds_the_date_only_when_it_is_over_a_day_away():
+    now = datetime(2026, 1, 1, 12, tzinfo=UTC)
+    soon = now + timedelta(hours=5)
+    later = now + timedelta(days=3)
+    stamp = int(soon.timestamp())
+    assert embeds.when(soon, now) == f"<t:{stamp}:R> (<t:{stamp}:t>)"
+    assert embeds.when(later, now).endswith(f"(<t:{int(later.timestamp())}:f>)")
+
+
+def test_next_midnight_is_the_next_utc_day():
+    now = datetime(2026, 1, 1, 23, 59, tzinfo=UTC)
+    assert embeds.next_midnight(now) == datetime(2026, 1, 2, tzinfo=UTC)
+    stamp = int(datetime(2026, 1, 2, tzinfo=UTC).timestamp())
+    assert embeds.nightly(now) == f"every night at <t:{stamp}:t>"

@@ -7,6 +7,7 @@ from discord.ext import commands
 from butterbot.core import embeds
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
+from butterbot.core.replies import send_private
 from butterbot.features.movies.api import (
     MovieNotFound,
     MoviesError,
@@ -83,13 +84,11 @@ class Movies(commands.Cog):
         try:
             results = await self.api.search(title)
         except MoviesError as e:
-            await interaction.followup.send(
-                embed=embeds.error_embed(error_text(e, title))
-            )
+            await send_private(interaction, embeds.error_embed(error_text(e, title)))
             return
         if not results:
-            await interaction.followup.send(
-                embed=embeds.error_embed(f"No movies found for **{title}**.")
+            await send_private(
+                interaction, embeds.error_embed(f"No movies found for **{title}**.")
             )
             return
         view = PickerView(
@@ -99,7 +98,7 @@ class Movies(commands.Cog):
             embed=results_embed(title, results), view=view, wait=True
         )
 
-    @group.command(name="list", description="List all movies added to the server.")
+    @group.command(name="list", description="List the server's movies.")
     async def list_movies(self, interaction: discord.Interaction) -> None:
         movies = await self.repo.for_guild(interaction.guild_id)
         view = MovieListView(movies, interaction.guild.name, interaction)

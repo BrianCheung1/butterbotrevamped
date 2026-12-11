@@ -18,7 +18,9 @@ from butterbot.core.extensions import discover
 from butterbot.core.logger import setup_logger
 from butterbot.core.migrations import (
     add_missing_columns,
+    convert_iso_times,
     drop_unused_columns,
+    rename_tables,
     retype_columns,
 )
 from butterbot.core.uptime import Uptime
@@ -109,6 +111,9 @@ class MyBot(commands.Bot):
         """
         # Apply schema (CREATE TABLE IF NOT EXISTS is idempotent, safe to run on every start)
         async with aiosqlite.connect(self.db_path) as db:
+            renamed = await rename_tables(db)  # before schema.sql makes new ones
+            if renamed:
+                self.logger.info(f"Renamed tables: {', '.join(renamed)}")
             with open(SCHEMA_PATH, encoding="utf-8") as f:
                 await db.executescript(f.read())
             await db.commit()
@@ -121,6 +126,9 @@ class MyBot(commands.Bot):
             retyped = await retype_columns(db)
             if retyped:
                 self.logger.info(f"Changed column types: {', '.join(retyped)}")
+            converted = await convert_iso_times(db)
+            if converted:
+                self.logger.info(f"Converted {converted} saved times to the DB format.")
 
         # Apply performance pragmas before handing the connection to the manager.
         # WAL mode allows concurrent reads during writes and is safer for bots

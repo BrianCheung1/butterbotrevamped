@@ -18,8 +18,8 @@ async def test_message_saved_edited_then_deleted(db):
     row = await repo.get(1)
     assert row["content"] == "hello!"
     assert (row["edited_before"], row["edited_after"]) == ("hello", "hello!")
-    assert row["deleted_at"] == "2026-01-01T12:00:00"
-    assert row["created_at"] == "2026-01-01T12:00:00"
+    assert row["deleted_at"] == "2026-01-01 12:00:00"
+    assert row["created_at"] == "2026-01-01 12:00:00"
 
 
 async def test_saving_twice_keeps_the_first(db):

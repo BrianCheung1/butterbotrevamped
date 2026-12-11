@@ -30,7 +30,9 @@ class HeistCog(commands.Cog, name="Heist"):
         for task in self.tasks:
             task.cancel()
 
-    @app_commands.command(name="heist", description="Join a heist to rob the bank!")
+    @app_commands.command(
+        name="heist", description="Start or join a heist to rob the bank."
+    )
     async def heist(self, interaction: discord.Interaction) -> None:
         if interaction.user.id in self.bot.active_blackjack_players:
             await interaction.response.send_message(

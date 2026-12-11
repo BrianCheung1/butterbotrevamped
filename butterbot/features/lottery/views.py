@@ -16,8 +16,8 @@ FREE = "🎫"
 
 def how_it_works() -> str:
     return (
-        f"Tickets cost **{money(rules.TICKET_PRICE)}**. At midnight UTC each ticket "
-        f"has a **1 in {rules.WIN_ODDS}** chance to hit the {JACKPOT} jackpot. "
+        f"Tickets cost **{money(rules.TICKET_PRICE)}**. The draw is "
+        f"{embeds.nightly()}: each ticket has a **1 in {rules.WIN_ODDS}** chance to hit the {JACKPOT} jackpot. "
         "Most nights nobody hits and it rolls over, growing by "
         f"**{rules.JACKPOT_SHARE_PERCENT}% of every ticket sold**. If more than one "
         "ticket hits, the jackpot is split.\n"
@@ -126,7 +126,7 @@ def public_embed(
         f"{TICKET} Daily lottery",
         description=(
             f"Each ticket has a **1 in {rules.WIN_ODDS}** chance to hit the "
-            f"{JACKPOT} jackpot at midnight UTC. Most nights nobody hits and it "
+            f"{JACKPOT} jackpot {embeds.nightly()}. Most nights nobody hits and it "
             "rolls over, growing with every ticket bought.\n"
             "-# Press a button below: only you see your tickets and purchases."
         ),

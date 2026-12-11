@@ -10,6 +10,7 @@ from discord.ext import commands
 from butterbot.core import embeds
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
+from butterbot.core.replies import send_private
 from butterbot.features.emotes import rules
 from butterbot.features.emotes.views import (
     REQUEST_TIMEOUT,
@@ -27,7 +28,7 @@ USER_AGENT = (
 
 class Emotes(commands.Cog):
     group = app_commands.Group(
-        name="emote", description="Copy and remove emotes", guild_only=True
+        name="emote", description="Copy and delete server emojis", guild_only=True
     )
 
     def __init__(self, bot) -> None:
@@ -47,12 +48,12 @@ class Emotes(commands.Cog):
 
     @group.command(
         name="copy",
-        description="Request to upload an emoji from an emoji, image URL, or uploaded image.",
+        description="Ask to add an emoji from another emoji, an image link or an upload.",
     )
     @app_commands.describe(
-        emote_or_url="Custom emoji or image URL (.png, .jpg, .gif, .webp)",
-        name="Name for the emoji (required for URLs/attachments)",
-        attachment="Optional image upload (.png/.jpg/.gif/.webp)",
+        emote_or_url="A custom emoji or an image link (.png, .jpg, .gif or .webp)",
+        name="The new emoji's name (needed for links and uploads)",
+        attachment="An image to upload (.png, .jpg, .gif or .webp)",
     )
     async def steal_emote(
         self,
@@ -71,12 +72,12 @@ class Emotes(commands.Cog):
             )
             image = rules.prepare(source, await self._download(source.url))
         except rules.EmoteError as e:
-            await interaction.followup.send(embed=embeds.error_embed(str(e)))
+            await send_private(interaction, embeds.error_embed(str(e)))
             return
         except (aiohttp.ClientError, TimeoutError, OSError) as e:
             logger.warning(f"Emote download failed: {e}")
-            await interaction.followup.send(
-                embed=embeds.error_embed("Couldn't download or read that image.")
+            await send_private(
+                interaction, embeds.error_embed("Couldn't download or read that image.")
             )
             return
         expires = utcnow() + timedelta(seconds=REQUEST_TIMEOUT)
@@ -99,9 +100,7 @@ class Emotes(commands.Cog):
         description="Delete an emoji from this server.",
         extras={"needs": "Manage Emojis"},  # checked in the command; shown in /help
     )
-    @app_commands.describe(
-        emote="The emoji to delete (leave empty to pick from a menu with images)"
-    )
+    @app_commands.describe(emote="The emoji to delete; leave empty to pick from a list")
     @app_commands.autocomplete(emote=emoji_autocomplete)
     async def delete_emote(
         self, interaction: discord.Interaction, emote: str | None = None
@@ -138,10 +137,8 @@ class Emotes(commands.Cog):
         try:
             embed, image = await delete_emoji(emoji, interaction.user)
         except discord.HTTPException as e:
-            await interaction.delete_original_response()
-            await interaction.followup.send(
-                embed=embeds.error_embed(f"Couldn't delete it: {e.text or e}"),
-                ephemeral=True,
+            await send_private(
+                interaction, embeds.error_embed(f"Couldn't delete it: {e.text or e}")
             )
             return
         if image:
