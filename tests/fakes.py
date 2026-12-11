@@ -116,6 +116,7 @@ class FakeInteraction:
         self.deferred = False
         self.original_deleted = False
         self.message = None  # the message a button is on
+        self._original: FakeMessage | None = None
         self.response = FakeResponse(self)
         self.followup = SimpleNamespace(send=self._followup)
 
@@ -133,8 +134,11 @@ class FakeInteraction:
         self.original_deleted = True
 
     async def original_response(self) -> FakeMessage:
-        FakeInteraction.next_message_id += 1
-        message = FakeMessage(FakeInteraction.next_message_id)
+        """The command's reply: the same message each time, as on Discord."""
+        if self._original is None:
+            FakeInteraction.next_message_id += 1
+            self._original = FakeMessage(FakeInteraction.next_message_id)
+        message = self._original
         thinking = discord.InteractionResponseType.deferred_channel_message
         message.flags.loading = self.response.type is thinking and not self.followups
         return message
@@ -177,6 +181,13 @@ class FakeGuild:
         return next((m for m in self.members if m.id == user_id), None)
 
 
+def http_error(
+    text: str = "no", status: int = 403, kind: type = discord.HTTPException
+) -> discord.HTTPException:
+    """An error as Discord would raise it: `kind` is HTTPException, Forbidden, ..."""
+    return kind(SimpleNamespace(status=status, reason=""), text)
+
+
 # ---------------- Driving views ----------------
 
 
@@ -204,6 +215,7 @@ async def pick(view, value: str, interaction: "FakeInteraction") -> None:
     assert menu is not None, f"no menu on the view offers {value!r}"
     assert not menu.disabled, f"the menu offering {value!r} is disabled"
     interaction.data["values"] = [value]
+    menu._refresh_state(interaction, interaction.data)  # as discord.py does
     await menu.callback(interaction)
 
 
