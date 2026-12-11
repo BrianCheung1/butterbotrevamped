@@ -44,7 +44,7 @@ code is laid out; this file covers how to work on it.
   `ISO_TIME_COLUMNS`, a type change in `RETYPED_COLUMNS`. Rehearse a migration on a copy
   of the live database before deploying it.
 - Times shown to players use Discord timestamps (`embeds.when`, `relative`, `clock`,
-  `nightly`), so each reader sees their own time zone. They don't render in embed titles,
+  `full`, `date`, `nightly`), so each reader sees their own time zone. They don't render in embed titles,
   footers, field names or menu options; never write "UTC" in player text.
 - Adding, renaming or removing a command means updating the lists in
   `tests/test_cogs_load.py`.
@@ -59,14 +59,21 @@ code is laid out; this file covers how to work on it.
 ```
 
 Tests use a temporary database and the stand-ins in `tests/fakes.py`, never the real bot.
+`tests/test_architecture.py` checks the rules under "Writing code" (layers, SQL only in
+repositories, money through the ledger, shared helpers, times, private errors). When it fails,
+follow the rule; a real exception goes in that test's allowlist with its reason.
 
 ## Workflow
 
-1. Work on a branch and open a PR. Add a `## Patch notes` section only when players will
+1. Work on a branch. Before opening the PR, review the branch's diff with `/simplify` (reuse,
+   duplication, code in the wrong layer) and `/code-review` (bugs), and fix what they find.
+   When the change introduces a convention (a new shared helper, a "never do X"), add it to
+   CLAUDE.md and a check for it to `tests/test_architecture.py`, so later code can't drift.
+   Then open the PR. Add a `## Patch notes` section only when players will
    notice the change: every line under it becomes part of the announced patch note, so leave
    the section out entirely otherwise (never write "No player-facing changes" under it).
    End the PR body with the attribution line.
-2. "Test on server": stop `butterbot-update.timer`, then on the server
+2. "Test on server": run `./deploy/backup.sh`, stop `butterbot-update.timer`, then on the server
    `git fetch && git checkout -q -B <branch> origin/<branch> && sudo systemctl restart butterbot`,
    and check the journal for `Loaded N features` and no errors.
 3. **Merge only when the owner says "merge".** First check the PR's head on GitHub matches the

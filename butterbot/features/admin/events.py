@@ -1,7 +1,6 @@
 """Logs every slash command and answers failed ones with an error card."""
 
 import sqlite3
-from datetime import datetime
 
 import discord
 from discord import app_commands
@@ -14,6 +13,7 @@ from discord.app_commands import (
 )
 from discord.ext import commands
 
+from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Color, Icon, make
 from butterbot.core.logger import setup_logger
 
@@ -26,7 +26,7 @@ RESET = "\x1b[0m"
 
 def where(interaction: discord.Interaction) -> str:
     """[Server][#channel][time] or [DMs][time], for the console log."""
-    now = datetime.now().strftime("%I:%M:%S:%p")
+    now = utcnow().strftime("%I:%M:%S:%p")
     if interaction.guild is None:
         return f"[DMs][{now}]"
     channel = getattr(interaction.channel, "name", None) or "Unknown"

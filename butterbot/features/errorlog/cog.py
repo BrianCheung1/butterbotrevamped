@@ -13,15 +13,16 @@ import logging
 import re
 import subprocess
 from collections import deque
-from datetime import UTC, datetime
+from datetime import datetime
 
 import discord
 from discord.ext import commands, tasks
 
+from butterbot.core.clock import utcnow
 from butterbot.core.crash import take_crash
 from butterbot.core.logger import setup_logger
 from butterbot.core.scheduling import is_live
-from butterbot.features.errorlog import report
+from butterbot.features.errorlog import report, repository
 from butterbot.features.errorlog.report import OWN_LOGGER
 
 logger = setup_logger(OWN_LOGGER)
@@ -170,7 +171,7 @@ class ErrorLog(commands.Cog):
         changes = await self._changes(head)
         embed = report.startup_embed(
             uptime.last_run if uptime else None,
-            datetime.now(UTC),
+            utcnow(),
             crash=take_crash(),
             version=await asyncio.to_thread(git_version),
             failed=getattr(self.bot, "failed_cogs", None),
@@ -185,29 +186,20 @@ class ErrorLog(commands.Cog):
     # ---------------- What changed since the last start ----------------
 
     async def _changes(self, head: str | None) -> list[report.Change] | None:
-        db = self.bot.database
-        async with db.connection.execute(
-            "SELECT commit_sha FROM bot_version WHERE id = 1"
-        ) as cursor:
-            row = await cursor.fetchone()
-        if head is None or row is None:
+        last = await repository.last_commit(self.bot.database)
+        if head is None or last is None:
             return None  # unknown: not a git checkout, or the first tracked start
-        if row[0] == head:
+        if last == head:
             return []
-        return await asyncio.to_thread(changes_since, row[0])
+        return await asyncio.to_thread(changes_since, last)
 
     async def _save_commit(self, head: str) -> None:
-        db = self.bot.database
-        async with db.transaction():
-            await db.connection.execute(
-                "INSERT OR REPLACE INTO bot_version (id, commit_sha) VALUES (1, ?)",
-                (head,),
-            )
+        await repository.save_commit(self.bot.database, head)
 
     @commands.Cog.listener()
     async def on_disconnect(self) -> None:
         if self.disconnected_at is None:
-            self.disconnected_at = datetime.now(UTC)
+            self.disconnected_at = utcnow()
 
     @commands.Cog.listener()
     async def on_resumed(self) -> None:
@@ -216,7 +208,7 @@ class ErrorLog(commands.Cog):
     async def _reconnected(self) -> None:
         if self.disconnected_at is None:
             return
-        away = datetime.now(UTC) - self.disconnected_at
+        away = utcnow() - self.disconnected_at
         self.disconnected_at = None
         if away.total_seconds() >= RECONNECT_WORTH_SAYING:
             await self.post(report.reconnected_embed(away), key=CRASH_KEY)

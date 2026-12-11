@@ -4,10 +4,11 @@ connected, and from the panel's Examples button.
 """
 
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import discord
 
+from butterbot.core.clock import utcnow
 from butterbot.features.channels.rules import channel_type
 
 
@@ -27,7 +28,7 @@ def _patch_notes() -> list[discord.Embed]:
         changes="New /lottery: buy tickets for a nightly jackpot;"
         "Every /daily saves you a free lottery ticket",
         image_url=None,
-        created=datetime.now(UTC),
+        created=utcnow(),
     )
     return [announcement_embed(note)]
 
@@ -51,7 +52,7 @@ async def _leaderboards(bot, guild) -> list[discord.Embed]:
         winners=(),
         tickets=214,
         players=9,
-        drawn_at=datetime.now(UTC),
+        drawn_at=utcnow(),
     )
     found.append(draw_embed(DrawResult(draw, jackpot_now=185_000)))
     return found
@@ -94,7 +95,7 @@ def _crash_log(guild) -> list[discord.Embed]:
     from butterbot.core.uptime import LastRun
     from butterbot.features.errorlog.report import Change, startup_embed
 
-    now = datetime.now(UTC)
+    now = utcnow()
     return [
         startup_embed(
             LastRun(last_seen=now - timedelta(minutes=1), clean=True),
@@ -111,7 +112,7 @@ def _backups() -> list[discord.Embed]:
     from butterbot.features.backups.rules import Snapshot
     from butterbot.features.backups.views import backup_embed
 
-    snap = Snapshot(b"0" * 480_000, 1_950_000, 7, datetime.now(UTC))
+    snap = Snapshot(b"0" * 480_000, 1_950_000, 7, utcnow())
     return [backup_embed(snap)]
 
 

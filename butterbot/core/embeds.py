@@ -6,9 +6,11 @@ the same way.
 """
 
 import math
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 import discord
+
+from butterbot.core.clock import utcnow
 
 
 class Color:
@@ -102,6 +104,11 @@ def clock(when: datetime) -> str:
     return discord.utils.format_dt(when, style="t")
 
 
+def full(moment: datetime) -> str:
+    """A Discord timestamp with the date and time, e.g. December 10, 2026 7:00 PM."""
+    return discord.utils.format_dt(moment, style="f")
+
+
 def date(moment: datetime) -> str:
     """A Discord timestamp that shows the day, e.g. December 10, 2026."""
     return discord.utils.format_dt(moment, style="D")
@@ -113,14 +120,14 @@ def when(moment: datetime, now: datetime | None = None) -> str:
     Discord shows it in each reader's own time zone. It doesn't render in embed
     titles, footers, field names or menu options: use plain text there.
     """
-    now = now or datetime.now(UTC)
-    style = "t" if moment - now <= timedelta(days=1) else "f"
-    return f"{relative(moment)} ({discord.utils.format_dt(moment, style=style)})"
+    now = now or utcnow()
+    exact = clock if moment - now <= timedelta(days=1) else full
+    return f"{relative(moment)} ({exact(moment)})"
 
 
 def next_midnight(now: datetime | None = None) -> datetime:
     """The next midnight UTC, when the daily, interest and lottery reset."""
-    now = now or datetime.now(UTC)
+    now = now or utcnow()
     return (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
@@ -148,7 +155,7 @@ def make(
         description=description,
         color=color,
         url=url,
-        timestamp=timestamp or datetime.now(UTC),
+        timestamp=timestamp or utcnow(),
     )
     if user is not None:
         avatar = getattr(user, "display_avatar", None)

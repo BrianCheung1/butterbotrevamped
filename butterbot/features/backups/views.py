@@ -12,7 +12,7 @@ RESTORE = "To restore: see “If the server dies” in deploy/README.md"
 def backup_embed(snap: Snapshot, reason: str = "Nightly backup") -> discord.Embed:
     embed = embeds.make(
         "🗄️ Database backup",
-        description=f"{reason} • {discord.utils.format_dt(snap.made_at, 'f')}",
+        description=f"{reason} • {embeds.full(snap.made_at)}",
         color=Color.SUCCESS,
     )
     embed.add_field(name="👥 Players", value=f"{snap.players:,}")

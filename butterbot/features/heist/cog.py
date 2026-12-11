@@ -2,12 +2,13 @@
 
 import asyncio
 import random
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core.clock import utcnow
 from butterbot.core.embeds import error_embed
 from butterbot.core.logger import setup_logger
 from butterbot.features.economy.errors import EconomyError
@@ -47,7 +48,7 @@ class HeistCog(commands.Cog, name="Heist"):
             )
             return
 
-        starts_at = datetime.now(UTC) + timedelta(seconds=rules.COUNTDOWN)
+        starts_at = utcnow() + timedelta(seconds=rules.COUNTDOWN)
         view = HeistView(
             self.service,
             heist,

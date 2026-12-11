@@ -1,8 +1,9 @@
 """Saved patch notes, drafts waiting for approval, and which PRs are handled."""
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 
+from butterbot.core.clock import parse_stored_time, utcnow
 from butterbot.core.database import DatabaseManager
 
 
@@ -144,7 +145,4 @@ class PatchNoteRepository:
 
 
 def _parse(text: str | None) -> datetime:
-    if not text:
-        return datetime.now(UTC)
-    moment = datetime.fromisoformat(text)
-    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+    return parse_stored_time(text) if text else utcnow()

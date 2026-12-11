@@ -9,7 +9,7 @@ from discord.ext import commands
 
 from butterbot.core import embeds
 from butterbot.core.checks import owner_command
-from butterbot.features.info import botstats
+from butterbot.features.info import botstats, repository
 from butterbot.features.info.botstats import format_uptime  # noqa: F401
 from butterbot.features.info.help import (
     CATEGORIES,
@@ -75,7 +75,7 @@ class Info(commands.Cog):
         await interaction.response.defer()
         bot = self.bot
         version = await asyncio.to_thread(botstats.version)
-        data = await botstats.collect_data(
+        data = await repository.collect_data(
             bot.database.connection, getattr(bot, "db_path", None)
         )
         usage = getattr(bot, "command_usage", None)

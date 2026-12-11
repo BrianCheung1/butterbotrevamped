@@ -7,16 +7,17 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import discord
 
 from butterbot.core import embeds
+from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Icon, compact, money
 from butterbot.core.views import OwnedView
-from butterbot.features.info.repository import UsageTotals
+from butterbot.features.info.repository import DataStats, UsageTotals
 
 PROCESS_STARTED = time.monotonic()
 ROOT = Path(__file__).resolve().parents[3]
@@ -120,82 +121,11 @@ def version() -> Version:
         commit=_git("rev-parse", "--short", "HEAD"),
         branch=_git("rev-parse", "--abbrev-ref", "HEAD"),
         message=_git("log", "-1", "--format=%s"),
-        committed=datetime.fromtimestamp(int(stamp)) if stamp else None,
+        committed=datetime.fromtimestamp(int(stamp), UTC) if stamp else None,
     )
 
 
 # ---------------- Data ----------------
-
-
-@dataclass
-class DataStats:
-    tables: dict[str, int] = field(default_factory=dict)
-    file_size: int | None = None
-    accounts: int = 0
-    wallets: int = 0
-    banks: int = 0
-    games_played: dict[str, int] = field(default_factory=dict)
-    heists: int = 0
-    steals: int = 0
-    stolen: int = 0
-    mined: int = 0
-    fished: int = 0
-    valorant_players: int = 0
-    valorant_games: int = 0
-    movies: int = 0
-    patch_notes: int = 0
-    downtime: timedelta = timedelta()
-    downtimes: int = 0
-
-
-async def _value(conn, sql: str) -> int:
-    try:
-        async with conn.execute(sql) as cursor:
-            row = await cursor.fetchone()
-        return int(row[0] or 0) if row else 0
-    except Exception:
-        return 0
-
-
-async def collect_data(conn, db_path: str | None) -> DataStats:
-    stats = DataStats()
-    async with conn.execute(
-        "SELECT name FROM sqlite_master WHERE type = 'table' "
-        "AND name NOT LIKE 'sqlite_%' ORDER BY name"
-    ) as cursor:
-        names = [row[0] for row in await cursor.fetchall()]
-    for name in names:
-        stats.tables[name] = await _value(conn, f'SELECT COUNT(*) FROM "{name}"')
-    if db_path:
-        stats.file_size = sum(
-            os.path.getsize(p)
-            for p in (db_path, f"{db_path}-wal", f"{db_path}-shm")
-            if os.path.exists(p)
-        )
-    v = lambda sql: _value(conn, sql)  # noqa: E731
-    stats.accounts = await v("SELECT COUNT(*) FROM users")
-    stats.wallets = await v("SELECT SUM(balance) FROM users")
-    stats.banks = await v("SELECT SUM(bank_balance) FROM user_bank_stats")
-    for game in ("rolls", "blackjacks", "slots"):
-        stats.games_played[game] = await v(
-            f"SELECT SUM({game}_played) FROM user_game_stats"
-        )
-    stats.heists = await v("SELECT SUM(heists_joined) FROM user_heist_stats")
-    stats.steals = await v("SELECT SUM(steals_attempted) FROM user_steal_stats")
-    stats.stolen = await v("SELECT SUM(total_amount_stolen) FROM user_steal_stats")
-    stats.mined = await v("SELECT SUM(total_mining) FROM user_work_stats")
-    stats.fished = await v("SELECT SUM(total_fishing) FROM user_work_stats")
-    stats.valorant_players = stats.tables.get("valorant_players", 0)
-    stats.valorant_games = stats.tables.get("valorant_games", 0)
-    stats.movies = stats.tables.get("movies", 0)
-    stats.patch_notes = stats.tables.get("patch_notes", 0)
-    stats.downtimes = stats.tables.get("bot_downtime", 0)
-    seconds = await v(
-        "SELECT SUM(strftime('%s', ended_at) - strftime('%s', started_at)) "
-        "FROM bot_downtime"
-    )
-    stats.downtime = timedelta(seconds=max(0, seconds))
-    return stats
 
 
 # ---------------- Tabs ----------------
@@ -214,12 +144,11 @@ def overview_embed(bot) -> discord.Embed:
     text = sum(len(g.text_channels) for g in guilds)
     voice = sum(len(g.voice_channels) for g in guilds)
     largest = max(guilds, key=lambda g: g.member_count or 0, default=None)
-    started = discord.utils.format_dt(bot.start_time.astimezone(), "R")
+    started = embeds.relative(bot.start_time)
     fields = {
         "🏓 Ping": f"{bot.latency * 1000:.0f} ms",
-        "⏱️ Uptime": f"{format_uptime(datetime.now() - bot.start_time)}\n"
-        f"since {started}",
-        "📅 Bot created": discord.utils.format_dt(bot.user.created_at, "D"),
+        "⏱️ Uptime": f"{format_uptime(utcnow() - bot.start_time)}\nsince {started}",
+        "📅 Bot created": embeds.date(bot.user.created_at),
         "🌐 Servers": f"{len(guilds):,}",
         "👥 Members": f"{members:,} ({len(bot.users):,} cached users)",
         "💬 Channels": f"{text:,} text • {voice:,} voice",
@@ -249,11 +178,7 @@ def system_embed(bot, ver: Version) -> discord.Embed:
     for name, value in fields.items():
         embed.add_field(name=name, value=value)
     if ver.commit:
-        when = (
-            f" • {discord.utils.format_dt(ver.committed.astimezone(), 'R')}"
-            if ver.committed
-            else ""
-        )
+        when = f" • {embeds.relative(ver.committed)}" if ver.committed else ""
         embed.add_field(
             name="🔖 Version",
             value=f"`{ver.commit}` on `{ver.branch}`{when}\n"
