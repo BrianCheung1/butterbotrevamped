@@ -5,7 +5,6 @@ Refusals (not enough money, already claimed, ...) are raised as EconomyError
 and answered in cog_app_command_error.
 """
 
-import os
 from datetime import UTC, time
 
 import discord
@@ -13,7 +12,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from butterbot.core import embeds
-from butterbot.core.checks import is_owner_or_mod_check
+from butterbot.core.checks import owner_command
 from butterbot.core.embeds import error_embed
 from butterbot.core.logger import setup_logger
 from butterbot.core.scheduling import keep_running
@@ -25,8 +24,6 @@ from butterbot.features.economy.service import EconomyService
 from butterbot.features.lottery import views as lottery_views
 
 logger = setup_logger("Economy")
-
-DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
 
 
 class Economy(EconomyRefusals, commands.Cog):
@@ -88,11 +85,10 @@ class Economy(EconomyRefusals, commands.Cog):
             ephemeral=True,
         )
 
+    @owner_command
     @app_commands.command(
-        name="set-balance", description="Set a user's balance. (Admin only)"
+        name="set-balance", description="Set a player's wallet (bot owner only)."
     )
-    @app_commands.check(is_owner_or_mod_check)
-    @app_commands.guilds(DEV_GUILD_ID)
     async def set_balance(
         self, interaction: discord.Interaction, user: discord.User, amount: int
     ):

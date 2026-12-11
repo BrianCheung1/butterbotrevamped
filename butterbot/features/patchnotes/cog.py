@@ -1,14 +1,13 @@
 """/patchnotes, /patchnote-check, and the startup check that drafts new notes."""
 
 import asyncio
-import os
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
 from butterbot.core import embeds
-from butterbot.core.checks import OWNER_ID, is_owner_check
+from butterbot.core.checks import OWNER_ID, owner_command
 from butterbot.core.logger import setup_logger
 from butterbot.features.patchnotes.github import GitHubUnavailable
 from butterbot.features.patchnotes.service import PatchNoteService
@@ -24,7 +23,6 @@ from butterbot.features.patchnotes.views import (
 
 logger = setup_logger("PatchNotes")
 RECHECK_AFTER = 600  # seconds before a second startup check when GitHub is down
-DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
 DRAFT_BUTTONS = (PostDraft, EditDraft, SkipDraft)
 
 
@@ -84,12 +82,11 @@ class PatchNotes(commands.Cog):
                 logger.exception("Patch notes check failed")
                 return
 
+    @owner_command
     @app_commands.command(
         name="patchnote-check",
         description="Look for newly merged PRs and DM a patch notes draft",
     )
-    @app_commands.check(is_owner_check)
-    @app_commands.guilds(DEV_GUILD_ID)
     async def patchnote_check(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
         try:
