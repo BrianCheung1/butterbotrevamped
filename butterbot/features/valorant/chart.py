@@ -54,8 +54,13 @@ def rr_chart(summary: rules.MMRSummary) -> bytes:
     small, label = _font(14), _font(16)
     plot_w, plot_h = WIDTH - LEFT - RIGHT, HEIGHT - TOP - BOTTOM
 
-    def y_of(elo: int) -> float:
-        return TOP + plot_h * (1 - (elo - low) / (high - low))
+    # Headroom above the top line and below the bottom one, so a dot's
+    # "+21" or "-18" there stays clear of the edge and the game numbers.
+    pad = (high - low) * 0.08
+    bottom, top = low - pad, high + pad
+
+    def y_of(elo: float) -> float:
+        return TOP + plot_h * (1 - (elo - bottom) / (top - bottom))
 
     def x_of(i: int) -> float:
         return LEFT + plot_w * (i / max(len(points) - 1, 1))
@@ -80,8 +85,8 @@ def rr_chart(summary: rules.MMRSummary) -> bytes:
     step = max(1, last // 10)
     labelled = list(range(0, last + 1, step))
     if labelled[-1] != last:  # always number the newest game
-        if last - labelled[-1] < step / 2:
-            labelled.pop()  # too close to fit both
+        if len(labelled) > 1 and last - labelled[-1] < step:
+            labelled.pop()  # closer than the step: the labels would overlap
         labelled.append(last)
     for i in labelled:
         text = "Start" if i == 0 else str(i)

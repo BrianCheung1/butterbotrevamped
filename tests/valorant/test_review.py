@@ -138,17 +138,25 @@ def test_recent_form_newest_first():
 class Accounts:
     """An API that answers the account lookup with `answer` (or raises it)."""
 
-    def __init__(self, answer):
+    def __init__(self, answer, home="na", na_answer=None):
         self.answer = answer
+        self.home = home  # the only region whose mmr knows the player
+        self.na_answer = na_answer or PlayerNotFound()  # NA when it isn't home
         self.mmr_calls = []
+        self.account_calls = 0
 
     async def account(self, name, tag):
+        self.account_calls += 1
         if isinstance(self.answer, Exception):
             raise self.answer
         return {"data": self.answer}
 
     async def mmr(self, name, tag, region, puuid=None):
         self.mmr_calls.append((region, puuid))
+        if region != self.home:
+            if isinstance(self.na_answer, Exception):
+                raise self.na_answer
+            return self.na_answer
         return mmr()
 
 
@@ -167,10 +175,26 @@ async def test_a_failed_account_lookup_carries_on_by_name():
         await ValorantService(Accounts(PlayerNotFound()), None).locate("x", "1")
 
 
-async def test_the_refresh_asks_in_each_players_own_region():
-    api = Accounts({"puuid": "p1", "region": "eu"})
+async def test_the_refresh_asks_na_first_in_one_call():
+    api = Accounts({"puuid": "p1", "region": "na"})
     assert await ValorantService(api, None)._current_rank("bob", "1")
-    assert api.mmr_calls == [("eu", "p1")]
+    assert api.mmr_calls == [("na", None)] and api.account_calls == 0
+
+
+@pytest.mark.parametrize(
+    "na_answer",
+    [PlayerNotFound(), {"data": {}}],  # not known, or no rank there
+)
+async def test_the_refresh_finds_players_outside_na(na_answer):
+    api = Accounts({"puuid": "p1", "region": "eu"}, home="eu", na_answer=na_answer)
+    assert await ValorantService(api, None)._current_rank("bob", "1")
+    assert api.mmr_calls == [("na", None), ("eu", "p1")]
+
+
+async def test_the_refresh_drops_only_players_the_account_lookup_cant_find():
+    api = Accounts(PlayerNotFound(), home="eu")
+    with pytest.raises(PlayerNotFound):
+        await ValorantService(api, None)._current_rank("bob", "1")
 
 
 def test_player_routes_use_the_puuid_when_known():

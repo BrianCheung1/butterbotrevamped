@@ -648,7 +648,16 @@ class ValorantService:
         return removed
 
     async def _current_rank(self, name: str, tag: str) -> dict:
-        """v3 mmr in the player's own region (not everyone is in NA)."""
+        """v3 mmr, asked in NA first: most players are there, so one call.
+        When NA doesn't know them or has no rank for them, the account lookup
+        finds their own region (one more call, cached for a day); only its
+        "not found" means the player is gone."""
+        try:
+            answer = await self.api.mmr(name, tag, rules.DEFAULT_REGION)
+            rules.parse_rank(answer)
+            return answer
+        except (PlayerNotFound, ValueError):
+            pass
         region, puuid = await self.locate(name, tag)
         return await self.api.mmr(name, tag, region, puuid)
 
