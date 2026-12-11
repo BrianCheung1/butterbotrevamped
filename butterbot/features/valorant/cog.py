@@ -14,7 +14,7 @@ from butterbot.core import embeds
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
-from butterbot.core.scheduling import keep_running
+from butterbot.core.scheduling import is_live, keep_running, start_jobs
 from butterbot.features.valorant import rules, views
 from butterbot.features.valorant.api import (
     ApiUnavailable,
@@ -106,8 +106,9 @@ class Valorant(commands.Cog):
         if not self.api.configured:
             logger.warning("VAL_KEY is not set; Valorant commands will say so.")
             return
-        self.daily_leaderboard.start()
-        self.refresh_ranks.start()
+        if not is_live(self.bot):
+            return  # tests: nothing to resume, and the jobs would wait forever
+        start_jobs(self.bot, self.daily_leaderboard, self.refresh_ranks)
         self._track(self._resume_loading())
 
     async def cog_unload(self) -> None:

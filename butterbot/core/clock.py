@@ -17,3 +17,9 @@ def from_db_time(text: str | None) -> datetime | None:
     if text is None:
         return None
     return datetime.strptime(text, DB_TIME_FORMAT).replace(tzinfo=UTC)
+
+
+def parse_stored_time(text: str) -> datetime:
+    """A stored time in the DB format or the ISO text older rows used (UTC)."""
+    moment = datetime.fromisoformat(text)
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)

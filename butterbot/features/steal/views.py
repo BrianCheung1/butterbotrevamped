@@ -46,7 +46,7 @@ def steal_embed(
     )
     embed.add_field(
         name="🎯 Odds",
-        value=f"{outcome.base_rate:.1%} → **{outcome.final_rate:.1%}**",
+        value=f"**{outcome.chance:.0%}**",
         inline=True,
     )
     if outcome.next_steal_at:

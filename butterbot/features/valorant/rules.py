@@ -512,20 +512,6 @@ def _v4_first_kills(match: dict) -> tuple[dict[str, int], dict[str, int]]:
     return dict(fb), dict(fd)
 
 
-def v4_player(match: dict, puuid: str | None = None, name: str = "", tag: str = ""):
-    """The player in a v4 match, by puuid or else by name and tag (any case)."""
-    for p in match.get("players") or []:
-        if puuid and p.get("puuid") == puuid:
-            return p
-        if (
-            not puuid
-            and (p.get("name") or "").lower() == name.lower()
-            and (p.get("tag") or "").lower() == tag.lower()
-        ):
-            return p
-    return None
-
-
 def compact_game(match: dict) -> dict | None:
     """A v4 match (about 500 KB) as the few KB the bot needs, or None if broken."""
     meta = match.get("metadata") or {}
@@ -617,11 +603,6 @@ def record_for(game: dict, puuid: str) -> dict | None:
             "first_deaths": detail.first_deaths,
         },
     }
-
-
-def from_v4(match: dict, puuid: str) -> dict | None:
-    game = compact_game(match)
-    return record_for(game, puuid) if game else None
 
 
 def record_detail(record: dict) -> MatchDetail | None:

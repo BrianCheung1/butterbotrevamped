@@ -54,10 +54,6 @@ class Draw:
     players: int
     drawn_at: datetime
 
-    @property
-    def paid_out(self) -> int:
-        return sum(amount for _, amount in self.winners)
-
 
 @dataclass(frozen=True)
 class Activity:

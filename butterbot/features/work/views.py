@@ -28,7 +28,7 @@ def work_embed(user: discord.abc.User, result: WorkResult) -> discord.Embed:
         name="💵 Earnings",
         value=(
             f"Catch: {money(catch.value)}\n"
-            f"{Icon.LEVEL} Level bonus ({rec.level * 10}%): "
+            f"{Icon.LEVEL} Level bonus ({level_bonus_pct(rec.level)}%): "
             f"{signed(rec.pay.level_bonus)}\n"
             f"{Icon.TOOL} Tool bonus ({tool_pct}%): {signed(rec.pay.tool_bonus)}\n"
             f"**Total: {money(rec.pay.total)}**"
@@ -36,8 +36,6 @@ def work_embed(user: discord.abc.User, result: WorkResult) -> discord.Embed:
         inline=True,
     )
     xp = f"+{catch.xp} XP"
-    if result.buff_bonus_xp > 0:
-        xp += f" (+{result.buff_bonus_xp} buff)"
     embed.add_field(
         name=f"{Icon.XP} {kind.title} Level {rec.level}",
         value=(
@@ -50,13 +48,12 @@ def work_embed(user: discord.abc.User, result: WorkResult) -> discord.Embed:
     embeds.add_balance(embed, wallet=rec.balance, before=result.prev_balance)
     tool = rules.tool_display_name(result.tool) if result.tool else "None (see /shop)"
     embed.add_field(name=f"{Icon.TOOL} Tool", value=tool, inline=True)
-    if result.buff_bonus_xp > 0 and result.buff:
-        embed.add_field(
-            name=f"{Icon.BUFF} XP buff",
-            value=f"ends {embeds.relative(result.buff.expires_at)}",
-            inline=True,
-        )
     return embed
+
+
+def level_bonus_pct(level: int) -> int:
+    """The pay bonus a work level gives, as a whole percent."""
+    return round(level * rules.LEVEL_BONUS * 100)
 
 
 def level_up_embed(user: discord.abc.User, result: WorkResult) -> discord.Embed:
@@ -65,7 +62,7 @@ def level_up_embed(user: discord.abc.User, result: WorkResult) -> discord.Embed:
         description=(
             f"{user.mention} reached **{result.kind.title} Level "
             f"{result.record.level}**!\nYour level bonus is now "
-            f"**{result.record.level * 10}%**."
+            f"**{level_bonus_pct(result.record.level)}%**."
         ),
     )
 

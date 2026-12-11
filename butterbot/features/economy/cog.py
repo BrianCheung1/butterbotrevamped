@@ -15,7 +15,7 @@ from butterbot.core import embeds
 from butterbot.core.checks import owner_command
 from butterbot.core.embeds import error_embed
 from butterbot.core.logger import setup_logger
-from butterbot.core.scheduling import keep_running
+from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.core.uptime import HEARTBEAT_EVERY
 from butterbot.features.economy import views
 from butterbot.features.economy.errors import AlreadyClaimed
@@ -32,9 +32,7 @@ class Economy(EconomyRefusals, commands.Cog):
         self.economy: EconomyService = bot.economy
 
     async def cog_load(self) -> None:
-        self.heartbeat.start()
-        self.streak_reminders.start()
-        self.daily_interest.start()
+        start_jobs(self.bot, self.heartbeat, self.streak_reminders, self.daily_interest)
 
     async def cog_unload(self) -> None:
         self.heartbeat.cancel()

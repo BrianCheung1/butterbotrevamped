@@ -82,12 +82,6 @@ class PatchNoteRepository:
         rows = await self._all("SELECT * FROM patch_drafts WHERE id = ?", (draft_id,))
         return _draft(rows[0]) if rows else None
 
-    async def pending_drafts(self) -> list[Draft]:
-        rows = await self._all(
-            "SELECT * FROM patch_drafts WHERE status = 'pending' ORDER BY id"
-        )
-        return [_draft(r) for r in rows]
-
     async def _open(self, draft_id: int) -> Draft:
         draft = await self.draft(draft_id)
         if draft is None or draft.status != "pending":

@@ -1,4 +1,4 @@
-"""Database access for work pay, XP, shop purchases, buffs and tools.
+"""Database access for work pay, XP, shop purchases and tools.
 
 Each purchase takes the money and applies the item in one transaction, so a
 failure part way refunds the money, and the price is read inside it, so two
@@ -6,12 +6,9 @@ quick buys can't both pay the old price.
 """
 
 from dataclasses import dataclass
-from datetime import datetime
 
 from butterbot.core.database import DatabaseManager
-from butterbot.features.economy import buffs
 from butterbot.features.economy import rules as economy_rules
-from butterbot.features.economy.buffs import Buff
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.work import rules
 from butterbot.features.work.errors import (
@@ -88,12 +85,6 @@ class WorkRepository:
         ) as cursor:
             rows = await cursor.fetchall()
         return [r[0] for r in rows if rules.is_tool(r[0])]
-
-    async def active_buffs(
-        self, user_id: int, now: datetime | None = None
-    ) -> dict[str, Buff]:
-        await self._ensure(user_id)
-        return await buffs.active_buffs(self._conn, user_id, now)
 
     # ---------------- Work ----------------
 

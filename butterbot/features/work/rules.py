@@ -97,12 +97,6 @@ def pay(base_value: int, level: int, tool_bonus_pct: float) -> Pay:
     return Pay(level_bonus, tool_bonus, base_value + level_bonus + tool_bonus)
 
 
-def xp_gain(base_xp: int, multiplier: float) -> tuple[int, int]:
-    """(bonus from an XP buff, total XP)."""
-    total = int(base_xp * multiplier)
-    return total - base_xp, total
-
-
 def xp_for_level(level: int) -> int:
     """Total XP needed to reach `level` (level 1 needs none)."""
     return int(LEVEL_XP_SCALE * max(level - 1, 0) ** LEVEL_XP_POWER)
@@ -137,12 +131,10 @@ TOOL_LEVEL_STAT = {"pickaxe": "mining_level", "fishingrod": "fishing_level"}
 
 
 def all_items() -> list[tuple[str, dict]]:
-    """Every item as (key, data): bank_upgrade, pickaxe_wooden, exp_exp_boost_50..."""
-    items = [(k, v) for k, v in SHOP_ITEMS.items() if k not in ("tools", "buffs")]
+    """Every item as (key, data): bank_upgrade, pickaxe_wooden, title_..."""
+    items = [(k, v) for k, v in SHOP_ITEMS.items() if k != "tools"]
     for tool_type, variants in SHOP_ITEMS["tools"].items():
         items += [(f"{tool_type}_{k}", v) for k, v in variants.items()]
-    for category, buffs in SHOP_ITEMS["buffs"].items():
-        items += [(f"{category}_{k}", v) for k, v in buffs.items()]
     return items + titles.shop_items()
 
 

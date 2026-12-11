@@ -29,3 +29,16 @@ def keep_running[**P](
             logger.exception(f"Scheduled job {job.__qualname__} failed")
 
     return run
+
+
+def is_live(bot) -> bool:
+    """Logged in to Discord. Tests load every cog without logging in."""
+    return bot.application_id is not None
+
+
+def start_jobs(bot, *loops) -> None:
+    """Start a cog's scheduled jobs, but only on a logged-in bot: each waits for
+    the bot to be ready, which a test bot never is."""
+    if is_live(bot):
+        for loop in loops:
+            loop.start()

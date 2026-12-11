@@ -3,12 +3,9 @@
 import random
 from datetime import datetime
 
-from butterbot.features.economy import buffs as buff_rules
-from butterbot.features.economy.buffs import Buff
 from butterbot.features.steal.config import (
     BASE_SUCCESS_RATE,
     FAIL_PENALTY,
-    MAX_SUCCESS_RATE,
     MAX_TAKE,
     STEAL_COOLDOWN,
     STOLEN_FROM_COOLDOWN,
@@ -21,15 +18,10 @@ from butterbot.features.steal.config import (
 )
 
 
-def success_rate(
-    target_balance: int, thief_buffs: dict[str, Buff], target_buffs: dict[str, Buff]
-) -> tuple[float, float]:
-    """(base rate, final rate). Richer targets are easier; buffs adjust it."""
+def success_rate(target_balance: int) -> float:
+    """The chance a steal works: richer targets are easier."""
     wealth = min(target_balance / WEALTH_FOR_FULL_BONUS, 1)
-    base = BASE_SUCCESS_RATE + WEALTH_BONUS * wealth
-    final = buff_rules.apply(base, thief_buffs, "steal_success")
-    final = buff_rules.apply(final, target_buffs, "steal_resistance")
-    return base, min(final, MAX_SUCCESS_RATE)
+    return BASE_SUCCESS_RATE + WEALTH_BONUS * wealth
 
 
 def stealable(target_balance: int) -> float:

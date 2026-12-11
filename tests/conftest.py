@@ -13,18 +13,32 @@ os.chdir(
 )  # cog discovery reads butterbot/features relative to the working directory
 
 
+import shutil  # noqa: E402
+import sqlite3  # noqa: E402
+
 import aiosqlite  # noqa: E402
 import pytest  # noqa: E402
 
 from butterbot.core.database import DatabaseManager  # noqa: E402
 
 
+@pytest.fixture(scope="session")
+def schema_db(tmp_path_factory) -> Path:
+    """schema.sql built once per run. Building it writes each table to disk
+    separately, which was most of the suite's time when done per test."""
+    path = tmp_path_factory.mktemp("schema") / "schema.db"
+    conn = sqlite3.connect(path)
+    conn.executescript((ROOT / "database" / "schema.sql").read_text("utf-8"))
+    conn.close()
+    return path
+
+
 @pytest.fixture
-async def db(tmp_path):
-    """A DatabaseManager over a fresh database built from schema.sql."""
-    conn = await aiosqlite.connect(tmp_path / "test.db")
-    await conn.executescript((ROOT / "database" / "schema.sql").read_text("utf-8"))
-    await conn.commit()
+async def db(tmp_path, schema_db):
+    """A DatabaseManager over a fresh copy of the schema database."""
+    path = tmp_path / "test.db"
+    shutil.copyfile(schema_db, path)
+    conn = await aiosqlite.connect(path)
     manager = DatabaseManager(connection=conn)
     yield manager
     await conn.close()
