@@ -16,6 +16,7 @@ from discord.ext import commands
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Color, Icon, make
 from butterbot.core.logger import setup_logger
+from butterbot.core.replies import send_private
 
 logger = setup_logger("CommandEvents")
 
@@ -165,9 +166,6 @@ class CommandEvents(commands.Cog):
             color=Color.FAILURE,
         )
         try:
-            if interaction.response.is_done():
-                await interaction.followup.send(embed=embed, ephemeral=True)
-            else:
-                await interaction.response.send_message(embed=embed, ephemeral=True)
+            await send_private(interaction, embed)
         except discord.HTTPException:
             pass  # the interaction expired; the error is already logged

@@ -16,6 +16,7 @@ from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.core.views import OwnedView
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.hints import explain
+from butterbot.features.economy.rules import IN_BLACKJACK
 from butterbot.features.lottery import rules
 from butterbot.features.lottery.service import LotteryService, LotteryStatus
 from butterbot.features.lottery.views import (
@@ -43,7 +44,7 @@ async def buy_notice(
 ) -> Notice:
     """Buy tickets; what to tell the player."""
     if busy:
-        return Notice.failure("You're in a Blackjack game! Finish that first.")
+        return Notice.failure(IN_BLACKJACK)
     if count < 1:
         return Notice.failure(
             f"Type a number of tickets from 1 to {rules.MAX_TICKETS}."

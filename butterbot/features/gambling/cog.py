@@ -4,9 +4,10 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from butterbot.core.embeds import error_embed
+from butterbot.core.replies import refuse
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.hints import EconomyRefusals
+from butterbot.features.economy.rules import IN_BLACKJACK
 from butterbot.features.gambling.service import GamblingService
 from butterbot.features.gambling.views import (
     BlackjackView,
@@ -21,7 +22,6 @@ from butterbot.features.gambling.views import (
 )
 
 AMOUNT_HELP = "How much to bet: 5000, 5k, 50% or all; leave empty for your last bet"
-IN_BLACKJACK = "You're in a Blackjack game! Finish that first."
 
 
 class Gambling(EconomyRefusals, commands.Cog):
@@ -44,9 +44,7 @@ class Gambling(EconomyRefusals, commands.Cog):
         """Check the bet before anything is posted, so a refusal is private.
         None when it was refused (the error is already sent)."""
         if self._in_blackjack(interaction.user.id):
-            await interaction.response.send_message(
-                embed=error_embed(IN_BLACKJACK), ephemeral=True
-            )
+            await refuse(interaction, IN_BLACKJACK)
             return None
         return await self.service.resolve_bet(interaction.user.id, amount, game)
 

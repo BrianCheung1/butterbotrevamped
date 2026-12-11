@@ -5,8 +5,10 @@ from discord import app_commands
 from discord.ext import commands
 
 from butterbot.core import embeds
-from butterbot.core.embeds import Icon, error_embed
+from butterbot.core.embeds import Icon
+from butterbot.core.replies import refuse
 from butterbot.features.economy.hints import EconomyRefusals
+from butterbot.features.economy.rules import IN_BLACKJACK
 from butterbot.features.work import rules
 from butterbot.features.work.rules import WorkType
 from butterbot.features.work.service import WorkService
@@ -19,8 +21,6 @@ from butterbot.features.work.views import (
     purchase_embed,
     work_embed,
 )
-
-IN_BLACKJACK = "You're in a Blackjack game! Finish that first."
 
 
 class Work(EconomyRefusals, commands.Cog):
@@ -66,15 +66,17 @@ class Work(EconomyRefusals, commands.Cog):
 
         await interaction.response.defer()
         result = await self.service.work(user_id, kind)
-        if result.record.leveled_up:
-            await interaction.followup.send(
-                embed=level_up_embed(interaction.user, result), ephemeral=True
-            )
         view = WorkAgainView(self.service, self.sessions, user_id, kind)
+        # The result first: the first follow-up replaces the public "thinking...",
+        # so a private level-up sent first would be public.
         view.message = await interaction.followup.send(
             embed=work_embed(interaction.user, result), view=view, wait=True
         )
         self.sessions.open[kind][user_id] = view.message
+        if result.record.leveled_up:
+            await interaction.followup.send(
+                embed=level_up_embed(interaction.user, result), ephemeral=True
+            )
 
     # ---------------- Shop ----------------
 
@@ -95,9 +97,7 @@ class Work(EconomyRefusals, commands.Cog):
     ) -> None:
         user_id = interaction.user.id
         if user_id in self.bot.active_blackjack_players:
-            await interaction.response.send_message(
-                embed=error_embed(IN_BLACKJACK), ephemeral=True
-            )
+            await refuse(interaction, IN_BLACKJACK)
             return
         await interaction.response.defer()
 
@@ -144,13 +144,11 @@ class Work(EconomyRefusals, commands.Cog):
             return
         state = await self.service.shop_state(user_id)
         if not state.owned:
-            await interaction.response.send_message(
-                embed=error_embed(
-                    "You have no tools to equip. Buy one in `/shop`."
-                    if not state.equipped
-                    else "Your only tools are already equipped. Buy more in `/shop`."
-                ),
-                ephemeral=True,
+            await refuse(
+                interaction,
+                "You have no tools to equip. Buy one in `/shop`."
+                if not state.equipped
+                else "Your only tools are already equipped. Buy more in `/shop`.",
             )
             return
         await interaction.response.send_message(

@@ -2,12 +2,9 @@
 night, so the game data survives losing the server. The owner picks the
 channel in /notifications, and can post one now with /backup."""
 
-import asyncio
 import io
-import sqlite3
-from datetime import UTC, datetime, time
+from datetime import UTC, time
 
-import aiosqlite
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
@@ -16,25 +13,16 @@ from butterbot.core import embeds
 from butterbot.core.checks import owner_command
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
+from butterbot.core.replies import refuse
 from butterbot.core.scheduling import keep_running, start_jobs
-from butterbot.features.backups import rules
-from butterbot.features.backups.rules import Snapshot, size_text
+from butterbot.features.backups.repository import snapshot
+from butterbot.features.backups.rules import size_text
 from butterbot.features.backups.views import backup_embed, too_big_embed
 
 logger = setup_logger("Backups")
 
 KEY = "backups_channel_id"
 NIGHTLY = time(4, 45, tzinfo=UTC)  # after the midnight jobs, a quiet hour
-
-
-async def snapshot(conn: aiosqlite.Connection, now: datetime) -> Snapshot:
-    """A consistent, checked, gzipped copy of the live database."""
-    copy = sqlite3.connect(":memory:", check_same_thread=False)
-    try:
-        await conn.backup(copy)  # safe while the bot keeps writing
-        return await asyncio.to_thread(rules.pack, copy, now)
-    finally:
-        copy.close()
 
 
 class Backups(commands.Cog):
@@ -98,16 +86,16 @@ class Backups(commands.Cog):
         posted = await self.post_backup(
             reason=f"Posted by {interaction.user.mention} with /backup"
         )
-        if posted:
-            embed = embeds.make(
-                f"🗄️ Backup posted to {posted} channel(s)",
-                color=embeds.Color.SUCCESS,
-            )
-        else:
-            embed = embeds.error_embed(
+        if not posted:
+            await refuse(
+                interaction,
                 "No backup channel works yet. Connect 🗄️ Backups in "
-                "/notifications (it needs Attach Files there)."
+                "/notifications (it needs Attach Files there).",
             )
+            return
+        embed = embeds.make(
+            f"🗄️ Backup posted to {posted} channel(s)", color=embeds.Color.SUCCESS
+        )
         await interaction.followup.send(embed=embed, ephemeral=True)
 
 

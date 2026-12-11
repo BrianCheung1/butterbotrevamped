@@ -12,6 +12,7 @@ from butterbot.core.logger import setup_logger
 from butterbot.core.views import OwnedView
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.hints import explain, money_hint_for
+from butterbot.features.economy.rules import IN_BLACKJACK
 from butterbot.features.steal import config
 from butterbot.features.steal.repository import Target
 from butterbot.features.steal.service import StealService
@@ -104,7 +105,7 @@ class StealPanel(OwnedView):
 
     async def _blocked(self) -> str | None:
         if self.busy(self.thief.id):
-            return "You're in a Blackjack game! Finish that first."
+            return IN_BLACKJACK
         if self.ready_at:
             return f"You can steal again {embeds.relative(self.ready_at)}."
         if self.wallet < config.MIN_BALANCE_TO_STEAL:

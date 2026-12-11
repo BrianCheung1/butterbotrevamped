@@ -7,6 +7,7 @@ from discord.ext import commands
 from butterbot.core import embeds
 from butterbot.core.checks import is_owner, is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
+from butterbot.core.replies import refuse
 from butterbot.features.moderation import rules
 
 logger = setup_logger("Moderation")
@@ -41,9 +42,7 @@ class Moderation(commands.Cog):
             outranked=outranks(member, interaction),
         )
         if refused:
-            await interaction.response.send_message(
-                embed=embeds.error_embed(refused), ephemeral=True
-            )
+            await refuse(interaction, refused)
         return bool(refused)
 
     @app_commands.command(name="mute", description="Mute a member for a while.")
@@ -69,12 +68,10 @@ class Moderation(commands.Cog):
         try:
             await member.timeout(length, reason=reason)
         except discord.Forbidden:
-            await interaction.response.send_message(
-                embed=embeds.error_embed(
-                    "I don't have permission to mute this member. They may have a "
-                    "higher role than me."
-                ),
-                ephemeral=True,
+            await refuse(
+                interaction,
+                "I don't have permission to mute this member. They may have a "
+                "higher role than me.",
             )
             return
         logger.info(f"{interaction.user.id} muted {member.id} for {length}")
@@ -108,12 +105,7 @@ class Moderation(commands.Cog):
         try:
             await member.timeout(None, reason=reason)
         except discord.Forbidden:
-            await interaction.response.send_message(
-                embed=embeds.error_embed(
-                    "I don't have permission to unmute this member."
-                ),
-                ephemeral=True,
-            )
+            await refuse(interaction, "I don't have permission to unmute this member.")
             return
         logger.info(f"{interaction.user.id} unmuted {member.id}")
         embed = embeds.success(

@@ -11,7 +11,7 @@ from butterbot.core.embeds import (
     progress_bar,
     relative,
 )
-from butterbot.core.pagination import PaginatedView
+from butterbot.core.pagination import PaginatedView, page_buttons
 from butterbot.core.views import OwnedView
 from butterbot.features.valorant import rules
 from butterbot.features.valorant.service import MMRReport, StatsReport
@@ -346,24 +346,13 @@ class StatsView(OwnedView):
             )
         )
         if self.tab == "matches" and len(self.matches) > 1:
-            for label, emoji, step in (("Previous", "◀️", -1), ("Next", "▶️", 1)):
-                target = self.page + step
-                button = discord.ui.Button(
-                    label=label,
-                    emoji=emoji,
-                    style=discord.ButtonStyle.gray,
-                    disabled=not 0 <= target < len(self.matches),
-                    row=1,
-                )
-                button.callback = self._turn(target)
+            pages = len(self.matches)
+            for button in page_buttons(self.page, pages, self._turn, row=1):
                 self.add_item(button)
 
-    def _turn(self, target: int):
-        async def turn(interaction: discord.Interaction) -> None:
-            self.page = target
-            await self._redraw(interaction)
-
-        return turn
+    async def _turn(self, interaction: discord.Interaction, page: int) -> None:
+        self.page = page
+        await self._redraw(interaction)
 
     async def _redraw(self, interaction: discord.Interaction) -> None:
         self._build()

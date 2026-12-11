@@ -7,9 +7,10 @@ from datetime import datetime
 import discord
 
 from butterbot.core import embeds
-from butterbot.core.embeds import Icon, error_embed, money
+from butterbot.core.embeds import Icon, money
+from butterbot.core.replies import refuse
 from butterbot.features.economy.errors import EconomyError
-from butterbot.features.economy.hints import refusal_embed
+from butterbot.features.economy.hints import refuse_economy_error
 from butterbot.features.heist import rules
 from butterbot.features.heist.service import Heist, HeistResult, HeistService
 
@@ -109,16 +110,12 @@ class HeistView(discord.ui.View):
     async def join_button(self, interaction: discord.Interaction, button) -> None:
         reason = self.busy(interaction.user.id)
         if reason:
-            await interaction.response.send_message(
-                embed=error_embed(reason), ephemeral=True
-            )
+            await refuse(interaction, reason)
             return
         try:
             self.service.check_can_join(self.heist, interaction.user.id)
         except EconomyError as e:
-            await interaction.response.send_message(
-                embed=error_embed(e.message), ephemeral=True
-            )
+            await refuse(interaction, e.message)
             return
         await interaction.response.send_modal(HeistBetModal(self))
 
@@ -147,10 +144,7 @@ class HeistBetModal(discord.ui.Modal, title="Your heist bet"):
                 lobby.heist, interaction.user.id, self.bet_input.value
             )
         except EconomyError as e:
-            embed = await refusal_embed(
-                lobby.service.repo.economy, interaction.user.id, e
-            )
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await refuse_economy_error(lobby.service.repo.economy, interaction, e)
             return
         # Refresh the lobby so everyone sees the new crew member and pot.
         await interaction.response.edit_message(
@@ -167,7 +161,4 @@ class HeistBetModal(discord.ui.Modal, title="Your heist bet"):
         self, interaction: discord.Interaction, error: Exception
     ) -> None:
         if not interaction.response.is_done():
-            await interaction.response.send_message(
-                embed=error_embed("Something went wrong joining the heist."),
-                ephemeral=True,
-            )
+            await refuse(interaction, "Something went wrong joining the heist.")

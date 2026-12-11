@@ -4,8 +4,9 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from butterbot.core.embeds import error_embed
+from butterbot.core.replies import refuse
 from butterbot.features.economy.hints import EconomyRefusals
+from butterbot.features.economy.rules import IN_BLACKJACK
 from butterbot.features.steal.panel import StealPanel
 from butterbot.features.steal.service import StealService
 from butterbot.features.steal.views import (
@@ -13,18 +14,11 @@ from butterbot.features.steal.views import (
     steal_embed,
 )
 
-IN_BLACKJACK = "You're in a Blackjack game! Finish that first."
-
 
 class Steal(EconomyRefusals, commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.service: StealService = bot.steal
-
-    async def _refuse(self, interaction: discord.Interaction, message: str) -> None:
-        await interaction.response.send_message(
-            embed=error_embed(message), ephemeral=True
-        )
 
     @app_commands.command(
         name="steal", description="Rob a player, or see the odds and who you can rob."
@@ -41,13 +35,13 @@ class Steal(EconomyRefusals, commands.Cog):
             return
         thief_id = interaction.user.id
         if user.id == thief_id:
-            return await self._refuse(interaction, "You can't steal from yourself!")
+            return await refuse(interaction, "You can't steal from yourself!")
         if user.bot:
-            return await self._refuse(interaction, "You can't steal from bots!")
+            return await refuse(interaction, "You can't steal from bots!")
         if thief_id in self.bot.active_blackjack_players:
-            return await self._refuse(interaction, IN_BLACKJACK)
+            return await refuse(interaction, IN_BLACKJACK)
         if user.id in self.bot.active_blackjack_players:
-            return await self._refuse(
+            return await refuse(
                 interaction, f"{user.mention} is in a Blackjack game right now."
             )
 

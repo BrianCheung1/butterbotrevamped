@@ -3,13 +3,27 @@
 A bet's stake leaves the wallet when it's placed and is recorded in open_bets.
 Settling pays back stake plus winnings, removes the open bet and updates the
 stats, all in one transaction. Open bets left by a restart are refunded.
+
+GameRecords keeps every finished game in a log plus each player's records.
+record() runs inside the settle transaction, so the money and the record
+always agree. The log keeps LOG_DAYS of games for sessions and the trend;
+records are kept as running totals, so they outlive the log.
 """
 
+from datetime import datetime, timedelta
+
+from butterbot.core.clock import from_db_time, to_db_time, utcnow
 from butterbot.core.database import DatabaseManager
 from butterbot.features.economy.ledger import Reason
 from butterbot.features.economy.repository import EconomyRepository
-from butterbot.features.gambling.records import GameRecords, Progress
-from butterbot.features.gambling.rules import GameEventType
+from butterbot.features.gambling.rules import (
+    LOG_DAYS,
+    SESSION_GAP,
+    GameEventType,
+    Progress,
+    session,
+    update,
+)
 
 ROLL_HISTORY = 10
 
@@ -167,3 +181,72 @@ class GamblingRepository:
             (user_id, ROLL_HISTORY),
         ) as cursor:
             return [dict(row) for row in await cursor.fetchall()]
+
+
+class GameRecords:
+    """The log and record rows. Takes the connection, so it joins the
+    caller's transaction."""
+
+    def __init__(self, db) -> None:
+        self.db = db
+
+    @property
+    def _conn(self):
+        return self.db.connection
+
+    async def get(self, user_id: int) -> dict:
+        async with self._conn.execute(
+            "SELECT * FROM game_records WHERE user_id = ?", (user_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+        return dict(row) if row else {}
+
+    async def recent(self, user_id: int, since: datetime) -> list[tuple[datetime, int]]:
+        """(played_at, net) of the player's games since `since`, newest first."""
+        async with self._conn.execute(
+            "SELECT played_at, net FROM game_log WHERE user_id = ? AND played_at >= ? "
+            "ORDER BY played_at DESC, id DESC",
+            (user_id, to_db_time(since)),
+        ) as cursor:
+            rows = await cursor.fetchall()
+        return [(from_db_time(r[0]), r[1]) for r in rows]
+
+    async def record(
+        self,
+        user_id: int,
+        game: str,
+        bet: int,
+        net: int,
+        now: datetime | None = None,
+    ) -> Progress:
+        """Log a finished game and update the records. Call inside a transaction."""
+        now = now or utcnow()
+        stamp = to_db_time(now)
+        await self._conn.execute(
+            "INSERT INTO game_log (user_id, game, bet, net, played_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (user_id, game, bet, net, stamp),
+        )
+        await self._conn.execute(
+            "DELETE FROM game_log WHERE user_id = ? AND played_at < ?",
+            (user_id, to_db_time(now - timedelta(days=LOG_DAYS))),
+        )
+        await self._conn.execute(
+            "INSERT OR IGNORE INTO game_records (user_id, since) VALUES (?, ?)",
+            (user_id, stamp),
+        )
+        rec = await self.get(user_id)
+        new, broken = update(rec, net)
+        if "biggest_win" in new:
+            new |= {"biggest_win_game": game, "biggest_win_at": stamp}
+        if "biggest_loss" in new:
+            new |= {"biggest_loss_game": game, "biggest_loss_at": stamp}
+        new |= {"games": rec["games"] + 1, "wagered": rec["wagered"] + bet}
+        sets = ", ".join(f"{k} = ?" for k in new)  # keys are fixed names above
+        await self._conn.execute(
+            f"UPDATE game_records SET {sets} WHERE user_id = ?",
+            (*new.values(), user_id),
+        )
+        recent = await self.recent(user_id, now - SESSION_GAP * 48)
+        session_net, session_games = session(recent, now)
+        return Progress(new["streak"], session_net, session_games, broken)

@@ -13,6 +13,7 @@ from butterbot.core.views import OwnedView
 from butterbot.features.economy import rules, titles
 from butterbot.features.economy.errors import EconomyError, NothingAvailable
 from butterbot.features.economy.repository import BankAccount, Moved
+from butterbot.features.economy.rules import IN_BLACKJACK
 from butterbot.features.economy.service import DailyClaim, EconomyService, Profile
 
 logger = setup_logger("Economy")
@@ -268,7 +269,7 @@ class BankPanel(OwnedView):
         user_id = self.user.id
         change = 0
         if self.busy(user_id):
-            notice = "❌ You're in a Blackjack game! Finish that first."
+            notice = f"❌ {IN_BLACKJACK}"
         else:
             try:
                 if action == "deposit":

@@ -1,5 +1,10 @@
 """A paged embed with First/Previous/Next/Last buttons. Subclasses build each page
-in generate_embed(), or pass pre-built embeds."""
+in generate_embed(), or pass pre-built embeds.
+
+page_buttons() gives just a Previous/Next pair, for a view that rebuilds its own
+items (tabs, a picker) and has pages on one part of it."""
+
+from collections.abc import Awaitable, Callable
 
 import discord
 
@@ -7,6 +12,34 @@ from butterbot.core.views import OwnedView
 
 # First/Last only appear when there are at least this many pages.
 JUMP_BUTTONS_FROM = 3
+
+
+def page_buttons(
+    page: int,
+    pages: int,
+    go: Callable[[discord.Interaction, int], Awaitable[None]],
+    *,
+    row: int | None = None,
+) -> list[discord.ui.Button]:
+    """Previous and Next buttons for `page` of `pages` (0-based), disabled at the
+    ends. A click calls go(interaction, new_page); go redraws the view."""
+    buttons = []
+    for label, emoji, step in (("Previous", "◀️", -1), ("Next", "▶️", 1)):
+        target = page + step
+        button = discord.ui.Button(
+            label=label,
+            emoji=emoji,
+            style=discord.ButtonStyle.gray,
+            disabled=not 0 <= target < pages,
+            row=row,
+        )
+
+        async def turn(interaction: discord.Interaction, target: int = target) -> None:
+            await go(interaction, target)
+
+        button.callback = turn
+        buttons.append(button)
+    return buttons
 
 
 class PaginatedView(OwnedView):

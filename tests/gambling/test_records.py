@@ -6,9 +6,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from butterbot.features.economy.repository import EconomyRepository
-from butterbot.features.gambling import records as r
-from butterbot.features.gambling.records import GameRecords, Progress
-from butterbot.features.gambling.repository import GamblingRepository
+from butterbot.features.gambling import rules as r
+from butterbot.features.gambling.repository import GamblingRepository, GameRecords
+from butterbot.features.gambling.rules import Progress
 from butterbot.features.gambling.service import GamblingService
 from butterbot.features.gambling.views import progress_lines
 from butterbot.features.heist.repository import HeistRepository

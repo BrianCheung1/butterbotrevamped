@@ -108,18 +108,12 @@ def test_core_never_imports_a_feature():
 
 
 def test_rules_have_no_discord_and_no_database():
-    # backups/rules.py packs and unpacks a copy of the database file: sqlite3 is
-    # its subject, and it never touches the live database.
-    allowed = {("features/backups/rules.py", "sqlite3")}
     found = [
         f"{_where(path, node)}: {module}"
         for path, tree in _files("rules.py")
         for node, module in _imports(tree)
-        if (
-            module.split(".")[0] in {"discord", "aiosqlite", "sqlite3"}
-            or module.startswith("butterbot.core.database")
-        )
-        and (path.relative_to(ROOT).as_posix(), module) not in allowed
+        if module.split(".")[0] in {"discord", "aiosqlite", "sqlite3"}
+        or module.startswith("butterbot.core.database")
     ]
     assert found == []
 
@@ -131,8 +125,6 @@ def test_sql_only_in_repositories():
         "core/migrations.py": "schema changes",
         "core/uptime.py": "the bot's own heartbeat and downtime tables",
         "core/command_sync.py": "the saved command fingerprint",
-        "features/gambling/records.py": "game records, a repository by another name",
-        "features/backups/rules.py": "counts players in a backup copy, not the live db",
     }
     found = [
         f"{_where(path, node)}: {node.value[:60]!r}"
@@ -179,13 +171,8 @@ def test_channels_are_found_through_lookup():
 
 
 def test_pages_use_the_shared_pager():
-    """PaginatedView has the Previous/Next buttons. Two screens keep their own because
-    the buttons share a row with tabs or a picker that a pager can't hold."""
-    allowed = {
-        "core/pagination.py": "the pager itself",
-        "features/emotes/views.py": "Previous/Next next to the emote picker",
-        "features/valorant/views.py": "match pages inside the Overview/Matches tabs",
-    }
+    """core/pagination.py has the Previous/Next buttons: PaginatedView for a paged
+    embed, page_buttons() for a view that rebuilds its own items."""
     found = sorted(
         {
             path.relative_to(ROOT).as_posix()
@@ -194,7 +181,7 @@ def test_pages_use_the_shared_pager():
             if node.value == "Previous"
         }
     )
-    assert found == sorted(allowed)
+    assert found == ["core/pagination.py"]
 
 
 # ---------------- Times ----------------
@@ -253,6 +240,20 @@ def test_replies_are_embeds():
             )
             if node.args or text:
                 found.append(f"{_where(path, node)}: {ast.unparse(node)[:100]}")
+    assert found == []
+
+
+def test_errors_go_through_refuse():
+    """replies.refuse() is the one way to send an error: privately, even after a
+    public defer(), and without deleting a panel a button just redrew."""
+    found = [
+        _where(path, node)
+        for path, tree in _files()
+        if path != CORE / "replies.py"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and ast.unparse(node.func).split(".")[-1] == "error_embed"
+    ]
     assert found == []
 
 

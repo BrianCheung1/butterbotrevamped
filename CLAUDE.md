@@ -23,13 +23,15 @@ code is laid out; this file covers how to work on it.
   no database), `repository.py` (SQL; writes go in `db.transaction()`), `service.py`,
   `views.py` (embeds and buttons, no SQL), and a thin `cog.py`. `core/` never imports a feature.
 - Reuse what's in `core/` instead of writing it again:
-  - `embeds.*` for every reply (`success`, `failure`, `error_embed`, `make`, money formats)
+  - `embeds.*` for every reply (`success`, `failure`, `make`, money formats)
   - `OwnedView` for buttons and menus that belong to one person; `PaginatedView` for pages
+    (`page_buttons()` when the view rebuilds its own items)
   - `@keep_running` under every `@tasks.loop`, started with `start_jobs(self.bot, ...)` in
     `cog_load` (it skips them in tests, where they'd wait forever for a login)
   - `Notice` for a panel's one-line result
-  - `replies.send_private` for an error after a public `defer()` (a plain follow-up would be
-    public too)
+  - `replies.refuse(interaction, message)` for every error a player sees: private, even
+    after a public `defer()` (a plain follow-up would be public too). `send_private` does
+    the same for any other embed
   - `@owner_command` for owner tools (owner only, dev server only, hidden)
   - `@app_commands.check(is_owner_or_mod_check)` for mod commands (`/help` tags them)
 - A new table goes in `database/schema.sql` (`CREATE TABLE IF NOT EXISTS`); a new column on an
@@ -48,7 +50,7 @@ code is laid out; this file covers how to work on it.
   footers, field names or menu options; never write "UTC" in player text.
 - Adding, renaming or removing a command means updating the lists in
   `tests/test_cogs_load.py`.
-- Errors a player sees are private (`ephemeral=True`) and say what to do next.
+- Errors a player sees go through `replies.refuse` (private) and say what to do next.
 
 ## Checks (all must pass before a commit)
 

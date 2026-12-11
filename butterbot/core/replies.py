@@ -2,18 +2,33 @@
 
 import discord
 
+from butterbot.core.embeds import error_embed
+
 
 async def send_private(interaction: discord.Interaction, embed: discord.Embed) -> None:
     """Send an embed only the user sees, even after a public defer().
 
-    A follow-up after a public "thinking..." message is public too, so the
-    thinking message is removed first and the embed sent as a new private one.
+    The first follow-up to a command's "thinking..." message replaces it, and
+    a public thinking message would make the embed public too, so it's removed
+    first. Anything already answered (a result, a panel a button redrew) stays,
+    and the embed comes as a private follow-up.
     """
-    if not interaction.response.is_done():
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+    response = interaction.response
+    if not response.is_done():
+        await response.send_message(embed=embed, ephemeral=True)
         return
-    try:
-        await interaction.delete_original_response()
-    except discord.HTTPException:
-        pass
+    if response.type is discord.InteractionResponseType.deferred_channel_message:
+        try:
+            original = await interaction.original_response()
+            if original.flags.loading:  # still "thinking...", no answer yet
+                await interaction.delete_original_response()
+        except discord.HTTPException:
+            pass
     await interaction.followup.send(embed=embed, ephemeral=True)
+
+
+async def refuse(
+    interaction: discord.Interaction, message: str, title: str | None = None
+) -> None:
+    """Tell only the user why something can't be done, and what to do instead."""
+    await send_private(interaction, error_embed(message, title))

@@ -8,8 +8,9 @@ import discord
 import pytest
 
 from butterbot.core.checks import is_owner_check
-from butterbot.features.backups import rules
-from butterbot.features.backups.cog import KEY, Backups, snapshot
+from butterbot.features.backups import repository, rules
+from butterbot.features.backups.cog import KEY, Backups
+from butterbot.features.backups.repository import snapshot
 from butterbot.features.channels import rules as channel_rules
 from butterbot.features.channels.repository import GuildSettingsRepository
 from butterbot.features.channels.service import ChannelService
@@ -28,7 +29,7 @@ async def test_a_snapshot_is_a_checked_gzipped_copy(db):
     assert snap.size < snap.raw_size  # compressed
     assert snap.filename() == "butterbot-2026-12-11-0445.db.gz"
 
-    copy = rules.unpack(snap.data)  # a working database again
+    copy = repository.unpack(snap.data)  # a working database again
     balances = copy.execute("SELECT user_id, balance FROM users ORDER BY 1")
     assert balances.fetchall() == [(1, 500), (2, 900)]
 
@@ -39,7 +40,7 @@ def test_a_damaged_copy_is_refused():
             return SimpleNamespace(fetchone=lambda: ("row 3 missing from index",))
 
     with pytest.raises(ValueError, match="integrity"):
-        rules.pack(Damaged(), NOW)
+        repository.pack(Damaged(), NOW)
 
 
 def test_sizes_read_naturally():
@@ -74,7 +75,7 @@ async def test_the_backup_is_posted_as_a_file(setup):
     [post] = channel.sent
     file: discord.File = post["file"]
     assert file.filename.endswith(".db.gz")
-    restored = rules.unpack(file.fp.read())
+    restored = repository.unpack(file.fp.read())
     assert restored.execute("SELECT balance FROM users").fetchone() == (500,)
     fields = {f.name: f.value for f in post["embed"].fields}
     assert fields["👥 Players"] == "1" and "Integrity" in fields["✅ Check"]
