@@ -3,6 +3,7 @@ announced (once, and only from main), and /patchnotes."""
 
 from datetime import date
 
+import discord
 import pytest
 
 from butterbot.core import changelog
@@ -11,7 +12,7 @@ from butterbot.features.patchnotes import rules
 from butterbot.features.patchnotes.cog import PatchNotes
 from butterbot.features.patchnotes.repository import PatchNoteRepository
 from butterbot.features.patchnotes.service import PatchNoteService
-from tests.fakes import FakeBot, FakeInteraction, press
+from tests.fakes import FakeBot, FakeInteraction, pick, press
 
 TEXT = """# Changelog
 
@@ -30,6 +31,7 @@ update.
 - 🔇 `/mute` works again.
 
 ## 2.0.0 - 2026-12-11
+Errors.
 
 ### Changed
 - 🔒 Errors are private.
@@ -37,7 +39,12 @@ update.
 
 
 def release(version: str, day: int = 11) -> Release:
-    return Release(version, date(2026, 12, day), {"New": [f"Thing in {version}"]})
+    return Release(
+        version,
+        date(2026, 12, day),
+        {"New": [f"Thing in {version}"]},
+        [f"Summary of {version}"],
+    )
 
 
 # ---------------- The file ----------------
@@ -57,23 +64,24 @@ def test_parse_reads_versions_sections_and_wrapped_lines():
         "Fixed": ["🔇 `/mute` works again."],
     }
     assert older.changes == {"Changed": ["🔒 Errors are private."]}
-    assert newest.summary == "The lottery update." and older.summary == ""
+    assert newest.summary == "The lottery update." and older.summary == "Errors."
 
 
 @pytest.mark.parametrize(
     "text",
     [
-        "## 2.1 - 2026-12-12\n### New\n- x",  # not major.minor.patch
-        "## 2.1.0\n### New\n- x",  # no date
-        "## 2.1.0 - 2026-12-12\n### Misc\n- x",  # unknown section
-        "## 2.1.0 - 2026-12-12\n- x",  # a change outside a section
-        "## 2.1.0 - 2026-12-12\n### New\n",  # no changes
-        "## 2.0.0 - 2026-12-12\n### New\n- x\n## 2.1.0 - 2026-12-11\n### New\n- y",
-        "## 2.1.0 - 2026-12-10\n### New\n- x\n## 2.0.0 - 2026-12-11\n### New\n- y",
-        "## 2.1.0 - 2026-12-12\n### New\nnot a bullet",
-        "## 2.1.0 - 2026-02-30\n### New\n- x",  # no such day
-        "## 2.1.0 - 2026-12-12\n### New\n### Fixed\n- x",  # an empty section
-        "## 2.1.0 - 2026-12-12\n### New\n- x\n\n  stray paragraph",
+        "## 2.1 - 2026-12-12\nS\n### New\n- x",  # not major.minor.patch
+        "## 2.1.0\nS\n### New\n- x",  # no date
+        "## 2.1.0 - 2026-12-12\nS\n### Misc\n- x",  # unknown section
+        "## 2.1.0 - 2026-12-12\nS\n- x",  # a change outside a section
+        "## 2.1.0 - 2026-12-12\nS\n### New\n",  # no changes
+        "## 2.0.0 - 2026-12-12\nS\n### New\n- x\n## 2.1.0 - 2026-12-11\nS\n### New\n- y",
+        "## 2.1.0 - 2026-12-10\nS\n### New\n- x\n## 2.0.0 - 2026-12-11\nS\n### New\n- y",
+        "## 2.1.0 - 2026-12-12\nS\n### New\nnot a bullet",
+        "## 2.1.0 - 2026-02-30\nS\n### New\n- x",  # no such day
+        "## 2.1.0 - 2026-12-12\nS\n### New\n### Fixed\n- x",  # an empty section
+        "## 2.1.0 - 2026-12-12\nS\n### New\n- x\n\n  stray paragraph",
+        "## 2.1.0 - 2026-12-12\n### New\n- x",  # no summary
     ],
 )
 def test_parse_rejects_a_malformed_changelog(text):
@@ -186,39 +194,86 @@ async def test_a_failed_post_is_tried_again_at_the_next_start(db, monkeypatch):
 # ---------------- /patchnotes ----------------
 
 
-@pytest.fixture
-def cog(db):
+def versions(count: int) -> list[Release]:
+    """`count` releases, newest first: 1.<count-1>.0 down to 1.0.0."""
+    return [release(f"1.{n}.0") for n in reversed(range(count))]
+
+
+def make_cog(db, releases) -> PatchNotes:
     bot = FakeBot(db)
-    bot.patchnotes = service(db, [release("2.1.0", 12), release("2.0.0")])
+    bot.patchnotes = service(db, releases)
     return PatchNotes(bot)
 
 
-async def test_patchnotes_opens_on_the_newest_and_pages_back(cog):
+async def open_list(cog) -> tuple[dict, object]:
     await cog.patchnotes.callback(cog, i := FakeInteraction())
     [reply] = i.sent
-    assert reply["embed"].title.endswith("v2.1.0")
-    await press(reply["view"], "Next", p := FakeInteraction())
-    assert p.edits[0]["embed"].title.endswith("v2.0.0")
+    return reply, reply["view"]
 
 
-async def test_patchnotes_opens_the_chosen_version(cog):
-    await cog.patchnotes.callback(cog, i := FakeInteraction(), "v2.0.0")
+def menu_values(view) -> list[str]:
+    [menu] = [c for c in view.children if isinstance(c, discord.ui.Select)]
+    return [o.value for o in menu.options]
+
+
+async def test_patchnotes_lists_versions_with_their_summaries(db):
+    reply, view = await open_list(make_cog(db, versions(3)))
+    text = reply["embed"].description
+    assert text.index("v1.2.0") < text.index("v1.1.0") < text.index("v1.0.0")
+    assert "Summary of 1.1.0" in text
+    assert menu_values(view) == ["1.2.0", "1.1.0", "1.0.0"]
+    assert not [c for c in view.children if getattr(c, "label", "") == "Next"]
+
+
+async def test_picking_a_version_shows_the_patch_and_back_returns(db):
+    _, view = await open_list(make_cog(db, versions(3)))
+    await pick(view, "1.1.0", i := FakeInteraction())
+    embed = i.edits[0]["embed"]
+    assert embed.title.endswith("v1.1.0") and "Thing in 1.1.0" in embed.description
+    await press(view, "Older", o := FakeInteraction())
+    assert o.edits[0]["embed"].title.endswith("v1.0.0")
+    assert all(
+        c.disabled for c in view.children if getattr(c, "label", "") == "Older"
+    )  # the oldest
+    await press(view, "All versions", b := FakeInteraction())
+    assert b.edits[0]["embed"].title == "🛠️ Patch notes"
+
+
+async def test_a_long_list_pages_and_back_keeps_the_page(db):
+    _, view = await open_list(make_cog(db, versions(12)))
+    assert menu_values(view)[0] == "1.11.0" and len(menu_values(view)) == 10
+    await press(view, "Next", FakeInteraction())
+    assert menu_values(view) == ["1.1.0", "1.0.0"]
+    await pick(view, "1.0.0", FakeInteraction())
+    await press(view, "All versions", FakeInteraction())
+    assert menu_values(view) == ["1.1.0", "1.0.0"]  # still page 2
+
+
+async def test_patchnotes_opens_the_chosen_version(db):
+    cog = make_cog(db, versions(12))
+    await cog.patchnotes.callback(cog, i := FakeInteraction(), "v1.0.0")
     [reply] = i.sent
-    assert reply["embed"].title.endswith("v2.0.0")
-    assert reply["view"].next_button.disabled  # the oldest
+    assert reply["embed"].title.endswith("v1.0.0")
+    await press(reply["view"], "All versions", FakeInteraction())
+    assert menu_values(reply["view"]) == ["1.1.0", "1.0.0"]  # its page
 
 
-async def test_a_version_can_be_typed_with_a_capital_v(cog):
-    await cog.patchnotes.callback(cog, i := FakeInteraction(), "V2.0.0")
-    assert i.sent[0]["embed"].title.endswith("v2.0.0")
+async def test_a_version_can_be_typed_with_a_capital_v(db):
+    cog = make_cog(db, versions(2))
+    await cog.patchnotes.callback(cog, i := FakeInteraction(), "V1.0.0")
+    assert i.sent[0]["embed"].title.endswith("v1.0.0")
 
 
-async def test_an_unknown_version_is_refused_privately(cog):
+async def test_an_unknown_version_is_refused_privately(db):
+    cog = make_cog(db, versions(2))
     await cog.patchnotes.callback(cog, i := FakeInteraction(), "9.9.9")
     [refusal] = i.sent
-    assert refusal["ephemeral"] and "2.1.0" in refusal["embed"].description
+    assert refusal["ephemeral"] and "1.1.0" in refusal["embed"].description
 
 
-async def test_version_autocomplete_lists_newest_first(cog):
-    choices = await cog.version_autocomplete(FakeInteraction(), "2.")
-    assert [c.value for c in choices] == ["2.1.0", "2.0.0"]
+async def test_version_autocomplete_matches_summaries_too(db):
+    cog = make_cog(db, versions(2))
+    choices = await cog.version_autocomplete(FakeInteraction(), "1.")
+    assert [c.value for c in choices] == ["1.1.0", "1.0.0"]
+    choices = await cog.version_autocomplete(FakeInteraction(), "summary of 1.0")
+    assert [c.value for c in choices] == ["1.0.0"]

@@ -1,7 +1,7 @@
 """CHANGELOG.md: the player-facing changes in each released version.
 
     ## 1.18.0 - 2026-12-12
-    An optional one-line summary.
+    One line that sums it up, for the list in /patchnotes.
 
     ### New
     - 🎟️ `/lottery` shows a public panel.
@@ -37,7 +37,7 @@ class Release:
 
     @property
     def summary(self) -> str:
-        """The optional sentence between the version and its first section."""
+        """The line between the version and its first section."""
         return " ".join(self.summary_lines)
 
     @property
@@ -85,17 +85,19 @@ def parse(text: str) -> list[Release]:
         elif line and releases:
             raise ChangelogError(f"line {number}: expected a '- change' bullet")
         in_bullet = False
-    _check_order(releases)
+    _check(releases)
     return releases
 
 
-def _check_order(releases: list[Release]) -> None:
+def _check(releases: list[Release]) -> None:
     for newer, older in zip(releases, releases[1:]):
         if newer.key <= older.key:
             raise ChangelogError(f"{newer.version} must be newer than {older.version}")
         if newer.released < older.released:
             raise ChangelogError(f"{newer.version} is dated before {older.version}")
     for release in releases:
+        if not release.summary:
+            raise ChangelogError(f"{release.version} needs a one-line summary")
         if not release.changes:
             raise ChangelogError(f"{release.version} lists no changes")
         for name, lines in release.changes.items():

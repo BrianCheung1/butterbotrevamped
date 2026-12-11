@@ -15,7 +15,7 @@ from butterbot.core import embeds
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
 from butterbot.features.patchnotes.service import PatchNoteService
-from butterbot.features.patchnotes.views import HistoryView, release_embed
+from butterbot.features.patchnotes.views import PatchNotesView, release_embed
 
 logger = setup_logger("PatchNotes")
 KEY = "patchnotes_channel_id"
@@ -56,11 +56,12 @@ class PatchNotes(commands.Cog):
             logger.exception("Announcing a new release failed; trying at next start")
 
     @app_commands.command(
-        name="patchnotes", description="Read what changed in each version."
+        name="patchnotes",
+        description="See every version, and read what changed in each.",
     )
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
-    @app_commands.describe(version="Which version to read; leave empty for the latest")
+    @app_commands.describe(version="Open one version; leave empty for the list")
     async def patchnotes(
         self, interaction: discord.Interaction, version: str | None = None
     ) -> None:
@@ -83,9 +84,8 @@ class PatchNotes(commands.Cog):
                 f"e.g. {versions[0]}.",
             )
             return
-        start = versions.index(wanted) if wanted else 0
-        view = HistoryView(releases, interaction, start)
-        await interaction.response.send_message(embed=view.generate_embed(), view=view)
+        view = PatchNotesView(releases, interaction, wanted or None)
+        await interaction.response.send_message(embed=view.embed(), view=view)
 
     @patchnotes.autocomplete("version")
     async def version_autocomplete(
@@ -93,8 +93,7 @@ class PatchNotes(commands.Cog):
     ) -> list[app_commands.Choice[str]]:
         choices = []
         for release in await self.service.releases():
-            first = next(iter(release.changes.values()))[0]  # never empty
-            label = f"v{release.version} ({release.released}) {first}"
+            label = f"v{release.version}: {release.summary}"
             if current.lower().removeprefix("v") in label.lower():
                 choices.append(
                     app_commands.Choice(name=label[:100], value=release.version)

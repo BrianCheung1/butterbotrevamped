@@ -7,18 +7,24 @@ patch notes channel; `/patchnotes` shows them all.
 Each player-facing pull request adds a version at the top: the minor number goes up for
 anything new or changed (1.4.0 → 1.5.0), the patch number for fix-only releases
 (1.5.0 → 1.5.1). Sections are `New`, `Changed`, `Fixed` and `Removed`, one `- ` line per
-change. Tests, refactors and other internal work aren't listed.
+change, with a one-line summary under the version for the list in `/patchnotes`.
+Tests, refactors and other internal work aren't listed.
 
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
 ## 1.17.0 - 2026-12-11
 
+Version numbers, and patch notes that post themselves.
+
 ### New
-- 🔢 Updates now have version numbers. Each one is posted here automatically, and
-  `/patchnotes` lets you page through every version or pick one.
+- 🔢 Updates now have version numbers, and each one is posted here automatically.
+- 📜 `/patchnotes` lists every version with a one-line summary: pick one to read the whole
+  patch.
 
 ## 1.16.1 - 2026-12-11
+
+Errors and level-ups stay private.
 
 ### Fixed
 - 🔒 Error messages are always private, including the ones that sometimes showed to the whole
@@ -28,6 +34,8 @@ the rebuilt bot.
   privately why.
 
 ## 1.16.0 - 2026-12-11
+
+Your own time zone everywhere, and your best daily streak.
 
 ### New
 - 🔥 `/daily` and `/balance` show your best daily streak once your current streak is below it.
@@ -45,6 +53,8 @@ the rebuilt bot.
 
 ## 1.15.0 - 2026-12-11
 
+Nightly backups, and clearer mod permissions.
+
 ### New
 - 🗄️ The bot owner can connect a **Backups** channel in `/notifications`: a copy of the game
   database every night, so player progress survives losing the server.
@@ -58,6 +68,8 @@ the rebuilt bot.
 
 ## 1.14.1 - 2026-12-10
 
+Friendlier "not yours" messages and sturdier nightly jobs.
+
 ### Fixed
 - 🙅 Pressing someone else's panel tells you it isn't yours and which command opens your own,
   instead of "This interaction failed".
@@ -65,6 +77,8 @@ the rebuilt bot.
   error.
 
 ## 1.14.0 - 2026-12-10
+
+A live public lottery panel, and lottery stats.
 
 ### New
 - 🎟️ `/lottery` shows a **public** panel: the jackpot, tickets in tonight's draw, every
@@ -75,6 +89,8 @@ the rebuilt bot.
 - 📋 `/notifications` shows an example of what each notification posts.
 
 ## 1.13.0 - 2026-12-10
+
+The daily jackpot lottery, titles and a better bank.
 
 ### New
 - 🎟️ **Daily jackpot lottery:** `/lottery` tickets cost $1,000 (up to 100 a day), and each
@@ -95,6 +111,8 @@ the rebuilt bot.
 
 ## 1.12.0 - 2026-12-10
 
+A steal panel, How to play buttons and help for new players.
+
 ### New
 - 🕵️ `/steal` on its own opens a panel: how stealing works, whether you can steal now, who's
   protected, and a menu of players with your chance and what's at stake.
@@ -111,6 +129,8 @@ the rebuilt bot.
 
 ## 1.11.0 - 2026-12-10
 
+One panel for notifications, one for your bank.
+
 ### New
 - 📋 `/notifications` panel for mods: every notification, what it does and where it posts,
   each turned on or off with a button. It replaces `/channel set`, `remove` and `list`.
@@ -123,6 +143,8 @@ the rebuilt bot.
 
 ## 1.10.0 - 2026-12-10
 
+Streaks, records and new leaderboards.
+
 ### New
 - 🔥 Game results show your win or loss streak and how your session is going, and celebrate a
   new biggest win or longest streak.
@@ -131,6 +153,8 @@ the rebuilt bot.
 - 📊 New leaderboards: **Gambling profit**, **Biggest win** and **Longest win streak**.
 
 ## 1.9.0 - 2026-12-10
+
+Easier bets, and the bot stays online around the clock.
 
 ### New
 - 🖥️ Butterbot runs around the clock on its own server.
@@ -142,6 +166,8 @@ the rebuilt bot.
 - 🤫 Bet errors like "not enough money" are only shown to you.
 
 ## 1.8.0 - 2026-12-10
+
+Embeds everywhere, and a fuller /bot-stats.
 
 ### New
 - 📊 `/bot-stats` has **Overview / System / Data / Commands** tabs: memory and CPU, the
@@ -157,6 +183,8 @@ the rebuilt bot.
 - 🔄 A `/valorant stats` message that's still loading keeps loading after the bot restarts.
 
 ## 1.7.0 - 2026-12-10
+
+Valorant stats for the whole act.
 
 ### New
 - 📊 `/valorant stats` counts **every** Competitive match in the period, the whole act by
@@ -176,6 +204,8 @@ the rebuilt bot.
 
 ## 1.6.0 - 2026-12-10
 
+A new shop, and easier stats and leaderboards.
+
 ### New
 - 🛒 New shop: pick a category, see what you own, can afford or haven't unlocked, and buy
   from the menu. Tools come with an **Equip now** button.
@@ -187,6 +217,8 @@ the rebuilt bot.
 - ⏮️ Long lists get First and Last buttons.
 
 ## 1.5.0 - 2026-12-10
+
+Daily rewards, work levels and tools rebalanced.
 
 ### Changed
 - 📅 `/daily` pays 2,000 plus 1,000 per streak day, up to 32,000 at 30 days. Claim every day
@@ -200,6 +232,8 @@ the rebuilt bot.
 
 ## 1.4.0 - 2026-12-10
 
+Fair games: casino blackjack, a new slots paytable, fairer heists and steals.
+
 ### Changed
 - 🃏 Blackjack plays by casino rules: the dealer checks for blackjack and stands on hard 17,
   a 21 after a split pays even money, and running out of time stands your hands.
@@ -210,6 +244,8 @@ the rebuilt bot.
   costs 1.5× what you tried to take, and the most you can take is 250k.
 
 ## 1.3.0 - 2026-12-10
+
+Valorant and movie commands grouped, and /mute fixed.
 
 ### Changed
 - 🎯 Valorant commands moved under `/valorant`: `stats`, `mmr` and `leaderboard`.
@@ -227,6 +263,8 @@ the rebuilt bot.
 
 ## 1.2.0 - 2026-12-10
 
+Commands grouped, and OSRS removed.
+
 ### Changed
 - 🗂️ Related commands are grouped: `/bank balance`, `/bank deposit`, `/bank withdraw`,
   `/steal user`, `/steal status`, `/channel set`, `/emote steal` and more.
@@ -235,6 +273,8 @@ the rebuilt bot.
 - 🪓 The OSRS price, flip and decant commands, and their alerts.
 
 ## 1.1.0 - 2026-12-10
+
+A /help menu, and one look for every message.
 
 ### New
 - 📚 `/help` has a category menu, with an icon and description for each feature and how to
@@ -266,6 +306,8 @@ The rebuilt Butterbot: every command rewritten on a tested base.
 
 ## 0.8.0 - 2025-10-28
 
+OSRS flips and alerts, and richer Valorant stats.
+
 ### New
 - 💹 OSRS margin and flip finders, with alerts for items below their average price.
 - 🎯 `/valorant stats` shows more detail, including each player's rank.
@@ -275,11 +317,15 @@ The rebuilt Butterbot: every command rewritten on a tested base.
 
 ## 0.7.0 - 2025-09-19
 
+OSRS prices, and commands in DMs.
+
 ### New
 - 🪓 OSRS price checks and decanting.
 - 💬 Most commands work in DMs.
 
 ## 0.6.0 - 2025-07-24
+
+Reminders, nightly leaderboards and a mod log.
 
 ### New
 - ⏰ `/remindme`, with a list and delete.
@@ -292,6 +338,8 @@ The rebuilt Butterbot: every command rewritten on a tested base.
 
 ## 0.5.0 - 2025-06-22
 
+Emote stealing and patch notes.
+
 ### New
 - 😀 Steal an emote from another server.
 - 🛠️ Patch notes.
@@ -301,6 +349,8 @@ The rebuilt Butterbot: every command rewritten on a tested base.
 
 ## 0.4.0 - 2025-05-23
 
+Valorant leaderboard, movies and an AI chat.
+
 ### New
 - 🎯 A Valorant leaderboard.
 - 🎬 Movie lists with more details.
@@ -308,6 +358,8 @@ The rebuilt Butterbot: every command rewritten on a tested base.
 - 🔨 Tools that break, and stealing buffs.
 
 ## 0.3.0 - 2025-05-09
+
+Give, heists and Valorant MMR history.
 
 ### New
 - 💸 `/give` money to another player.
@@ -320,6 +372,8 @@ The rebuilt Butterbot: every command rewritten on a tested base.
 
 ## 0.2.0 - 2025-05-04
 
+Blackjack, dailies, stealing and the shop.
+
 ### New
 - 🃏 Blackjack.
 - 📅 `/daily` rewards.
@@ -331,7 +385,7 @@ The rebuilt Butterbot: every command rewritten on a tested base.
 
 ## 0.1.0 - 2025-04-30
 
-The first Butterbot.
+The first Butterbot: mining, fishing, the bank and dice.
 
 ### New
 - ⛏️ Mining and fishing, with XP.
