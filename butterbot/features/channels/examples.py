@@ -18,19 +18,18 @@ def _mark(embed: discord.Embed, name: str) -> discord.Embed:
 
 
 def _patch_notes() -> list[discord.Embed]:
-    from butterbot.features.patchnotes.repository import Note
-    from butterbot.features.patchnotes.views import announcement_embed
+    from butterbot.core.changelog import Release
+    from butterbot.features.patchnotes.views import release_embed
 
-    note = Note(
-        number=42,
-        id=0,
-        author_name="Butterbot",
-        changes="New /lottery: buy tickets for a nightly jackpot;"
-        "Every /daily saves you a free lottery ticket",
-        image_url=None,
-        created=utcnow(),
+    release = Release(
+        "2.4.0",
+        utcnow().date(),
+        {
+            "New": ["🎟️ `/lottery`: buy tickets for a nightly jackpot."],
+            "Fixed": ["🔇 `/mute` works again."],
+        },
     )
-    return [announcement_embed(note)]
+    return [release_embed(release)]
 
 
 async def _leaderboards(bot, guild) -> list[discord.Embed]:

@@ -1,269 +1,175 @@
-"""Automated patch notes, with fake GitHub and git."""
+"""Patch notes from CHANGELOG.md: the file's format, which releases are
+announced (once, and only from main), and /patchnotes."""
+
+from datetime import date
 
 import pytest
 
+from butterbot.core import changelog
+from butterbot.core.changelog import ChangelogError, Release
 from butterbot.features.patchnotes import rules
-from butterbot.features.patchnotes.github import PullRequest, repo_from_remote
-from butterbot.features.patchnotes.repository import DraftClosed, PatchNoteRepository
+from butterbot.features.patchnotes.cog import PatchNotes
+from butterbot.features.patchnotes.repository import PatchNoteRepository
 from butterbot.features.patchnotes.service import PatchNoteService
+from tests.fakes import FakeBot, FakeInteraction, press
+
+TEXT = """# Changelog
+
+Intro text.
+
+## 2.1.0 - 2026-12-12
+
+### New
+- 🎟️ `/lottery` shows a public panel,
+  with every ticket bought.
+
+### Fixed
+- 🔇 `/mute` works again.
+
+## 2.0.0 - 2026-12-11
+
+### Changed
+- 🔒 Errors are private.
+"""
 
 
-def pr(number, title="Title", body="", merged="2026-12-0%dT00:00:00Z", sha=None):
-    return PullRequest(
-        number=number,
-        title=title,
-        body=body,
-        url=f"https://github.com/o/r/pull/{number}",
-        merge_sha=sha or f"sha{number}",
-        merged_at=merged % min(number, 9) if "%d" in merged else merged,
-    )
+def release(version: str, day: int = 11) -> Release:
+    return Release(version, date(2026, 12, day), {"New": [f"Thing in {version}"]})
 
 
-NOTES = "Intro\n\n## Patch notes\n- fixed the OSRS prices\n* Added /movie-watch\n\n## Tests\n- 12 pass"
+# ---------------- The file ----------------
 
 
-class FakeGitHub:
-    def __init__(self, pulls):
-        self.pulls = pulls
-
-    async def merged_pulls(self, repo):
-        return self.pulls
+def test_the_repos_changelog_is_valid():
+    """Fails a PR whose CHANGELOG.md entry doesn't follow the format."""
+    releases = changelog.load()
+    assert releases, "CHANGELOG.md has no releases"
 
 
-class FakeGit:
-    def __init__(self, deployed):
-        self.deployed = set(deployed)
-
-    async def repo(self):
-        return "o/r"
-
-    async def contains(self, sha):
-        return sha in self.deployed
-
-
-# ---------------- Rules ----------------
+def test_parse_reads_versions_sections_and_wrapped_lines():
+    newest, older = changelog.parse(TEXT)
+    assert newest.version == "2.1.0" and newest.released == date(2026, 12, 12)
+    assert newest.changes == {
+        "New": ["🎟️ `/lottery` shows a public panel, with every ticket bought."],
+        "Fixed": ["🔇 `/mute` works again."],
+    }
+    assert older.changes == {"Changed": ["🔒 Errors are private."]}
 
 
-def test_section_bullets_are_used_and_case_is_kept():
-    assert rules.patch_lines(pr(1, body=NOTES)) == [
-        "fixed the OSRS prices",
-        "Added /movie-watch",
-    ]
-    assert rules.draft_lines([pr(1, body=NOTES)])[0] == "Fixed the OSRS prices"
+@pytest.mark.parametrize(
+    "text",
+    [
+        "## 2.1 - 2026-12-12\n### New\n- x",  # not major.minor.patch
+        "## 2.1.0\n### New\n- x",  # no date
+        "## 2.1.0 - 2026-12-12\n### Misc\n- x",  # unknown section
+        "## 2.1.0 - 2026-12-12\n- x",  # a change outside a section
+        "## 2.1.0 - 2026-12-12\n### New\n",  # no changes
+        "## 2.0.0 - 2026-12-12\n### New\n- x\n## 2.1.0 - 2026-12-11\n### New\n- y",
+        "## 2.1.0 - 2026-12-10\n### New\n- x\n## 2.0.0 - 2026-12-11\n### New\n- y",
+        "## 2.1.0 - 2026-12-12\n### New\nnot a bullet",
+    ],
+)
+def test_parse_rejects_a_malformed_changelog(text):
+    with pytest.raises(ChangelogError):
+        changelog.parse(text)
 
 
-def test_section_stops_before_a_footer():
-    body = (
-        "## Patch notes\n- Removed old commands\n\n"
-        "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
-    )
-    assert rules.patch_lines(pr(1, body=body)) == ["Removed old commands"]
+def test_release_text_lists_sections_in_order():
+    newest, _ = changelog.parse(TEXT)
+    text = rules.release_text(newest)
+    assert text.index("✨ New") < text.index("🐛 Fixed")
+    assert "- 🔇 `/mute` works again." in text
 
 
-def test_title_is_used_without_a_section():
-    assert rules.patch_lines(pr(1, title="Fix heist", body="no section")) == [
-        "Fix heist"
-    ]
+# ---------------- Announcing ----------------
 
 
-def test_draft_lines_are_oldest_first_without_repeats():
-    a = pr(2, body="## Patch notes\n- B\n- shared")
-    b = pr(1, body="## Patch notes\n- A\n- Shared")
-    assert rules.draft_lines([a, b]) == ["A", "Shared", "B"]
-
-
-def test_semicolons_cant_split_a_line():
-    assert rules.tidy("a; b") == "A, b"
-
-
-def test_edit_text_parsing():
-    assert rules.parse_text("- one\n\n2. two\nthree  ") == ["One", "Two", "Three"]
-
-
-def test_stored_notes_keep_capitals():
-    assert rules.stored("fixed OSRS;added X") == ["Fixed OSRS", "Added X"]
-
-
-def test_repo_from_remote():
-    assert repo_from_remote("https://github.com/a/b.git") == "a/b"
-    assert repo_from_remote("git@github.com:a/b.git") == "a/b"
-    assert repo_from_remote("https://gitlab.com/a/b") is None
-
-
-# ---------------- Service ----------------
-
-
-def make(db, pulls, deployed):
+def service(db, releases, branch=None) -> PatchNoteService:
     return PatchNoteService(
-        PatchNoteRepository(db), FakeGitHub(pulls), FakeGit(deployed)
+        PatchNoteRepository(db),
+        load=lambda: releases,
+        branch_under_test=lambda: branch,
     )
 
 
-async def test_first_run_records_old_prs_as_a_baseline(db):
-    pulls = [pr(1), pr(2)]
-    result = await make(db, pulls, ["sha1", "sha2"]).check()
-    assert result.draft is None and result.baseline == 2
-    assert await PatchNoteRepository(db).handled() == {1, 2}
+async def test_the_first_run_announces_only_the_newest(db):
+    s = service(db, [release("2.1.0"), release("2.0.0")])
+    assert [r.version for r in await s.claim_new()] == ["2.1.0"]
+    assert await s.claim_new() == []  # and never again
 
 
-async def test_first_run_still_drafts_prs_written_for_automation(db):
-    pulls = [pr(1), pr(2, body=NOTES)]
-    result = await make(db, pulls, ["sha1", "sha2"]).check()
-    assert result.draft.pr_numbers == [2]
-    assert result.draft.lines[0] == "Fixed the OSRS prices"
+async def test_new_versions_are_announced_once_oldest_first(db):
+    await service(db, [release("2.0.0")]).claim_new()
+    s = service(db, [release("2.2.0"), release("2.1.0"), release("2.0.0")])
+    assert [r.version for r in await s.claim_new()] == ["2.1.0", "2.2.0"]
+    assert await s.claim_new() == []
 
 
-async def test_only_deployed_unhandled_prs_are_drafted(db):
-    repo = PatchNoteRepository(db)
-    await repo.record_baseline([1])
-    pulls = [pr(1), pr(2), pr(3)]
-    result = await make(db, pulls, ["sha1", "sha2"]).check()  # 3 isn't deployed yet
-    assert result.draft.pr_numbers == [2]
-    again = await make(db, pulls, ["sha1", "sha2"]).check()
-    assert again.draft is None
-    later = await make(db, pulls, ["sha1", "sha2", "sha3"]).check()
-    assert later.draft.pr_numbers == [3]
+async def test_a_branch_under_test_announces_nothing_until_main(db):
+    await service(db, [release("2.0.0")]).claim_new()
+    both = [release("2.1.0"), release("2.0.0")]
+    assert await service(db, both, branch="feat/x").claim_new() == []
+    assert [r.version for r in await service(db, both).claim_new()] == ["2.1.0"]
 
 
-async def test_post_saves_numbered_notes(db):
-    repo = PatchNoteRepository(db)
-    await repo.record_baseline([1])
-    first = (
-        await make(db, [pr(1), pr(2, title="Two")], ["sha1", "sha2"]).check()
-    ).draft
-    note = await repo.post_draft(first.id, 9, "owner")
-    assert (note.number, note.changes, note.author_name) == (1, "Two", "owner")
-    second = (
-        await make(db, [pr(2), pr(3, title="Three")], ["sha2", "sha3"]).check()
-    ).draft
-    assert (await repo.post_draft(second.id, 9, "owner")).number == 2
-    with pytest.raises(DraftClosed):
-        await repo.post_draft(second.id, 9, "owner")
+async def test_a_broken_changelog_announces_nothing(db):
+    def broken():
+        raise ChangelogError("line 3: nope")
 
-
-async def test_edit_then_post_uses_the_edited_text(db):
-    repo = PatchNoteRepository(db)
-    await repo.record_baseline([1])
-    draft = (await make(db, [pr(2)], ["sha2"]).check()).draft
-    await repo.update_draft(draft.id, ["Better wording", "Second line"])
-    note = await repo.post_draft(draft.id, 9, "owner")
-    assert note.changes == "Better wording;Second line"
-
-
-async def test_skip_marks_prs_handled_and_posts_nothing(db):
-    repo = PatchNoteRepository(db)
-    await repo.record_baseline([1])
-    draft = (await make(db, [pr(2)], ["sha2"]).check()).draft
-    await repo.skip_draft(draft.id)
-    assert await repo.notes() == []
-    assert (await make(db, [pr(2)], ["sha2"]).check()).draft is None
-    with pytest.raises(DraftClosed):
-        await repo.update_draft(draft.id, ["x"])
-
-
-async def test_notes_are_numbered_by_id_even_with_equal_timestamps(db):
-    await db.connection.executemany(
-        "INSERT INTO patch_notes (author_id, author_name, changes, timestamp) "
-        "VALUES (1, 'a', ?, '2026-01-01 00:00:00')",
-        [("first",), ("second",), ("third",)],
+    s = PatchNoteService(
+        PatchNoteRepository(db), load=broken, branch_under_test=lambda: None
     )
-    await db.connection.commit()
-    notes = await PatchNoteRepository(db).notes()
-    assert [(n.number, n.changes) for n in notes] == [
-        (1, "first"),
-        (2, "second"),
-        (3, "third"),
-    ]
+    assert await s.claim_new() == []
 
 
-def test_links_and_pr_numbers_are_removed():
-    assert rules.tidy("Fixed [OSRS prices](https://x.y/z) (#12)") == "Fixed OSRS prices"
-    assert rules.tidy("see https://example.com for more") == "See for more"
+async def test_startup_posts_each_new_release(db, monkeypatch):
+    bot = FakeBot(db)
+    bot.patchnotes = service(db, [release("2.0.0")])
+    posted = []
+
+    async def broadcast(bot, key, embed):
+        posted.append((key, embed))
+        return type("Stats", (), {"sent": 1})()
+
+    monkeypatch.setattr(bot.channels, "broadcast", broadcast)
+    cog = PatchNotes(bot)
+    await cog.announce()
+    await cog.announce()  # a second start: nothing new
+    [(key, embed)] = posted
+    assert key == "patchnotes_channel_id" and embed.title == "🛠️ Butterbot v2.0.0"
 
 
-def test_a_generated_line_is_never_a_change():
-    body = "## Patch notes\nGenerated with [Claude Code](https://claude.com)"
-    assert rules.patch_lines(pr(1, title="Fix heist", body=body)) == ["Fix heist"]
+# ---------------- /patchnotes ----------------
 
 
-# ---------------- GitHub outages ----------------
+@pytest.fixture
+def cog(db):
+    bot = FakeBot(db)
+    bot.patchnotes = service(db, [release("2.1.0", 12), release("2.0.0")])
+    return PatchNotes(bot)
 
 
-def _github_failing(*errors):
-    """A GitHub client whose requests raise `errors` in turn, then succeed."""
-    import aiohttp
-
-    from butterbot.features.patchnotes.github import GitHub
-
-    calls = []
-
-    class Flaky(GitHub):
-        async def _get(self, url, params, headers):
-            calls.append(url)
-            if len(calls) <= len(errors):
-                error = errors[len(calls) - 1]
-                if isinstance(error, int):
-                    info = aiohttp.RequestInfo(url, "GET", {}, url)
-                    raise aiohttp.ClientResponseError(info, (), status=error)
-                raise error
-            return [{"number": 1, "title": "t", "body": "", "html_url": "u",
-                     "merge_commit_sha": "s", "merged_at": "2026-01-01"}]  # fmt: skip
-
-    return Flaky(token="x"), calls
+async def test_patchnotes_opens_on_the_newest_and_pages_back(cog):
+    await cog.patchnotes.callback(cog, i := FakeInteraction())
+    [reply] = i.sent
+    assert reply["embed"].title.endswith("v2.1.0")
+    await press(reply["view"], "Next", p := FakeInteraction())
+    assert p.edits[0]["embed"].title.endswith("v2.0.0")
 
 
-async def test_github_503_is_retried(monkeypatch):
-    from butterbot.features.patchnotes import github
-
-    slept = []
-
-    async def sleep(seconds):
-        slept.append(seconds)
-
-    monkeypatch.setattr(github.asyncio, "sleep", sleep)
-    client, calls = _github_failing(503, TimeoutError())
-    pulls = await client.merged_pulls("o/r")
-    assert [p.number for p in pulls] == [1]
-    assert len(calls) == 3 and slept == list(github.RETRY_DELAYS)
+async def test_patchnotes_opens_the_chosen_version(cog):
+    await cog.patchnotes.callback(cog, i := FakeInteraction(), "v2.0.0")
+    [reply] = i.sent
+    assert reply["embed"].title.endswith("v2.0.0")
+    assert reply["view"].next_button.disabled  # the oldest
 
 
-async def test_github_still_down_gives_one_clear_error(monkeypatch):
-    import pytest
-
-    from butterbot.features.patchnotes import github
-
-    async def sleep(seconds):
-        pass
-
-    monkeypatch.setattr(github.asyncio, "sleep", sleep)
-    client, calls = _github_failing(503, 503, 503)
-    with pytest.raises(github.GitHubUnavailable, match="503"):
-        await client.merged_pulls("o/r")
-    assert len(calls) == 3
+async def test_an_unknown_version_is_refused_privately(cog):
+    await cog.patchnotes.callback(cog, i := FakeInteraction(), "9.9.9")
+    [refusal] = i.sent
+    assert refusal["ephemeral"] and "2.1.0" in refusal["embed"].description
 
 
-async def test_github_401_is_not_retried():
-    import aiohttp
-    import pytest
-
-    client, calls = _github_failing(401)
-    with pytest.raises(aiohttp.ClientResponseError):
-        await client.merged_pulls("o/r")
-    assert len(calls) == 1
-
-
-async def test_history_pages_newest_first_with_the_shared_pager():
-    from datetime import UTC, datetime
-
-    from butterbot.features.patchnotes.repository import Note
-    from butterbot.features.patchnotes.views import HistoryView
-    from tests.fakes import FakeInteraction, FakeUser
-
-    at = datetime(2026, 1, 1, tzinfo=UTC)
-    notes = [Note(n, n, "Dev", f"- change {n}", None, at) for n in (1, 2, 3)]
-    view = HistoryView(notes, FakeInteraction(FakeUser(7)))
-    assert view.embed().title == "🛠️ Patch #3"
-    press = FakeInteraction(FakeUser(7))
-    await view.last_button.callback(press)
-    assert press.edits[-1]["embed"].title == "🛠️ Patch #1"
-    assert not await view.interaction_check(FakeInteraction(FakeUser(8)))
+async def test_version_autocomplete_lists_newest_first(cog):
+    choices = await cog.version_autocomplete(FakeInteraction(), "2.")
+    assert [c.value for c in choices] == ["2.1.0", "2.0.0"]

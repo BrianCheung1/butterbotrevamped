@@ -1,240 +1,48 @@
-"""The owner's draft DM (Post / Edit / Skip) and the public patch note history.
+"""A release as an embed, and /patchnotes' pages."""
 
-The draft buttons are DynamicItems: their custom_id carries the draft id, so
-they keep working after the bot restarts.
-"""
+from datetime import UTC, datetime, time
 
 import discord
 
 from butterbot.core import embeds
-from butterbot.core.checks import is_owner_check
-from butterbot.core.logger import setup_logger
+from butterbot.core.changelog import Release
 from butterbot.core.pagination import PaginatedView
-from butterbot.core.replies import refuse
 from butterbot.features.patchnotes import rules
-from butterbot.features.patchnotes.repository import (
-    Draft,
-    DraftClosed,
-    Note,
-    PatchNoteRepository,
-)
-
-logger = setup_logger("PatchNotes")
-CLOSED = "This draft was already posted or skipped."
 
 
-def note_embed(
-    note: Note, page: int | None = None, total: int | None = None
+def release_embed(
+    release: Release, page: int | None = None, total: int | None = None
 ) -> discord.Embed:
-    embed = embeds.info(
-        f"🛠️ Patch #{note.number}",
-        description=rules.as_bullets(rules.stored(note.changes)),
-    )
-    embed.timestamp = note.created
-    footer = f"By {note.author_name}"
-    if page and total:
-        footer += f" • Page {page}/{total}"
-    embed.set_footer(text=footer)
-    if note.image_url:
-        embed.set_image(url=note.image_url)
-    return embed
-
-
-def announcement_embed(note: Note) -> discord.Embed:
+    # Noon UTC shows the same day in every reader's time zone.
+    released = datetime.combine(release.released, time(12), tzinfo=UTC)
     embed = embeds.make(
-        f"🛠️ Patch Notes #{note.number}",
-        description=rules.as_bullets(rules.stored(note.changes)),
+        f"🛠️ Butterbot v{release.version}",
+        description=f"Released {embeds.date(released)}\n\n"
+        + rules.release_text(release),
         color=embeds.Color.SUCCESS,
     )
-    embed.set_footer(text=f"By {note.author_name}")
+    if page and total:
+        embed.set_footer(text=f"Version {page} of {total} • newest first")
     return embed
-
-
-def draft_embed(draft: Draft) -> discord.Embed:
-    """Just the changes, as players will see them."""
-    embed = embeds.make(
-        "📝 Patch notes draft",
-        description=rules.as_bullets(draft.lines) or "(empty)",
-        color=embeds.Color.WARNING,
-    )
-    embed.set_footer(text="Post sends it to every server's Patch Notes channel.")
-    return embed
-
-
-def draft_view(draft_id: int) -> discord.ui.View:
-    view = discord.ui.View(timeout=None)
-    view.add_item(PostDraft(draft_id))
-    view.add_item(EditDraft(draft_id))
-    view.add_item(SkipDraft(draft_id))
-    return view
-
-
-def _repo(interaction: discord.Interaction) -> PatchNoteRepository:
-    return interaction.client.patchnotes.repo
-
-
-def _closed(
-    interaction: discord.Interaction, status: str, posted: bool = False
-) -> discord.Embed:
-    """The draft's own embed, marked posted or skipped."""
-    found = interaction.message.embeds if interaction.message else []
-    embed = found[0] if found else embeds.info("Patch notes draft")
-    embed.color = embeds.Color.SUCCESS if posted else embeds.Color.NEUTRAL
-    embed.set_footer(text=status)
-    return embed
-
-
-async def _owner_only(interaction: discord.Interaction) -> bool:
-    if is_owner_check(interaction):
-        return True
-    await refuse(interaction, "Only the bot owner can do that.")
-    return False
-
-
-class PostDraft(
-    discord.ui.DynamicItem[discord.ui.Button], template=r"patchdraft:post:(?P<id>\d+)"
-):
-    def __init__(self, draft_id: int) -> None:
-        super().__init__(
-            discord.ui.Button(
-                label="Post",
-                style=discord.ButtonStyle.green,
-                custom_id=f"patchdraft:post:{draft_id}",
-            )
-        )
-        self.draft_id = draft_id
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(int(match["id"]))
-
-    async def callback(self, interaction: discord.Interaction) -> None:
-        if not await _owner_only(interaction):
-            return
-        try:
-            note = await _repo(interaction).post_draft(
-                self.draft_id, interaction.user.id, interaction.user.name
-            )
-        except DraftClosed:
-            await refuse(interaction, CLOSED)
-            return
-        await interaction.response.edit_message(
-            embed=_closed(interaction, f"✅ Posted as Patch #{note.number}", True),
-            view=None,
-        )
-        stats = await interaction.client.channels.broadcast(
-            interaction.client, "patchnotes_channel_id", announcement_embed(note)
-        )
-        await interaction.followup.send(
-            embed=embeds.success(
-                f"Patch #{note.number} posted",
-                description=f"Sent to {stats.sent} server(s).",
-            ),
-            ephemeral=True,
-        )
-
-
-class SkipDraft(
-    discord.ui.DynamicItem[discord.ui.Button], template=r"patchdraft:skip:(?P<id>\d+)"
-):
-    def __init__(self, draft_id: int) -> None:
-        super().__init__(
-            discord.ui.Button(
-                label="Skip",
-                style=discord.ButtonStyle.gray,
-                custom_id=f"patchdraft:skip:{draft_id}",
-            )
-        )
-        self.draft_id = draft_id
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(int(match["id"]))
-
-    async def callback(self, interaction: discord.Interaction) -> None:
-        if not await _owner_only(interaction):
-            return
-        try:
-            await _repo(interaction).skip_draft(self.draft_id)
-        except DraftClosed:
-            await refuse(interaction, CLOSED)
-            return
-        await interaction.response.edit_message(
-            embed=_closed(interaction, "⏭️ Skipped: these PRs won't be announced"),
-            view=None,
-        )
-
-
-class EditDraft(
-    discord.ui.DynamicItem[discord.ui.Button], template=r"patchdraft:edit:(?P<id>\d+)"
-):
-    def __init__(self, draft_id: int) -> None:
-        super().__init__(
-            discord.ui.Button(
-                label="Edit",
-                style=discord.ButtonStyle.blurple,
-                custom_id=f"patchdraft:edit:{draft_id}",
-            )
-        )
-        self.draft_id = draft_id
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        return cls(int(match["id"]))
-
-    async def callback(self, interaction: discord.Interaction) -> None:
-        if not await _owner_only(interaction):
-            return
-        draft = await _repo(interaction).draft(self.draft_id)
-        if draft is None or draft.status != "pending":
-            await refuse(interaction, CLOSED)
-            return
-        await interaction.response.send_modal(EditDraftModal(draft))
-
-
-class EditDraftModal(discord.ui.Modal, title="Edit patch notes"):
-    def __init__(self, draft: Draft) -> None:
-        super().__init__()
-        self.draft = draft
-        self.text = discord.ui.TextInput(
-            label="One change per line",
-            style=discord.TextStyle.paragraph,
-            default="\n".join(draft.lines)[: rules.MAX_TEXT],
-            max_length=rules.MAX_TEXT,
-        )
-        self.add_item(self.text)
-
-    async def on_submit(self, interaction: discord.Interaction) -> None:
-        lines = rules.parse_text(self.text.value)
-        if not lines:
-            await refuse(interaction, "A patch note needs at least one line.")
-            return
-        try:
-            draft = await _repo(interaction).update_draft(self.draft.id, lines)
-        except DraftClosed:
-            await refuse(interaction, CLOSED)
-            return
-        await interaction.response.edit_message(
-            embed=draft_embed(draft), view=draft_view(draft.id)
-        )
 
 
 class HistoryView(PaginatedView):
-    """Pages through saved patch notes, newest first, one per page."""
+    """Pages through every release, newest first, one per page."""
 
-    def __init__(self, notes: list[Note], interaction: discord.Interaction) -> None:
+    def __init__(
+        self, releases: list[Release], interaction: discord.Interaction, start: int = 0
+    ) -> None:
         super().__init__(
-            list(reversed(notes)),
+            releases,
             interaction,
             entries_per_page=1,
             timeout=120,
             owner_hint="Run `/patchnotes` yourself.",
         )
+        self.page = start
+        self._sync_buttons()
 
     def generate_embed(self) -> discord.Embed:
-        return note_embed(
+        return release_embed(
             self.data[self.page], page=self.page + 1, total=len(self.data)
         )
-
-    def embed(self) -> discord.Embed:
-        return self.generate_embed()

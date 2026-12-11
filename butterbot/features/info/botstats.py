@@ -3,7 +3,6 @@
 import ctypes
 import os
 import platform
-import subprocess
 import sys
 import time
 from collections import Counter
@@ -13,14 +12,13 @@ from pathlib import Path
 
 import discord
 
-from butterbot.core import embeds
+from butterbot.core import changelog, embeds, git
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Icon, compact, money
 from butterbot.core.views import OwnedView
 from butterbot.features.info.repository import DataStats, UsageTotals
 
 PROCESS_STARTED = time.monotonic()
-ROOT = Path(__file__).resolve().parents[3]
 
 
 def format_uptime(elapsed: timedelta) -> str:
@@ -97,31 +95,23 @@ def cpu_share() -> float:
     return 100 * time.process_time() / elapsed if elapsed > 0 else 0.0
 
 
-def _git(*args: str) -> str | None:
-    try:
-        out = subprocess.run(
-            ["git", *args], cwd=ROOT, capture_output=True, text=True, timeout=5
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return out.stdout.strip() or None if out.returncode == 0 else None
-
-
 @dataclass
 class Version:
     commit: str | None
     branch: str | None
     message: str | None
     committed: datetime | None
+    release: str | None = None  # the newest CHANGELOG.md version, e.g. '2.1.0'
 
 
 def version() -> Version:
-    stamp = _git("log", "-1", "--format=%ct")
+    stamp = git.run("log", "-1", "--format=%ct")
     return Version(
-        commit=_git("rev-parse", "--short", "HEAD"),
-        branch=_git("rev-parse", "--abbrev-ref", "HEAD"),
-        message=_git("log", "-1", "--format=%s"),
+        commit=git.run("rev-parse", "--short", "HEAD") or None,
+        branch=git.current_branch(),
+        message=git.run("log", "-1", "--format=%s") or None,
         committed=datetime.fromtimestamp(int(stamp), UTC) if stamp else None,
+        release=changelog.current_version(),
     )
 
 
@@ -181,7 +171,8 @@ def system_embed(bot, ver: Version) -> discord.Embed:
         when = f" • {embeds.relative(ver.committed)}" if ver.committed else ""
         embed.add_field(
             name="🔖 Version",
-            value=f"`{ver.commit}` on `{ver.branch}`{when}\n"
+            value=(f"**v{ver.release}** • " if ver.release else "")
+            + f"`{ver.commit}` on `{ver.branch}`{when}\n"
             f"{embeds.clip(ver.message or '', 200)}",
             inline=False,
         )
@@ -211,7 +202,7 @@ def data_embed(bot, data: DataStats) -> discord.Embed:
         "🎯 Valorant": f"{data.valorant_players:,} players\n"
         f"{data.valorant_games:,} games saved",
         "🎬 Movies": f"{data.movies:,}",
-        "📝 Patch notes": f"{data.patch_notes:,}",
+        "📝 Releases announced": f"{data.releases:,}",
         "📉 Downtime": f"{format_uptime(data.downtime)} over {data.downtimes:,} "
         "outages",
     }

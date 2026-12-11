@@ -49,7 +49,7 @@ GLOBAL_COMMANDS = {
 # plus two Valorant clean-up commands that moderators can use too.
 OWNER_COMMANDS = {
     "reload", "sync", "error-test", "restart", "backup", "bot-stats",
-    "player", "patchnote-check",
+    "player",
 }  # fmt: skip
 MOD_COMMANDS = {"valorant-remove", "valorant-bulk-remove"}
 DEV_COMMANDS = OWNER_COMMANDS | MOD_COMMANDS

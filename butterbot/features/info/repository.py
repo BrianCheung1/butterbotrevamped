@@ -68,7 +68,7 @@ class DataStats:
     valorant_players: int = 0
     valorant_games: int = 0
     movies: int = 0
-    patch_notes: int = 0
+    releases: int = 0  # CHANGELOG.md versions announced
     downtime: timedelta = timedelta()
     downtimes: int = 0
 
@@ -113,7 +113,7 @@ async def collect_data(conn, db_path: str | None) -> DataStats:
     stats.valorant_players = stats.tables.get("valorant_players", 0)
     stats.valorant_games = stats.tables.get("valorant_games", 0)
     stats.movies = stats.tables.get("movies", 0)
-    stats.patch_notes = stats.tables.get("patch_notes", 0)
+    stats.releases = stats.tables.get("patch_releases", 0)
     stats.downtimes = stats.tables.get("bot_downtime", 0)
     seconds = await v(
         "SELECT SUM(strftime('%s', ended_at) - strftime('%s', started_at)) "

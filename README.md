@@ -30,7 +30,7 @@ It runs on discord.py slash commands with a single SQLite database.
 
 Owner tools are registered only in the development server (`DEV_GUILD_ID`), hidden from
 non-administrators and refused for anyone but the owner: `/reload`, `/sync`, `/restart`,
-`/error-test`, `/backup`, `/bot-stats`, `/player`, `/patchnote-check`.
+`/error-test`, `/backup`, `/bot-stats`, `/player`.
 Two Valorant clean-up commands live there too and mods can use them:
 `/valorant-remove`, `/valorant-bulk-remove`.
 
@@ -48,7 +48,7 @@ Two Valorant clean-up commands live there too and mods can use them:
 | Hourly | DM reminders before a `/daily` streak runs out | DMs |
 | Every 5 seconds | Errors the bot logged, grouped | Error log channel (owner only) |
 | On startup | A start/restart/crash report, with the PRs merged since the last start | Crash log channel (owner only) |
-| On startup | Draft patch notes from newly merged pull requests | Owner reviews, then the patch-notes channel |
+| On startup (on `main`) | Announce each new `CHANGELOG.md` version | Patch notes channel |
 
 Mods choose those channels in `/notifications`; only the bot owner sees the owner-only kinds.
 Times shown to players are Discord timestamps, so everyone sees their own time zone.
@@ -93,7 +93,6 @@ the database. The live bot runs 24/7 on a server; see [deploy/README.md](deploy/
 | `INVITE_LINK` | `/invite` |
 | `VAL_KEY` | `/valorant` — a [HenrikDev](https://docs.henrikdev.xyz) API key. The Basic key allows 30 requests a minute, and the bot stays under that. |
 | `OMDBAPI_KEY` | `/movie add` — an [OMDb](https://www.omdbapi.com/apikey.aspx) key. The free tier allows 1,000 requests a day. |
-| `GITHUB_TOKEN`, `GITHUB_REPO` | Patch-note drafts. `GITHUB_REPO` (`owner/repo`) defaults to the git `origin` remote. The token is optional for a public repository. |
 
 If an optional key is missing, the bot still starts; that command replies that it isn't set up.
 
@@ -166,7 +165,7 @@ Features that need nothing shared (movies, valorant, player) build their own in 
 | `stats` | `repository`, `views`, `cog` | `/stats`, `/leaderboard` and the daily leaderboard post. |
 | `valorant` | `rules`, `api`, `repository`, `service`, `views`, `cog` | HenrikDev lookups with a rate limiter, every stored match, stats by period, rank refresh and leaderboard. |
 | `movies` | `api`, `repository`, `views`, `cog` | OMDb search, a picker to save a movie, and each server's list. |
-| `patchnotes` | `rules`, `github`, `repository`, `service`, `views`, `cog` | Drafts notes from merged PRs' `## Patch notes` sections; the owner approves and it's announced. |
+| `patchnotes` | `rules`, `repository`, `service`, `views`, `cog` | Announces each new `CHANGELOG.md` version once, from `main`, and pages through them in `/patchnotes`. |
 | `player` | `rules`, `repository`, `service`, `views`, `cog` | `/player`: the owner's view of one player (record, money ledger, stats) and fixes that are logged and can be undone. |
 | `emotes` | `rules`, `views`, `cog` | Copy an emote from another server after a moderator approves; delete one from a picker. |
 | `moderation` | `rules`, `cog` | Timeouts, refused for members at or above the moderator's top role. |
@@ -205,16 +204,20 @@ pytest
 ### Pull requests and patch notes
 
 Work happens on a branch and is merged into `main` through a pull request.
-If players should hear about the change, add a section to the PR description:
+If players will notice the change, the PR adds a version at the top of
+[`CHANGELOG.md`](CHANGELOG.md):
 
 ```markdown
-## Patch notes
-- /movie add now shows the poster and IMDb rating.
+## 2.1.0 - 2026-12-12
+
+### New
+- 🎬 `/movie add` now shows the poster and IMDb rating.
 ```
 
-When the bot next starts on code that includes the merged PR, it drafts a patch note from these
-lines. The owner reviews the draft, then posts it to every server's patch-notes channel.
-PRs without the section are skipped.
+The minor number goes up for anything new or changed, the patch number for fix-only releases.
+The first time the bot starts on `main` with a version it hasn't announced, it posts it to every
+server's patch-notes channel; `/patchnotes` pages through every version. Internal changes get
+no entry, and a branch being tested on the server announces nothing.
 
 The flow for a change:
 

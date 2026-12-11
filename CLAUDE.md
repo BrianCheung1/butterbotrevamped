@@ -53,6 +53,9 @@ code is laid out; this file covers how to work on it.
 - Adding, renaming or removing a command means updating the lists in
   `tests/test_cogs_load.py`.
 - Errors a player sees go through `replies.refuse` (private) and say what to do next.
+- Git runs only through `core/git.py` (`run`, `head_commit`, `branch_under_test`, ...).
+  Startup posts that announce something (patch notes, "What changed") skip a branch under
+  test, so a change is announced once, when it reaches `main`.
 
 ## Checks (all must pass before a commit)
 
@@ -77,10 +80,11 @@ follow the rule; a real exception goes in that test's allowlist with its reason.
    duplication, code in the wrong layer) and `/code-review` (bugs), and fix what they find.
    When the change introduces a convention (a new shared helper, a "never do X"), add it to
    CLAUDE.md and a check for it to `tests/test_architecture.py`, so later code can't drift.
-   Then open the PR. Add a `## Patch notes` section only when players will
-   notice the change: every line under it becomes part of the announced patch note, so leave
-   the section out entirely otherwise (never write "No player-facing changes" under it).
-   End the PR body with the attribution line.
+   When players will notice the change, add a version at the top of `CHANGELOG.md` (minor
+   bump for anything new or changed, patch bump for fixes only; see the file's header): the
+   first start on `main` after the merge posts it to every patch notes channel, so write it
+   for players. Internal work (tests, refactors, deploy) gets no entry and no version.
+   Then open the PR, and end its body with the attribution line.
 2. "Test on server": run `./deploy/backup.sh`, stop `butterbot-update.timer`, then on the server
    `git fetch && git checkout -q -B <branch> origin/<branch> && sudo systemctl restart butterbot`,
    and check the journal for `Loaded N features` and no errors.
