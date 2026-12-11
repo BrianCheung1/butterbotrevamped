@@ -3,6 +3,7 @@
 import discord
 from discord import app_commands
 
+from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.embeds import make
 from butterbot.core.views import OwnedView
 
@@ -21,7 +22,7 @@ CATEGORIES = {
     "emotes": ("😀", "Emotes", "Copy and remove emotes"),
     "moderation": ("🔇", "Moderation", "Mute and unmute"),
     "channels": ("⚙️", "Server settings", "Choose which channels the bot posts in"),
-    "info": ("🧰", "Bot info", "Help, ping, invite and bot stats"),
+    "info": ("🧰", "Bot info", "Help, ping and invite"),
 }
 
 
@@ -32,6 +33,21 @@ def category_of(command: app_commands.Command) -> str:
     if module.startswith("butterbot.features.") and len(parts) > 2:
         return parts[2]
     return "other"
+
+
+MOD_ONLY = "🛡️ Mods only"
+MOD_NOTE = "🛡️ Mods only: needs the Timeout Members permission"
+
+
+def restriction(command: app_commands.Command) -> str | None:
+    """Who can use it, when not everyone: mods (the moderator check) or a
+    named permission (the command's extras["needs"])."""
+    checks = list(command.checks) + list(getattr(command.parent, "checks", []))
+    if is_owner_or_mod_check in checks:
+        return MOD_ONLY
+    if needs := command.extras.get("needs"):
+        return f"🔒 Needs {needs}"
+    return None
 
 
 def label(key: str) -> tuple[str, str, str]:
@@ -56,9 +72,13 @@ def overview_embed(groups: dict[str, list]) -> discord.Embed:
     )
     for key, cmds in groups.items():
         icon, name, about = label(key)
-        embed.add_field(
-            name=f"{icon} {name}", value=f"{about}\n-# {len(cmds)} command(s)"
-        )
+        count = f"{len(cmds)} command(s)"
+        mods = sum(1 for c in cmds if restriction(c) == MOD_ONLY)
+        if mods == len(cmds):
+            count += " • 🛡️ mods only"
+        elif mods:
+            count += f" • 🛡️ {mods} for mods"
+        embed.add_field(name=f"{icon} {name}", value=f"{about}\n-# {count}")
     total = sum(len(c) for c in groups.values())
     embed.set_footer(text=f"{total} commands • Type / to see them all")
     return embed
@@ -72,9 +92,14 @@ def category_embed(key: str, cmds: list) -> discord.Embed:
             f"<{p.name}>" if p.required else f"[{p.name}]" for p in cmd.parameters
         )
         usage = f"/{cmd.qualified_name} {options}".strip()
-        lines.append(f"**`{usage}`**\n{cmd.description or 'No description'}")
+        tag = restriction(cmd)
+        title = f"**`{usage}`**" + (f" • {tag}" if tag else "")
+        lines.append(f"{title}\n{cmd.description or 'No description'}")
     embed = make(f"{icon} {name}", description=f"{about}\n\n" + "\n\n".join(lines))
-    embed.set_footer(text="<required> [optional]")
+    footer = "<required> [optional]"
+    if any(restriction(c) == MOD_ONLY for c in cmds):
+        footer += f" • {MOD_NOTE}"
+    embed.set_footer(text=footer)
     return embed
 
 

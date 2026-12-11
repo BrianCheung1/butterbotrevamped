@@ -25,3 +25,41 @@ async def test_help_groups_by_feature(tmp_path):
         for name in list(bot.extensions):
             await bot.unload_extension(name)
         await bot.close()
+
+
+async def test_help_marks_mod_only_and_permission_commands(tmp_path):
+    from butterbot.features.info.help import (
+        MOD_NOTE,
+        category_embed,
+        overview_embed,
+        restriction,
+    )
+
+    bot = MyBot(db_path=str(tmp_path / "t.db"))
+    try:
+        await bot.setup_hook()
+        groups = command_groups(bot.tree)
+        tags = {c.qualified_name: restriction(c) for v in groups.values() for c in v}
+        assert {n for n, t in tags.items() if t == "🛡️ Mods only"} == {
+            "mute",
+            "unmute",
+            "notifications",
+        }
+        assert tags["emote delete"] == "🔒 Needs Manage Emojis"
+        assert tags["emote copy"] is None and tags["daily"] is None
+
+        page = category_embed("moderation", groups["moderation"])
+        assert "**`/mute <member> [duration] [reason]`** • 🛡️ Mods only" in (
+            page.description
+        )
+        assert MOD_NOTE in page.footer.text
+        economy = category_embed("economy", groups["economy"])
+        assert "Mods only" not in economy.description + economy.footer.text
+
+        fields = {f.name: f.value for f in overview_embed(groups).fields}
+        assert fields["🔇 Moderation"].endswith("• 🛡️ mods only")
+        assert "mods" not in fields["💰 Economy"]
+    finally:
+        for name in list(bot.extensions):
+            await bot.unload_extension(name)
+        await bot.close()
