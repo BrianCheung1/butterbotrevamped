@@ -13,6 +13,13 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.24.0 - 2026-12-11
+
+Open the full scoreboard of any game in your Valorant match history.
+
+### New
+- `/valorant stats` Matches tab: pick any game on the page from the menu to see its full scoreboard, like Last game. The Matches button takes you back to the list.
+
 ## 1.23.0 - 2026-12-11
 
 Valorant stats show wins and losses for the best map and agent, and say when a player hasn't played this act.
