@@ -12,7 +12,6 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from butterbot.core import embeds
-from butterbot.core.checks import owner_command
 from butterbot.core.embeds import error_embed
 from butterbot.core.logger import setup_logger
 from butterbot.core.scheduling import keep_running, start_jobs
@@ -81,25 +80,6 @@ class Economy(EconomyRefusals, commands.Cog):
             ),
             view=views.TitlePicker(self.economy, interaction.user.id, owned, shown),
             ephemeral=True,
-        )
-
-    @owner_command
-    @app_commands.command(name="set-balance", description="Set a player's wallet.")
-    @app_commands.describe(user="Whose wallet to set", amount="The new wallet amount")
-    async def set_balance(
-        self, interaction: discord.Interaction, user: discord.User, amount: int
-    ):
-        if amount < 0:
-            await interaction.response.send_message(
-                embed=error_embed("Amount must be positive."), ephemeral=True
-            )
-            return
-        await self.economy.set_wallet(user.id, amount, by=interaction.user.id)
-        logger.info(
-            f"[ADMIN_SET_BALANCE] {interaction.user.id} set {user.id} to {amount}"
-        )
-        await interaction.response.send_message(
-            embed=views.set_balance_embed(user, amount)
         )
 
     @app_commands.command(name="give", description="Give another player money.")

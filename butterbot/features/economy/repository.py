@@ -109,6 +109,40 @@ class EconomyRepository:
                 user_id, amount - before, amount, Reason.ADMIN, other_id=by
             )
 
+    async def adjust(
+        self, user_id: int, account: str, change: int, by: int, note: str
+    ) -> tuple[int, int]:
+        """Add (or with a negative change, take) money from a wallet or bank,
+        as an owner fix. Refuses to go below zero. Returns (before, after)."""
+        await self._ensure(user_id)
+        table, column = (
+            ("users", "balance")
+            if account == WALLET
+            else ("user_bank_stats", "bank_balance")
+        )
+        async with self.db.transaction():
+            before = (
+                await self._one(
+                    f"SELECT {column} FROM {table} WHERE user_id = ?", (user_id,)
+                )
+            )[0]
+            if before + change < 0:
+                raise InsufficientFunds(before)
+            await self._conn.execute(
+                f"UPDATE {table} SET {column} = ? WHERE user_id = ?",
+                (before + change, user_id),
+            )
+            await self.record(
+                user_id,
+                change,
+                before + change,
+                Reason.ADMIN,
+                account=account,
+                other_id=by,
+                note=note,
+            )
+        return before, before + change
+
     # ---------------- Ledger ----------------
 
     async def record(
