@@ -336,6 +336,48 @@ async def test_startup_remembers_the_commit(db, monkeypatch):
     assert await log._changes("bbb") == [report.Change("since aaa")]
 
 
+async def test_a_test_branch_lists_nothing_and_the_merge_lists_it_once(db, monkeypatch):
+    """Testing a branch on the server, then merging it, announces the change
+    once: at the merge, not at the test too."""
+    from types import SimpleNamespace
+
+    from butterbot.features.errorlog import cog as errorlog
+
+    where = {"branch": "main", "head": "m0"}
+    monkeypatch.setattr(errorlog, "head_commit", lambda: where["head"])
+    monkeypatch.setattr(errorlog, "current_branch", lambda: where["branch"])
+    monkeypatch.setattr(
+        errorlog,
+        "changes_since",
+        lambda old: [report.Change(f"{old}..{where['head']}")],
+    )
+    for quiet in ("git_version", "repo_url", "take_crash"):
+        monkeypatch.setattr(errorlog, quiet, lambda: None)
+
+    async def start(branch: str, head: str):
+        where.update(branch=branch, head=head)
+        log = errorlog.ErrorLog(SimpleNamespace(database=db, guilds=[]))
+        posted = []
+
+        async def post(*embeds, key=None):
+            posted.extend(embeds)
+
+        log.post = post
+        await log.on_ready()
+        return posted[0]
+
+    def fields(embed) -> dict[str, str]:
+        return {f.name: f.value for f in embed.fields}
+
+    await start("main", "m0")  # the bot was on main
+    test = fields(await start("fix/thing", "b1"))
+    assert "📝 What changed" not in test
+    assert "fix/thing" in test["🧪 Testing a branch"]
+    merged = fields(await start("main", "m1"))
+    assert "m0..m1" in merged["📝 What changed"]  # since the last main start
+    assert "🧪 Testing a branch" not in merged
+
+
 def test_repo_url_from_remote(monkeypatch):
     from butterbot.features.errorlog import cog as errorlog
 

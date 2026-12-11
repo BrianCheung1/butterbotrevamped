@@ -123,6 +123,7 @@ def report_embed(report: Report) -> discord.Embed:
 
 
 MERGE = re.compile(r"Merge pull request #(\d+) from ")
+MAIN_BRANCH = "main"  # restarts on another branch are tests
 MAX_CHANGES = 10
 FIELD = "\x1f"  # between a commit's subject and body in `git log` output
 RECORD = "\x1e"  # after each commit
@@ -187,9 +188,11 @@ def startup_embed(
     servers: int = 0,
     changes: list[Change] | None = None,
     repo_url: str | None = None,
+    testing: str | None = None,
 ) -> discord.Embed:
     """`changes`: what's new since the last start ([] for nothing new, None
-    when unknown, e.g. the first start that tracks it)."""
+    when unknown, e.g. the first start that tracks it). `testing`: the branch
+    running instead of main, whose changes are listed once they're merged."""
     if last_run is None:
         embed = embeds.make("🟢 Butterbot started", color=Color.SUCCESS)
     elif last_run.clean and changes:
@@ -235,6 +238,13 @@ def startup_embed(
     if version:
         embed.add_field(name="Version", value=clip(version, 200))
     embed.add_field(name="Servers", value=str(servers))
+    if testing:
+        embed.add_field(
+            name="🧪 Testing a branch",
+            value=f"`{clip(testing, 100)}`. What changed is listed once it's merged "
+            f"into {MAIN_BRANCH}.",
+            inline=False,
+        )
     if changes:
         embed.add_field(
             name="📝 What changed", value=changes_text(changes, repo_url), inline=False
