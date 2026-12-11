@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
-from butterbot.features.valorant import rules
+from butterbot.features.valorant import rounds, rules
 from butterbot.features.valorant.api import (
     HISTORY_SIZE,
     LATER,
@@ -39,6 +39,7 @@ LIST_CHUNKS = 5  # Riot list requests (20 ids each) per lookup or pass
 MAX_LIST_READS = 10  # list requests per lookup, to find where the period starts
 REFRESH_AFTER_HOURS = 2
 REFRESH_BATCH = 5
+REFETCH_BATCH = 10  # old games downloaded again per run, for rounds and guns
 
 
 class NoMatches(ValorantError):
@@ -125,6 +126,14 @@ class RefreshResult:
     removed: int = 0
     kept: int = 0  # API errors: left alone for next time
     skipped: int = 0
+    rate_limited: bool = False
+
+
+@dataclass
+class RefetchResult:
+    saved: int = 0
+    failed: int = 0  # HenrikDev couldn't serve them: kept as they were
+    left: bool = False  # more old games after this batch
     rate_limited: bool = False
 
 
@@ -613,6 +622,40 @@ class ValorantService:
             details_expected=len(details),
             region=region,
         )
+
+    async def refetch_old_games(
+        self, batch: int = REFETCH_BATCH, region: str = rules.DEFAULT_REGION
+    ) -> RefetchResult:
+        """Download saved games from before rounds, sides and guns were kept,
+        newest first, in the background (people's commands go first). Ones
+        HenrikDev doesn't have (404) are kept as they were and not asked for
+        again; when it's busy or down, the rest wait for the next run."""
+        result = RefetchResult()
+        if self.games is None:
+            return result
+        ids = await self.games.without_extras(batch + 1)
+        result.left = len(ids) > batch
+        failed = []
+        for mid in ids[:batch]:
+            try:
+                raw = await self.api.game(mid, region, LATER)
+            except (RateLimited, ApiUnavailable) as e:
+                result.rate_limited = isinstance(e, RateLimited)
+                result.left = True
+                logger.info(f"[VALORANT] refetch paused: {type(e).__name__}")
+                break
+            except PlayerNotFound:
+                raw = {}  # HenrikDev doesn't have this game
+            game = rules.compact_game(raw)
+            # Still no round data: asking again won't help.
+            if game is None or game["id"] != mid or not rounds.has_extras(game):
+                failed.append(mid)
+                continue
+            await self.games.save_games([game])
+            result.saved += 1
+        await self.games.mark_refetch_failed(failed)
+        result.failed = len(failed)
+        return result
 
     async def mmr(
         self,

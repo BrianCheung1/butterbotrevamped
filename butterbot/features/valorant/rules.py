@@ -6,6 +6,8 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
+from butterbot.features.valorant import rounds
+
 DEFAULT_REGION = "na"
 
 # /valorant stats periods: key -> (label, hours back or None). "act" is the
@@ -383,6 +385,11 @@ class Totals:
     maps: dict = field(default_factory=lambda: defaultdict(lambda: [0, 0, 0]))
     # agent -> [matches, wins, kills, deaths]
     agents: dict = field(default_factory=lambda: defaultdict(lambda: [0, 0, 0, 0]))
+    # Sides, guns, KAST and clutches (rounds.py), summed over the games that
+    # have them: extras_games of them, with extras_rounds rounds.
+    extras: dict = field(default_factory=dict)
+    extras_games: int = 0
+    extras_rounds: int = 0
 
     @property
     def win_rate(self) -> float:
@@ -414,6 +421,19 @@ class Totals:
 
     def per_game(self, value: int) -> float:
         return ratio(value, self.matches)
+
+    @property
+    def kast(self) -> float | None:
+        """% of rounds with a kill, assist, survival or trade (None: no games
+        with round data yet)."""
+        if not self.extras_rounds:
+            return None
+        return ratio(self.extras.get("kast", 0), self.extras_rounds) * 100
+
+    def side_rate(self, side: str) -> float | None:
+        """Round win % on "atk" or "def" (None: no rounds on that side)."""
+        won, played = self.extras.get(side, [0, 0])
+        return ratio(won, played) * 100 if played else None
 
     def top_agents(self, n: int = 3) -> list[tuple[str, int, float, float]]:
         """(agent, matches, win %, K/D), most played first."""
@@ -457,6 +477,10 @@ def totals(matches: list[dict]) -> Totals:
         a[1] += index == 0
         a[2] += stats.get("kills", 0)
         a[3] += stats.get("deaths", 0)
+        if stats.get("extras"):
+            rounds.merge(t.extras, stats["extras"])
+            t.extras_games += 1
+            t.extras_rounds += o.rounds
     return t
 
 
@@ -582,17 +606,8 @@ def api_time_ms(ms: int) -> str:
 
 def _v4_first_kills(match: dict) -> tuple[dict[str, int], dict[str, int]]:
     """(first bloods, first deaths) per puuid from a v4 match's kill list."""
-    first: dict[int, dict] = {}
-    for kill in match.get("kills") or []:
-        rnd = kill.get("round")
-        if rnd is None:
-            continue
-        best = first.get(rnd)
-        time_ms = kill.get("time_in_round_in_ms", float("inf"))
-        if best is None or time_ms < best.get("time_in_round_in_ms", float("inf")):
-            first[rnd] = kill
     fb, fd = defaultdict(int), defaultdict(int)
-    for kill in first.values():
+    for kill in rounds.first_kills(match).values():
         killer = (kill.get("killer") or {}).get("puuid")
         victim = (kill.get("victim") or {}).get("puuid")
         if killer:
@@ -608,6 +623,9 @@ def compact_game(match: dict) -> dict | None:
     if not meta.get("match_id") or not meta.get("started_at"):
         return None
     fb, fd = _v4_first_kills(match)
+    # No round data (a trimmed answer): save without extras, so the
+    # background job downloads the game again for them.
+    extras = rounds.player_extras(match) if match.get("rounds") else {}
     players = []
     for p in match.get("players") or []:
         if not p.get("puuid"):
@@ -632,9 +650,11 @@ def compact_game(match: dict) -> dict | None:
                 "leg": stats.get("legshots", 0) or 0,
                 "damage": (stats.get("damage") or {}).get("dealt", 0) or 0,
                 "received": (stats.get("damage") or {}).get("received", 0) or 0,
+                "party": p.get("party_id"),
+                "x": extras.get(p["puuid"]),
             }
         )
-    return {
+    game = {
         "id": meta["match_id"],
         "started_at": api_time(parse_time(meta["started_at"])),
         "season": (meta.get("season") or {}).get("short"),
@@ -649,6 +669,9 @@ def compact_game(match: dict) -> dict | None:
         "fb": fb,
         "fd": fd,
     }
+    if extras:
+        game["v"] = rounds.GAME_VERSION
+    return game
 
 
 def game_detail(game: dict) -> MatchDetail:
@@ -687,6 +710,9 @@ def record_for(game: dict, puuid: str) -> dict | None:
             "damage": {"made": me["damage"], "received": me.get("received")},
             "character": {"name": me["agent"]},
             "tier": me["tier"],
+            # Rounds, sides and guns: games saved before they were kept don't
+            # have them until the background job downloads them again.
+            "extras": me.get("x") if rounds.has_extras(game) else None,
         },
         "teams": dict(game["rounds"]),
         "detail": {

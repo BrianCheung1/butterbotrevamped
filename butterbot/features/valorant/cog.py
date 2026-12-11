@@ -36,6 +36,7 @@ from butterbot.features.valorant.service import NoMatches, ValorantService
 
 DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
 LEADERBOARD_CHANNEL = "leaderboard_announcements_channel_id"
+REFETCH_EVERY = 2  # minutes between batches of old games downloaded again
 REFRESH_PAUSE = 60  # seconds between refresh batches, to leave room for commands
 # A stats message keeps filling itself in for this long. Discord lets the bot
 # edit a command's reply for 15 minutes.
@@ -111,7 +112,9 @@ class Valorant(commands.Cog):
             return
         if not is_live(self.bot):
             return  # tests: nothing to resume, and the jobs would wait forever
-        start_jobs(self.bot, self.daily_leaderboard, self.refresh_ranks)
+        start_jobs(
+            self.bot, self.daily_leaderboard, self.refresh_ranks, self.refetch_games
+        )
         self._track(self._resume_loading())
 
     async def cog_unload(self) -> None:
@@ -119,6 +122,7 @@ class Valorant(commands.Cog):
             task.cancel()
         self.daily_leaderboard.cancel()
         self.refresh_ranks.cancel()
+        self.refetch_games.cancel()
         await self.api.close()
 
     # ---------------- Autocomplete ----------------
@@ -456,8 +460,19 @@ class Valorant(commands.Cog):
     async def refresh_ranks(self) -> None:
         await self.service.refresh(pause=REFRESH_PAUSE)
 
+    @tasks.loop(minutes=REFETCH_EVERY)
+    @keep_running
+    async def refetch_games(self) -> None:
+        """Old saved games, downloaded again for rounds, sides and guns."""
+        result = await self.service.refetch_old_games()
+        if result.saved or result.failed:
+            logger.info(f"[VALORANT] refetched old games: {result}")
+        if not result.left:
+            self.refetch_games.stop()  # all done; new games already have them
+
     @daily_leaderboard.before_loop
     @refresh_ranks.before_loop
+    @refetch_games.before_loop
     async def _wait_until_ready(self) -> None:
         await self.bot.wait_until_ready()
 
