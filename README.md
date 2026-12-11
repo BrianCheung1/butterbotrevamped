@@ -38,18 +38,20 @@ Two Valorant clean-up commands live there too and mods can use them:
 
 | When | Job | Posts to |
 |---|---|---|
-| Midnight UTC | Bank interest (0.5% a day, up to each account's bank cap) | Interest channel |
+| Midnight UTC | Bank interest (0.5% a day, up to each account's bank cap), then the nightly economy snapshot and pruning ledger rows older than 90 days | Interest channel |
 | Midnight UTC | Economy leaderboards (one post with a board menu) | Leaderboard channel |
 | Midnight UTC | Valorant leaderboard | Leaderboard channel |
-| Just after midnight UTC | Lottery draw (also holds draws missed while offline) | Leaderboard channel, and DMs to winners |
+| Just after midnight UTC | Lottery draw (also holds draws missed while offline), then pruning activity older than 7 days | Leaderboard channel, and DMs to winners |
 | 04:45 UTC | Database backup, checked and gzipped | Backups channel (owner only) |
 | Every 6 hours | Refresh stored Valorant ranks | — |
+| Daily (and on startup) | Forget saved messages older than 30 days | — |
 | Hourly | DM reminders before a `/daily` streak runs out | DMs |
 | Every 5 seconds | Errors the bot logged, grouped | Error log channel (owner only) |
 | On startup | A start/restart/crash report, with the PRs merged since the last start | Crash log channel (owner only) |
 | On startup | Draft patch notes from newly merged pull requests | Owner reviews, then the patch-notes channel |
 
 Mods choose those channels in `/notifications`; only the bot owner sees the owner-only kinds.
+Times shown to players are Discord timestamps, so everyone sees their own time zone.
 Every scheduled job is wrapped in `@keep_running`, so one failure is logged and the job
 runs again next time.
 
@@ -114,7 +116,8 @@ tests/                   pytest, mirroring butterbot/features/
 | Module | What it does |
 |---|---|
 | `database.py` | `DatabaseManager`: the one SQLite connection. `transaction()` queues writers behind a lock and can be nested; also creates user rows. |
-| `embeds.py` | The house style: `Color`, `Icon`, `success` / `failure` / `warning` / `info` / `error_embed`, and money formats such as `money`, `money_short` and `signed`. |
+| `embeds.py` | The house style: `Color`, `Icon`, `success` / `failure` / `warning` / `info` / `error_embed`, money formats such as `money`, `money_short` and `signed`, and times in each reader's own time zone (`when`, `relative`, `clock`, `date`, `nightly`). |
+| `replies.py` | `send_private`: an error only the user sees, even after a public "thinking…" message. |
 | `views.py` | `OwnedView`: the base for buttons and menus that belong to one person ("these buttons aren't yours", disable on timeout). |
 | `pagination.py` | `PaginatedView`: First/Previous/Next/Last pages for any list. |
 | `notice.py` | `Notice`: a one-line success/failure result shown at the top of a panel. |
@@ -122,7 +125,7 @@ tests/                   pytest, mirroring butterbot/features/
 | `checks.py` | `is_owner`, `is_owner_or_mod_check`, and `@owner_command` (owner only, dev server only, hidden). |
 | `extensions.py` | Finds every `butterbot/features/*/cog.py` for startup and `/reload`. |
 | `command_sync.py` | Syncs slash commands at startup when their definitions changed. |
-| `migrations.py` | Column changes `schema.sql` can't express, safe to run on every start. |
+| `migrations.py` | Changes `schema.sql` can't express: added, dropped and retyped columns, renamed tables (run before the schema) and time-format fixes. Safe to run on every start. |
 | `scheduling.py` | `@keep_running`: a `tasks.loop` job that logs its error instead of stopping for good. `start_jobs`: starts a cog's jobs, only on a logged-in bot (not in tests). |
 | `uptime.py` | A heartbeat, clean-stop and downtime record, so cooldowns and streaks don't count time the bot was offline, and a restart can be told from a crash. |
 | `crash.py` | Saves a crash's traceback so the next start can report it. |
@@ -143,10 +146,10 @@ Each feature splits its code by job. A small feature only has some of these file
 | `cog.py` | Slash commands, listeners and scheduled loops; ends with `async def setup(bot)` | Thin: read input, call the service, send a view |
 | `api.py` | Clients for outside services, with caching and rate limits | |
 
-Services that several features share (economy, gambling, work, steal, heist, stats, patch notes,
-channels, message logs) are built once in `MyBot._init_services()` and live on the bot,
+Services that several features share (economy, gambling, work, steal, heist, lottery, stats,
+patch notes, channels, message logs) are built once in `MyBot._init_services()` and live on the bot,
 e.g. `bot.economy` or `bot.channels`.
-Features that need nothing shared (movies, valorant) build their own in the cog.
+Features that need nothing shared (movies, valorant, player) build their own in the cog.
 
 ### The features
 
@@ -154,7 +157,7 @@ Features that need nothing shared (movies, valorant) build their own in the cog.
 |---|---|---|
 | `admin` | `cog`, `events` | Owner tools (reload, sync, restart, error-test). `events.py` logs every command and turns errors into a reply. |
 | `channels` | `rules`, `repository`, `service`, `examples`, `cog` | `/notifications`: which channel gets each kind of post, with a permission check and an example of each. `ChannelService.broadcast` posts to every server that set one. |
-| `economy` | `rules`, `repository`, `service`, `titles`, `hints`, `errors`, `views`, `cog` | Wallet, bank panel and upgrades, daily streaks, `/give`, titles and interest. Every money change goes through `EconomyService`; `hints.py` turns refusals into "what to do next" replies. |
+| `economy` | `rules`, `repository`, `service`, `titles`, `hints`, `errors`, `views`, `cog` | Wallet, bank panel and upgrades, daily streaks, `/give`, titles and interest. Every money change goes through `EconomyRepository.debit_wallet` / `credit_wallet` with a reason from `ledger.py`, and is written to the money ledger (kept 90 days); a snapshot of the totals is saved each night. `hints.py` turns refusals into "what to do next" replies. |
 | `gambling` | `rules`, `blackjack`, `records`, `repository`, `service`, `views`, `cog` | Roll, slots, blackjack (standard casino rules) and game records. Bets are held in `open_bets` and refunded if the bot stops mid-game. |
 | `heist` | `rules`, `repository`, `service`, `errors`, `views`, `cog` | A 60-second window to join, then everyone rolls. |
 | `lottery` | `rules`, `repository`, `service`, `views`, `cog` | Tickets, the growing jackpot, the nightly draw and a live public panel. |
@@ -167,7 +170,7 @@ Features that need nothing shared (movies, valorant) build their own in the cog.
 | `player` | `rules`, `repository`, `service`, `views`, `cog` | `/player`: the owner's view of one player (record, money ledger, stats) and fixes that are logged and can be undone. |
 | `emotes` | `rules`, `views`, `cog` | Copy an emote from another server after a moderator approves; delete one from a picker. |
 | `moderation` | `rules`, `cog` | Timeouts, refused for members at or above the moderator's top role. |
-| `logs` | `repository`, `cache`, `views`, `cog` | Logs messages to the log file and member, role and message changes to the mod-log channel. Only messages with attachments or stickers are kept in the database. |
+| `logs` | `repository`, `cache`, `views`, `cog` | Logs messages to the log file and member, role and message changes to the mod-log channel. Only messages with attachments or stickers are kept in the database, for 30 days. |
 | `errorlog` | `report`, `cog` | Posts logged errors to the error log, and starts, crashes and reconnects (with what changed since the last start) to the crash log. |
 | `backups` | `rules`, `views`, `cog` | The nightly database copy posted to the Backups channel, and `/backup`. |
 | `info` | `help`, `botstats`, `repository`, `cog` | `/help` builds its pages from the loaded commands; `/bot-stats` for the owner. |
