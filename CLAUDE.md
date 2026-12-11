@@ -28,7 +28,8 @@ code is laid out; this file covers how to work on it.
     (`page_buttons()` when the view rebuilds its own items)
   - `@keep_running` under every `@tasks.loop`, started with `start_jobs(self.bot, ...)` in
     `cog_load` (it skips them in tests, where they'd wait forever for a login). Both
-    feed the `/bot-stats` Jobs tab; a job shows progress with `scheduling.note(loop,
+    feed the `/bot-stats` Jobs tab, which shows each job's docstring (every job needs
+    one, a short sentence on what it does); a job shows progress with `scheduling.note(loop,
     text)`, and background work with no loop with `scheduling.activity(name, text)`
   - `Notice` for a panel's one-line result
   - `replies.refuse(interaction, message)` for every error a player sees: private, even

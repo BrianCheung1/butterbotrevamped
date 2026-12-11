@@ -271,7 +271,8 @@ def every(loop) -> str:
 
 
 def job_field(job: scheduling.Job) -> tuple[str, str]:
-    """A job's field name and value: status, schedule, last and next run."""
+    """A job's field name and value: what it does, status, schedule, last
+    and next run, and its progress."""
     running = job.loop.is_running()
     last = job.last
     if last and not last.ok:
@@ -289,6 +290,8 @@ def job_field(job: scheduling.Job) -> tuple[str, str]:
     elif not running:
         parts.append("finished" if last and last.ok else "stopped")
     value = " • ".join(parts)
+    if job.about:
+        value = f"-# {job.about}\n{value}"
     if job.note:
         value += f"\n{job.note}"
     return f"{icon} {job.name}", value

@@ -467,6 +467,7 @@ class Valorant(commands.Cog):
     @tasks.loop(time=clock_time(0, 0, tzinfo=UTC))
     @keep_running
     async def daily_leaderboard(self) -> None:
+        """Posts the Valorant leaderboard every day."""
         board = await self.service.leaderboard()
         await self.bot.channels.broadcast(
             self.bot,
@@ -478,12 +479,14 @@ class Valorant(commands.Cog):
     @tasks.loop(hours=6)
     @keep_running
     async def refresh_ranks(self) -> None:
+        """Updates saved players' ranks for the leaderboard and autocomplete."""
         await self.service.refresh(pause=REFRESH_PAUSE)
 
     @tasks.loop(minutes=REFETCH_EVERY)
     @keep_running
     async def refetch_games(self) -> None:
-        """Old saved games, downloaded again for rounds, sides and guns."""
+        """Downloads old saved games again for rounds, sides and guns; stops
+        once every one has been checked."""
         result = await self.service.refetch_old_games()
         if result.saved or result.failed:
             logger.info(f"[VALORANT] refetched old games: {result}")

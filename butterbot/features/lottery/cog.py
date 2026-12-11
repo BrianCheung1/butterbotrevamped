@@ -332,6 +332,7 @@ class Lottery(commands.Cog):
     @tasks.loop(minutes=1)
     @keep_running
     async def close_idle_panels(self) -> None:
+        """Stops updating public lottery panels after 15 minutes with no changes."""
         if self.live and utcnow() - self.last_change >= IDLE_FOR:
             await self.close_all()
 
@@ -361,6 +362,7 @@ class Lottery(commands.Cog):
     @tasks.loop(time=datetime.time(0, 0, 5, tzinfo=datetime.UTC))
     @keep_running
     async def midnight_draw(self) -> None:
+        """Draws the daily jackpot at midnight."""
         await self.hold_draws()
 
     @midnight_draw.before_loop

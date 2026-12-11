@@ -182,8 +182,8 @@ def no_jobs(monkeypatch):
     return scheduling
 
 
-def fake_loop(qualname, running=True, hours=None, minutes=None, time=()):
-    coro = SimpleNamespace(__qualname__=qualname)
+def fake_loop(qualname, running=True, hours=None, minutes=None, time=(), doc=""):
+    coro = SimpleNamespace(__qualname__=qualname, __doc__=doc)
     return SimpleNamespace(
         coro=coro,
         time=list(time),
@@ -197,7 +197,12 @@ def fake_loop(qualname, running=True, hours=None, minutes=None, time=()):
 
 async def test_jobs_tab_shows_each_job_and_its_progress(no_jobs):
     scheduling = no_jobs
-    refetch = fake_loop("Valorant.refetch_games", running=False, minutes=2)
+    refetch = fake_loop(
+        "Valorant.refetch_games",
+        running=False,
+        minutes=2,
+        doc="Downloads old games again;\n    stops when done.\n\n    More detail.",
+    )
     ranks = fake_loop("Valorant.refresh_ranks", hours=6)
     backup = fake_loop("Backups.nightly", time=[1])
     for loop in (refetch, ranks, backup):
@@ -229,7 +234,10 @@ async def test_jobs_tab_shows_each_job_and_its_progress(no_jobs):
         "Daily • hasn't run yet • next <t:"
     )
     done = fields["✅ Valorant • Refetch games"]
-    assert done.startswith("Every 2 min • last ran <t:") and "• finished" in done
+    assert done.startswith(
+        "-# Downloads old games again; stops when done.\nEvery 2 min"
+    )
+    assert "last ran <t:" in done and "• finished" in done and "detail" not in done
     assert done.endswith("\n**371 of 371** saved games checked")
     failed = fields["⚠️ Valorant • Refresh ranks"]
     assert "Every 6 h • last run **failed** <t:" in failed and "next <t:" in failed

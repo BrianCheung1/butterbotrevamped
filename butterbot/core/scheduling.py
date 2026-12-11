@@ -15,6 +15,7 @@ error log channel) and the loop runs again next time.
 """
 
 import functools
+import inspect
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -40,6 +41,7 @@ class Job:
     loop: tasks.Loop
     last: Run | None = None
     note: str | None = None  # the job's own progress line
+    about: str = ""  # what it does: its docstring, as one line
 
 
 _runs: dict[str, Run] = {}  # job qualname -> its last run
@@ -98,7 +100,7 @@ def activity(name: str, text: str | None) -> None:
 def jobs() -> list[Job]:
     """Every started job, by name."""
     found = [
-        Job(_title(key), loop, _runs.get(key), _notes.get(key))
+        Job(_title(key), loop, _runs.get(key), _notes.get(key), _about(loop))
         for key, loop in _loops.items()
     ]
     return sorted(found, key=lambda j: j.name)
@@ -106,6 +108,12 @@ def jobs() -> list[Job]:
 
 def activities() -> dict[str, str]:
     return dict(sorted(_activities.items()))
+
+
+def _about(loop: tasks.Loop) -> str:
+    """The job's docstring up to its first blank line, as one line."""
+    doc = inspect.getdoc(loop.coro) or ""
+    return " ".join(doc.partition("\n\n")[0].split())
 
 
 def _key(loop: tasks.Loop) -> str:

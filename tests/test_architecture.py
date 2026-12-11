@@ -324,3 +324,19 @@ def test_error_replies_are_private():
             if not private:
                 found.append(f"{_where(path, node)}: {ast.unparse(node)[:90]}")
     assert found == []
+
+
+def test_scheduled_jobs_say_what_they_do():
+    """Every @keep_running job has a docstring: its first line is the job's
+    description on the /bot-stats Jobs tab."""
+    missing = []
+    for path, tree in _files():
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.AsyncFunctionDef):
+                continue
+            names = {
+                getattr(d, "id", getattr(d, "attr", None)) for d in node.decorator_list
+            }
+            if "keep_running" in names and not ast.get_docstring(node):
+                missing.append(_where(path, node))
+    assert not missing, f"Scheduled jobs without a docstring: {missing}"
