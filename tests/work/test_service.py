@@ -68,7 +68,7 @@ async def test_work_pays_and_records_xp_together(service, repo, economy):
 async def test_failed_pay_rolls_back_the_xp(service, repo, economy, monkeypatch):
     await economy.set_wallet(1, 0)
 
-    async def broken(*args):
+    async def broken(*args, **kwargs):
         raise RuntimeError("disk full")
 
     monkeypatch.setattr(economy, "credit_wallet", broken)

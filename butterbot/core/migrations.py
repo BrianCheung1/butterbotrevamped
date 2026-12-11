@@ -27,6 +27,7 @@ UNUSED_COLUMNS = {
 # Columns added after a table was first created. CREATE TABLE IF NOT EXISTS
 # leaves an existing table alone, so these are added here.
 ADDED_COLUMNS = {
+    "users": {"best_daily_streak": "INTEGER NOT NULL DEFAULT 0"},
     "guild_settings": {
         "error_log_channel_id": "INTEGER",
         "crash_log_channel_id": "INTEGER",

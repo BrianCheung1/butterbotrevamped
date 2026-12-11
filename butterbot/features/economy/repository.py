@@ -5,19 +5,20 @@ takes money out is guarded in SQL, so concurrent commands can't overdraw or
 pay out twice.
 """
 
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import astuple, dataclass
+from datetime import datetime, timedelta
 
 from butterbot.core.clock import to_db_time, utcnow
 from butterbot.core.database import DatabaseManager
-from butterbot.features.economy import rules
+from butterbot.features.economy import ledger, rules
 from butterbot.features.economy.errors import (
     AlreadyClaimed,
     BankFull,
     InsufficientFunds,
     TitleOwned,
 )
-from butterbot.features.economy.rules import INTEREST_RATE, next_reset
+from butterbot.features.economy.ledger import BANK, WALLET, Reason
+from butterbot.features.economy.rules import next_reset
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,30 @@ class DailyState:
     streak: int
     last_claim: str | None  # as stored, compared exactly when claiming
     reminded_on: str | None
+    best: int = 0  # the longest streak ever
+
+
+@dataclass(frozen=True)
+class LedgerEntry:
+    at: str
+    account: str  # ledger.WALLET or ledger.BANK
+    change: int
+    balance: int  # the account's balance after
+    reason: str
+    other_id: int | None
+    note: str | None
+    count: int  # merged work clicks; 1 otherwise
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    day: str
+    players: int
+    wallets: int
+    banks: int
+    active: int  # players whose money moved in the last day
+    richest_id: int | None
+    richest_total: int
 
 
 @dataclass(frozen=True)
@@ -66,14 +91,132 @@ class EconomyRepository:
             await self._one("SELECT balance FROM users WHERE user_id = ?", (user_id,))
         )[0]
 
-    async def set_wallet(self, user_id: int, amount: int) -> None:
+    async def set_wallet(
+        self, user_id: int, amount: int, by: int | None = None
+    ) -> None:
+        """Set a wallet outright (an owner tool). `by`: who set it."""
         await self._ensure(user_id)
         async with self.db.transaction():
+            before = (
+                await self._one(
+                    "SELECT balance FROM users WHERE user_id = ?", (user_id,)
+                )
+            )[0]
             await self._conn.execute(
                 "UPDATE users SET balance = ? WHERE user_id = ?", (amount, user_id)
             )
+            await self.record(
+                user_id, amount - before, amount, Reason.ADMIN, other_id=by
+            )
 
-    async def debit_wallet(self, user_id: int, amount: int) -> int:
+    # ---------------- Ledger ----------------
+
+    async def record(
+        self,
+        user_id: int,
+        change: int,
+        balance: int,
+        reason: Reason,
+        *,
+        account: str = WALLET,
+        other_id: int | None = None,
+        note: str | None = None,
+        at: datetime | None = None,
+    ) -> None:
+        """Write why money moved. Call inside the transaction that moved it."""
+        if change == 0:
+            return
+        at = at or utcnow()
+        stamp = to_db_time(at)
+        if reason in ledger.MERGED:
+            cursor = await self._conn.execute(
+                "UPDATE money_ledger SET change = change + ?, balance = ?, "
+                "count = count + 1, at = ? WHERE id = (SELECT MAX(id) FROM "
+                "money_ledger WHERE user_id = ?) AND reason = ? AND account = ? "
+                "AND note IS ? AND at >= ?",
+                (
+                    change,
+                    balance,
+                    stamp,
+                    user_id,
+                    reason,
+                    account,
+                    note,
+                    to_db_time(at - ledger.MERGE_WITHIN),
+                ),
+            )
+            if cursor.rowcount:
+                return
+        await self._conn.execute(
+            "INSERT INTO money_ledger (user_id, at, account, change, balance, "
+            "reason, other_id, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (user_id, stamp, account, change, balance, reason, other_id, note),
+        )
+
+    async def history(self, user_id: int, limit: int = 25) -> list[LedgerEntry]:
+        """A player's latest money changes, newest first."""
+        async with self._conn.execute(
+            "SELECT at, account, change, balance, reason, other_id, note, count "
+            "FROM money_ledger WHERE user_id = ? ORDER BY id DESC LIMIT ?",
+            (user_id, limit),
+        ) as cursor:
+            return [LedgerEntry(*row) for row in await cursor.fetchall()]
+
+    async def prune_ledger(self, before: datetime) -> int:
+        """Forget ledger rows older than `before`; returns how many."""
+        async with self.db.transaction():
+            cursor = await self._conn.execute(
+                "DELETE FROM money_ledger WHERE at < ?", (to_db_time(before),)
+            )
+        return cursor.rowcount
+
+    async def take_snapshot(self, now: datetime) -> Snapshot:
+        """Save tonight's totals: how much money there is, and who has most."""
+        players, wallets, banks = await self._one(
+            "SELECT COUNT(*), COALESCE(SUM(u.balance), 0), "
+            "COALESCE(SUM(b.bank_balance), 0) FROM users u "
+            "LEFT JOIN user_bank_stats b ON b.user_id = u.user_id"
+        )
+        richest = await self._one(
+            "SELECT u.user_id, u.balance + COALESCE(b.bank_balance, 0) AS total "
+            "FROM users u LEFT JOIN user_bank_stats b ON b.user_id = u.user_id "
+            "ORDER BY total DESC LIMIT 1"
+        )
+        active = (
+            await self._one(
+                "SELECT COUNT(DISTINCT user_id) FROM money_ledger WHERE at >= ?",
+                (to_db_time(now - timedelta(days=1)),),
+            )
+        )[0]
+        snap = Snapshot(
+            now.date().isoformat(),
+            players,
+            wallets,
+            banks,
+            active,
+            richest[0] if richest else None,
+            richest[1] if richest else 0,
+        )
+        async with self.db.transaction():
+            await self._conn.execute(
+                "INSERT OR REPLACE INTO economy_snapshots (day, players, wallets, "
+                "banks, active, richest_id, richest_total, taken_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (*astuple(snap), to_db_time(now)),
+            )
+        return snap
+
+    # ---------------- Moving money ----------------
+
+    async def debit_wallet(
+        self,
+        user_id: int,
+        amount: int,
+        reason: Reason,
+        *,
+        other_id: int | None = None,
+        note: str | None = None,
+    ) -> int:
         """Take money from a wallet. Call inside an open transaction."""
         row = await self._one(
             "UPDATE users SET balance = balance - ? "
@@ -87,14 +230,26 @@ class EconomyRepository:
                 )
             )[0]
             raise InsufficientFunds(available)
+        await self.record(
+            user_id, -amount, row[0], reason, other_id=other_id, note=note
+        )
         return row[0]
 
-    async def credit_wallet(self, user_id: int, amount: int) -> int:
+    async def credit_wallet(
+        self,
+        user_id: int,
+        amount: int,
+        reason: Reason,
+        *,
+        other_id: int | None = None,
+        note: str | None = None,
+    ) -> int:
         """Add money to a wallet. Call inside an open transaction."""
         row = await self._one(
             "UPDATE users SET balance = balance + ? WHERE user_id = ? RETURNING balance",
             (amount, user_id),
         )
+        await self.record(user_id, amount, row[0], reason, other_id=other_id, note=note)
         return row[0]
 
     async def transfer(self, from_id: int, to_id: int, amount: int) -> tuple[int, int]:
@@ -102,8 +257,12 @@ class EconomyRepository:
         await self._ensure(from_id)
         await self._ensure(to_id)
         async with self.db.transaction():
-            sender = await self.debit_wallet(from_id, amount)
-            receiver = await self.credit_wallet(to_id, amount)
+            sender = await self.debit_wallet(
+                from_id, amount, Reason.GIVE, other_id=to_id
+            )
+            receiver = await self.credit_wallet(
+                to_id, amount, Reason.GIVE, other_id=from_id
+            )
         return sender, receiver
 
     # ---------------- Bank ----------------
@@ -124,7 +283,7 @@ class EconomyRepository:
             moved = min(amount, account.cap - account.balance)
             if moved <= 0:
                 raise BankFull(account.balance, account.cap)
-            wallet = await self.debit_wallet(user_id, moved)
+            wallet = await self.debit_wallet(user_id, moved, Reason.DEPOSIT)
             bank = (
                 await self._one(
                     "UPDATE user_bank_stats SET bank_balance = bank_balance + ? "
@@ -132,6 +291,7 @@ class EconomyRepository:
                     (moved, user_id),
                 )
             )[0]
+            await self.record(user_id, moved, bank, Reason.DEPOSIT, account=BANK)
         return Moved(moved, wallet, bank)
 
     async def withdraw(self, user_id: int, amount: int) -> Moved:
@@ -144,7 +304,8 @@ class EconomyRepository:
             )
             if row is None:
                 raise InsufficientFunds((await self.bank(user_id)).balance)
-            wallet = await self.credit_wallet(user_id, amount)
+            await self.record(user_id, -amount, row[0], Reason.WITHDRAW, account=BANK)
+            wallet = await self.credit_wallet(user_id, amount, Reason.WITHDRAW)
         return Moved(amount, wallet, row[0])
 
     async def resize_banks(self) -> int:
@@ -169,16 +330,28 @@ class EconomyRepository:
     async def apply_interest(self) -> int:
         """Add a day's interest to every bank account, never past its cap.
         Returns how many got some."""
-        cap = "COALESCE(bank_cap, 9223372036854775807)"  # no cap set: no limit
         async with self.db.transaction():
             async with self._conn.execute(
-                "UPDATE user_bank_stats SET bank_balance = "
-                f"MIN({cap}, bank_balance + CAST(bank_balance * ? AS INTEGER)) "
-                f"WHERE CAST(bank_balance * ? AS INTEGER) > 0 AND bank_balance < {cap} "
-                "RETURNING user_id",
-                (INTEREST_RATE, INTEREST_RATE),
+                "SELECT user_id, bank_balance, bank_cap FROM user_bank_stats "
+                "WHERE bank_balance > 0"
             ) as cursor:
-                return len(await cursor.fetchall())
+                rows = await cursor.fetchall()
+            paid = 0
+            for user_id, balance, cap in rows:
+                new = balance + rules.interest(balance)
+                if cap is not None:  # no cap set: no limit
+                    new = min(new, cap)
+                if new <= balance:
+                    continue
+                await self._conn.execute(
+                    "UPDATE user_bank_stats SET bank_balance = ? WHERE user_id = ?",
+                    (new, user_id),
+                )
+                await self.record(
+                    user_id, new - balance, new, Reason.INTEREST, account=BANK
+                )
+                paid += 1
+        return paid
 
     # ---------------- Titles ----------------
 
@@ -202,7 +375,7 @@ class EconomyRepository:
             )
             if owned:
                 raise TitleOwned()
-            wallet = await self.debit_wallet(user_id, price)
+            wallet = await self.debit_wallet(user_id, price, Reason.TITLE, note=key)
             await self._conn.execute(
                 "UPDATE user_titles SET shown = 0 WHERE user_id = ?", (user_id,)
             )
@@ -226,8 +399,8 @@ class EconomyRepository:
     async def daily_state(self, user_id: int) -> DailyState:
         await self._ensure(user_id)
         row = await self._one(
-            "SELECT daily_streak, last_daily_at, daily_reminder_sent_date "
-            "FROM users WHERE user_id = ?",
+            "SELECT daily_streak, last_daily_at, daily_reminder_sent_date, "
+            "best_daily_streak FROM users WHERE user_id = ?",
             (user_id,),
         )
         return DailyState(*row)
@@ -248,18 +421,44 @@ class EconomyRepository:
         async with self.db.transaction():
             row = await self._one(
                 "UPDATE users SET balance = balance + ?, daily_streak = ?, "
-                "last_daily_at = ? "
+                "best_daily_streak = MAX(best_daily_streak, ?), last_daily_at = ? "
                 "WHERE user_id = ? AND last_daily_at IS ? RETURNING balance",
-                (reward, new_streak, to_db_time(now), user_id, expected_last_claim),
+                (
+                    reward,
+                    new_streak,
+                    new_streak,
+                    to_db_time(now),
+                    user_id,
+                    expected_last_claim,
+                ),
             )
-        if row is None:
-            raise AlreadyClaimed(next_reset(now))
+            if row is None:
+                raise AlreadyClaimed(next_reset(now))
+            await self.record(user_id, reward, row[0], Reason.DAILY, at=now)
         return row[0]
+
+    async def best_streak(self, user_id: int) -> int:
+        await self._ensure(user_id)
+        return (
+            await self._one(
+                "SELECT best_daily_streak FROM users WHERE user_id = ?", (user_id,)
+            )
+        )[0]
+
+    async def record_best_streaks(self) -> int:
+        """Count current streaks as best ones where they're higher (the best
+        streak was added later). Returns how many changed."""
+        async with self.db.transaction():
+            cursor = await self._conn.execute(
+                "UPDATE users SET best_daily_streak = daily_streak "
+                "WHERE daily_streak > best_daily_streak"
+            )
+        return cursor.rowcount
 
     async def streak_holders(self) -> list[tuple[int, DailyState]]:
         async with self._conn.execute(
-            "SELECT user_id, daily_streak, last_daily_at, daily_reminder_sent_date "
-            "FROM users WHERE daily_streak > 0 AND last_daily_at IS NOT NULL"
+            "SELECT user_id, daily_streak, last_daily_at, daily_reminder_sent_date, "
+            "best_daily_streak FROM users WHERE daily_streak > 0 AND last_daily_at IS NOT NULL"
         ) as cursor:
             rows = await cursor.fetchall()
         return [(row[0], DailyState(*row[1:])) for row in rows]

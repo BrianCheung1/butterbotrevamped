@@ -10,12 +10,13 @@ from datetime import datetime
 
 from butterbot.core.clock import from_db_time, utcnow
 from butterbot.core.uptime import Uptime
-from butterbot.features.economy import rules
+from butterbot.features.economy import ledger, rules
 from butterbot.features.economy.errors import AlreadyClaimed
 from butterbot.features.economy.repository import (
     BankAccount,
     EconomyRepository,
     Moved,
+    Snapshot,
 )
 from butterbot.features.economy.rules import StreakStatus
 
@@ -28,6 +29,7 @@ class DailyClaim:
     balance: int
     streak_reset: bool
     next_claim_at: datetime
+    best: int = 0  # the longest streak ever, this claim included
 
     @property
     def total(self) -> int:
@@ -40,6 +42,7 @@ class Profile:
     bank: BankAccount
     streak: int
     title: str | None = None  # the title key shown, if any
+    best: int = 0  # the longest daily streak ever
 
     @property
     def net_worth(self) -> int:
@@ -60,8 +63,10 @@ class EconomyService:
     async def wallet(self, user_id: int) -> int:
         return await self.repo.wallet(user_id)
 
-    async def set_wallet(self, user_id: int, amount: int) -> None:
-        await self.repo.set_wallet(user_id, amount)
+    async def set_wallet(
+        self, user_id: int, amount: int, by: int | None = None
+    ) -> None:
+        await self.repo.set_wallet(user_id, amount, by)
 
     async def bank(self, user_id: int) -> BankAccount:
         return await self.repo.bank(user_id)
@@ -74,6 +79,7 @@ class EconomyService:
             await self.repo.bank(user_id),
             state.streak,
             shown,
+            state.best,
         )
 
     async def give(self, from_id: int, to_id: int, amount: int) -> tuple[int, int]:
@@ -111,6 +117,7 @@ class EconomyService:
             balance,
             status is StreakStatus.BROKEN,
             rules.next_reset(now),
+            max(state.best, streak + 1),
         )
 
     async def due_reminders(self) -> list[tuple[int, int]]:
@@ -141,3 +148,13 @@ class EconomyService:
 
     async def apply_interest(self) -> int:
         return await self.repo.apply_interest()
+
+    async def close_the_day(self) -> Snapshot:
+        """After interest: save the night's economy totals, and forget ledger
+        rows older than ledger.KEEP_FOR."""
+        now = self.clock()
+        await self.repo.prune_ledger(now - ledger.KEEP_FOR)
+        return await self.repo.take_snapshot(now)
+
+    async def record_best_streaks(self) -> int:
+        return await self.repo.record_best_streaks()

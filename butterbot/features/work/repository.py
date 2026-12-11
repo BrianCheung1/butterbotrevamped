@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from butterbot.core.database import DatabaseManager
 from butterbot.features.economy import rules as economy_rules
+from butterbot.features.economy.ledger import Reason
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.work import rules
 from butterbot.features.work.errors import (
@@ -123,7 +124,9 @@ class WorkRepository:
                     (level, next_xp, user_id),
                 )
             earned = rules.pay(base_value, level, tool_bonus_pct)
-            balance = await self.economy.credit_wallet(user_id, earned.total)
+            balance = await self.economy.credit_wallet(
+                user_id, earned.total, Reason.WORK, note=k
+            )
         return WorkRecord(level, new_xp, next_xp, leveled_up, earned, balance)
 
     async def recalculate_levels(self) -> int:
@@ -167,7 +170,9 @@ class WorkRepository:
             if level >= economy_rules.MAX_BANK_LEVEL:
                 raise BankMaxed()
             price = rules.bank_upgrade_price(level)
-            await self.economy.debit_wallet(user_id, price)
+            await self.economy.debit_wallet(
+                user_id, price, Reason.BANK_UPGRADE, note=str(level + 1)
+            )
             await self._conn.execute(
                 "UPDATE user_bank_stats SET bank_level = ?, bank_cap = ? "
                 "WHERE user_id = ?",
@@ -184,7 +189,9 @@ class WorkRepository:
             equipped = await self.equipped(user_id)
             if key in await self.inventory_tools(user_id) or key in equipped.values():
                 raise AlreadyOwned(data["name"])
-            await self.economy.debit_wallet(user_id, data["price"])
+            await self.economy.debit_wallet(
+                user_id, data["price"], Reason.TOOL, note=key
+            )
             await self._conn.execute(
                 "INSERT INTO user_inventory (user_id, item_name, quantity) "
                 "VALUES (?, ?, 1) ON CONFLICT(user_id, item_name) "

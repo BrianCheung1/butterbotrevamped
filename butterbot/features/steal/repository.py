@@ -10,6 +10,7 @@ from datetime import datetime
 
 from butterbot.core.clock import parse_stored_time, to_db_time, utcnow
 from butterbot.core.database import DatabaseManager
+from butterbot.features.economy.ledger import Reason
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.steal import rules
 from butterbot.features.steal.config import MIN_BALANCE_TO_STEAL
@@ -117,8 +118,12 @@ class StealRepository:
             success = rng.random() < chance
             if success:
                 amount = take
-                await self.economy.debit_wallet(target_id, amount)
-                await self.economy.credit_wallet(thief_id, amount)
+                await self.economy.debit_wallet(
+                    target_id, amount, Reason.ROBBED, other_id=thief_id
+                )
+                await self.economy.credit_wallet(
+                    thief_id, amount, Reason.STEAL, other_id=target_id
+                )
                 await self._conn.execute(
                     "UPDATE user_steal_stats SET steals_attempted = steals_attempted + 1, "
                     "steals_successful = steals_successful + 1, "
@@ -135,8 +140,12 @@ class StealRepository:
                 )
             else:
                 amount = rules.penalty(take, thief_balance)
-                await self.economy.debit_wallet(thief_id, amount)
-                await self.economy.credit_wallet(target_id, amount)
+                await self.economy.debit_wallet(
+                    thief_id, amount, Reason.CAUGHT, other_id=target_id
+                )
+                await self.economy.credit_wallet(
+                    target_id, amount, Reason.CAUGHT_THIEF, other_id=thief_id
+                )
                 await self._conn.execute(
                     "UPDATE user_steal_stats SET steals_attempted = steals_attempted + 1, "
                     "steals_failed = steals_failed + 1, "

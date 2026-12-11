@@ -1,6 +1,7 @@
 """Heist bets go through the open_bets escrow, so a restart refunds them."""
 
 from butterbot.core.database import DatabaseManager
+from butterbot.features.economy.ledger import Reason
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.gambling.repository import BetAlreadySettled, GamblingRepository
 
@@ -31,7 +32,9 @@ class HeistRepository:
                 user_id, "heist", amount, amount if won else -amount
             )
             if won:
-                await self.economy.credit_wallet(user_id, amount * 2)
+                await self.economy.credit_wallet(
+                    user_id, amount * 2, Reason.PAYOUT, note="heist"
+                )
             await self.db.connection.execute(
                 "INSERT OR IGNORE INTO user_heist_stats (user_id) VALUES (?)",
                 (user_id,),
@@ -52,4 +55,6 @@ class HeistRepository:
             ) as cursor:
                 if await cursor.fetchone() is None:
                     raise BetAlreadySettled(bet_id)
-            await self.economy.credit_wallet(user_id, amount)
+            await self.economy.credit_wallet(
+                user_id, amount, Reason.REFUND, note="heist"
+            )
