@@ -180,19 +180,61 @@ def confirm_embed(emoji: discord.Emoji) -> discord.Embed:
     return embed
 
 
-def picker_embed(emojis: list[discord.Emoji], page: int, pages: int) -> discord.Embed:
-    return embeds.info(
+LIST_COLUMNS = 3  # emojis per line in the picker's list
+
+
+def emoji_list(emojis: list[discord.Emoji]) -> str:
+    """Each emoji's image and name, a few to a line."""
+    cells = [f"{e} `{e.name}`" for e in emojis]
+    return "\n".join(
+        "  ".join(cells[i : i + LIST_COLUMNS])
+        for i in range(0, len(cells), LIST_COLUMNS)
+    )
+
+
+def picker_embed(
+    emojis: list[discord.Emoji],
+    page: int,
+    pages: int,
+    notice: str | None = None,
+    deleted: list[str] | None = None,
+) -> discord.Embed:
+    start = page * PICKS_PER_PAGE
+    lines = [notice, ""] if notice else []
+    lines += [
+        "Pick the emoji to delete from the menu. You'll see it before anything "
+        "is deleted.",
+        "",
+        emoji_list(emojis[start : start + PICKS_PER_PAGE]),
+    ]
+    embed = embeds.info(
         "🗑️ Delete an emoji",
-        description="Pick the emoji to delete from the menu. You'll see it "
-        "before anything is deleted.",
+        description=embeds.clip("\n".join(lines), 4096),
         footer=f"Page {page + 1}/{pages} • {len(emojis)} emojis"
         if pages > 1
         else f"{len(emojis)} emojis",
     )
+    if deleted:
+        embed.add_field(
+            name=f"Deleted ({len(deleted)})",
+            value=embeds.clip(", ".join(f"`:{n}:`" for n in deleted)),
+            inline=False,
+        )
+    return embed
+
+
+def finished_embed(deleted: list[str]) -> discord.Embed:
+    if not deleted:
+        return embeds.info("🗑️ Delete an emoji", description="Nothing was deleted.")
+    return embeds.success(
+        f"Deleted {len(deleted)} emoji{'s' if len(deleted) != 1 else ''}",
+        description=embeds.clip(", ".join(f"`:{n}:`" for n in deleted), 4096),
+    )
 
 
 class DeleteEmojiView(OwnedView):
-    """Pick an emoji (the menu shows each one's image), see it, then confirm."""
+    """Pick an emoji (the list and the menu show each one's image), see it,
+    confirm, then come back to the list to delete another."""
 
     remove_on_timeout = True
 
@@ -202,57 +244,88 @@ class DeleteEmojiView(OwnedView):
         )
         self.owner_id = owner_id
         self.emojis = sorted(emojis, key=lambda e: e.name.lower())
-        self.pages = max(1, -(-len(self.emojis) // PICKS_PER_PAGE))
         self.page = 0
         self.chosen: discord.Emoji | None = None
+        self.deleted: list[str] = []
+        self.notice: str | None = None
         self.message: discord.Message | None = None
         self._build()
+
+    @property
+    def pages(self) -> int:
+        return max(1, -(-len(self.emojis) // PICKS_PER_PAGE))
 
     def embed(self) -> discord.Embed:
         if self.chosen:
             return confirm_embed(self.chosen)
-        return picker_embed(self.emojis, self.page, self.pages)
+        return picker_embed(
+            self.emojis, self.page, self.pages, self.notice, self.deleted
+        )
 
     def _build(self) -> None:
         self.clear_items()
         if self.chosen:
-            for label, style, callback in (
+            buttons = (
                 ("Delete", discord.ButtonStyle.danger, self._delete),
                 ("Cancel", discord.ButtonStyle.secondary, self._back),
-            ):
-                button = discord.ui.Button(label=label, style=style)
-                button.callback = callback
-                self.add_item(button)
-            return
-        start = self.page * PICKS_PER_PAGE
-        pick = discord.ui.Select(
-            placeholder="Choose an emoji to delete…",
-            options=[
-                discord.SelectOption(label=e.name, value=str(e.id), emoji=e)
-                for e in self.emojis[start : start + PICKS_PER_PAGE]
-            ],
+            )
+        else:
+            start = self.page * PICKS_PER_PAGE
+            pick = discord.ui.Select(
+                placeholder="Choose an emoji to delete…",
+                options=[
+                    discord.SelectOption(label=e.name, value=str(e.id), emoji=e)
+                    for e in self.emojis[start : start + PICKS_PER_PAGE]
+                ],
+            )
+            pick.callback = self._pick
+            self.add_item(pick)
+            if self.pages > 1:
+                for button in page_buttons(self.page, self.pages, self._turn):
+                    self.add_item(button)
+            buttons = (("Done", discord.ButtonStyle.secondary, self._done),)
+        for label, style, callback in buttons:
+            button = discord.ui.Button(label=label, style=style)
+            button.callback = callback
+            self.add_item(button)
+
+    async def _show(
+        self, interaction: discord.Interaction, image: discord.File | None = None
+    ) -> None:
+        """Redraw the panel; the attachment is the last deleted emoji's image
+        (or nothing, which clears the previous one)."""
+        self._build()
+        embed = self.embed()
+        if image:
+            embed.set_thumbnail(url=f"attachment://{image.filename}")
+        await interaction.response.edit_message(
+            embed=embed, attachments=[image] if image else [], view=self
         )
-        pick.callback = self._pick
-        self.add_item(pick)
-        if self.pages > 1:
-            for button in page_buttons(self.page, self.pages, self._turn):
-                self.add_item(button)
 
     async def _turn(self, interaction: discord.Interaction, page: int) -> None:
-        self.page = page
-        self._build()
-        await interaction.response.edit_message(embed=self.embed(), view=self)
+        self.page, self.notice = page, None
+        await self._show(interaction)
 
     async def _pick(self, interaction: discord.Interaction) -> None:
         emoji_id = int(interaction.data["values"][0])
         self.chosen = next((e for e in self.emojis if e.id == emoji_id), None)
-        self._build()
-        await interaction.response.edit_message(embed=self.embed(), view=self)
+        await self._show(interaction)
 
     async def _back(self, interaction: discord.Interaction) -> None:
+        self.chosen, self.notice = None, None
+        await self._show(interaction)
+
+    async def _done(self, interaction: discord.Interaction) -> None:
+        self.stop()
+        await interaction.response.edit_message(
+            embed=finished_embed(self.deleted), attachments=[], view=None
+        )
+
+    def _forget(self, emoji_id: int) -> None:
+        """Drop an emoji from the list and go back to it, on a page that exists."""
+        self.emojis = [e for e in self.emojis if e.id != emoji_id]
         self.chosen = None
-        self._build()
-        await interaction.response.edit_message(embed=self.embed(), view=self)
+        self.page = min(self.page, self.pages - 1)
 
     async def _delete(self, interaction: discord.Interaction) -> None:
         # The menu can stay open after someone loses the permission.
@@ -262,20 +335,28 @@ class DeleteEmojiView(OwnedView):
                 interaction, "You need the Manage Emojis permission to delete emojis."
             )
             return
-        emoji = interaction.guild.get_emoji(self.chosen.id) if self.chosen else None
+        chosen_id = getattr(self.chosen, "id", 0)
+        emoji = interaction.guild.get_emoji(chosen_id) if self.chosen else None
+        image = None
         if emoji is None:
-            self.emojis = [
-                e for e in self.emojis if e.id != getattr(self.chosen, "id", 0)
-            ]
-            self.chosen = None
-            await refuse(interaction, "That emoji is already gone.")
+            name = getattr(self.chosen, "name", "?")
+            self.notice = f"{embeds.Icon.FAILURE} `:{name}:` is already gone."
+        else:
+            try:
+                _, image = await delete_emoji(emoji, interaction.user)
+            except discord.HTTPException as e:
+                await refuse(interaction, f"Couldn't delete it: {e.text or e}")
+                return
+            self.deleted.append(emoji.name)
+            self.notice = f"{embeds.Icon.SUCCESS} Deleted `:{emoji.name}:`."
+        self._forget(chosen_id)
+        if self.emojis:
+            await self._show(interaction, image)
             return
-        try:
-            embed, image = await delete_emoji(emoji, interaction.user)
-        except discord.HTTPException as e:
-            await refuse(interaction, f"Couldn't delete it: {e.text or e}")
-            return
-        self.stop()
+        self.stop()  # nothing left to pick
+        embed = finished_embed(self.deleted)
+        if image:
+            embed.set_thumbnail(url=f"attachment://{image.filename}")
         await interaction.response.edit_message(
             embed=embed, attachments=[image] if image else [], view=None
         )

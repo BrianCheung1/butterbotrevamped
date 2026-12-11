@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.26.0 - 2026-12-11
+
+`/emote delete` lists every emoji and lets you delete several in a row.
+
+### Changed
+- `/emote delete` without a name shows the emojis on each page with their names, next to the menu.
+- After you delete an emoji, the panel goes back to the list so you can delete another; it shows what you've deleted so far. Press Done to close it.
+
 ## 1.25.0 - 2026-12-11
 
 Valorant MMR shows your last 8 hours by default.

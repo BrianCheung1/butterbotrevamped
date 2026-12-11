@@ -34,7 +34,7 @@ async def test_picker_shows_emoji_images_in_pages():
     pick = view.children[0]
     assert isinstance(pick, discord.ui.Select) and len(pick.options) == 25
     assert pick.options[0].emoji.id == 1000  # each option shows the emoji's image
-    assert [c.label for c in view.children[1:]] == ["Previous", "Next"]
+    assert [c.label for c in view.children[1:]] == ["Previous", "Next", "Done"]
     assert "Page 1/2" in view.embed().footer.text
 
 
