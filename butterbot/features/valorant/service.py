@@ -1,7 +1,7 @@
 """Valorant lookups, the leaderboard and the background rank refresh."""
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from butterbot.core.clock import utcnow
@@ -68,6 +68,7 @@ class StatsReport:
     failed: int = 0  # games that couldn't be downloaded
     expected_exact: bool = True  # False: "up to" expected (act start not found)
     region: str = rules.DEFAULT_REGION
+    _breakdowns: dict = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def loaded(self) -> int:
@@ -94,11 +95,19 @@ class StatsReport:
             return True
         return self.totals_complete and self.details_loaded >= self.details_expected
 
-    def first_bloods(self) -> tuple[int, int, int]:
-        """(first bloods, first deaths, matches analysed)."""
-        fb = sum(d.first_bloods.get(self.puuid, 0) for d in self.details.values())
-        fd = sum(d.first_deaths.get(self.puuid, 0) for d in self.details.values())
-        return fb, fd, len(self.details)
+    def breakdown(self, key, matches: list[dict] | None = None) -> dict:
+        """Totals for each map or agent (key: rules.map_of or agent_of), most
+        played first, over `matches` (default: the whole period, worked out
+        once: a report doesn't change)."""
+        if matches is None and key in self._breakdowns:
+            return self._breakdowns[key]
+        groups = rules.group(self.matches if matches is None else matches, key)
+        out = {
+            k: rules.totals(ms, self.details, self.puuid) for k, ms in groups.items()
+        }
+        if matches is None:
+            self._breakdowns[key] = out
+        return out
 
     def placements(self) -> list[int]:
         out = []
@@ -301,7 +310,7 @@ class ValorantService:
             season=season,
             period=period,
             matches=recent,
-            totals=rules.totals(recent),
+            totals=rules.totals(recent, details, puuid),
             details=details,
             latest_details=rules.game_scoreboard(latest) if latest else None,
             latest_detail=rules.game_detail(latest) if latest else None,
@@ -612,7 +621,7 @@ class ValorantService:
             season=season,
             period=period,
             matches=recent,
-            totals=rules.totals(recent),
+            totals=rules.totals(recent, details, puuid),
             details=details,
             latest_details=raw.get(ids[0]) if ids else None,
             rank=self._parse_rank(mmr),

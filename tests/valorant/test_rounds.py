@@ -169,8 +169,8 @@ def test_period_totals_add_up_the_games_that_have_extras():
     old = rules.record_for(old_game("o", 3), "me")
     t = rules.totals([played(True, 10), played(False, 8), old])
     assert (t.matches, t.extras_games, t.extras_rounds) == (3, 2, 36)
-    assert t.extras["atk"] == [1, 2] and t.side_rate("atk") == 50
-    assert t.side_rate("def") is None
+    assert t.extras["atk"] == [1, 2] and t.rate("atk") == 50
+    assert t.rate("def") is None
     assert t.kast == pytest.approx(18 / 36 * 100)
     assert rules.totals([old]).kast is None
 

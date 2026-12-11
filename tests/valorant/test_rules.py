@@ -137,7 +137,8 @@ def test_outcome_and_totals():
     assert t.kd == 2.0
     assert t.hs == 25.0
     assert t.acs == pytest.approx(15000 / 64)
-    assert t.maps["Bind"] == [1, 1, 0]
+    bind = rules.group(matches, rules.map_of)["Bind"]
+    assert [m["meta"]["id"] for m in bind] == ["a", "b"]
 
 
 def test_outcome_survives_missing_teams():

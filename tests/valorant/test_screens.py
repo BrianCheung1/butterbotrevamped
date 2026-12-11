@@ -77,18 +77,19 @@ def test_select_period():
     assert len(everything) == 3  # Competitive only
 
 
-def test_totals_adr_and_top_agents():
-    t = rules.totals(
-        [
-            match("a", 1, agent="Jett", damage=2700),  # 18 rounds
-            match("b", 2, agent="Jett", red=5, blue=13, damage=1800),
-            match("c", 3, agent="Sova", damage=3600),
-        ]
-    )
+def test_totals_adr_and_agents_most_played_first():
+    matches = [
+        match("a", 1, agent="Jett", damage=2700),  # 18 rounds
+        match("b", 2, agent="Jett", red=5, blue=13, damage=1800),
+        match("c", 3, agent="Sova", damage=3600),
+    ]
+    t = rules.totals(matches)
     assert t.adr == pytest.approx((2700 + 1800 + 3600) / 54)
-    jett, sova = t.top_agents(3)
-    assert jett[:3] == ("Jett", 2, 50.0)
-    assert sova[0] == "Sova"
+    agents = {
+        k: rules.totals(v) for k, v in rules.group(matches, rules.agent_of).items()
+    }
+    assert list(agents) == ["Jett", "Sova"]
+    assert (agents["Jett"].matches, agents["Jett"].win_rate) == (2, 50.0)
 
 
 def test_rank_tier_account_name_and_icon():
@@ -196,8 +197,16 @@ async def test_stats_view_tabs_and_match_pages():
     report = await stats_report(20)
     view = views.StatsView(report, owner_id=1)
     labels = [c.label for c in view.children]
-    assert labels == ["Overview", "Matches", "Last game", "Tracker.gg"]
-    assert view.children[3].style is discord.ButtonStyle.link
+    # No Weapons tab: these stored matches have no round data.
+    assert labels == [
+        "Overview",
+        "Maps",
+        "Agents",
+        "Matches",
+        "Last game",
+        "Tracker.gg",
+    ]
+    assert view.children[5].style is discord.ButtonStyle.link
     assert len(view.matches) == 3  # 20 matches, 8 a page
     view.tab = "matches"
     view._build()

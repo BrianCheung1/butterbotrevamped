@@ -13,7 +13,7 @@ from butterbot.core.embeds import (
 )
 from butterbot.core.pagination import PaginatedView, page_buttons
 from butterbot.core.views import OwnedView
-from butterbot.features.valorant import rules
+from butterbot.features.valorant import breakdowns, rules
 from butterbot.features.valorant.service import MMRReport, StatsReport
 
 RED = discord.Color.from_rgb(220, 20, 60)
@@ -21,10 +21,18 @@ BLUE = discord.Color.from_rgb(65, 105, 225)
 GREY = discord.Color.from_rgb(128, 128, 128)
 RESULT_EMOJI = {"win": "✅", "loss": "❌", "draw": "➖"}
 MATCHES_PER_PAGE = 8
-MAPS_SHOWN = 5
 FIELD_LIMIT = 1024
 PER_PAGE = 10
 TIMEOUT = 300
+# /valorant stats tabs built by breakdowns.py; Maps and Agents can open one.
+BREAKDOWN_TABS = {
+    "maps": breakdowns.maps_embed,
+    "agents": breakdowns.agents_embed,
+    "weapons": breakdowns.weapons_embed,
+}
+TAB_KIND = {"maps": "map", "agents": "agent"}
+TAB_KEY = {"maps": rules.map_of, "agents": rules.agent_of}
+PICK_OPTIONS = 25  # Discord's limit for a dropdown
 
 
 def player(name: str, tag: str) -> str:
@@ -133,12 +141,6 @@ def _match_line(match: dict, report: StatsReport) -> str:
     )
 
 
-def _scope(report: StatsReport) -> str:
-    if report.period == "act" and report.season:
-        return rules.act_label(report.season)
-    return rules.period_label(report.period)
-
-
 def _detail_note(report: StatsReport) -> str:
     if report.source == "saved":
         return (
@@ -196,7 +198,7 @@ def loading_embed(report: StatsReport, loading: bool = True) -> discord.Embed:
         footer = None
     embed = make(
         title,
-        description=f"**{_scope(report)}**\n{bar}{status}",
+        description=f"**{breakdowns.scope(report)}**\n{bar}{status}",
         color=color,
         footer=footer,
     )
@@ -205,7 +207,7 @@ def loading_embed(report: StatsReport, loading: bool = True) -> discord.Embed:
 
 def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
     t = report.totals
-    description = f"**{_scope(report)}** • {t.matches} Competitive matches"
+    description = f"**{breakdowns.scope(report)}** • {t.matches} Competitive matches"
     rank = _rank_line(report.rank)
     if rank:
         description = f"{rank}\n{description}"
@@ -242,9 +244,16 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
             inline=False,
         )
     elif not report.details_skipped and report.details:
-        fb, fd, _ = report.first_bloods()
+        fb, fd, games = t.fb, t.fd, t.fb_games
         places = report.placements()
         avg = f"#{sum(places) / len(places):.1f}" if places else "–"
+        lines = [
+            f"First bloods **{fb}** ({rules.ratio(fb, games):.1f} a game) • "
+            f"First deaths **{fd}** ({rules.ratio(fd, games):.1f} a game)",
+            f"Average placement {avg}",
+        ]
+        if (won := t.fb_conversion) is not None:
+            lines[1] += f" • Rounds won after your first blood **{won:.0f}%**"
         embed.add_field(
             name="🩸 Openers"
             + (
@@ -252,31 +261,32 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
                 if partial
                 else ""
             ),
-            value=f"First bloods **{fb}** • First deaths **{fd}**\n"
-            f"Average placement {avg}",
+            value="\n".join(lines),
             inline=False,
         )
-    agents = t.top_agents(3)
-    if agents:
-        embed.add_field(
-            name="🧑‍🚀 Top agents",
-            value="\n".join(
-                f"**{agent}** • {games} played • {rate:.0f}% wins • KD {kd:.2f}"
-                for agent, games, rate, kd in agents
-            ),
-            inline=False,
-        )
-    maps = sorted(t.maps.items(), key=lambda kv: (-sum(kv[1]), kv[0]))[:MAPS_SHOWN]
-    if maps:
-        embed.add_field(
-            name="🗺️ Maps",
-            value="\n".join(
-                f"**{name}** {w}-{lo}-{d} ({rules.ratio(w, w + lo + d) * 100:.0f}%)"
-                for name, (w, lo, d) in maps
-            ),
-            inline=False,
-        )
+    if summary := breakdowns.rounds_summary(t):
+        embed.add_field(name="🧭 Rounds", value=summary, inline=False)
+    if favourites := _best_line(report):
+        embed.add_field(name="⭐ Best", value=favourites, inline=False)
+    if t.extras_games and (note := breakdowns.coverage_note(t)):
+        footer = embed.footer.text
+        embed.set_footer(text=f"{footer} • {note}" if footer else note)
     return _decorate(embed, report.name, report.tag, report.rank)
+
+
+def _best_line(report: StatsReport) -> str:
+    """The best map and agent (win rate over 3+ games); the tabs show the rest."""
+    parts = []
+    for label, key in (("Map", rules.map_of), ("Agent", rules.agent_of)):
+        if found := breakdowns.best(report.breakdown(key)):
+            name, s = found
+            parts.append(
+                f"{label} **{name}** {s.win_rate:.0f}% ({breakdowns.games(s.matches)})"
+            )
+    if not parts:
+        return ""
+    things = "map, agent and gun" if report.totals.extras_games else "map and agent"
+    return " • ".join(parts) + f"\n-# Every {things} is in the tabs below"
 
 
 def match_pages(report: StatsReport) -> list[discord.Embed]:
@@ -293,7 +303,7 @@ def match_pages(report: StatsReport) -> list[discord.Embed]:
                 4096,
             ),
             color=Color.INFO,
-            footer=f"Page {i + 1}/{total} • {_scope(report)} • "
+            footer=f"Page {i + 1}/{total} • {breakdowns.scope(report)} • "
             "# = placement, 🩸 = first bloods, 💀 = first deaths",
         )
         pages.append(_decorate(embed, report.name, report.tag, report.rank))
@@ -315,6 +325,7 @@ class StatsView(OwnedView):
         self.message: discord.Message | None = None
         self.tab = "overview"
         self.page = 0
+        self.picked: str | None = None  # the map or agent open on its tab
         self.board: discord.Embed | None = None
         self.update(report, loading)
 
@@ -329,16 +340,28 @@ class StatsView(OwnedView):
         self.page = min(self.page, len(self.matches) - 1)
         if self.tab == "last" and not self.board:
             self.tab = "overview"
+        if self.tab == "weapons" and not report.totals.extras_games:
+            self.tab = "overview"
         self._build()
 
     def embed(self) -> discord.Embed:
-        if not self.report.totals_complete:
-            return loading_embed(self.report, self.loading)
+        report = self.report
+        if not report.totals_complete:
+            return loading_embed(report, self.loading)
         if self.tab == "matches":
             return self.matches[self.page]
         if self.tab == "last" and self.board:
             return self.board
-        return stats_overview(self.report, self.loading)
+        who = player(report.name, report.tag)
+        if self.tab in TAB_KIND and self.picked:
+            embed = breakdowns.detail_embed(
+                report, who, TAB_KIND[self.tab], self.picked
+            )
+        elif self.tab in BREAKDOWN_TABS:
+            embed = BREAKDOWN_TABS[self.tab](report, who)
+        else:
+            return stats_overview(report, self.loading)
+        return _decorate(embed, report.name, report.tag, report.rank)
 
     def _button(self, label, emoji, tab, row=0) -> discord.ui.Button:
         button = discord.ui.Button(
@@ -347,12 +370,13 @@ class StatsView(OwnedView):
             style=discord.ButtonStyle.primary
             if self.tab == tab
             else discord.ButtonStyle.secondary,
-            disabled=self.tab == tab,
+            # On a map's or agent's page, its tab button goes back to the list.
+            disabled=self.tab == tab and not self.picked,
             row=row,
         )
 
         async def show(interaction: discord.Interaction) -> None:
-            self.tab, self.page = tab, 0
+            self.tab, self.page, self.picked = tab, 0, None
             await self._redraw(interaction)
 
         button.callback = show
@@ -369,20 +393,50 @@ class StatsView(OwnedView):
             )
             return
         self.add_item(self._button("Overview", Icon.STATS, "overview"))
-        self.add_item(self._button("Matches", "🔫", "matches"))
+        self.add_item(self._button("Maps", "🗺️", "maps"))
+        self.add_item(self._button("Agents", "🧑‍🚀", "agents"))
+        if self.report.totals.extras_games:
+            self.add_item(self._button("Weapons", "🔫", "weapons"))
+        self.add_item(self._button("Matches", "📜", "matches"))
         if self.board:
-            self.add_item(self._button("Last game", "🎮", "last"))
+            self.add_item(self._button("Last game", "🎮", "last", row=1))
         self.add_item(
             discord.ui.Button(
                 label="Tracker.gg",
                 url=rules.tracker_link(self.report.name, self.report.tag),
-                row=0,
+                row=1,
             )
         )
         if self.tab == "matches" and len(self.matches) > 1:
             pages = len(self.matches)
-            for button in page_buttons(self.page, pages, self._turn, row=1):
+            for button in page_buttons(self.page, pages, self._turn, row=2):
                 self.add_item(button)
+        if self.tab in TAB_KEY:
+            self.add_item(self._picker())
+
+    def _picker(self) -> discord.ui.Select:
+        """Open one map or agent: its agents or maps, sides and guns."""
+        kind = TAB_KIND[self.tab]
+        rows = list(self.report.breakdown(TAB_KEY[self.tab]).items())[:PICK_OPTIONS]
+        select = discord.ui.Select(
+            placeholder=f"Pick a{'n' if kind == 'agent' else ''} {kind}…",
+            options=[
+                discord.SelectOption(
+                    label=name,
+                    description=f"{breakdowns.games(t.matches)} • {t.win_rate:.0f}% wins",
+                    default=name == self.picked,
+                )
+                for name, t in rows
+            ],
+            row=2,
+        )
+
+        async def pick(interaction: discord.Interaction) -> None:
+            self.picked = select.values[0]
+            await self._redraw(interaction)
+
+        select.callback = pick
+        return select
 
     async def _turn(self, interaction: discord.Interaction, page: int) -> None:
         self.page = page
