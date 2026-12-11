@@ -92,15 +92,17 @@ def _error_log() -> list[discord.Embed]:
 
 def _crash_log(guild) -> list[discord.Embed]:
     from butterbot.core.uptime import LastRun
-    from butterbot.features.errorlog.report import startup_embed
+    from butterbot.features.errorlog.report import Change, startup_embed
 
     now = datetime.now(UTC)
     return [
         startup_embed(
-            LastRun(last_seen=now - timedelta(minutes=3), clean=True),
+            LastRun(last_seen=now - timedelta(minutes=1), clean=True),
             now,
             version="a1b2c3d Merge pull request #39",
             servers=1,
+            changes=[Change("Daily streaks now break after a missed day", 39)],
+            repo_url="https://github.com/BrianCheung1/butterbotrevamped",
         )
     ]
 

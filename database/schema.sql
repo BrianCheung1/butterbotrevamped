@@ -341,6 +341,12 @@ CREATE TABLE IF NOT EXISTS bot_clean_stop (
     stopped_at TIMESTAMP NOT NULL
 );
 
+-- The commit the bot last started on, to list what changed at the next start.
+CREATE TABLE IF NOT EXISTS bot_version (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    commit_sha TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS bot_downtime (
     started_at TIMESTAMP NOT NULL,
     ended_at TIMESTAMP NOT NULL
