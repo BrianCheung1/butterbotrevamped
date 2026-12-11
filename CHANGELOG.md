@@ -15,10 +15,11 @@ the rebuilt bot.
 
 ## 1.23.0 - 2026-12-11
 
-The best map and agent in Valorant stats show their wins and losses.
+Valorant stats show wins and losses for the best map and agent, and say when a player hasn't played this act.
 
 ### Changed
 - `/valorant stats`: the ⭐ Best map and agent are on their own lines, each with its wins, losses and win rate (e.g. **5W-2L** (71%)).
+- `/valorant stats` for someone with no games in the current act still shows their last act, and now says so, with the date of their last game.
 
 ## 1.22.0 - 2026-12-11
 

@@ -124,7 +124,8 @@ def guns(t: rules.Totals, n: int = LINES_SHOWN) -> list[str]:
 def scope(report: StatsReport) -> str:
     """The period's name: "V26 Act 6", "Last 7 days", ..."""
     if report.period == "act" and report.season:
-        return rules.act_label(report.season)
+        label = rules.act_label(report.season)
+        return f"{label} (last act played)" if report.current_act else label
     return rules.period_label(report.period)
 
 

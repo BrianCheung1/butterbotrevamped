@@ -185,3 +185,21 @@ def test_gun_lines_keep_abilities_and_show_tiny_shares():
 
 def test_one_game_reads_as_one_game():
     assert (breakdowns.games(1), breakdowns.games(2)) == ("1 game", "2 games")
+
+
+async def test_act_with_no_games_says_it_shows_the_last_act(games_repo):
+    # Someone else's game today is in a newer act than any of "me"'s games.
+    newer = rules.compact_game(v4("other", 0, season="e9a4"))
+    await games_repo.save_games([newer])
+    report = await report_for(games_repo)
+    assert report.season == "e9a3" and report.current_act == "e9a4"
+    text = views.stats_overview(report).description
+    assert "No games in Episode 9 Act 4 yet." in text
+    assert "Showing Episode 9 Act 3, the last act they played (last game <t:" in text
+    assert breakdowns.scope(report) == "Episode 9 Act 3 (last act played)"
+
+
+async def test_current_act_has_no_note(games_repo):
+    report = await report_for(games_repo)
+    assert report.current_act is None
+    assert "No games in" not in views.stats_overview(report).description

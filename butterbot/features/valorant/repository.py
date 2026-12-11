@@ -159,6 +159,16 @@ class GameRepository:
                 [(i,) for i in ids],
             )
 
+    async def latest_season(self) -> str | None:
+        """The act of the newest game anyone has saved: the act running now,
+        as far as the bot knows."""
+        async with self._conn.execute(
+            "SELECT season FROM valorant_games WHERE season IS NOT NULL "
+            "ORDER BY started_at DESC LIMIT 1"
+        ) as cursor:
+            row = await cursor.fetchone()
+        return row[0] if row else None
+
     async def seasons(self, ids: list[str]) -> dict[str, str | None]:
         """Which of these games are saved, with each one's act."""
         found: dict[str, str | None] = {}

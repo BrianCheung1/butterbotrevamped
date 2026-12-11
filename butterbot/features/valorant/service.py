@@ -68,6 +68,9 @@ class StatsReport:
     failed: int = 0  # games that couldn't be downloaded
     expected_exact: bool = True  # False: "up to" expected (act start not found)
     region: str = rules.DEFAULT_REGION
+    # The act running now (newest saved game of anyone's), when it isn't
+    # `season`: the player hasn't played this act, so "act" shows their last.
+    current_act: str | None = None
     _breakdowns: dict = field(default_factory=dict, repr=False, compare=False)
 
     @property
@@ -297,6 +300,7 @@ class ValorantService:
             if period == "act" and recent
             else None
         )
+        current = await self.games.latest_season() if season else None
         details = {r["meta"]["id"]: d for r in recent if (d := rules.record_detail(r))}
         latest = sync.latest
         shown = rules.account_name(mmr) or (name, tag)
@@ -321,6 +325,7 @@ class ValorantService:
             failed=sync.failed,
             expected_exact=sync.exact,
             region=region,
+            current_act=current if current != season else None,
         )
 
     async def _remember(self, name: str, tag: str, rank: rules.Rank | None) -> None:

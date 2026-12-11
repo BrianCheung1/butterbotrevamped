@@ -211,6 +211,8 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
     rank = _rank_line(report.rank)
     if rank:
         description = f"{rank}\n{description}"
+    if old := _old_act_note(report):
+        description = f"{old}\n{description}"
     embed = make(
         f"{Icon.STATS} {player(report.name, report.tag)}",
         description=description,
@@ -272,6 +274,19 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         footer = embed.footer.text
         embed.set_footer(text=f"{footer} • {note}" if footer else note)
     return _decorate(embed, report.name, report.tag, report.rank)
+
+
+def _old_act_note(report: StatsReport) -> str:
+    """Says so when "This act" shows an older act because the player has no
+    games in the act running now."""
+    if not report.current_act or not report.season or not report.matches:
+        return ""
+    started = (report.matches[0].get("meta") or {}).get("started_at")
+    last = f" (last game {embeds.date(rules.parse_time(started))})" if started else ""
+    return (
+        f"⏸️ **No games in {rules.act_label(report.current_act)} yet.** Showing "
+        f"{rules.act_label(report.season)}, the last act they played{last}."
+    )
 
 
 def _best_line(report: StatsReport) -> str:
