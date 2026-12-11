@@ -44,15 +44,18 @@ class Info(commands.Cog):
     async def help_command(self, interaction: discord.Interaction) -> None:
         groups = command_groups(self.bot.tree)
         view = HelpView(interaction.user.id, groups)
-        await interaction.response.send_message(embed=overview_embed(groups), view=view)
+        await interaction.response.send_message(
+            embed=overview_embed(groups, self.bot.version), view=view
+        )
         view.message = await interaction.original_response()
 
     @app_commands.command(name="ping", description="Check the bot's latency.")
     async def ping(self, interaction: discord.Interaction) -> None:
+        text = f"Latency: **{self.bot.latency * 1000:.0f} ms**"
+        if self.bot.version:
+            text += f"\nVersion: **v{self.bot.version}** (`/patchnotes`)"
         await interaction.response.send_message(
-            embed=embeds.info(
-                "🏓 Pong!", description=f"Latency: **{self.bot.latency * 1000:.0f} ms**"
-            )
+            embed=embeds.info("🏓 Pong!", description=text)
         )
 
     @app_commands.command(name="invite", description="Get the bot's invite link.")

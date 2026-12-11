@@ -11,6 +11,7 @@ import discord
 from discord.ext import commands
 from dotenv import load_dotenv
 
+from butterbot.core.changelog import released_version
 from butterbot.core.clock import utcnow
 from butterbot.core.command_sync import sync_changed
 from butterbot.core.crash import save_crash
@@ -59,6 +60,7 @@ class MyBot(commands.Bot):
         self.invite_link = os.getenv("INVITE_LINK")
         self.active_blackjack_players: set[int] = set()
         self.start_time = utcnow()
+        self.version: str | None = None  # e.g. '1.17.0'; None on a test branch
         self.command_uses: Counter[str] = Counter()  # since start, for /bot-stats
         self.command_errors = 0
 
@@ -71,6 +73,7 @@ class MyBot(commands.Bot):
         Unlike on_ready, this is guaranteed to run exactly once even
         if the bot reconnects after a network drop.
         """
+        self.version = await asyncio.to_thread(released_version)
         await self._init_db()
         await self._init_services()
         await self._load_cogs()

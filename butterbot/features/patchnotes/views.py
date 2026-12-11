@@ -37,6 +37,7 @@ class PatchNotesView(OwnedView):
         releases: list[Release],
         interaction: discord.Interaction,
         open_version: str | None = None,
+        current: str | None = None,
     ) -> None:
         super().__init__(
             interaction.user.id,
@@ -45,6 +46,7 @@ class PatchNotesView(OwnedView):
             origin=interaction,
         )
         self.releases = releases
+        self.current = current  # the version the bot runs
         self.pages = (len(releases) - 1) // PER_PAGE + 1
         self.open: int | None = None  # index of the release being read
         self.page = 0
@@ -64,9 +66,11 @@ class PatchNotesView(OwnedView):
             )
             return embed
         shown = self._page_releases()
+        now = f"Butterbot is on **v{self.current}**.\n\n" if self.current else ""
         embed = embeds.info(
             "🛠️ Patch notes",
-            description="\n\n".join(
+            description=now
+            + "\n\n".join(
                 f"**v{r.version}** • {released_at(r)}\n{r.summary}" for r in shown
             )
             + "\n\nPick a version below to read the whole patch.",

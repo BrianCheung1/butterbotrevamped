@@ -13,6 +13,13 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.18.0 - 2026-12-11
+
+The version number, wherever you look.
+
+### Changed
+- 🔖 `/help`, `/ping` and `/patchnotes` show which version of Butterbot is running.
+
 ## 1.17.0 - 2026-12-11
 
 Version numbers, and patch notes that post themselves.

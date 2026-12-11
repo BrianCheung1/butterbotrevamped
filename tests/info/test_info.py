@@ -60,7 +60,24 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
         fields = {f.name: f.value for f in overview_embed(groups).fields}
         assert fields["🔇 Moderation"].endswith("• 🛡️ mods only")
         assert "mods" not in fields["💰 Economy"]
+        assert overview_embed(groups, "1.17.0").footer.text.startswith(
+            "Butterbot v1.17.0 • "
+        )
     finally:
         for name in list(bot.extensions):
             await bot.unload_extension(name)
         await bot.close()
+
+
+async def test_ping_shows_the_version(db):
+    from butterbot.features.info.cog import Info
+    from tests.fakes import FakeBot, FakeInteraction
+
+    bot = FakeBot(db)
+    bot.latency = 0.042
+    cog = Info(bot)
+    await cog.ping.callback(cog, i := FakeInteraction())
+    assert "Version: **v1.17.0**" in i.sent[0]["embed"].description
+    bot.version = None  # a branch under test
+    await cog.ping.callback(cog, i := FakeInteraction())
+    assert "Version" not in i.sent[0]["embed"].description

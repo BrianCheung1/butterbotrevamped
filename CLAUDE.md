@@ -53,6 +53,8 @@ code is laid out; this file covers how to work on it.
 - Adding, renaming or removing a command means updating the lists in
   `tests/test_cogs_load.py`.
 - Errors a player sees go through `replies.refuse` (private) and say what to do next.
+- The running version is `bot.version` (e.g. `'1.18.0'`), set once at startup from
+  `CHANGELOG.md`; it's None on a branch under test. Show it from there, never re-read the file.
 - Git runs only through `core/git.py` (`run`, `head_commit`, `branch_under_test`, ...).
   Startup posts that announce something (patch notes, "What changed") skip a branch under
   test, so a change is announced once, when it reaches `main`.
