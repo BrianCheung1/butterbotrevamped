@@ -69,7 +69,8 @@ checks failed isn't deployed (the log says so once); it's looked up again
 every 5 minutes, so re-running the checks on GitHub and passing deploys it.
 
 So the whole flow is: merge the PR, and the bot is on the new code about a
-minute later (the checks take about 45 seconds).
+minute later (the checks take about 45 seconds). The crash log channel then
+shows **🆕 Butterbot updated** with the PRs merged since the last start.
 
 After changing `deploy/butterbot-update.timer` or `.service`, re-run
 `deploy/setup.sh` on the server: a deploy updates the code, not the installed
