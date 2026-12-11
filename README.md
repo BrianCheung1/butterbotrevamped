@@ -12,35 +12,46 @@ It runs on discord.py slash commands with a single SQLite database.
 
 | Area | Commands |
 |---|---|
-| 💰 Economy | `/balance`, `/bank balance`, `/bank deposit`, `/bank withdraw`, `/daily`, `/give` |
-| 🎰 Gambling | `/roll`, `/slots`, `/blackjack`, `/heist` |
+| 💰 Economy | `/balance`, `/bank` (one panel to deposit and withdraw), `/daily`, `/give`, `/title` |
+| 🎲 Gambling | `/roll`, `/slots`, `/blackjack`, `/heist` |
+| 🎟️ Lottery | `/lottery` (a nightly jackpot; one free ticket with each `/daily`) |
 | ⛏️ Work | `/mine`, `/fish`, `/shop`, `/equip` |
-| 🦹 Steal | `/steal user`, `/steal status` |
+| 🕵️ Steal | `/steal` (rob a player, or see the odds and who you can rob) |
 | 📊 Stats | `/stats`, `/leaderboard` |
 | 🎯 Valorant | `/valorant stats`, `/valorant mmr`, `/valorant leaderboard` |
-| 🍿 Movies | `/movie add`, `/movie list`, `/movie remove` |
-| 😀 Emotes | `/emote steal` (moderators approve), `/emote delete` |
-| 🔨 Moderation | `/mute`, `/unmute` |
-| ⚙️ Server setup | `/channel set`, `/channel remove`, `/channel list` |
-| 📝 Patch notes | `/patchnote view` |
-| ℹ️ Info | `/help`, `/ping`, `/invite`, `/bot-stats` |
+| 🎬 Movies | `/movie add`, `/movie list`, `/movie remove` (whoever added it, or a mod) |
+| 😀 Emotes | `/emote copy` (moderators approve), `/emote delete` (Manage Emojis) |
+| 🔇 Moderation | `/mute`, `/unmute` (mods; only shown to members with Timeout Members) |
+| ⚙️ Server settings | `/notifications` (mods): one panel to choose what the bot posts where |
+| 🛠️ Patch notes | `/patchnotes` |
+| 🧰 Info | `/help` (marks mod-only commands), `/ping`, `/invite` |
 
-Owner and moderator commands are registered only in the development server (`DEV_GUILD_ID`):
-`/load`, `/unload`, `/reload`, `/reload_dev`, `/sync`, `/unsync`, `/shutdown`,
-`/set-balance`, `/patchnote-check`, `/valorant-remove`, `/valorant-bulk-remove`.
+"Mods" means members with the **Timeout Members** permission; the bot owner counts as one everywhere.
+
+Owner tools are registered only in the development server (`DEV_GUILD_ID`), hidden from
+non-administrators and refused for anyone but the owner: `/reload`, `/sync`, `/restart`,
+`/error-test`, `/backup`, `/bot-stats`, `/set-balance`, `/patchnote-check`.
+Two Valorant clean-up commands live there too and mods can use them:
+`/valorant-remove`, `/valorant-bulk-remove`.
 
 ### Scheduled jobs
 
 | When | Job | Posts to |
 |---|---|---|
-| Midnight UTC | Bank interest (stops at each account's bank cap) | Interest channel |
-| Midnight UTC | Economy leaderboards | Leaderboard channel |
+| Midnight UTC | Bank interest (0.5% a day, up to each account's bank cap) | Interest channel |
+| Midnight UTC | Economy leaderboards (one post with a board menu) | Leaderboard channel |
 | Midnight UTC | Valorant leaderboard | Leaderboard channel |
+| Just after midnight UTC | Lottery draw (also holds draws missed while offline) | Leaderboard channel, and DMs to winners |
+| 04:45 UTC | Database backup, checked and gzipped | Backups channel (owner only) |
 | Every 6 hours | Refresh stored Valorant ranks | — |
 | Hourly | DM reminders before a `/daily` streak runs out | DMs |
+| Every 5 seconds | Errors the bot logged, grouped | Error log channel (owner only) |
+| On startup | A start/restart/crash report, with the PRs merged since the last start | Crash log channel (owner only) |
 | On startup | Draft patch notes from newly merged pull requests | Owner reviews, then the patch-notes channel |
 
-Server admins choose those channels with `/channel set`.
+Mods choose those channels in `/notifications`; only the bot owner sees the owner-only kinds.
+Every scheduled job is wrapped in `@keep_running`, so one failure is logged and the job
+runs again next time.
 
 ---
 
@@ -59,10 +70,16 @@ You need **Python 3.13**.
    ```
 2. Copy `.env.example` to `.env` and fill it in (see below).
 3. Start the bot: `python main.py`. On Windows you can also double-click `run.bat`.
-4. In the development server, run `/sync` once so Discord registers the slash commands.
+
+Slash commands sync with Discord at startup, only when they changed (`core/command_sync.py`);
+`/sync` forces it.
 
 The database (`database/database.db`) is created on first start from `database/schema.sql`.
-The schema is safe to re-run, so it is applied on every start.
+The schema is safe to re-run, so it is applied on every start, followed by the column
+changes in `core/migrations.py`.
+
+Only run one copy of the bot per token: two copies answer every command twice and split
+the database. The live bot runs 24/7 on a server; see [deploy/README.md](deploy/README.md).
 
 ### Environment variables (`.env`)
 
@@ -98,11 +115,17 @@ tests/                   pytest, mirroring butterbot/features/
 |---|---|
 | `database.py` | `DatabaseManager`: the one SQLite connection. `transaction()` queues writers behind a lock and can be nested; also creates user rows. |
 | `embeds.py` | The house style: `Color`, `Icon`, `success` / `failure` / `warning` / `info` / `error_embed`, and money formats such as `money`, `money_short` and `signed`. |
-| `pagination.py` | `PaginatedView`: Previous/Next pages for any list. |
+| `views.py` | `OwnedView`: the base for buttons and menus that belong to one person ("these buttons aren't yours", disable on timeout). |
+| `pagination.py` | `PaginatedView`: First/Previous/Next/Last pages for any list. |
+| `notice.py` | `Notice`: a one-line success/failure result shown at the top of a panel. |
 | `cache.py` | `TTLCache`: a size-limited in-memory cache with a lifetime per entry (API responses). |
-| `checks.py` | `is_owner`, and `is_owner_or_mod_check` for slash commands. |
+| `checks.py` | `is_owner`, `is_owner_or_mod_check`, and `@owner_command` (owner only, dev server only, hidden). |
 | `extensions.py` | Finds every `butterbot/features/*/cog.py` for startup and `/reload`. |
-| `uptime.py` | A heartbeat and downtime record, so cooldowns and streaks don't count time the bot was offline. |
+| `command_sync.py` | Syncs slash commands at startup when their definitions changed. |
+| `migrations.py` | Column changes `schema.sql` can't express, safe to run on every start. |
+| `scheduling.py` | `@keep_running`: a `tasks.loop` job that logs its error instead of stopping for good. |
+| `uptime.py` | A heartbeat, clean-stop and downtime record, so cooldowns and streaks don't count time the bot was offline, and a restart can be told from a crash. |
+| `crash.py` | Saves a crash's traceback so the next start can report it. |
 | `clock.py` | UTC time helpers that match SQLite's timestamp format. |
 | `logger.py` | `setup_logger(name)`: coloured console output plus `discord.log`. |
 
@@ -129,21 +152,24 @@ Features that need nothing shared (movies, valorant) build their own in the cog.
 
 | Feature | Files | What it covers |
 |---|---|---|
-| `admin` | `cog`, `events` | Dev-server commands (load, reload, sync, shutdown). `events.py` logs every command and turns errors into a reply. |
-| `channels` | `rules`, `repository`, `service`, `cog` | Which channel gets interest, patch notes, leaderboards and mod logs. `ChannelService.broadcast` posts to every server that set one. |
-| `economy` | `rules`, `repository`, `service`, `buffs`, `errors`, `views`, `cog` | Wallet, bank, daily streaks, `/give`, interest and the bank cap. Every money change goes through `EconomyService`. |
-| `gambling` | `rules`, `blackjack`, `repository`, `service`, `views`, `cog` | Roll, slots, blackjack. Bets are held in `open_bets` and refunded if the bot stops mid-game. |
+| `admin` | `cog`, `events` | Owner tools (reload, sync, restart, error-test). `events.py` logs every command and turns errors into a reply. |
+| `channels` | `rules`, `repository`, `service`, `examples`, `cog` | `/notifications`: which channel gets each kind of post, with a permission check and an example of each. `ChannelService.broadcast` posts to every server that set one. |
+| `economy` | `rules`, `repository`, `service`, `buffs`, `titles`, `hints`, `errors`, `views`, `cog` | Wallet, bank panel and upgrades, daily streaks, `/give`, titles and interest. Every money change goes through `EconomyService`; `hints.py` turns refusals into "what to do next" replies. |
+| `gambling` | `rules`, `blackjack`, `records`, `repository`, `service`, `views`, `cog` | Roll, slots, blackjack (standard casino rules) and game records. Bets are held in `open_bets` and refunded if the bot stops mid-game. |
 | `heist` | `rules`, `repository`, `service`, `errors`, `views`, `cog` | A 60-second window to join, then everyone rolls. |
-| `work` | `catalog`, `rules`, `repository`, `service`, `errors`, `views`, `cog` | Mining and fishing, the tool shop and equipping. `catalog.py` holds the item and loot tables. |
-| `steal` | `config`, `rules`, `repository`, `service`, `errors`, `views`, `cog` | Stealing from other players: odds, theft tiers, cooldowns and a minimum balance. |
+| `lottery` | `rules`, `repository`, `service`, `views`, `cog` | Tickets, the growing jackpot, the nightly draw and a live public panel. |
+| `work` | `catalog`, `rules`, `shop`, `repository`, `service`, `errors`, `views`, `cog` | Mining and fishing, levels, the shop and equipping. `catalog.py` holds the items, prices and loot tables. |
+| `steal` | `config`, `rules`, `panel`, `repository`, `service`, `errors`, `views`, `cog` | Stealing from other players: odds, take, cooldowns and a minimum balance. |
 | `stats` | `repository`, `views`, `cog` | `/stats`, `/leaderboard` and the daily leaderboard post. |
-| `valorant` | `rules`, `api`, `repository`, `service`, `views`, `cog` | HenrikDev lookups with a rate limiter, stored players, rank refresh and leaderboard. |
+| `valorant` | `rules`, `api`, `repository`, `service`, `views`, `cog` | HenrikDev lookups with a rate limiter, every stored match, stats by period, rank refresh and leaderboard. |
 | `movies` | `api`, `repository`, `views`, `cog` | OMDb search, a picker to save a movie, and each server's list. |
 | `patchnotes` | `rules`, `github`, `repository`, `service`, `views`, `cog` | Drafts notes from merged PRs' `## Patch notes` sections; the owner approves and it's announced. |
-| `emotes` | `rules`, `views`, `cog` | Copy an emote from another server after a moderator approves. |
-| `moderation` | `rules`, `cog` | Timeouts. |
+| `emotes` | `rules`, `views`, `cog` | Copy an emote from another server after a moderator approves; delete one from a picker. |
+| `moderation` | `rules`, `cog` | Timeouts, refused for members at or above the moderator's top role. |
 | `logs` | `repository`, `cache`, `views`, `cog` | Logs messages to the log file and member, role and message changes to the mod-log channel. Only messages with attachments or stickers are kept in the database. |
-| `info` | `help`, `cog` | `/help` builds its pages from the loaded commands. |
+| `errorlog` | `report`, `cog` | Posts logged errors to the error log, and starts, crashes and reconnects (with what changed since the last start) to the crash log. |
+| `backups` | `rules`, `views`, `cog` | The nightly database copy posted to the Backups channel, and `/backup`. |
+| `info` | `help`, `botstats`, `repository`, `cog` | `/help` builds its pages from the loaded commands; `/bot-stats` for the owner. |
 
 ### Adding a feature
 
@@ -152,10 +178,10 @@ Features that need nothing shared (movies, valorant) build their own in the cog.
    async def setup(bot) -> None:
        await bot.add_cog(MyFeature(bot))
    ```
-   It is picked up automatically at the next start, or with `/load <name>`.
-2. Put the rules in `rules.py` and the SQL in `repository.py`. Add any new table to `database/schema.sql` with `CREATE TABLE IF NOT EXISTS`.
-3. Add tests under `tests/<name>/`, and add the new command names to `tests/test_cogs_load.py`.
-4. Run `/sync` in the dev server so Discord sees the new commands.
+   It is picked up automatically at the next start.
+2. Put the rules in `rules.py` and the SQL in `repository.py`. Add any new table to `database/schema.sql` with `CREATE TABLE IF NOT EXISTS`, and a new column on an existing table to `core/migrations.py`.
+3. Add tests under `tests/<name>/`, and add the new command names to `tests/test_cogs_load.py`. `tests/fakes.py` has stand-ins for users, channels and interactions.
+4. Mod-only commands use `@app_commands.check(is_owner_or_mod_check)` (`/help` tags them); owner tools use `@owner_command`.
 
 ---
 
@@ -185,6 +211,15 @@ If players should hear about the change, add a section to the PR description:
 When the bot next starts on code that includes the merged PR, it drafts a patch note from these
 lines. The owner reviews the draft, then posts it to every server's patch-notes channel.
 PRs without the section are skipped.
+
+The flow for a change:
+
+1. Work on a branch, open a PR, and let the checks (ruff and pytest) pass.
+2. To try it live, pause auto-deploy on the server and check out the branch there
+   (`sudo systemctl stop butterbot-update.timer`, `git checkout -B <branch> origin/<branch>`,
+   `sudo systemctl restart butterbot`).
+3. Merge, then put the server back on `main` and start the timer again. About a minute after
+   the merge's checks pass, the server deploys it and the crash log lists the merged PRs.
 
 ## License
 
