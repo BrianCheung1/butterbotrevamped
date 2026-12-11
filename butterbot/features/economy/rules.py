@@ -58,13 +58,6 @@ def overlap(start: datetime, end: datetime, periods: Iterable[Period]) -> timede
     return total
 
 
-def effective_elapsed(
-    last_claim: datetime, now: datetime, downtimes: Iterable[Period]
-) -> timedelta:
-    """Time since the last claim, leaving out time the bot was offline."""
-    return (now - last_claim) - overlap(last_claim, now, downtimes)
-
-
 def streak_deadline(last_claim: datetime) -> datetime:
     """The end of the day after the last claim: claim before this to keep the
     streak."""
