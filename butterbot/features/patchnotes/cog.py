@@ -9,6 +9,7 @@ from discord.ext import commands
 from butterbot.core import embeds
 from butterbot.core.checks import OWNER_ID, owner_command
 from butterbot.core.logger import setup_logger
+from butterbot.core.replies import refuse
 from butterbot.features.patchnotes.github import GitHubUnavailable
 from butterbot.features.patchnotes.service import PatchNoteService
 from butterbot.features.patchnotes.views import (
@@ -122,12 +123,9 @@ class PatchNotes(commands.Cog):
             return
         if patch_number is not None:
             if not 1 <= patch_number <= len(notes):
-                await interaction.response.send_message(
-                    embed=embeds.error_embed(
-                        f"There's no patch note #{patch_number}. "
-                        f"Pick 1 to {len(notes)}."
-                    ),
-                    ephemeral=True,
+                await refuse(
+                    interaction,
+                    f"There's no patch note #{patch_number}. Pick 1 to {len(notes)}.",
                 )
                 return
             await interaction.response.send_message(

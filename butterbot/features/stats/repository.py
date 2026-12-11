@@ -4,7 +4,8 @@ from datetime import timedelta
 
 from butterbot.core.clock import utcnow
 from butterbot.core.database import DatabaseManager
-from butterbot.features.gambling.records import TREND_DAYS, GameRecords
+from butterbot.features.gambling.repository import GameRecords
+from butterbot.features.gambling.rules import TREND_DAYS
 from butterbot.features.lottery.rules import TICKET_PRICE
 
 # Each player's lottery spending and winnings, from the tickets and winners.

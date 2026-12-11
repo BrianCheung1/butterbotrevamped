@@ -7,14 +7,15 @@ from datetime import UTC, datetime
 import discord
 
 from butterbot.core import embeds
-from butterbot.core.embeds import BLANK, Color, Icon, error_embed, money, signed
+from butterbot.core.embeds import BLANK, Color, Icon, money, signed
 from butterbot.core.logger import setup_logger
+from butterbot.core.replies import refuse
 from butterbot.core.views import OwnedView
 from butterbot.features.economy.errors import EconomyError, InsufficientFunds
-from butterbot.features.economy.hints import refusal_embed
+from butterbot.features.economy.hints import refuse_economy_error
 from butterbot.features.gambling import rules
-from butterbot.features.gambling.records import Progress
 from butterbot.features.gambling.repository import BetAlreadySettled
+from butterbot.features.gambling.rules import Progress
 from butterbot.features.gambling.service import (
     BlackjackTable,
     GamblingService,
@@ -218,10 +219,7 @@ class PlayAgainView(OwnedView):
         self, interaction: discord.Interaction, button: discord.ui.Button
     ):
         if interaction.user.id != self.user_id:
-            await interaction.response.send_message(
-                embed=error_embed("This isn't your game. Start your own to play."),
-                ephemeral=True,
-            )
+            await refuse(interaction, "This isn't your game. Start your own to play.")
             return
         await interaction.response.defer()
         self.stop()
@@ -229,10 +227,11 @@ class PlayAgainView(OwnedView):
             bet = await self.service.resolve_bet(self.user_id, self.amount, self.game)
             await self.play(interaction, bet, self.amount)
         except EconomyError as e:
-            embed = await refusal_embed(self.service.economy, self.user_id, e)
-            await interaction.edit_original_response(
-                content=None, embed=embed, view=None
-            )
+            await refuse_economy_error(self.service.economy, interaction, e)
+            try:  # keep the last result, without a button that no longer works
+                await interaction.edit_original_response(view=None)
+            except discord.HTTPException:
+                pass
 
 
 # ---------------- Blackjack ----------------
@@ -369,18 +368,14 @@ class BlackjackView(OwnedView):
             }[move]
             if not allowed():
                 text = "You cannot hit!" if move == "hit" else "You can't do that now."
-                await interaction.response.send_message(
-                    embed=error_embed(text), ephemeral=True
-                )
+                await refuse(interaction, text)
                 return
             if costs:
                 try:
                     await self.service.raise_stake(self.table)
                 except InsufficientFunds:
                     text = f"Not enough money: you need {money(game.extra_cost)} more."
-                    await interaction.response.send_message(
-                        embed=error_embed(text), ephemeral=True
-                    )
+                    await refuse(interaction, text)
                     return
             getattr(game, move)()
             if game.done:

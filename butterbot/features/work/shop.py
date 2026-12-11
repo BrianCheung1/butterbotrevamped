@@ -5,8 +5,9 @@ from collections.abc import Callable
 import discord
 
 from butterbot.core import embeds
-from butterbot.core.embeds import Icon, error_embed, money
+from butterbot.core.embeds import Icon, money
 from butterbot.core.logger import setup_logger
+from butterbot.core.replies import refuse
 from butterbot.core.views import OwnedView
 from butterbot.features.economy import rules as economy_rules
 from butterbot.features.economy import titles
@@ -108,9 +109,7 @@ class EquipNowView(OwnedView):
         try:
             key = await self.service.equip(self.user_id, self.key)
         except EconomyError as e:
-            await interaction.response.send_message(
-                embed=error_embed(e.message), ephemeral=True
-            )
+            await refuse(interaction, e.message)
             return
         button.disabled = True
         button.label = "Equipped"
@@ -250,9 +249,7 @@ class ShopView(OwnedView):
             await interaction.response.edit_message(
                 content=None, embed=self.embed(), view=self
             )
-            await interaction.followup.send(
-                embed=error_embed(e.message), ephemeral=True
-            )
+            await refuse(interaction, e.message)
             return
         logger.info(f"[SHOP] {self.user.id} bought {key} for {bought.price}")
         await self.refresh(interaction)
@@ -314,9 +311,7 @@ class EquipPickerView(discord.ui.View):
         try:
             key = await self.service.equip(self.user_id, interaction.data["values"][0])
         except EconomyError as e:
-            await interaction.response.send_message(
-                embed=error_embed(e.message), ephemeral=True
-            )
+            await refuse(interaction, e.message)
             return
         self.stop()
         await interaction.response.edit_message(embed=equip_embed(key), view=None)

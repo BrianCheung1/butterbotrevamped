@@ -3,7 +3,7 @@
 import discord
 
 from butterbot.core.embeds import info
-from butterbot.core.pagination import PaginatedView
+from butterbot.core.pagination import PaginatedView, page_buttons
 
 
 class Numbers(PaginatedView):
@@ -33,3 +33,20 @@ async def test_set_data_goes_back_to_the_first_page():
     view.set_data(list(range(5)))
     assert (view.page, view.max_page) == (0, 0)
     assert view.next_button.disabled and view.last_button.disabled
+
+
+async def test_page_buttons_turn_and_stop_at_the_ends():
+    turned = []
+
+    async def go(interaction, page):
+        turned.append(page)
+
+    prev, nxt = page_buttons(0, 3, go, row=1)
+    assert (prev.label, nxt.label) == ("Previous", "Next")
+    assert prev.disabled and not nxt.disabled and nxt.row == 1
+    await nxt.callback(None)
+    assert turned == [1]
+    prev, nxt = page_buttons(2, 3, go)
+    assert not prev.disabled and nxt.disabled
+    await prev.callback(None)
+    assert turned == [1, 1]

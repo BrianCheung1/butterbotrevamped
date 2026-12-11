@@ -1,11 +1,13 @@
-"""Game rules for roll, slots and blackjack as plain functions.
+"""Game rules for roll, slots and blackjack, and the game records (streaks,
+biggest win and loss, sessions, the 7-day trend), as plain functions.
 
 Randomness comes from a random.Random passed in, so tests can use a seeded one.
 Amounts are the change to the player's money: positive wins, negative loses.
 """
 
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from enum import Enum
 
 
@@ -198,3 +200,89 @@ def hand_outcome(player: list[str], dealer: list[str], bet: int) -> HandResult:
     if player_value < dealer_value:
         return HandResult(player, -bet, HandOutcome.LOSS.value)
     return HandResult(player, 0, HandOutcome.PUSH.value)
+
+
+# ---------------- Game records ----------------
+
+LOG_DAYS = 30
+SESSION_GAP = timedelta(minutes=30)  # a break this long starts a new session
+MIN_STREAK_RECORD = 3  # a best streak shorter than this isn't announced
+TREND_DAYS = 7
+
+
+@dataclass
+class Progress:
+    """What one game did to the player's run: shown on the result embed."""
+
+    streak: int = 0  # +3: three wins in a row; -2: two losses in a row
+    session_net: int = 0
+    session_games: int = 0
+    new_records: list[str] = field(default_factory=list)  # see RECORD_NAMES
+
+
+RECORD_NAMES = {
+    "biggest_win": "biggest win",
+    "biggest_loss": "biggest loss",
+    "best_win_streak": "longest win streak",
+}
+
+
+def next_streak(streak: int, net: int) -> int:
+    """A tie leaves the streak alone; a win or loss extends or restarts it."""
+    if net > 0:
+        return streak + 1 if streak > 0 else 1
+    if net < 0:
+        return streak - 1 if streak < 0 else -1
+    return streak
+
+
+def update(rec: dict, net: int) -> tuple[dict, list[str]]:
+    """The record row's new values after a game, and the records it broke.
+
+    A record only counts as broken when it beats an earlier one, so a first
+    win isn't announced as a "new biggest win".
+    """
+    streak = next_streak(rec.get("streak", 0), net)
+    new = {
+        "streak": streak,
+        "best_win_streak": max(rec.get("best_win_streak", 0), streak),
+        "worst_loss_streak": max(rec.get("worst_loss_streak", 0), -streak),
+    }
+    broken = []
+    if net > rec.get("biggest_win", 0):
+        if rec.get("biggest_win", 0) > 0:
+            broken.append("biggest_win")
+        new["biggest_win"] = net
+    if -net > rec.get("biggest_loss", 0):
+        if rec.get("biggest_loss", 0) > 0:
+            broken.append("biggest_loss")
+        new["biggest_loss"] = -net
+    best_before = rec.get("best_win_streak", 0)
+    if streak > best_before and streak >= MIN_STREAK_RECORD and best_before > 0:
+        broken.append("best_win_streak")
+    return new, broken
+
+
+def session(games: list[tuple[datetime, int]], now: datetime) -> tuple[int, int]:
+    """(net, games) of the current session. `games` is (played_at, net), newest
+    first; the session runs back to the first gap of SESSION_GAP or more."""
+    net = count = 0
+    later = now
+    for played_at, game_net in games:
+        if later - played_at >= SESSION_GAP:
+            break
+        net, count, later = net + game_net, count + 1, played_at
+    return net, count
+
+
+def daily_nets(
+    games: list[tuple[datetime, int]], now: datetime, days: int = TREND_DAYS
+) -> list[int]:
+    """Net per UTC day for the last `days` days, oldest first."""
+    today = now.date()
+    nets = [0] * days
+    for played_at, net in games:
+        age = (today - played_at.date()).days
+        if 0 <= age < days:
+            nets[days - 1 - age] += net
+    return nets

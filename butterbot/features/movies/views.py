@@ -6,9 +6,10 @@ from datetime import UTC, datetime
 import discord
 
 from butterbot.core import embeds
-from butterbot.core.embeds import Color, clip, error_embed, make
+from butterbot.core.embeds import Color, clip, make
 from butterbot.core.notice import Notice
 from butterbot.core.pagination import PaginatedView
+from butterbot.core.replies import refuse
 from butterbot.core.views import OwnedView
 from butterbot.features.movies.api import Movie, MoviesError, SearchResult
 from butterbot.features.movies.repository import SavedMovie
@@ -118,9 +119,7 @@ class PickerView(OwnedView):
         try:
             movie = await self.details(imdb_id)
         except MoviesError as e:
-            await interaction.response.send_message(
-                embed=error_embed(f"Couldn't load that movie: {e}"), ephemeral=True
-            )
+            await refuse(interaction, f"Couldn't load that movie: {e}")
             return
         self.show_movie(movie)
         await interaction.response.edit_message(embed=movie_embed(movie), view=self)

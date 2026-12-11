@@ -213,7 +213,7 @@ class ChannelsPanel(OwnedView):
         await interaction.response.defer(ephemeral=True, thinking=True)
         found = await self._examples(kind)
         if not found:
-            found = [embeds.error_embed(f"There's no example of {kind.name} yet.")]
+            found = [embeds.info(f"There's no example of {kind.name} yet.")]
         await interaction.followup.send(embeds=found[:10], ephemeral=True)
 
     def _toggler(self, kind: ChannelType):

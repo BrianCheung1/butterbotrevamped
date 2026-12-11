@@ -7,7 +7,7 @@ from discord.ext import commands
 from butterbot.core import embeds
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
-from butterbot.core.replies import send_private
+from butterbot.core.replies import refuse
 from butterbot.features.movies.api import (
     MovieNotFound,
     MoviesError,
@@ -84,12 +84,10 @@ class Movies(commands.Cog):
         try:
             results = await self.api.search(title)
         except MoviesError as e:
-            await send_private(interaction, embeds.error_embed(error_text(e, title)))
+            await refuse(interaction, error_text(e, title))
             return
         if not results:
-            await send_private(
-                interaction, embeds.error_embed(f"No movies found for **{title}**.")
-            )
+            await refuse(interaction, f"No movies found for **{title}**.")
             return
         view = PickerView(
             interaction.user.id, title, results, self.api.details, self._save
@@ -132,20 +130,15 @@ class Movies(commands.Cog):
             (m for m in movies if m.title.lower() == wanted), None
         )
         if movie is None:
-            await interaction.response.send_message(
-                embed=embeds.error_embed("That movie isn't on this server's list."),
-                ephemeral=True,
-            )
+            await refuse(interaction, "That movie isn't on this server's list.")
             return
         if movie.added_by_id != interaction.user.id and not is_owner_or_mod_check(
             interaction
         ):
-            await interaction.response.send_message(
-                embed=embeds.error_embed(
-                    f"Only {movie.added_by_name} (who added it) or a mod can remove "
-                    f"**{movie.title}**."
-                ),
-                ephemeral=True,
+            await refuse(
+                interaction,
+                f"Only {movie.added_by_name} (who added it) or a mod can remove "
+                f"**{movie.title}**.",
             )
             return
         await self.repo.remove(interaction.guild_id, movie.imdb_id)

@@ -7,10 +7,9 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from butterbot.core import embeds
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
-from butterbot.core.replies import send_private
+from butterbot.core.replies import refuse
 from butterbot.features.emotes import rules
 from butterbot.features.emotes.views import (
     REQUEST_TIMEOUT,
@@ -72,13 +71,11 @@ class Emotes(commands.Cog):
             )
             image = rules.prepare(source, await self._download(source.url))
         except rules.EmoteError as e:
-            await send_private(interaction, embeds.error_embed(str(e)))
+            await refuse(interaction, str(e))
             return
         except (aiohttp.ClientError, TimeoutError, OSError) as e:
             logger.warning(f"Emote download failed: {e}")
-            await send_private(
-                interaction, embeds.error_embed("Couldn't download or read that image.")
-            )
+            await refuse(interaction, "Couldn't download or read that image.")
             return
         expires = utcnow() + timedelta(seconds=REQUEST_TIMEOUT)
         view = ApprovalView(image, source, interaction.user)
@@ -106,17 +103,11 @@ class Emotes(commands.Cog):
         self, interaction: discord.Interaction, emote: str | None = None
     ) -> None:
         if not interaction.user.guild_permissions.manage_emojis_and_stickers:
-            await interaction.response.send_message(
-                embed=embeds.error_embed("You need Manage Emojis to delete emojis."),
-                ephemeral=True,
-            )
+            await refuse(interaction, "You need Manage Emojis to delete emojis.")
             return
         if not emote:
             if not interaction.guild.emojis:
-                await interaction.response.send_message(
-                    embed=embeds.error_embed("This server has no emojis."),
-                    ephemeral=True,
-                )
+                await refuse(interaction, "This server has no emojis.")
                 return
             view = DeleteEmojiView(interaction.user.id, list(interaction.guild.emojis))
             await interaction.response.send_message(embed=view.embed(), view=view)
@@ -128,18 +119,13 @@ class Emotes(commands.Cog):
         if emoji is None:
             emoji = discord.utils.get(interaction.guild.emojis, name=emote.strip(":"))
         if emoji is None:
-            await interaction.response.send_message(
-                embed=embeds.error_embed("That emoji isn't in this server."),
-                ephemeral=True,
-            )
+            await refuse(interaction, "That emoji isn't in this server.")
             return
         await interaction.response.defer()  # reading the image takes a moment
         try:
             embed, image = await delete_emoji(emoji, interaction.user)
         except discord.HTTPException as e:
-            await send_private(
-                interaction, embeds.error_embed(f"Couldn't delete it: {e.text or e}")
-            )
+            await refuse(interaction, f"Couldn't delete it: {e.text or e}")
             return
         if image:
             await interaction.followup.send(embed=embed, file=image)

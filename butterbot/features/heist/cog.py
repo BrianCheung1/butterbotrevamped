@@ -9,15 +9,15 @@ from discord import app_commands
 from discord.ext import commands
 
 from butterbot.core.clock import utcnow
-from butterbot.core.embeds import error_embed
 from butterbot.core.logger import setup_logger
+from butterbot.core.replies import refuse
 from butterbot.features.economy.errors import EconomyError
+from butterbot.features.economy.rules import IN_BLACKJACK
 from butterbot.features.heist import rules
 from butterbot.features.heist.service import Heist, HeistService
 from butterbot.features.heist.views import HeistView, lobby_embed, results_embed
 
 logger = setup_logger("Heist")
-IN_BLACKJACK = "You're in a Blackjack game! Finish that first."
 
 
 class HeistCog(commands.Cog, name="Heist"):
@@ -36,16 +36,12 @@ class HeistCog(commands.Cog, name="Heist"):
     )
     async def heist(self, interaction: discord.Interaction) -> None:
         if interaction.user.id in self.bot.active_blackjack_players:
-            await interaction.response.send_message(
-                embed=error_embed(IN_BLACKJACK), ephemeral=True
-            )
+            await refuse(interaction, IN_BLACKJACK)
             return
         try:
             heist = self.service.start(interaction.user.id)
         except EconomyError as e:
-            await interaction.response.send_message(
-                embed=error_embed(e.message), ephemeral=True
-            )
+            await refuse(interaction, e.message)
             return
 
         starts_at = utcnow() + timedelta(seconds=rules.COUNTDOWN)

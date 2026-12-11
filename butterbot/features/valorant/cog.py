@@ -10,12 +10,11 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core import embeds
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import find_channel
-from butterbot.core.replies import send_private
+from butterbot.core.replies import refuse
 from butterbot.core.scheduling import is_live, keep_running, start_jobs
 from butterbot.features.valorant import rules, views
 from butterbot.features.valorant.api import (
@@ -141,9 +140,6 @@ class Valorant(commands.Cog):
             return []
         return [app_commands.Choice(name=t, value=t) for t in tags]
 
-    async def _fail(self, interaction, text: str, title: str = "Can't do that") -> None:
-        await send_private(interaction, embeds.failure(title, description=text))
-
     # ---------------- Commands ----------------
 
     @group.command(name="stats", description="See a player's Competitive stats.")
@@ -173,7 +169,7 @@ class Valorant(commands.Cog):
             report = await self.service.stats(name, tag, region, period)
         except ValorantError as e:
             logger.info(f"[VALORANT] {name}#{tag} failed: {type(e).__name__}: {e}")
-            await self._fail(interaction, error_text(e, name, tag), error_title(e))
+            await refuse(interaction, error_text(e, name, tag), error_title(e))
             return
         logger.info(
             f"[VALORANT] stats {report.name}#{report.tag} {period}: "
@@ -338,11 +334,11 @@ class Valorant(commands.Cog):
             report = await self.service.mmr(name, tag, region, period)
         except ValorantError as e:
             logger.info(f"[VALORANT] {name}#{tag} failed: {type(e).__name__}: {e}")
-            await self._fail(interaction, error_text(e, name, tag), error_title(e))
+            await refuse(interaction, error_text(e, name, tag), error_title(e))
             return
         except ValueError as e:  # the API answered without a current rank
             logger.warning(f"Odd MMR data for {name}#{tag}: {e}")
-            await self._fail(
+            await refuse(
                 interaction, f"Couldn't read **{name}#{tag}**'s rank.", "No rank data"
             )
             return
@@ -370,13 +366,11 @@ class Valorant(commands.Cog):
         tag: str | None = None,
     ) -> None:
         if bool(name) != bool(tag):
-            await interaction.response.send_message(
-                embed=embeds.failure(
-                    "Name and tag needed",
-                    description="Give both `name` and `tag` to find one player, "
-                    "or neither to see the whole leaderboard.",
-                ),
-                ephemeral=True,
+            await refuse(
+                interaction,
+                "Give both `name` and `tag` to find one player, "
+                "or neither to see the whole leaderboard.",
+                "Name and tag needed",
             )
             return
         await interaction.response.defer()
@@ -389,7 +383,7 @@ class Valorant(commands.Cog):
                         embed=views.placement_embed(entry, position, len(board))
                     )
                     return
-            await self._fail(
+            await refuse(
                 interaction,
                 f"**{name}#{tag}** isn't on the leaderboard. "
                 "Use `/valorant mmr` to add them.",
@@ -426,10 +420,7 @@ class Valorant(commands.Cog):
     async def bulk_remove(self, interaction: discord.Interaction, players: str) -> None:
         parsed = rules.parse_players(players)
         if not parsed:
-            await interaction.response.send_message(
-                embed=embeds.error_embed("Use the format `name#tag, name#tag`."),
-                ephemeral=True,
-            )
+            await refuse(interaction, "Use the format `name#tag, name#tag`.")
             return
         await self._remove(interaction, parsed)
 

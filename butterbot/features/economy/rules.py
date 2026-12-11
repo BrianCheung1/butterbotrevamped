@@ -190,3 +190,6 @@ def parse_amount(text: str, available: int) -> int:
     if value is None:
         raise UnreadableAmount(text)
     return check_affordable(value, available)
+
+
+IN_BLACKJACK = "You're in a Blackjack game! Finish that first."

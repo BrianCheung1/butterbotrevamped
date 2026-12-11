@@ -10,6 +10,7 @@ from butterbot.core import embeds
 from butterbot.core.checks import is_owner_check
 from butterbot.core.logger import setup_logger
 from butterbot.core.pagination import PaginatedView
+from butterbot.core.replies import refuse
 from butterbot.features.patchnotes import rules
 from butterbot.features.patchnotes.repository import (
     Draft,
@@ -86,9 +87,7 @@ def _closed(
 async def _owner_only(interaction: discord.Interaction) -> bool:
     if is_owner_check(interaction):
         return True
-    await interaction.response.send_message(
-        embed=embeds.error_embed("Only the bot owner can do that."), ephemeral=True
-    )
+    await refuse(interaction, "Only the bot owner can do that.")
     return False
 
 
@@ -117,9 +116,7 @@ class PostDraft(
                 self.draft_id, interaction.user.id, interaction.user.name
             )
         except DraftClosed:
-            await interaction.response.send_message(
-                embed=embeds.error_embed(CLOSED), ephemeral=True
-            )
+            await refuse(interaction, CLOSED)
             return
         await interaction.response.edit_message(
             embed=_closed(interaction, f"✅ Posted as Patch #{note.number}", True),
@@ -160,9 +157,7 @@ class SkipDraft(
         try:
             await _repo(interaction).skip_draft(self.draft_id)
         except DraftClosed:
-            await interaction.response.send_message(
-                embed=embeds.error_embed(CLOSED), ephemeral=True
-            )
+            await refuse(interaction, CLOSED)
             return
         await interaction.response.edit_message(
             embed=_closed(interaction, "⏭️ Skipped: these PRs won't be announced"),
@@ -192,9 +187,7 @@ class EditDraft(
             return
         draft = await _repo(interaction).draft(self.draft_id)
         if draft is None or draft.status != "pending":
-            await interaction.response.send_message(
-                embed=embeds.error_embed(CLOSED), ephemeral=True
-            )
+            await refuse(interaction, CLOSED)
             return
         await interaction.response.send_modal(EditDraftModal(draft))
 
@@ -214,17 +207,12 @@ class EditDraftModal(discord.ui.Modal, title="Edit patch notes"):
     async def on_submit(self, interaction: discord.Interaction) -> None:
         lines = rules.parse_text(self.text.value)
         if not lines:
-            await interaction.response.send_message(
-                embed=embeds.error_embed("A patch note needs at least one line."),
-                ephemeral=True,
-            )
+            await refuse(interaction, "A patch note needs at least one line.")
             return
         try:
             draft = await _repo(interaction).update_draft(self.draft.id, lines)
         except DraftClosed:
-            await interaction.response.send_message(
-                embed=embeds.error_embed(CLOSED), ephemeral=True
-            )
+            await refuse(interaction, CLOSED)
             return
         await interaction.response.edit_message(
             embed=draft_embed(draft), view=draft_view(draft.id)

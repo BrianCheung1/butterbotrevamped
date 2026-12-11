@@ -9,6 +9,8 @@ Each list holds the keyword arguments of one call, oldest first.
 
 from types import SimpleNamespace
 
+import discord
+
 
 class FakeUser:
     def __init__(self, user_id: int = 1, name: str = "Tester") -> None:
@@ -25,6 +27,7 @@ class FakeMessage:
         self.id = message_id
         self.edits: list[dict] = []
         self.deleted = False
+        self.flags = SimpleNamespace(loading=False)
 
     async def edit(self, **kwargs) -> None:
         self.edits.append(kwargs)
@@ -57,20 +60,27 @@ class FakeResponse:
     def __init__(self, interaction: "FakeInteraction") -> None:
         self._i = interaction
         self._done = False
+        self.type = None  # what the bot answered with, as in discord.py
 
     def is_done(self) -> bool:
         return self._done
 
     async def send_message(self, content=None, **kwargs) -> None:
         self._done = True
+        self.type = discord.InteractionResponseType.channel_message
         self._i.sent.append({"content": content, **kwargs} if content else kwargs)
 
     async def edit_message(self, **kwargs) -> None:
         self._done = True
+        self.type = discord.InteractionResponseType.message_update
         self._i.edits.append(kwargs)
 
-    async def defer(self, **kwargs) -> None:
+    async def defer(self, *, update: bool = False, **kwargs) -> None:
+        """update=True: a button's silent defer (the panel stays); otherwise a
+        command's "thinking..." message."""
         self._done = True
+        kind = "deferred_message_update" if update else "deferred_channel_message"
+        self.type = discord.InteractionResponseType[kind]
         self._i.deferred = True
 
     async def send_modal(self, modal) -> None:
@@ -97,6 +107,7 @@ class FakeInteraction:
         self.original_edits: list[dict] = []  # edit_original_response
         self.modals: list = []
         self.deferred = False
+        self.original_deleted = False
         self.response = FakeResponse(self)
         self.followup = SimpleNamespace(send=self._followup)
 
@@ -106,6 +117,12 @@ class FakeInteraction:
     async def edit_original_response(self, **kwargs) -> None:
         self.original_edits.append(kwargs)
 
+    async def delete_original_response(self) -> None:
+        self.original_deleted = True
+
     async def original_response(self) -> FakeMessage:
         FakeInteraction.next_message_id += 1
-        return FakeMessage(FakeInteraction.next_message_id)
+        message = FakeMessage(FakeInteraction.next_message_id)
+        thinking = discord.InteractionResponseType.deferred_channel_message
+        message.flags.loading = self.response.type is thinking and not self.followups
+        return message

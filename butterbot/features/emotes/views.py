@@ -7,6 +7,8 @@ import discord
 
 from butterbot.core import embeds
 from butterbot.core.embeds import Color
+from butterbot.core.pagination import page_buttons
+from butterbot.core.replies import refuse
 from butterbot.core.views import OwnedView
 from butterbot.features.emotes.rules import Source
 
@@ -54,10 +56,7 @@ class ApprovalView(discord.ui.View):
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.guild_permissions.manage_emojis_and_stickers:
             return True
-        await interaction.response.send_message(
-            embed=embeds.error_embed("You need Manage Emojis to answer this."),
-            ephemeral=True,
-        )
+        await refuse(interaction, "You need Manage Emojis to answer this.")
         return False
 
     def _close(self) -> None:
@@ -236,22 +235,13 @@ class DeleteEmojiView(OwnedView):
         pick.callback = self._pick
         self.add_item(pick)
         if self.pages > 1:
-            for label, step in (("Previous", -1), ("Next", 1)):
-                button = discord.ui.Button(
-                    label=label,
-                    style=discord.ButtonStyle.secondary,
-                    disabled=not 0 <= self.page + step < self.pages,
-                )
-                button.callback = self._turn(step)
+            for button in page_buttons(self.page, self.pages, self._turn):
                 self.add_item(button)
 
-    def _turn(self, step: int):
-        async def turn(interaction: discord.Interaction) -> None:
-            self.page += step
-            self._build()
-            await interaction.response.edit_message(embed=self.embed(), view=self)
-
-        return turn
+    async def _turn(self, interaction: discord.Interaction, page: int) -> None:
+        self.page = page
+        self._build()
+        await interaction.response.edit_message(embed=self.embed(), view=self)
 
     async def _pick(self, interaction: discord.Interaction) -> None:
         emoji_id = int(interaction.data["values"][0])
@@ -268,11 +258,8 @@ class DeleteEmojiView(OwnedView):
         # The menu can stay open after someone loses the permission.
         perms = getattr(interaction.user, "guild_permissions", None)
         if not (perms and perms.manage_emojis_and_stickers):
-            await interaction.response.send_message(
-                embed=embeds.error_embed(
-                    "You need the Manage Emojis permission to delete emojis."
-                ),
-                ephemeral=True,
+            await refuse(
+                interaction, "You need the Manage Emojis permission to delete emojis."
             )
             return
         emoji = interaction.guild.get_emoji(self.chosen.id) if self.chosen else None
@@ -281,17 +268,12 @@ class DeleteEmojiView(OwnedView):
                 e for e in self.emojis if e.id != getattr(self.chosen, "id", 0)
             ]
             self.chosen = None
-            await interaction.response.send_message(
-                embed=embeds.error_embed("That emoji is already gone."), ephemeral=True
-            )
+            await refuse(interaction, "That emoji is already gone.")
             return
         try:
             embed, image = await delete_emoji(emoji, interaction.user)
         except discord.HTTPException as e:
-            await interaction.response.send_message(
-                embed=embeds.error_embed(f"Couldn't delete it: {e.text or e}"),
-                ephemeral=True,
-            )
+            await refuse(interaction, f"Couldn't delete it: {e.text or e}")
             return
         self.stop()
         await interaction.response.edit_message(

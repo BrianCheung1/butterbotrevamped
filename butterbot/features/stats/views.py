@@ -12,7 +12,7 @@ from butterbot.core.pagination import PaginatedView
 from butterbot.core.views import OwnedView
 from butterbot.features.economy import titles
 from butterbot.features.economy.rules import INTEREST_RATE
-from butterbot.features.gambling.records import daily_nets
+from butterbot.features.gambling.rules import daily_nets
 from butterbot.features.gambling.views import streak_text
 from butterbot.features.work.rules import next_level_xp, tool_bonus, tool_display_name
 

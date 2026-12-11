@@ -183,11 +183,14 @@ def info(title: str, **kwargs) -> discord.Embed:
     return make(title, color=Color.INFO, **kwargs)
 
 
-def error_embed(message: str) -> discord.Embed:
-    """A refusal shown to the user, e.g. not enough money."""
+def error_embed(message: str, title: str | None = None) -> discord.Embed:
+    """A refusal shown to the user, e.g. not enough money. Send it with
+    replies.refuse()."""
     message = message.removeprefix("❌").strip()
     return make(
-        f"{Icon.FAILURE} Can't do that", description=message, color=Color.FAILURE
+        f"{Icon.FAILURE} {title or "Can't do that"}",
+        description=message,
+        color=Color.FAILURE,
     )
 
 

@@ -10,6 +10,7 @@ from butterbot.core import embeds
 from butterbot.core.checks import owner_command
 from butterbot.core.extensions import discover, features, module_name
 from butterbot.core.logger import setup_logger
+from butterbot.core.replies import refuse
 from butterbot.features.admin.events import CommandEvents
 
 logger = setup_logger("Admin")
@@ -63,10 +64,10 @@ class Admin(commands.Cog):
                 fresh = await reload_one(self.bot, module_name(cog))
             except Exception as e:
                 logger.error(f"Could not reload {cog}: {e}")
-                embed = embeds.error_embed(f"Could not reload `{cog}`.")
-            else:
-                done = "Loaded" if fresh else "Reloaded"
-                embed = embeds.success(f"{done} `{cog}`")
+                await refuse(interaction, f"Could not reload `{cog}`.")
+                return
+            done = "Loaded" if fresh else "Reloaded"
+            embed = embeds.success(f"{done} `{cog}`")
         else:
             failed = await reload_all(self.bot)
             if failed:

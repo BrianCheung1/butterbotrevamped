@@ -13,7 +13,7 @@ the user sees), so the timeout can update it.
 
 import discord
 
-from butterbot.core.embeds import error_embed
+from butterbot.core.replies import refuse
 
 
 class OwnedView(discord.ui.View):
@@ -37,7 +37,7 @@ class OwnedView(discord.ui.View):
         if self.owner_id is None or interaction.user.id == self.owner_id:
             return True
         note = f"These buttons aren't yours. {self.hint}".strip()
-        await interaction.response.send_message(embed=error_embed(note), ephemeral=True)
+        await refuse(interaction, note)
         return False
 
     async def on_timeout(self) -> None:

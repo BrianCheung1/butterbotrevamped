@@ -8,7 +8,7 @@ from butterbot.core.notice import Notice
 from butterbot.core.scheduling import keep_running
 from butterbot.core.views import OwnedView
 from butterbot.features.economy.errors import EconomyError
-from butterbot.features.economy.hints import refuse
+from butterbot.features.economy.hints import refuse_economy_error as refuse
 from butterbot.features.economy.repository import EconomyRepository
 from tests.fakes import FakeInteraction, FakeMessage, FakeUser
 
@@ -139,7 +139,7 @@ async def test_refuse_answers_economy_errors_privately(db):
     assert i.extras["error_handled"]
 
 
-async def test_refuse_replaces_a_reply_already_sent(db):
+async def test_refuse_after_thinking_is_still_private(db):
     economy = EconomyRepository(db)
     i = FakeInteraction()
     await i.response.defer()
@@ -148,8 +148,20 @@ async def test_refuse_replaces_a_reply_already_sent(db):
     )
     wrapped.original = EconomyError("Not now.")
     assert await refuse(economy, i, wrapped)
-    [edit] = i.original_edits
-    assert edit["view"] is None and edit["content"] is None
+    assert i.original_deleted  # the public "thinking..." goes
+    [reply] = i.followups
+    assert reply["ephemeral"] and reply["embed"].description == "Not now."
+
+
+async def test_refusal_after_a_button_keeps_the_panel():
+    from butterbot.core.replies import refuse as refuse_text
+
+    i = FakeInteraction()
+    await i.response.defer(update=True)
+    await refuse_text(i, "Not now.")
+    assert not i.original_deleted
+    [reply] = i.followups
+    assert reply["ephemeral"]
 
 
 async def test_refuse_leaves_other_errors_alone(db):
@@ -167,3 +179,15 @@ def test_stored_times_read_in_both_formats():
     assert parse_stored_time(to_db_time(moment)) == moment  # the DB format
     assert parse_stored_time(moment.isoformat()) == moment  # older ISO rows
     assert parse_stored_time("2026-01-01T12:30:00") == moment  # no zone: UTC
+
+
+async def test_refusal_after_an_answer_keeps_the_answer():
+    from butterbot.core.replies import refuse as refuse_text
+
+    i = FakeInteraction()
+    await i.response.defer()
+    await i.followup.send(embed=discord.Embed(title="Your result"))
+    await refuse_text(i, "Not now.", "Too slow")
+    assert not i.original_deleted
+    assert i.followups[-1]["ephemeral"]
+    assert i.followups[-1]["embed"].title.endswith("Too slow")

@@ -17,9 +17,8 @@ from butterbot.features.economy.errors import (
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.gambling import rules
 from butterbot.features.gambling.blackjack import BlackjackGame
-from butterbot.features.gambling.records import Progress
 from butterbot.features.gambling.repository import GamblingRepository
-from butterbot.features.gambling.rules import GameEventType
+from butterbot.features.gambling.rules import GameEventType, Progress
 
 DEFAULT_BET = 1_000  # a first game with no amount typed
 

@@ -10,7 +10,8 @@ from datetime import datetime
 import discord
 
 from butterbot.core.clock import from_db_time, utcnow
-from butterbot.core.embeds import error_embed, money, relative
+from butterbot.core.embeds import money, relative
+from butterbot.core.replies import refuse
 from butterbot.features.economy import rules
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.repository import EconomyRepository
@@ -46,27 +47,16 @@ async def explain(economy: EconomyRepository, user_id: int, error: EconomyError)
     return f"{error.message}\n{await money_hint_for(economy, user_id)}"
 
 
-async def refusal_embed(
-    economy: EconomyRepository, user_id: int, error: EconomyError
-) -> discord.Embed:
-    return error_embed(await explain(economy, user_id, error))
-
-
-async def refuse(
+async def refuse_economy_error(
     economy: EconomyRepository, interaction: discord.Interaction, error: Exception
 ) -> bool:
-    """Answer a command that raised an EconomyError with its refusal (and a
-    money hint), replacing the reply if there is one. False for any other
-    error, which the bot's global handler deals with."""
+    """Answer an EconomyError with its refusal (and a money hint), privately.
+    False for any other error, which the bot's global handler deals with."""
     original = getattr(error, "original", error)
     if not isinstance(original, EconomyError):
         return False
     interaction.extras["error_handled"] = True
-    embed = await refusal_embed(economy, interaction.user.id, original)
-    if interaction.response.is_done():
-        await interaction.edit_original_response(content=None, embed=embed, view=None)
-    else:
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+    await refuse(interaction, await explain(economy, interaction.user.id, original))
     return True
 
 
@@ -79,4 +69,4 @@ class EconomyRefusals:
     async def cog_app_command_error(
         self, interaction: discord.Interaction, error: Exception
     ) -> None:
-        await refuse(self.bot.economy.repo, interaction, error)
+        await refuse_economy_error(self.bot.economy.repo, interaction, error)

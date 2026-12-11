@@ -12,13 +12,14 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from butterbot.core import embeds
-from butterbot.core.embeds import error_embed
 from butterbot.core.logger import setup_logger
+from butterbot.core.replies import refuse
 from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.core.uptime import HEARTBEAT_EVERY
 from butterbot.features.economy import rules, views
 from butterbot.features.economy.errors import AlreadyClaimed
 from butterbot.features.economy.hints import EconomyRefusals
+from butterbot.features.economy.rules import IN_BLACKJACK
 from butterbot.features.economy.service import EconomyService
 from butterbot.features.lottery import views as lottery_views
 
@@ -41,10 +42,7 @@ class Economy(EconomyRefusals, commands.Cog):
     async def _in_blackjack(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id not in self.bot.active_blackjack_players:
             return False
-        await interaction.response.send_message(
-            embed=error_embed("You're in a Blackjack game! Finish that first."),
-            ephemeral=True,
-        )
+        await refuse(interaction, IN_BLACKJACK)
         return True
 
     # ---------------- Wallet ----------------
@@ -98,14 +96,10 @@ class Economy(EconomyRefusals, commands.Cog):
         if await self._in_blackjack(interaction):
             return
         if user.id == interaction.user.id:
-            await interaction.response.send_message(
-                embed=error_embed("You can't give money to yourself!"), ephemeral=True
-            )
+            await refuse(interaction, "You can't give money to yourself!")
             return
         if user.bot:
-            await interaction.response.send_message(
-                embed=error_embed("You can't give money to bots!"), ephemeral=True
-            )
+            await refuse(interaction, "You can't give money to bots!")
             return
 
         wallet = await self.economy.wallet(interaction.user.id)
