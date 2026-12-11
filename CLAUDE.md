@@ -47,8 +47,10 @@ Tests use a temporary database and the stand-ins in `tests/fakes.py`, never the 
 
 ## Workflow
 
-1. Work on a branch and open a PR. Add a `## Patch notes` section when players will notice
-   the change (it becomes the announced patch note); end the PR body with the attribution line.
+1. Work on a branch and open a PR. Add a `## Patch notes` section only when players will
+   notice the change: every line under it becomes part of the announced patch note, so leave
+   the section out entirely otherwise (never write "No player-facing changes" under it).
+   End the PR body with the attribution line.
 2. "Test on server": stop `butterbot-update.timer`, then on the server
    `git fetch && git checkout -q -B <branch> origin/<branch> && sudo systemctl restart butterbot`,
    and check the journal for `Loaded N features` and no errors.
