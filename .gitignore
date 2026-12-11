@@ -184,6 +184,7 @@ database/database.db-wal
 /backups/
 backups.log
 .deploy-skipped
+.deploy-watched
 
 # Never commit a database or a downloaded backup (the repo is public)
 *.db

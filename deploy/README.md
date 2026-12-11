@@ -60,13 +60,20 @@ twice and fight over the database.
 
 ## 4. Deploy on merge
 
-Every 5 minutes `butterbot-update.timer` checks GitHub. When `main` has a new
+Every minute `butterbot-update.timer` checks GitHub. When `main` has a new
 commit **and its checks (lint + tests) have passed**, the server pulls it,
-installs any new packages and restarts the bot. A commit whose checks failed is
-never deployed; the log says so once. While checks are still running it waits.
+installs any new packages and restarts the bot. While the checks are still
+running it keeps watching every 15 seconds (for up to 5 minutes, then once
+every 5 minutes), so it deploys within seconds of them passing. A commit whose
+checks failed isn't deployed (the log says so once); it's looked up again
+every 5 minutes, so re-running the checks on GitHub and passing deploys it.
 
-So the whole flow is: merge the PR, and the bot is on the new code within about
-5 minutes of the checks finishing.
+So the whole flow is: merge the PR, and the bot is on the new code about a
+minute later (the checks take about 45 seconds).
+
+After changing `deploy/butterbot-update.timer` or `.service`, re-run
+`deploy/setup.sh` on the server: a deploy updates the code, not the installed
+systemd units.
 
 ## 5. Backups, and if the server dies
 
