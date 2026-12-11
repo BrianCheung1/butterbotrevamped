@@ -173,7 +173,12 @@ def _act_record(seasonal: list | None) -> dict:
     if not acts:
         return {}
     latest = max(acts, key=lambda s: season_key(s["season"]["short"]))
-    return {"act_wins": latest.get("wins") or 0, "act_games": latest.get("games") or 0}
+    # Riot's "wins" leaves out placement wins while "games" counts them, so
+    # 19 wins in 36 games reads as 16; wins_with_placements matches "games".
+    wins = latest.get("wins_with_placements")
+    if wins is None:
+        wins = latest.get("wins")
+    return {"act_wins": wins or 0, "act_games": latest.get("games") or 0}
 
 
 def account_name(mmr: dict | None) -> tuple[str, str] | None:

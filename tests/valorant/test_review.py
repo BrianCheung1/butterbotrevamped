@@ -27,7 +27,8 @@ def test_rank_shows_peak_this_act_and_rr_to_go():
         peak={"season": {"short": "e10a2"}, "tier": {"name": "Platinum 1"}},
         seasonal=[
             {"season": {"short": "e10a6"}, "wins": 34, "games": 60},
-            {"season": {"short": "e11a1"}, "wins": 5, "games": 9},  # the latest
+            {"season": {"short": "e11a1"}, "wins": 3, "wins_with_placements": 5,
+             "games": 9},  # the latest; "wins" leaves out placements
             {"season": {"short": "e9a3"}, "wins": 50, "games": 90},
         ],
     ))  # fmt: skip
