@@ -14,6 +14,7 @@ from butterbot.core.uptime import LastRun, Uptime
 from butterbot.features.admin.events import options_text
 from butterbot.features.channels import rules
 from butterbot.features.channels.repository import GuildSettingsRepository
+from butterbot.features.channels.service import ChannelService
 from butterbot.features.errorlog import report
 from butterbot.features.errorlog.cog import ErrorLog, ErrorLogHandler
 from tests.fakes import FakeChannel
@@ -202,7 +203,7 @@ async def test_errors_are_posted_to_every_error_log_channel(db):
     await repo.set(1, "error_log_channel_id", 50)
     channel = FakeChannel()
     bot = SimpleNamespace(
-        channels=SimpleNamespace(repo=repo),
+        channels=ChannelService(repo),
         get_channel=lambda channel_id: channel if channel_id == 50 else None,
         application_id=None,
     )
@@ -243,7 +244,7 @@ async def test_crashes_and_connection_trouble_go_to_the_crash_log(db):
     await repo.set(2, "error_log_channel_id", 70)  # no crash log: falls back
     channels = {50: FakeChannel(), 60: FakeChannel(), 70: FakeChannel()}
     bot = SimpleNamespace(
-        channels=SimpleNamespace(repo=repo),
+        channels=ChannelService(repo),
         get_channel=channels.get,
         application_id=None,
     )

@@ -250,3 +250,20 @@ async def test_github_401_is_not_retried():
     with pytest.raises(aiohttp.ClientResponseError):
         await client.merged_pulls("o/r")
     assert len(calls) == 1
+
+
+async def test_history_pages_newest_first_with_the_shared_pager():
+    from datetime import UTC, datetime
+
+    from butterbot.features.patchnotes.repository import Note
+    from butterbot.features.patchnotes.views import HistoryView
+    from tests.fakes import FakeInteraction, FakeUser
+
+    at = datetime(2026, 1, 1, tzinfo=UTC)
+    notes = [Note(n, n, "Dev", f"- change {n}", None, at) for n in (1, 2, 3)]
+    view = HistoryView(notes, FakeInteraction(FakeUser(7)))
+    assert view.embed().title == "🛠️ Patch #3"
+    press = FakeInteraction(FakeUser(7))
+    await view.last_button.callback(press)
+    assert press.edits[-1]["embed"].title == "🛠️ Patch #1"
+    assert not await view.interaction_check(FakeInteraction(FakeUser(8)))

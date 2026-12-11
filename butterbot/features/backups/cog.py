@@ -48,16 +48,9 @@ class Backups(commands.Cog):
         self.nightly.cancel()
 
     async def _channels(self) -> list:
-        channels = []
-        for channel_id in await self.bot.channels.repo.everywhere(KEY):
-            channel = self.bot.get_channel(channel_id)
-            if channel is None:
-                try:
-                    channel = await self.bot.fetch_channel(channel_id)
-                except discord.HTTPException:
-                    logger.warning(f"Backups channel {channel_id} is gone")
-                    continue
-            channels.append(channel)
+        channels, missing = await self.bot.channels.channels_for(self.bot, KEY)
+        for channel_id in missing:
+            logger.warning(f"Backups channel {channel_id} is gone")
         return channels
 
     async def post_backup(self, reason: str = "Nightly backup") -> int:

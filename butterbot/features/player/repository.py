@@ -30,7 +30,6 @@ class OpenBet:
 class WorkLevel:
     level: int
     xp: int
-    next_xp: int
 
 
 @dataclass(frozen=True)
@@ -84,8 +83,8 @@ class PlayerRepository:
             (user_id,),
         )
         work_row = await self._one(
-            "SELECT mining_level, mining_xp, mining_next_level_xp, fishing_level, "
-            "fishing_xp, fishing_next_level_xp FROM user_work_stats WHERE user_id = ?",
+            "SELECT mining_level, mining_xp, fishing_level, fishing_xp "
+            "FROM user_work_stats WHERE user_id = ?",
             (user_id,),
         )
         pickaxe, rod = await self._one(
@@ -132,7 +131,7 @@ class PlayerRepository:
             best_streak=best or 0,
             last_daily=from_db_time(last_daily),
             work={
-                kind: WorkLevel(*work_row[i * 3 : i * 3 + 3])
+                kind: WorkLevel(*work_row[i * 2 : i * 2 + 2])
                 for i, kind in enumerate(WORK_KINDS)
             },
             equipped=equipped,
@@ -189,9 +188,9 @@ class PlayerRepository:
             raise ValueError(kind)
         async with self.db.transaction():
             await self._conn.execute(
-                f"UPDATE user_work_stats SET {kind}_level = ?, {kind}_xp = ?, "
-                f"{kind}_next_level_xp = ? WHERE user_id = ?",
-                (value.level, value.xp, value.next_xp, user_id),
+                f"UPDATE user_work_stats SET {kind}_level = ?, {kind}_xp = ? "
+                "WHERE user_id = ?",
+                (value.level, value.xp, user_id),
             )
 
     async def give_tool(self, user_id: int, key: str, equip_as: str | None) -> None:

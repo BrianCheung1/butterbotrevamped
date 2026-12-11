@@ -21,6 +21,8 @@ UNUSED_COLUMNS = {
         "osrs_below_avg_channel_id",
     ],
     "user_heist_stats": ["backstabs", "times_betrayed"],
+    # Worked out from the level (work.rules.next_level_xp), not stored.
+    "user_work_stats": ["mining_next_level_xp", "fishing_next_level_xp"],
 }  # fmt: skip
 
 
