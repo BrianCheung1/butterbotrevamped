@@ -14,6 +14,7 @@ from butterbot.features.steal.repository import StealRepository
 from butterbot.features.work.repository import WorkRepository
 from butterbot.features.work.rules import WorkType
 from butterbot.features.work.service import WorkService
+from tests.fakes import ledger_sums
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 
@@ -25,15 +26,6 @@ class FixedRng(random.Random):
 
     def random(self) -> float:
         return self.value
-
-
-async def ledger_sums(db, user_id: int) -> dict[str, int]:
-    async with db.connection.execute(
-        "SELECT account, SUM(change) FROM money_ledger WHERE user_id = ? "
-        "GROUP BY account",
-        (user_id,),
-    ) as cursor:
-        return dict(await cursor.fetchall())
 
 
 async def test_every_kind_of_move_adds_up_to_the_balances(db):

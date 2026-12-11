@@ -1,0 +1,207 @@
+"""/mine, /fish, the work-again button with its captcha, /shop and /equip, run
+end to end against a test database."""
+
+import pytest
+from discord import app_commands
+
+from butterbot.features.work import rules
+from butterbot.features.work.cog import Work
+from butterbot.features.work.views import WorkAgainView
+from tests.fakes import (
+    FakeBot,
+    FakeInteraction,
+    assert_books_balance,
+    pick,
+    press,
+    refused,
+    set_stat,
+)
+
+AGAIN = "Mine Again"  # the work-again button's label for /mine
+
+
+@pytest.fixture
+async def bot(db):
+    bot = FakeBot(db)
+    await bot.economy.repo.set_wallet(1, 0)
+    return bot
+
+
+@pytest.fixture
+def cog(bot):
+    return Work(bot)
+
+
+async def mine(cog) -> tuple[FakeInteraction, WorkAgainView]:
+    await cog.mine.callback(cog, i := FakeInteraction())
+    return i, i.followups[0]["view"]
+
+
+# ---------------- /mine and /fish ----------------
+
+
+async def test_mining_pays_publicly_and_opens_a_session(cog, bot):
+    i, view = await mine(cog)
+    assert i.deferred and not i.followups[0].get("ephemeral")
+    assert isinstance(view, WorkAgainView)
+    assert await bot.wallet(1) > 0
+    await assert_books_balance(bot, 1)
+
+
+async def test_a_second_session_points_to_the_first(cog, bot):
+    await mine(cog)
+    paid = await bot.wallet(1)
+    await cog.mine.callback(cog, i := FakeInteraction())
+    [reply] = i.sent
+    assert reply["ephemeral"] and "Jump to your session" in reply["embed"].description
+    assert await bot.wallet(1) == paid
+
+
+async def test_a_level_up_is_private_and_comes_after_the_result(cog, db):
+    await set_stat(db, 1, "fishing_xp", rules.xp_for_level(2) - 1)
+    await cog.fish.callback(cog, i := FakeInteraction())
+    result, level_up = i.followups
+    assert not result.get("ephemeral") and level_up["ephemeral"]
+
+
+# ---------------- Work again and the captcha ----------------
+
+
+async def test_work_again_pays_but_ignores_double_clicks(cog, bot):
+    _, view = await mine(cog)
+    first = await bot.wallet(1)
+    await press(view, AGAIN, FakeInteraction())
+    second = await bot.wallet(1)
+    assert second > first
+    await press(view, AGAIN, FakeInteraction())  # too soon after the last click
+    assert await bot.wallet(1) == second
+    await assert_books_balance(bot, 1)
+
+
+async def captcha(view) -> str:
+    view.clicks = view.threshold - 1
+    view.last_click = 0
+    await press(view, AGAIN, i := FakeInteraction())
+    assert view.correct_color and i.original_edits[-1]["view"] is view
+    return view.correct_color
+
+
+async def test_the_right_colour_lets_you_keep_working(cog):
+    _, view = await mine(cog)
+    await press(view, await captcha(view), FakeInteraction())
+    assert view.correct_color is None and not view.work_btn.disabled
+
+
+async def test_the_wrong_colour_ends_the_session_with_a_cooldown(cog, bot):
+    _, view = await mine(cog)
+    right = await captcha(view)
+    wrong = next(c for c, _ in WorkAgainView.COLORS if c != right)
+    await press(view, wrong, FakeInteraction())
+    assert view.is_finished()
+    paid = await bot.wallet(1)
+    await cog.mine.callback(cog, i := FakeInteraction())
+    [reply] = i.sent
+    assert reply["ephemeral"] and "cooldown" in reply["embed"].title.lower()
+    assert await bot.wallet(1) == paid
+
+
+# ---------------- /shop and /equip ----------------
+
+
+def choice(key: str) -> app_commands.Choice[str]:
+    return app_commands.Choice(name=key, value=key)
+
+
+async def test_buying_a_bank_upgrade_is_public_and_recorded(cog, bot):
+    await bot.economy.repo.set_wallet(1, 300_000)
+    await cog.shop.callback(cog, i := FakeInteraction(), choice("bank_upgrade"))
+    [receipt] = i.followups
+    assert not receipt.get("ephemeral")
+    assert (await bot.economy.bank(1)).level == 2
+    await assert_books_balance(bot, 1)
+
+
+async def test_a_tool_above_your_level_is_refused_privately(cog, bot):
+    await bot.economy.repo.set_wallet(1, 300_000)
+    i = FakeInteraction()
+    await refused(cog, i, cog.shop.callback(cog, i, choice("pickaxe_wooden")))
+    assert i.original_deleted  # the public "thinking..." doesn't stay
+    assert await bot.wallet(1) == 300_000
+
+
+async def test_no_shopping_during_blackjack(cog, bot):
+    bot.active_blackjack_players.add(1)
+    await cog.shop.callback(cog, i := FakeInteraction(), None)
+    [refusal] = i.sent
+    assert refusal["ephemeral"] and not i.deferred
+
+
+async def test_equip_with_nothing_to_equip(cog):
+    await cog.equip.callback(cog, i := FakeInteraction(), None)
+    [refusal] = i.sent
+    assert refusal["ephemeral"] and "Buy one" in refusal["embed"].description
+
+
+# ---------------- The /shop panel ----------------
+
+
+async def open_shop(cog, bot, db, page: str = "pickaxe"):
+    await set_stat(db, 1, "mining_level", 10)
+    await bot.economy.repo.set_wallet(1, 400_000)
+    await cog.shop.callback(cog, i := FakeInteraction(), None)
+    shop = i.followups[0]["view"]
+    if page != "pickaxe":
+        await pick(shop, page, FakeInteraction())
+    return shop
+
+
+async def test_a_cheap_tool_buys_at_once_and_offers_equip(cog, bot, db):
+    shop = await open_shop(cog, bot, db)
+    await pick(shop, "pickaxe_wooden", i := FakeInteraction())
+    assert i.edits  # the panel redraws with the new wallet
+    [receipt] = i.followups
+    assert not receipt.get("ephemeral")
+    assert await bot.wallet(1) == 400_000 - 75_000
+    await press(receipt["view"], "Equip now", e := FakeInteraction())
+    assert (await bot.work.repo.equipped(1))["pickaxe"] == "pickaxe_wooden"
+    assert e.followups[0]["ephemeral"]
+    await assert_books_balance(bot, 1)
+
+
+async def test_a_big_purchase_waits_for_confirm(cog, bot, db):
+    shop = await open_shop(cog, bot, db, "bank")
+    await pick(shop, "bank_upgrade", FakeInteraction())
+    assert await bot.wallet(1) == 400_000  # nothing taken yet
+    await press(shop, "Confirm", FakeInteraction())
+    assert (await bot.economy.bank(1)).level == 2
+    await assert_books_balance(bot, 1)
+
+
+async def test_cancel_buys_nothing(cog, bot, db):
+    shop = await open_shop(cog, bot, db, "bank")
+    await pick(shop, "bank_upgrade", FakeInteraction())
+    await press(shop, "Cancel", i := FakeInteraction())
+    assert i.edits and await bot.wallet(1) == 400_000
+    await pick(shop, "bank_upgrade", FakeInteraction())  # the menu is back
+
+
+async def test_a_refusal_keeps_the_shop_open(cog, bot, db):
+    shop = await open_shop(cog, bot, db, "bank")
+    await pick(shop, "bank_upgrade", FakeInteraction())
+    bot.active_blackjack_players.add(1)  # started a game while confirming
+    await press(shop, "Confirm", i := FakeInteraction())
+    assert i.edits  # the panel redrew
+    [refusal] = i.followups
+    assert refusal["ephemeral"] and not i.original_deleted
+    assert await bot.wallet(1) == 400_000
+
+
+async def test_equip_picker_equips_what_you_pick(cog, bot, db):
+    shop = await open_shop(cog, bot, db)
+    await pick(shop, "pickaxe_wooden", FakeInteraction())
+    await cog.equip.callback(cog, i := FakeInteraction(), None)
+    [menu] = i.sent
+    assert menu["ephemeral"]
+    await pick(menu["view"], "pickaxe_wooden", p := FakeInteraction())
+    assert p.edits and p.edits[0]["view"] is None
+    assert (await bot.work.repo.equipped(1))["pickaxe"] == "pickaxe_wooden"

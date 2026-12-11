@@ -34,6 +34,8 @@ code is laid out; this file covers how to work on it.
     the same for any other embed
   - `@owner_command` for owner tools (owner only, dev server only, hidden)
   - `@app_commands.check(is_owner_or_mod_check)` for mod commands (`/help` tags them)
+- A new feature service is built in `butterbot/services.py` (`build_services`), which
+  `main.py` and the tests' `FakeBot` both use; `main.py` then sets it on the bot.
 - A new table goes in `database/schema.sql` (`CREATE TABLE IF NOT EXISTS`); a new column on an
   existing table goes in `core/migrations.py`.
 - Money only moves through `EconomyRepository.debit_wallet`/`credit_wallet` (or a method
@@ -61,6 +63,10 @@ code is laid out; this file covers how to work on it.
 ```
 
 Tests use a temporary database and the stand-ins in `tests/fakes.py`, never the real bot.
+Command and button tests build the real cog on `FakeBot(db)` (the services `main.py`
+builds) and call `cog.command.callback(cog, interaction, ...)`; anything that moves money
+ends with `assert_books_balance(bot, *user_ids)`. See which lines a change leaves untested
+with `.venv/Scripts/python -m pytest -q --cov=butterbot --cov-report=term-missing`.
 `tests/test_architecture.py` checks the rules under "Writing code" (layers, SQL only in
 repositories, money through the ledger, shared helpers, times, private errors). When it fails,
 follow the rule; a real exception goes in that test's allowlist with its reason.

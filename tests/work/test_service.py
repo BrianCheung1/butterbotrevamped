@@ -17,6 +17,7 @@ from butterbot.features.work.errors import (
 from butterbot.features.work.repository import WorkRepository
 from butterbot.features.work.rules import WorkType
 from butterbot.features.work.service import WorkService
+from tests.fakes import set_stat
 
 
 @pytest.fixture
@@ -32,14 +33,6 @@ async def repo(db, economy):
 @pytest.fixture
 async def service(repo):
     return WorkService(repo, random.Random(5))
-
-
-async def set_level(db, user_id, stat, level):
-    await db._create_user_if_not_exists(user_id)
-    await db.connection.execute(
-        f"UPDATE user_work_stats SET {stat} = ? WHERE user_id = ?", (level, user_id)
-    )
-    await db.connection.commit()
 
 
 async def bank(db, user_id):
@@ -92,8 +85,8 @@ async def test_a_big_xp_gain_can_cross_several_levels(repo, db):
 
 
 async def test_recalculating_levels_only_raises_them(repo, db):
-    await set_level(db, 1, "mining_xp", rules.xp_for_level(12) + 1)
-    await set_level(db, 1, "fishing_level", 10)  # set by hand, almost no XP
+    await set_stat(db, 1, "mining_xp", rules.xp_for_level(12) + 1)
+    await set_stat(db, 1, "fishing_level", 10)  # set by hand, almost no XP
     assert await repo.recalculate_levels() == 1
     stats = await repo.work_stats(1)
     assert (stats["mining_level"], stats["fishing_level"]) == (12, 10)
@@ -102,7 +95,7 @@ async def test_recalculating_levels_only_raises_them(repo, db):
 
 
 async def test_tool_bonus_applies_when_equipped(service, db, economy):
-    await set_level(db, 1, "mining_level", 10)
+    await set_stat(db, 1, "mining_level", 10)
     await economy.set_wallet(1, 75_000)
     await service.buy(1, "pickaxe_wooden")
     await service.equip(1, "PICKAXE_Wooden")
@@ -161,7 +154,7 @@ async def test_tool_needs_the_level(service, economy):
 
 
 async def test_tool_you_own_cant_be_bought_again(service, economy, db):
-    await set_level(db, 1, "mining_level", 10)
+    await set_stat(db, 1, "mining_level", 10)
     await economy.set_wallet(1, 100_000)
     await service.buy(1, "pickaxe_wooden")
     with pytest.raises(AlreadyOwned):
@@ -176,7 +169,7 @@ async def test_tool_you_own_cant_be_bought_again(service, economy, db):
 async def test_failure_applying_an_item_refunds_the_money(
     repo, economy, db, monkeypatch
 ):
-    await set_level(db, 1, "mining_level", 10)
+    await set_stat(db, 1, "mining_level", 10)
     await economy.set_wallet(1, 100_000)
     real_execute = db.connection.execute
 
@@ -196,7 +189,7 @@ async def test_failure_applying_an_item_refunds_the_money(
 
 
 async def test_equip_stores_the_real_name_whatever_the_case(service, repo, economy, db):
-    await set_level(db, 1, "fishing_level", 10)
+    await set_stat(db, 1, "fishing_level", 10)
     await economy.set_wallet(1, 75_000)
     await service.buy(1, "fishingrod_wooden")
     assert await service.equip(1, " FishingRod_WOODEN ") == "fishingrod_wooden"

@@ -69,7 +69,7 @@ class HeistCog(commands.Cog, name="Heist"):
         self, heist: Heist, view: HeistView, message: discord.Message
     ) -> None:
         try:
-            await asyncio.sleep(rules.COUNTDOWN)
+            await self._countdown()
             view.close()
             await self._edit(
                 message,
@@ -87,6 +87,11 @@ class HeistCog(commands.Cog, name="Heist"):
                 await message.reply(embed=results_embed(results, random.Random()))
             except discord.HTTPException:
                 logger.exception("Couldn't post heist results")
+
+    @staticmethod
+    async def _countdown() -> None:
+        """The time players have to join."""
+        await asyncio.sleep(rules.COUNTDOWN)
 
     @staticmethod
     async def _edit(message: discord.Message, **kwargs) -> None:

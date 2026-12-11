@@ -10,6 +10,7 @@ from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.gambling.blackjack import BlackjackGame
 from butterbot.features.gambling.repository import BetAlreadySettled, GamblingRepository
 from butterbot.features.gambling.service import BlackjackTable, GamblingService
+from tests.fakes import open_bets
 
 
 @pytest.fixture
@@ -20,11 +21,6 @@ async def economy(db):
 @pytest.fixture
 async def service(db, economy):
     return GamblingService(GamblingRepository(db, economy), economy, random.Random(7))
-
-
-async def open_bets(db):
-    async with db.connection.execute("SELECT COUNT(*) FROM open_bets") as cursor:
-        return (await cursor.fetchone())[0]
 
 
 async def test_bet_bigger_than_the_wallet_is_refused(service, economy, db):
