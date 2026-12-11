@@ -8,3 +8,6 @@ Type=oneshot
 User=__USER__
 WorkingDirectory=__DIR__
 ExecStart=__DIR__/deploy/autoupdate.sh
+
+# A run waits at most 5 minutes for checks; never let one hang forever.
+TimeoutStartSec=10min
