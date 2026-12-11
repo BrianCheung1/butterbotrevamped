@@ -41,6 +41,8 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
   - `lookup.find_postable(bot or guild, channel_id)` to get a saved channel before posting
     in it: it finds threads (`guild.get_channel` doesn't) and reopens archived ones;
     `find_channel` to only look one up
+  - `database.like(text)` for a `LIKE ? ESCAPE '\'` pattern from what a player typed
+    (autocomplete, search)
   - `replies.refuse(interaction, message)` for every error a player sees: private, even
     after a public `defer()` (a plain follow-up would be public too). `send_private` does
     the same for any other embed

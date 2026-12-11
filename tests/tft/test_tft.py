@@ -1,0 +1,333 @@
+"""TFT: saved games, totals, ranks, names, lookups and the /tft stats screens,
+on sample matches in the shape of Riot's tft-match-v1."""
+
+import json
+from datetime import UTC, datetime, timedelta
+
+import discord
+import pytest
+
+from butterbot.features.tft import names, rules, views
+from butterbot.features.tft.api import (
+    LATER,
+    NOW,
+    Limiter,
+    PlayerNotFound,
+    RateLimited,
+)
+from butterbot.features.tft.repository import TftRepository
+from butterbot.features.tft.service import NoGames, TftService, _build_names
+from tests.fakes import FakeInteraction, pick, press
+
+T0 = datetime(2026, 12, 1, 20, 0, tzinfo=UTC)
+NAMES = {
+    "TFT17_Bruiser": "Bruiser",
+    "TFT17_Sniper": "Sniper",
+    "TFT17_Jinx": "Jinx",
+    "TFT17_Vi": "Vi",
+    "TFT_Item_InfinityEdge": "Infinity Edge",
+    "TFT17_Augment_Uplink": "Cybernetic Uplink",
+}
+
+
+def participant(puuid, place, level=8, big="TFT17_Bruiser", units=None):
+    return {
+        "puuid": puuid,
+        "riotIdGameName": puuid.title(),
+        "riotIdTagline": "NA1",
+        "placement": place,
+        "level": level,
+        "gold_left": 3,
+        "last_round": 30,
+        "total_damage_to_players": 100,
+        "augments": ["TFT17_Augment_Uplink"],
+        "traits": [
+            {"name": "TFT17_Sniper", "num_units": 2, "style": 1},
+            {"name": big, "num_units": 6, "style": 3},
+            {"name": "TFT17_Inactive", "num_units": 1, "style": 0},
+        ],
+        "units": units
+        or [
+            {"character_id": "TFT17_Vi", "itemNames": [], "rarity": 1, "tier": 2},
+            {
+                "character_id": "TFT17_Jinx",
+                "itemNames": ["TFT_Item_InfinityEdge"],
+                "rarity": 4,
+                "tier": 3,
+            },
+        ],
+    }
+
+
+def raw_match(match_id, hours_ago, my_place, queue=1100, big="TFT17_Bruiser"):
+    """A game "me" played, 8 players; the others fill the other places."""
+    others = [p for p in range(1, 9) if p != my_place]
+    people = [participant("me", my_place, big=big)] + [
+        participant(f"p{place}", place) for place in others
+    ]
+    return {
+        "metadata": {
+            "match_id": match_id,
+            "participants": [p["puuid"] for p in people],
+        },
+        "info": {
+            "game_datetime": (T0 - timedelta(hours=hours_ago)).timestamp() * 1000,
+            "game_length": 1980.4,
+            "queue_id": queue,
+            "tft_set_number": 17,
+            "participants": people,
+        },
+    }
+
+
+class FakeApi:
+    def __init__(self, games, league=None) -> None:
+        self.games = {g["metadata"]["match_id"]: g for g in games}
+        self.order = [g["metadata"]["match_id"] for g in games]  # newest first
+        self.league_entries = league if league is not None else []
+        self.asked: list[str] = []
+
+    async def account(self, name, tag, region):
+        if name == "nobody":
+            raise PlayerNotFound("account")
+        return {"puuid": "me", "gameName": "Me", "tagLine": "NA1"}
+
+    async def match_ids(self, puuid, region, count=20, priority=NOW):
+        return self.order[:count]
+
+    async def match(self, match_id, region, priority=NOW):
+        self.asked.append(match_id)
+        answer = self.games[match_id]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    async def league(self, puuid, region):
+        if isinstance(self.league_entries, Exception):
+            raise self.league_entries
+        return self.league_entries
+
+
+GAMES = [
+    raw_match("m1", 1, 1),
+    raw_match("m2", 2, 3),
+    raw_match("m3", 3, 6, queue=1090),  # a normal game
+    raw_match("m4", 4, 2, big="TFT17_Mage"),
+    raw_match("m5", 5, 8),
+]
+GOLD = [{"queueType": "RANKED_TFT", "tier": "GOLD", "rank": "II",
+         "leaguePoints": 45, "wins": 20, "losses": 22}]  # fmt: skip
+
+
+@pytest.fixture
+async def service(db):
+    repo = TftRepository(db)
+    await repo.replace_names(NAMES)
+    return TftService(FakeApi(GAMES, GOLD), repo)
+
+
+# ---------------- Rules ----------------
+
+
+def test_a_saved_game_keeps_what_the_screens_need():
+    game = rules.compact_game(raw_match("m1", 1, 3))
+    assert game["id"] == "m1" and game["queue"] == 1100 and game["set"] == 17
+    assert game["started_at"] == "2026-12-01 19:00:00" and game["length"] == 1980
+    assert [p["place"] for p in game["players"]] == list(range(1, 9))
+    me = rules.player_in(game, "me")
+    assert me["name"] == "Me" and me["place"] == 3
+    assert me["traits"] == [["TFT17_Bruiser", 6, 3], ["TFT17_Sniper", 2, 1]]
+    assert me["units"][1] == ["TFT17_Jinx", 3, ["TFT_Item_InfinityEdge"], 4]
+    assert rules.compact_game({"metadata": {}, "info": {}}) is None
+
+
+def test_comp_names_and_tidy_fallbacks():
+    me = rules.player_in(rules.compact_game(raw_match("m1", 1, 3)), "me")
+    assert rules.comp(me, NAMES) == "6 Bruiser • 2 Sniper"
+    assert rules.comp(me, {}) == "6 Bruiser • 2 Sniper"  # tidied ids
+    assert rules.tidy("TFT17_MissFortune") == "Miss Fortune"
+    assert rules.tidy("TFT_Item_InfinityEdge") == "Infinity Edge"
+    assert rules.tidy("TFT17_Augment_Uplink") == "Uplink"
+
+
+def test_totals_count_places():
+    games = [rules.compact_game(raw_match(f"g{p}", p, p)) for p in (1, 4, 5, 1, 8)]
+    t = rules.totals(games, "me")
+    assert t.placements == (1, 4, 5, 1, 8) and t.games == 5
+    assert t.average == pytest.approx(3.8)
+    assert (t.top_four, t.firsts, t.top_four_rate) == (3, 2, 60.0)
+    assert t.spread() == [2, 0, 0, 1, 1, 0, 0, 1]
+    assert rules.totals([], "me").average is None
+
+
+def test_ranks_and_queues():
+    gold = rules.parse_rank(GOLD)
+    assert (gold.label, gold.lp, gold.games) == ("Gold II", 45, 42)
+    master = rules.parse_rank([{"queueType": "RANKED_TFT", "tier": "MASTER",
+                                "rank": "I", "leaguePoints": 120}])  # fmt: skip
+    assert master.label == "Master"
+    assert rules.parse_rank([{"queueType": "RANKED_TFT_TURBO"}]) is None
+    assert rules.parse_rank(None) is None
+    assert rules.queue_name(1160) == "Double Up" and rules.queue_name(9) == "TFT"
+    assert rules.in_queue({"queue": 1090}, "all")
+    assert not rules.in_queue({"queue": 1090}, "ranked")
+
+
+def test_names_come_from_every_set_and_items():
+    data = {
+        "items": [{"apiName": "TFT_Item_InfinityEdge", "name": "Infinity Edge"}],
+        "setData": [{"champions": [{"apiName": "TFT17_Jinx", "name": "Jinx"}],
+                     "traits": [{"apiName": "TFT17_Sniper", "name": "Sniper"}],
+                     "augments": ["TFT17_Augment_Uplink"]}],
+        "sets": {"13": {"champions": [{"apiName": "TFT13_Vi", "name": "Vi"}],
+                        "traits": []}},
+    }  # fmt: skip
+    assert names.build(json.dumps(data).encode()) == {
+        "TFT_Item_InfinityEdge": "Infinity Edge",
+        "TFT17_Jinx": "Jinx",
+        "TFT17_Sniper": "Sniper",
+        "TFT13_Vi": "Vi",
+    }
+
+
+async def test_names_are_built_in_their_own_process():
+    data = {"items": [{"apiName": "A", "name": "Alpha"}]}
+    assert await _build_names(json.dumps(data).encode()) == {"A": "Alpha"}
+    assert await _build_names(b"not json") == {}  # logged, nothing kept
+
+
+def test_the_limiter_keeps_to_both_windows_and_a_reserve():
+    now = [0.0]
+    limiter = Limiter(limits=((2, 1.0), (4, 10.0)), reserve=1, clock=lambda: now[0])
+    limiter._sent = [0.0, 0.0]
+    assert limiter._delay(NOW) == pytest.approx(1.0)  # 2 a second
+    now[0] = 1.0
+    limiter._sent = [0.0, 0.0, 1.0]
+    assert limiter._delay(NOW) == 0  # 4th of 4 in 10 s
+    assert limiter._delay(LATER) == pytest.approx(9.0)  # background keeps 1 back
+
+
+# ---------------- Lookups ----------------
+
+
+async def test_a_lookup_saves_games_once_and_counts_the_queue(service):
+    report = await service.stats("me", "na1", "na", "ranked")
+    assert [g["id"] for g in report.games] == ["m1", "m2", "m4", "m5"]  # no normal
+    assert report.totals.placements == (1, 3, 2, 8)
+    assert (report.name, report.tag, report.rank.label) == ("Me", "NA1", "Gold II")
+    assert service.api.asked == ["m1", "m2", "m3", "m4", "m5"]
+    assert report.names["TFT17_Jinx"] == "Jinx"
+
+    service.api.asked.clear()
+    again = await service.stats("me", "na1", "na", "all")
+    assert service.api.asked == []  # every game was saved
+    assert len(again.games) == 5
+    assert await service.repo.search_names("m") == ["me"]
+    assert await service.saved_game("m3") is not None
+
+
+async def test_a_busy_api_shows_the_games_it_has(db):
+    api = FakeApi(GAMES[:2] + [raw_match("m3", 3, 5)], GOLD)
+    api.games["m2"] = RateLimited(5)
+    service = TftService(api, TftRepository(db))
+    report = await service.stats("me", "na1", "na", "ranked")
+    assert [g["id"] for g in report.games] == ["m1"] and report.missing == 2
+
+
+async def test_no_games_and_no_rank(db):
+    api = FakeApi([raw_match("m3", 3, 6, queue=1090)], PlayerNotFound("league"))
+    service = TftService(api, TftRepository(db))
+    with pytest.raises(NoGames, match="no Ranked games"):
+        await service.stats("me", "na1", "na", "ranked")
+    report = await service.stats("me", "na1", "na", "normal")
+    assert report.rank is None
+    with pytest.raises(PlayerNotFound):
+        await service.stats("nobody", "na1", "na", "ranked")
+
+
+# ---------------- Screens ----------------
+
+
+async def test_overview_shows_placements_and_the_best_comp(service):
+    report = await service.stats("me", "na1", "na", "all")
+    embed = views.overview_embed(report)
+    fields = {f.name: f.value for f in embed.fields}
+    assert embed.description.startswith("**Gold II** • 45 LP")
+    assert fields["🏆 Placements"] == "Average **4.0** • Top 4 **60%** • 1st **1**"
+    assert "🥇 1st **1**" in fields["📊 Every place"]
+    assert fields["📅 Last 5 (newest first)"] == "🥇1 🥉3 🟥6 🥈2 🟥8"
+    assert fields["⭐ Best comp"].startswith(
+        "**6 Bruiser • 2 Sniper** • average **4.5**"
+    )
+    assert embed.url.startswith("https://tactics.tools/player/na/Me/NA1")
+
+
+async def test_matches_open_a_games_board(service):
+    report = await service.stats("me", "na1", "na", "ranked")
+    view = views.TftStatsView(report, owner_id=None, load_game=service.saved_game)
+    await press(view, "Matches", FakeInteraction())
+    page = view.embed().description
+    assert page.startswith("🥇 **1st** • 6 Bruiser • 2 Sniper • level 8 • <t:")
+    assert "└ Jinx ⭐⭐⭐ • Vi ⭐⭐" in page
+    menu = next(c for c in view.children if isinstance(c, discord.ui.Select))
+    assert [o.value for o in menu.options] == ["m1", "m2", "m4", "m5"]
+
+    hit = FakeInteraction(values=["m2"])
+    await pick(view, "m2", hit)
+    board = hit.edits[-1]["embed"]
+    assert board.title == "🎮 Ranked • 33 min" and len(board.fields) == 8
+    mine = next(f for f in board.fields if "➤" in f.name)
+    assert mine.name == "🥉 ➤ 3rd • Me#NA1 • level 8"
+    assert "Jinx ⭐⭐⭐ (Infinity Edge)" in mine.value
+    assert "-# Augments: Cybernetic Uplink" in mine.value
+
+    back = FakeInteraction()
+    await press(view, "Matches", back)
+    assert view.picked is None and back.edits[-1]["embed"].title.endswith("Matches")
+
+
+async def test_a_game_that_isnt_saved_is_refused(service):
+    report = await service.stats("me", "na1", "na", "ranked")
+
+    async def nothing(match_id):
+        return None
+
+    view = views.TftStatsView(report, owner_id=None, load_game=nothing)
+    view.tab = "matches"
+    view._build()
+    hit = FakeInteraction(values=["m1"])
+    await pick(view, "m1", hit)
+    assert not hit.edits and "isn't saved" in hit.sent[-1]["embed"].description
+
+
+def test_places_read_naturally():
+    assert [views.ordinal(n) for n in (1, 2, 3, 4, 8)] == [
+        "1st", "2nd", "3rd", "4th", "8th"
+    ]  # fmt: skip
+
+
+async def test_a_failed_rank_lookup_keeps_the_saved_rank(db):
+    repo = TftRepository(db)
+    service = TftService(FakeApi(GAMES, GOLD), repo)
+    await service.stats("me", "na1", "na", "ranked")  # saves Gold II
+    service.api.league_entries = RateLimited(3)
+    report = await service.stats("me", "na1", "na", "ranked")
+    assert report.rank is None and not report.rank_known
+    assert views.overview_embed(report).description == "Rank unavailable right now"
+    async with db.connection.execute("SELECT rank, lp FROM tft_players") as cursor:
+        assert [tuple(r) for r in await cursor.fetchall()] == [("Gold II", 45)]
+
+
+async def test_no_games_in_the_region_suggests_another(db):
+    service = TftService(FakeApi([]), TftRepository(db))
+    with pytest.raises(NoGames, match="no TFT games in NA.*`region`"):
+        await service.stats("me", "na1", "na", "ranked")
+
+
+async def test_games_without_the_player_are_no_games(db):
+    stranger = raw_match("m9", 1, 2)
+    for p in stranger["info"]["participants"]:
+        p["puuid"] = "someone-" + p["puuid"]
+    service = TftService(FakeApi([stranger]), TftRepository(db))
+    with pytest.raises(NoGames, match="Try another `queue`"):
+        await service.stats("me", "na1", "na", "all")

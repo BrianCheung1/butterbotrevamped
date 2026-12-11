@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from butterbot.core.database import DatabaseManager
+from butterbot.core.database import DatabaseManager, like
 
 
 @dataclass(frozen=True)
@@ -13,11 +13,6 @@ class SavedMovie:
     added_by_id: int
     added_by_name: str
     added_at: str | None
-
-
-def _like(prefix: str) -> str:
-    escaped = prefix.strip().lower().replace("\\", "\\\\")
-    return "%" + escaped.replace("%", "\\%").replace("_", "\\_") + "%"
 
 
 class MovieRepository:
@@ -72,6 +67,6 @@ class MovieRepository:
         async with self._conn.execute(
             "SELECT title, imdb_id FROM movies WHERE guild_id = ? "
             "AND lower(title) LIKE ? ESCAPE '\\' ORDER BY title COLLATE NOCASE LIMIT ?",
-            (str(guild_id), _like(text), limit),
+            (str(guild_id), like(text, anywhere=True), limit),
         ) as cursor:
             return [(r[0], r[1]) for r in await cursor.fetchall()]

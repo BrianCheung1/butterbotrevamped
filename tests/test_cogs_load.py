@@ -44,6 +44,7 @@ GLOBAL_COMMANDS = {
     "valorant leaderboard",
     "valorant mmr",
     "valorant stats",
+    "tft stats",
 }  # fmt: skip
 
 # Registered only in the development server: owner tools (owner_command),
