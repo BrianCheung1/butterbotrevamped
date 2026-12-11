@@ -280,13 +280,11 @@ def _best_line(report: StatsReport) -> str:
     for label, key in (("Map", rules.map_of), ("Agent", rules.agent_of)):
         if found := breakdowns.best(report.breakdown(key)):
             name, s = found
-            parts.append(
-                f"{label} **{name}** {s.win_rate:.0f}% ({breakdowns.games(s.matches)})"
-            )
+            parts.append(f"{label} **{name}** • {breakdowns.record(s)}")
     if not parts:
         return ""
     things = "map, agent and gun" if report.totals.extras_games else "map and agent"
-    return " • ".join(parts) + f"\n-# Every {things} is in the tabs below"
+    return "\n".join(parts) + f"\n-# Every {things} is in the tabs below"
 
 
 def match_pages(report: StatsReport) -> list[discord.Embed]:

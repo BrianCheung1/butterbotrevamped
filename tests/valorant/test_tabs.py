@@ -58,7 +58,9 @@ async def test_tabs_row_and_the_overview(games_repo):
     overview = view.embed()
     fields = {f.name: f.value for f in overview.fields}
     assert "Pistols **60%**" in fields["🧭 Rounds"]  # 3 of 5 games won both
-    assert "Map **Ascent** 67% (3 games)" in fields["⭐ Best"]
+    best = fields["⭐ Best"].splitlines()
+    assert best[0] == "Map **Ascent** • **2W-1L** (67%)"
+    assert best[1].startswith("Agent **")
     assert "a game" in next(v for k, v in fields.items() if "Openers" in k)
     assert "Top agents" not in fields and "🗺️ Maps" not in fields
 
