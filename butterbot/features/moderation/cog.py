@@ -5,16 +5,46 @@ from discord import app_commands
 from discord.ext import commands
 
 from butterbot.core import embeds
-from butterbot.core.checks import is_owner_or_mod_check
+from butterbot.core.checks import is_owner, is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
 from butterbot.features.moderation import rules
 
 logger = setup_logger("Moderation")
 
 
+def outranks(target: discord.Member, interaction: discord.Interaction) -> bool:
+    """True when the target's top role is at or above the moderator's. The
+    server owner and the bot owner can act on anyone below the bot."""
+    guild = interaction.guild
+    if interaction.user.id == guild.owner_id or is_owner(
+        interaction.user.id, interaction.client
+    ):
+        return False
+    moderator = guild.get_member(interaction.user.id) or interaction.user
+    return target.top_role >= moderator.top_role
+
+
 class Moderation(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
+
+    async def refuse(
+        self, interaction: discord.Interaction, member: discord.Member, action: str
+    ) -> bool:
+        """Send the reason this member can't be (un)muted. True if refused."""
+        refused = rules.refusal(
+            member.id,
+            interaction.user.id,
+            self.bot.user.id,
+            interaction.guild.owner_id,
+            action=action,
+            outranked=outranks(member, interaction),
+        )
+        if refused:
+            await interaction.response.send_message(
+                embed=embeds.error_embed(refused), ephemeral=True
+            )
+        return bool(refused)
 
     @app_commands.command(
         name="mute", description="Mute a member for a certain duration."
@@ -25,6 +55,7 @@ class Moderation(commands.Cog):
         reason="Reason for the mute",
     )
     @app_commands.guild_only()
+    @app_commands.default_permissions(moderate_members=True)
     @app_commands.check(is_owner_or_mod_check)
     async def mute(
         self,
@@ -33,13 +64,7 @@ class Moderation(commands.Cog):
         duration: app_commands.Range[int, 1, rules.MAX_MINUTES] | None = None,
         reason: str = "No reason provided",
     ) -> None:
-        refused = rules.refusal(
-            member.id, interaction.user.id, self.bot.user.id, interaction.guild.owner_id
-        )
-        if refused:
-            await interaction.response.send_message(
-                embed=embeds.error_embed(refused), ephemeral=True
-            )
+        if await self.refuse(interaction, member, "mute"):
             return
         reason = rules.clean_reason(reason)
         length = rules.mute_length(duration)
@@ -71,6 +96,7 @@ class Moderation(commands.Cog):
     )
     @app_commands.describe(member="The member to unmute", reason="Reason for unmuting")
     @app_commands.guild_only()
+    @app_commands.default_permissions(moderate_members=True)
     @app_commands.check(is_owner_or_mod_check)
     async def unmute(
         self,
@@ -78,6 +104,8 @@ class Moderation(commands.Cog):
         member: discord.Member,
         reason: str = "No reason provided",
     ) -> None:
+        if await self.refuse(interaction, member, "unmute"):
+            return
         reason = rules.clean_reason(reason)
         try:
             await member.timeout(None, reason=reason)

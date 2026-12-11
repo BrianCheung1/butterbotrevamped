@@ -5,6 +5,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from butterbot.core import embeds
+from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
 from butterbot.features.movies.api import (
     MovieNotFound,
@@ -117,7 +118,11 @@ class Movies(commands.Cog):
             for title, imdb_id in rows
         ]
 
-    @group.command(name="remove", description="Remove a movie from the list.")
+    @group.command(
+        name="remove",
+        description="Remove a movie you added (mods can remove any).",
+        extras={"only": "Mods or whoever added it"},
+    )
     @app_commands.describe(title="The movie to remove")
     @app_commands.autocomplete(title=saved_autocomplete)
     async def remove(self, interaction: discord.Interaction, title: str) -> None:
@@ -130,6 +135,17 @@ class Movies(commands.Cog):
         if movie is None:
             await interaction.response.send_message(
                 embed=embeds.error_embed("That movie isn't on this server's list."),
+                ephemeral=True,
+            )
+            return
+        if movie.added_by_id != interaction.user.id and not is_owner_or_mod_check(
+            interaction
+        ):
+            await interaction.response.send_message(
+                embed=embeds.error_embed(
+                    f"Only {movie.added_by_name} (who added it) or a mod can remove "
+                    f"**{movie.title}**."
+                ),
                 ephemeral=True,
             )
             return

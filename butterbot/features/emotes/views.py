@@ -265,6 +265,16 @@ class DeleteEmojiView(OwnedView):
         await interaction.response.edit_message(embed=self.embed(), view=self)
 
     async def _delete(self, interaction: discord.Interaction) -> None:
+        # The menu can stay open after someone loses the permission.
+        perms = getattr(interaction.user, "guild_permissions", None)
+        if not (perms and perms.manage_emojis_and_stickers):
+            await interaction.response.send_message(
+                embed=embeds.error_embed(
+                    "You need the Manage Emojis permission to delete emojis."
+                ),
+                ephemeral=True,
+            )
+            return
         emoji = interaction.guild.get_emoji(self.chosen.id) if self.chosen else None
         if emoji is None:
             self.emojis = [

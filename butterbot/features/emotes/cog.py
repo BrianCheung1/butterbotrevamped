@@ -94,7 +94,11 @@ class Emotes(commands.Cog):
             if current.lower() in emoji.name.lower()
         ][:25]
 
-    @group.command(name="delete", description="Delete an emoji from this server.")
+    @group.command(
+        name="delete",
+        description="Delete an emoji from this server.",
+        extras={"needs": "Manage Emojis"},  # checked in the command; shown in /help
+    )
     @app_commands.describe(
         emote="The emoji to delete (leave empty to pick from a menu with images)"
     )
