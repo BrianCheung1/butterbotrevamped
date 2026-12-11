@@ -5,19 +5,22 @@ Messages with attachments or stickers are also saved to the database and kept
 in a small cache, so a delete log can still show what was attached.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import discord
-from discord.ext import commands
+from discord.ext import commands, tasks
 
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
+from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.channels.service import ChannelService
 from butterbot.features.logs import views
 from butterbot.features.logs.cache import CachedMessage, MessageCache
 from butterbot.features.logs.repository import MessageLogRepository
 
 logger = setup_logger("MessageLogger")
+
+KEEP_SAVED_MESSAGES = timedelta(days=30)
 
 
 class Logs(commands.Cog):
@@ -27,8 +30,20 @@ class Logs(commands.Cog):
         self.repo: MessageLogRepository = bot.message_logs
         self.cache = MessageCache()
 
+    async def cog_load(self) -> None:
+        start_jobs(self.bot, self.forget_old_messages)
+
     def cog_unload(self) -> None:
+        self.forget_old_messages.cancel()
         self.cache.clear()
+
+    # Daily, and once at each start.
+    @tasks.loop(hours=24)
+    @keep_running
+    async def forget_old_messages(self) -> None:
+        dropped = await self.repo.prune(utcnow() - KEEP_SAVED_MESSAGES)
+        if dropped:
+            logger.info(f"Forgot {dropped} saved message(s) older than 30 days")
 
     async def _post(self, guild: discord.Guild | None, embed: discord.Embed) -> None:
         try:

@@ -3,6 +3,8 @@
 Each step checks first, so running them on every start is safe.
 """
 
+import re
+
 import aiosqlite
 
 # Columns no feature reads any more: games and settings (Steam, OSRS) that
@@ -32,6 +34,12 @@ ADDED_COLUMNS = {
     },
     "lottery_tickets": {"free_tickets": "INTEGER NOT NULL DEFAULT 0"},
     "lottery_draws": {"jackpot": "INTEGER NOT NULL DEFAULT 0"},
+}
+
+
+# Columns created with the wrong type: discord ids stored as text.
+RETYPED_COLUMNS = {
+    "movies": {"guild_id": "INTEGER", "added_by_id": "INTEGER"},
 }
 
 
@@ -68,3 +76,49 @@ async def add_missing_columns(conn: aiosqlite.Connection) -> list[str]:
                 added.append(f"{table}.{column}")
     await conn.commit()
     return added
+
+
+async def retype_columns(conn: aiosqlite.Connection) -> list[str]:
+    """Give RETYPED_COLUMNS their new type; returns 'table.column' changed.
+
+    SQLite can't change a column's type, so the table is rebuilt from its own
+    CREATE statement with the types swapped (keeping its constraints), and the
+    rows are copied across converted.
+    """
+    changed = []
+    for table, wanted in RETYPED_COLUMNS.items():
+        async with conn.execute(f'PRAGMA table_info("{table}")') as cursor:
+            info = {row[1]: row[2].upper() for row in await cursor.fetchall()}
+        wrong = {c: t for c, t in wanted.items() if c in info and info[c] != t}
+        if not wrong:
+            continue
+        async with conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+            (table,),
+        ) as cursor:
+            create = (await cursor.fetchone())[0]
+        for column, kind in wrong.items():
+            create = re.sub(
+                rf'(\b"?{column}"?\s+)\w+', rf"\g<1>{kind}", create, count=1
+            )
+        create = re.sub(
+            rf'CREATE TABLE\s+(IF NOT EXISTS\s+)?"?{table}"?',
+            f'CREATE TABLE "{table}__retyped"',
+            create,
+            count=1,
+        )
+        names = list(info)
+        select = ", ".join(
+            f'CAST("{c}" AS {wrong[c]})' if c in wrong else f'"{c}"' for c in names
+        )
+        quoted = ", ".join(f'"{c}"' for c in names)
+        await conn.execute("BEGIN")
+        await conn.execute(create)
+        await conn.execute(
+            f'INSERT INTO "{table}__retyped" ({quoted}) SELECT {select} FROM "{table}"'
+        )
+        await conn.execute(f'DROP TABLE "{table}"')
+        await conn.execute(f'ALTER TABLE "{table}__retyped" RENAME TO "{table}"')
+        await conn.commit()
+        changed += [f"{table}.{c}" for c in wrong]
+    return changed

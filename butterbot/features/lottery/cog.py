@@ -346,6 +346,7 @@ class Lottery(commands.Cog):
             for user_id, _ in draw.winners:
                 await self._tell_winner(user_id, embed)
             await self.refresh()  # a new day: fresh numbers on the panels
+        await self.service.prune_activity()
 
     async def _tell_winner(self, user_id: int, embed: discord.Embed) -> None:
         try:

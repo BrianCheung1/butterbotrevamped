@@ -303,3 +303,14 @@ async def test_daily_line_when_already_claimed(setup):
     line = daily_line(await service.status(1), new=False)
     assert "Saved free tickets: **0**" in line
     assert "In tonight's draw: **3**" in line
+
+
+async def test_activity_is_kept_for_a_week_of_draws(setup):
+    service, _, now = setup
+    for days_ago in (10, 7, 6, 0):
+        now[0] = DAY - timedelta(days=days_ago)
+        await service.buy(1, 1)
+    now[0] = DAY
+    assert await service.prune_activity() == 1  # only the one from 10 days ago
+    assert await service.prune_activity() == 0
+    assert len(await service.repo.activity(rules.draw_date(DAY))) == 1

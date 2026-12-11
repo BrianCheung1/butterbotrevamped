@@ -4,7 +4,7 @@ and the midnight draw."""
 import random
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from butterbot.core.clock import from_db_time, utcnow
 from butterbot.features.economy.rules import next_reset
@@ -89,6 +89,11 @@ class LotteryService:
         self.repo = repo
         self.rng = rng or random.Random()
         self.clock = clock
+
+    async def prune_activity(self) -> int:
+        """Keep the last KEEP_ACTIVITY_DAYS draws' activity; returns rows dropped."""
+        keep_from = self.clock() - timedelta(days=rules.KEEP_ACTIVITY_DAYS)
+        return await self.repo.prune_activity(rules.draw_date(keep_from))
 
     async def status(self, user_id: int) -> LotteryStatus:
         now = self.clock()

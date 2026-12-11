@@ -1,4 +1,3 @@
--- Users Table
 CREATE TABLE IF NOT EXISTS users (
     user_id INTEGER PRIMARY KEY,
     balance INTEGER DEFAULT 0,
@@ -7,7 +6,7 @@ CREATE TABLE IF NOT EXISTS users (
     daily_reminder_sent_date DATE DEFAULT NULL
 );
 
--- User Game Stats Table
+-- Wins, losses and totals per game (roll, blackjack, slots).
 CREATE TABLE IF NOT EXISTS user_game_stats (
     user_id INTEGER PRIMARY KEY,
     rolls_won INTEGER DEFAULT 0,
@@ -47,7 +46,6 @@ CREATE TABLE IF NOT EXISTS last_bets (
     PRIMARY KEY (user_id, game)
 );
 
--- User Heist Stats Table
 CREATE TABLE IF NOT EXISTS user_heist_stats (
     user_id INTEGER PRIMARY KEY,
     heists_joined INTEGER DEFAULT 0,
@@ -58,7 +56,6 @@ CREATE TABLE IF NOT EXISTS user_heist_stats (
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
--- User Steal Stats Table
 CREATE TABLE IF NOT EXISTS user_steal_stats (
     user_id INTEGER PRIMARY KEY,
     steals_attempted INTEGER DEFAULT 0,
@@ -74,7 +71,7 @@ CREATE TABLE IF NOT EXISTS user_steal_stats (
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
--- Inventory Table
+-- Items bought in the shop (tools); titles are in user_titles.
 CREATE TABLE IF NOT EXISTS user_inventory (
     user_id INTEGER,
     item_name TEXT,
@@ -83,7 +80,7 @@ CREATE TABLE IF NOT EXISTS user_inventory (
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
--- User Tools Table
+-- The tool each player works with.
 CREATE TABLE IF NOT EXISTS user_equipped_tools (
     user_id INTEGER PRIMARY KEY,
     pickaxe TEXT,
@@ -91,7 +88,6 @@ CREATE TABLE IF NOT EXISTS user_equipped_tools (
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
--- User Bank Table
 CREATE TABLE IF NOT EXISTS user_bank_stats (
     user_id INTEGER PRIMARY KEY,
     bank_balance INTEGER DEFAULT 0,
@@ -100,7 +96,6 @@ CREATE TABLE IF NOT EXISTS user_bank_stats (
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
--- User Work Table
 CREATE TABLE IF NOT EXISTS user_work_stats (
     user_id INTEGER PRIMARY KEY,
     total_mining INTEGER DEFAULT 0,
@@ -116,8 +111,7 @@ CREATE TABLE IF NOT EXISTS user_work_stats (
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
--- User Buffs Table
--- Valorant Player Table
+-- Valorant players the bot tracks, for the leaderboard.
 CREATE TABLE IF NOT EXISTS players (
     name TEXT NOT NULL,
     tag TEXT NOT NULL,
@@ -188,11 +182,11 @@ DROP TABLE IF EXISTS valorant_sync;
 
 CREATE TABLE IF NOT EXISTS movies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    guild_id TEXT NOT NULL,
+    guild_id INTEGER NOT NULL,
     title TEXT NOT NULL,
     imdb_id TEXT NOT NULL,
     imdb_link TEXT,
-    added_by_id TEXT NOT NULL,
+    added_by_id INTEGER NOT NULL,
     added_by_name TEXT NOT NULL,
     added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     notes TEXT,
@@ -210,11 +204,7 @@ CREATE TABLE IF NOT EXISTS guild_settings (
     backups_channel_id INTEGER
 );
 
--- Patch Notes
--- image_url was missing from the original schema despite being used in
--- patch_notes_db.py add_patch_note(), get_patch_note_by_id(), and
--- update_patch_note_changes_and_image(). Any insert or select referencing
--- that column would fail or silently return nothing on existing databases.
+-- Posted patch notes, for /patchnotes.
 CREATE TABLE IF NOT EXISTS patch_notes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     author_id INTEGER,
@@ -224,6 +214,8 @@ CREATE TABLE IF NOT EXISTS patch_notes (
     timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Messages with attachments or stickers, so delete and edit logs can show
+-- them. Kept 30 days (features/logs).
 CREATE TABLE IF NOT EXISTS message_logs (
     message_id INTEGER PRIMARY KEY,
     guild_id INTEGER NOT NULL,
@@ -238,21 +230,23 @@ CREATE TABLE IF NOT EXISTS message_logs (
     edited_at TIMESTAMP DEFAULT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_users_user_id ON users(user_id);
-CREATE INDEX IF NOT EXISTS idx_game_stats_user_id ON user_game_stats(user_id);
+-- Indexes that only repeated a table's primary key (it's already indexed).
+DROP INDEX IF EXISTS idx_users_user_id;
+DROP INDEX IF EXISTS idx_game_stats_user_id;
+DROP INDEX IF EXISTS idx_players_name_tag;
+DROP INDEX IF EXISTS idx_bank_stats_user_id;
+DROP INDEX IF EXISTS idx_work_stats_user_id;
+DROP INDEX IF EXISTS idx_steal_stats_user_id;
+DROP INDEX IF EXISTS idx_inventory_user_id;
+DROP INDEX IF EXISTS idx_guild_settings_guild_id;
+
 CREATE INDEX IF NOT EXISTS idx_roll_history_user_id_timestamp ON roll_history(user_id, timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_message_logs_created_at ON message_logs(created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_players_name_tag ON players(name, tag);
 CREATE INDEX IF NOT EXISTS idx_valorant_history_time ON valorant_history(puuid, started_at);
-CREATE INDEX IF NOT EXISTS idx_bank_stats_user_id ON user_bank_stats(user_id);
 CREATE INDEX IF NOT EXISTS idx_bank_stats_balance ON user_bank_stats(bank_balance DESC);
-CREATE INDEX IF NOT EXISTS idx_work_stats_user_id ON user_work_stats(user_id);
 CREATE INDEX IF NOT EXISTS idx_work_mining_level ON user_work_stats(mining_level DESC);
 CREATE INDEX IF NOT EXISTS idx_work_fishing_level ON user_work_stats(fishing_level DESC);
-CREATE INDEX IF NOT EXISTS idx_steal_stats_user_id ON user_steal_stats(user_id);
 CREATE INDEX IF NOT EXISTS idx_steal_last_stolen ON user_steal_stats(last_stolen_from_at);
-CREATE INDEX IF NOT EXISTS idx_inventory_user_id ON user_inventory(user_id);
-CREATE INDEX IF NOT EXISTS idx_guild_settings_guild_id ON guild_settings(guild_id);
 CREATE INDEX IF NOT EXISTS idx_users_balance ON users(balance DESC);
 -- Bot uptime: the last heartbeat, and periods the bot was offline.
 -- Timers such as daily streaks leave offline time out.
@@ -298,6 +292,7 @@ CREATE TABLE IF NOT EXISTS lottery_winners (
 );
 
 -- Each purchase or use of free tickets, for the public panel's activity list.
+-- Kept for the last 7 draws.
 CREATE TABLE IF NOT EXISTS lottery_activity (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     draw_date TEXT NOT NULL,
