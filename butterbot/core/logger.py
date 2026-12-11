@@ -1,6 +1,7 @@
 """Coloured console logging plus a plain-text discord.log file, shared by every module."""
 
 import logging
+from logging.handlers import RotatingFileHandler
 
 import colorama
 
@@ -38,29 +39,45 @@ class LoggingFormatter(logging.Formatter):
         return formatter.format(record)
 
 
+LOG_FILE = "discord.log"
+LOG_MAX_BYTES = 5_000_000  # then discord.log.1 … discord.log.3
+LOG_BACKUPS = 3
+
+_file_handler: logging.Handler | None = None
+
+
+def file_handler() -> logging.Handler:
+    """The one handler for discord.log, shared by every logger. It appends, so
+    a restart keeps the previous run's lines, and rotates so it can't grow
+    without limit. (One handler per logger, opened with mode "w", used to empty
+    the file each time a new module set up its logger.)"""
+    global _file_handler
+    if _file_handler is None:
+        _file_handler = RotatingFileHandler(
+            LOG_FILE,
+            maxBytes=LOG_MAX_BYTES,
+            backupCount=LOG_BACKUPS,
+            encoding="utf-8",
+        )
+        _file_handler.setFormatter(
+            logging.Formatter(
+                "[{asctime}] [{levelname:<8}] {name}: {message}",
+                "%Y-%m-%d %H:%M:%S",
+                style="{",
+            )
+        )
+    return _file_handler
+
+
 def setup_logger(name: str) -> logging.Logger:
     logger = logging.getLogger(name)
     logger.setLevel(logging.INFO)
 
     # Avoid duplicate handlers if re-imported
     if not logger.handlers:
-        # Console handler
         console_handler = logging.StreamHandler()
         console_handler.setFormatter(LoggingFormatter())
-
-        # File handler
-        file_handler = logging.FileHandler(
-            filename="discord.log", encoding="utf-8", mode="w"
-        )
-        file_handler_formatter = logging.Formatter(
-            "[{asctime}] [{levelname:<8}] {name}: {message}",
-            "%Y-%m-%d %H:%M:%S",
-            style="{",
-        )
-        file_handler.setFormatter(file_handler_formatter)
-
-        # Add the handlers
         logger.addHandler(console_handler)
-        logger.addHandler(file_handler)
+        logger.addHandler(file_handler())
 
     return logger
