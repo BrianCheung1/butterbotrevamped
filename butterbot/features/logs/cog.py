@@ -5,7 +5,7 @@ Messages with attachments or stickers are also saved to the database and kept
 in a small cache, so a delete log can still show what was attached.
 """
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import discord
 from discord.ext import commands, tasks
@@ -57,7 +57,7 @@ class Logs(commands.Cog):
     async def on_message(self, message: discord.Message) -> None:
         if message.author.bot or not message.guild:
             return
-        logger.info(views.console_line(message, datetime.now().strftime("%I:%M:%S:%p")))
+        logger.info(views.console_line(message, utcnow().strftime("%I:%M:%S:%p")))
         if not message.attachments and not message.stickers:
             return
         attachments = [a.url for a in message.attachments]

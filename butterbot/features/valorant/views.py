@@ -2,6 +2,7 @@
 
 import discord
 
+from butterbot.core import embeds
 from butterbot.core.embeds import (
     Color,
     Icon,
@@ -512,7 +513,7 @@ def mmr_pages(report: MMRReport) -> list[discord.Embed]:
         if s.rr_change < 0
         else Color.INFO
     )
-    style = "t" if hours <= 24 else "f"
+    moment = embeds.clock if hours <= 24 else embeds.full
     trend = elo_trend(s)
     first = make(
         f"🎯 {who} • {label}",
@@ -529,12 +530,8 @@ def mmr_pages(report: MMRReport) -> list[discord.Embed]:
         f"{s.start_rank} {s.start_elo % 100} RR → {rank.name} {rank.rr} RR",
         inline=False,
     )
-    first.add_field(
-        name="First match", value=discord.utils.format_dt(s.first_at, style)
-    )
-    first.add_field(
-        name="Latest match", value=discord.utils.format_dt(s.last_at, style)
-    )
+    first.add_field(name="First match", value=moment(s.first_at))
+    first.add_field(name="Latest match", value=moment(s.last_at))
     first.add_field(name="Matches", value=str(len(s.matches)))
     pages = [_decorate(first, report.name, report.tag, rank)]
 

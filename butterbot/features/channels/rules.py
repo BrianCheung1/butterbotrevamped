@@ -65,7 +65,7 @@ TYPES = (
         "backups_channel_id",
         "Backups",
         "🗄️",
-        "A copy of the bot's database every night at 04:45 UTC, so nothing is "
+        "A copy of the bot's database every night, so nothing is "
         "lost if the server goes down. It holds every player's game data: use "
         "a channel only you can see. Only you, the bot owner, see this option.",
         private=True,

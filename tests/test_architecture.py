@@ -1,0 +1,280 @@
+"""The code's conventions, checked so a new feature can't quietly break them.
+
+Each test names one rule from CLAUDE.md. When one fails, follow the rule rather than
+widening the test; a real exception goes in the test's allowlist with its reason.
+"""
+
+import ast
+import functools
+import pathlib
+import re
+
+ROOT = pathlib.Path(__file__).resolve().parents[1] / "butterbot"
+CORE = ROOT / "core"
+
+SQL = re.compile(
+    r"\b(SELECT\s.+\sFROM|INSERT\s+(OR\s+\w+\s+)?INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b",
+    re.S,
+)
+BALANCE_UPDATE = re.compile(
+    r"UPDATE\s+(users|user_bank_stats)\s+SET[^;]*\b(bank_)?balance\b", re.S
+)
+REPLIES = {"send_message", "send", "edit_message", "edit_original_response", "edit",
+           "reply"}  # fmt: skip
+
+
+@functools.cache
+def _parsed() -> tuple[tuple[pathlib.Path, ast.Module], ...]:
+    """Every source file, parsed once for the whole module."""
+    return tuple(
+        (path, ast.parse(path.read_text(encoding="utf-8")))
+        for path in sorted(ROOT.rglob("*.py"))
+    )
+
+
+def _files(name: str | None = None):
+    """(path, tree) for every file, or only the files with this name."""
+    return [(p, t) for p, t in _parsed() if name is None or p.name == name]
+
+
+def _where(path: pathlib.Path, node: ast.AST) -> str:
+    return f"{path.relative_to(ROOT.parent).as_posix()}:{node.lineno}"
+
+
+def _docstrings(tree: ast.AST) -> set[int]:
+    """ids of the string nodes that are docstrings (allowed to say anything)."""
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(
+            node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+        ):
+            body = node.body
+            if (
+                body
+                and isinstance(body[0], ast.Expr)
+                and isinstance(body[0].value, ast.Constant)
+                and isinstance(body[0].value.value, str)
+            ):
+                found.add(id(body[0].value))
+    return found
+
+
+def _strings(tree: ast.AST):
+    """Every string in the code except docstrings."""
+    skip = _docstrings(tree)
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in skip
+        ):
+            yield node
+
+
+def _imports(tree: ast.AST) -> list[tuple[ast.AST, str]]:
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found += [(node, alias.name) for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            found.append((node, node.module))
+    return found
+
+
+def _calls(tree: ast.AST, *names: str):
+    """Every call of a method or attribute with one of these names: x.name(...)."""
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in names
+        ):
+            yield node
+
+
+# ---------------- Layers ----------------
+
+
+def test_core_never_imports_a_feature():
+    # extensions.py names the features as module paths in strings, not imports.
+    found = [
+        f"{_where(path, node)}: {module}"
+        for path, tree in _files()
+        if path.is_relative_to(CORE)
+        for node, module in _imports(tree)
+        if module.startswith("butterbot.features")
+    ]
+    assert found == []
+
+
+def test_rules_have_no_discord_and_no_database():
+    # backups/rules.py packs and unpacks a copy of the database file: sqlite3 is
+    # its subject, and it never touches the live database.
+    allowed = {("features/backups/rules.py", "sqlite3")}
+    found = [
+        f"{_where(path, node)}: {module}"
+        for path, tree in _files("rules.py")
+        for node, module in _imports(tree)
+        if (
+            module.split(".")[0] in {"discord", "aiosqlite", "sqlite3"}
+            or module.startswith("butterbot.core.database")
+        )
+        and (path.relative_to(ROOT).as_posix(), module) not in allowed
+    ]
+    assert found == []
+
+
+def test_sql_only_in_repositories():
+    """Views, cogs and panels ask a repository; they don't write SQL."""
+    allowed = {
+        "core/database.py": "the database itself",
+        "core/migrations.py": "schema changes",
+        "core/uptime.py": "the bot's own heartbeat and downtime tables",
+        "core/command_sync.py": "the saved command fingerprint",
+        "features/gambling/records.py": "game records, a repository by another name",
+        "features/backups/rules.py": "counts players in a backup copy, not the live db",
+    }
+    found = [
+        f"{_where(path, node)}: {node.value[:60]!r}"
+        for path, tree in _files()
+        if path.name != "repository.py"
+        and path.relative_to(ROOT).as_posix() not in allowed
+        for node in _strings(tree)
+        if SQL.search(node.value)
+    ]
+    assert found == []
+
+
+def test_balances_only_change_in_the_economy_repository():
+    """Every wallet and bank change goes through EconomyRepository, so the ledger adds up."""
+    owner = ROOT / "features" / "economy" / "repository.py"
+    found = [
+        f"{_where(path, node)}: {node.value[:60]!r}"
+        for path, tree in _files()
+        if path != owner
+        for node in _strings(tree)
+        if BALANCE_UPDATE.search(node.value)
+    ]
+    assert found == []
+
+
+# ---------------- Shared helpers ----------------
+
+
+def test_channels_are_found_through_lookup():
+    """core.lookup.find_channel tries the cache, then Discord, and raises the same way
+    everywhere. guild.get_channel (one server's cache) is fine."""
+    lookup = CORE / "lookup.py"
+    found = []
+    for path, tree in _files():
+        if path == lookup:
+            continue
+        found += [_where(path, n) for n in _calls(tree, "fetch_channel")]
+        found += [
+            _where(path, n)
+            for n in _calls(tree, "get_channel")
+            if ast.unparse(n.func.value).endswith("bot")
+        ]
+    assert found == []
+
+
+def test_pages_use_the_shared_pager():
+    """PaginatedView has the Previous/Next buttons. Two screens keep their own because
+    the buttons share a row with tabs or a picker that a pager can't hold."""
+    allowed = {
+        "core/pagination.py": "the pager itself",
+        "features/emotes/views.py": "Previous/Next next to the emote picker",
+        "features/valorant/views.py": "match pages inside the Overview/Matches tabs",
+    }
+    found = sorted(
+        {
+            path.relative_to(ROOT).as_posix()
+            for path, tree in _files()
+            for node in _strings(tree)
+            if node.value == "Previous"
+        }
+    )
+    assert found == sorted(allowed)
+
+
+# ---------------- Times ----------------
+
+
+def test_times_come_from_the_clock():
+    """clock.utcnow() is the one place that reads the time, so tests can rely on it."""
+    allowed = {CORE / "clock.py"}
+    found = [
+        _where(path, node)
+        for path, tree in _files()
+        if path not in allowed
+        for node in _calls(tree, "now")
+        if ast.unparse(node.func.value) == "datetime"
+    ]
+    assert found == []
+
+
+def test_discord_timestamps_come_from_embeds():
+    """embeds.when / relative / clock / full / date / nightly write every timestamp."""
+    embeds = CORE / "embeds.py"
+    found = []
+    for path, tree in _files():
+        if path == embeds:
+            continue
+        found += [_where(path, n) for n in _calls(tree, "format_dt")]
+        found += [_where(path, n) for n in _strings(tree) if "<t:" in n.value]
+    assert found == []
+
+
+def test_player_text_never_says_utc():
+    """Discord timestamps show each reader their own time zone."""
+    found = [
+        f"{_where(path, node)}: {node.value[:60]!r}"
+        for path, tree in _files()
+        for node in _strings(tree)
+        if re.search(r"\bUTC\b", node.value)
+    ]
+    assert found == []
+
+
+# ---------------- Replies ----------------
+
+
+def test_replies_are_embeds():
+    """Every reply, edit and DM is an embed, never plain text."""
+    found = []
+    for path, tree in _files():
+        for node in _calls(tree, *REPLIES):
+            # cache.edit(id, text) and similar aren't Discord calls.
+            if ast.unparse(node.func.value).endswith("cache"):
+                continue
+            content = next((k for k in node.keywords if k.arg == "content"), None)
+            text = content is not None and not (
+                isinstance(content.value, ast.Constant) and content.value.value is None
+            )
+            if node.args or text:
+                found.append(f"{_where(path, node)}: {ast.unparse(node)[:100]}")
+    assert found == []
+
+
+def test_error_replies_are_private():
+    """An error embed sent with send_message or followup.send says ephemeral=True."""
+    found = []
+    for path, tree in _files():
+        for node in _calls(tree, "send_message", "send"):
+            if node.func.attr == "send" and not ast.unparse(node.func.value).endswith(
+                "followup"
+            ):
+                continue  # channel posts and DMs aren't replies
+            embed = next((k.value for k in node.keywords if k.arg == "embed"), None)
+            text = "" if embed is None else ast.unparse(embed)
+            if "error" not in text.lower() and "failure" not in text:
+                continue
+            private = any(
+                k.arg == "ephemeral"
+                and isinstance(k.value, ast.Constant)
+                and k.value.value is True
+                for k in node.keywords
+            )
+            if not private:
+                found.append(f"{_where(path, node)}: {ast.unparse(node)[:90]}")
+    assert found == []

@@ -1,12 +1,12 @@
 """/bot-stats: the data it collects and its four tabs."""
 
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import discord
 
-from butterbot.features.info import botstats
+from butterbot.features.info import botstats, repository
 
 
 def fake_bot():
@@ -25,7 +25,7 @@ def fake_bot():
         emojis=[1],
         shard_count=None,
         latency=0.042,
-        start_time=datetime.now() - timedelta(hours=2),
+        start_time=datetime.now(UTC) - timedelta(hours=2),
         cached_messages=[1, 2],
         voice_clients=[],
         cogs={"Info": 1, "Valorant": 2},
@@ -62,7 +62,7 @@ async def test_collect_data_counts_every_table(db, tmp_path):
         "INSERT INTO bot_downtime VALUES ('2026-01-01 00:00:00', '2026-01-01 01:00:00')"
     )
     await conn.commit()
-    data = await botstats.collect_data(conn, str(tmp_path / "test.db"))
+    data = await repository.collect_data(conn, str(tmp_path / "test.db"))
     assert data.accounts == 2 and data.wallets == 750 and data.banks == 1000
     assert data.tables["users"] == 2 and "valorant_games" in data.tables
     assert data.downtime == timedelta(hours=1) and data.downtimes == 1

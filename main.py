@@ -11,6 +11,7 @@ import discord
 from discord.ext import commands
 from dotenv import load_dotenv
 
+from butterbot.core.clock import utcnow
 from butterbot.core.command_sync import sync_changed
 from butterbot.core.crash import save_crash
 from butterbot.core.database import DatabaseManager
@@ -73,7 +74,7 @@ class MyBot(commands.Bot):
         self._db_connection: aiosqlite.Connection | None = None
         self.invite_link = os.getenv("INVITE_LINK")
         self.active_blackjack_players: set[int] = set()
-        self.start_time = datetime.now()
+        self.start_time = utcnow()
         self.command_uses: Counter[str] = Counter()  # since start, for /bot-stats
         self.command_errors = 0
 
