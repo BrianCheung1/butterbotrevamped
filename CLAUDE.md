@@ -1,0 +1,75 @@
+# CLAUDE.md
+
+Guidance for Claude Code in this repository. The README covers what the bot does and how the
+code is laid out; this file covers how to work on it.
+
+## The project
+
+- A Discord bot: discord.py slash commands and one SQLite database. Python 3.13.
+- **This repository is public.** Never commit `.env`, database files (`*.db`, `*.db.gz`,
+  `*.db-wal`, `*.db-shm`), backups, server addresses or keys.
+- The live bot runs 24/7 on a Linux server (`deploy/README.md`). **Never start the bot
+  locally while the server copy runs**: two copies answer every command twice and split the
+  database.
+
+## Secrets
+
+- Don't read, print or write `.env` values, and don't ask for secrets in chat. The owner
+  edits `.env` and copies it to the server themselves.
+
+## Writing code
+
+- Each feature lives in `butterbot/features/<name>/`, split by job: `rules.py` (no Discord,
+  no database), `repository.py` (SQL; writes go in `db.transaction()`), `service.py`,
+  `views.py` (embeds and buttons, no SQL), and a thin `cog.py`. `core/` never imports a feature.
+- Reuse what's in `core/` instead of writing it again:
+  - `embeds.*` for every reply (`success`, `failure`, `error_embed`, `make`, money formats)
+  - `OwnedView` for buttons and menus that belong to one person; `PaginatedView` for pages
+  - `@keep_running` under every `@tasks.loop`
+  - `Notice` for a panel's one-line result
+  - `@owner_command` for owner tools (owner only, dev server only, hidden)
+  - `@app_commands.check(is_owner_or_mod_check)` for mod commands (`/help` tags them)
+- A new table goes in `database/schema.sql` (`CREATE TABLE IF NOT EXISTS`); a new column on an
+  existing table goes in `core/migrations.py`.
+- Adding, renaming or removing a command means updating the lists in
+  `tests/test_cogs_load.py`.
+- Errors a player sees are private (`ephemeral=True`) and say what to do next.
+
+## Checks (all must pass before a commit)
+
+```bash
+.venv/Scripts/ruff check .
+.venv/Scripts/ruff format .
+.venv/Scripts/python -m pytest -q
+```
+
+Tests use a temporary database and the stand-ins in `tests/fakes.py`, never the real bot.
+
+## Workflow
+
+1. Work on a branch and open a PR. Add a `## Patch notes` section when players will notice
+   the change (it becomes the announced patch note); end the PR body with the attribution line.
+2. "Test on server": stop `butterbot-update.timer`, then on the server
+   `git fetch && git checkout -q -B <branch> origin/<branch> && sudo systemctl restart butterbot`,
+   and check the journal for `Loaded N features` and no errors.
+3. **Merge only when the owner says "merge".** First check the PR's head on GitHub matches the
+   pushed commit (`gh api repos/<owner>/<repo>/pulls/N -q .head.sha`) and its checks passed,
+   then `gh pr merge N --merge --delete-branch --match-head-commit <sha>`.
+4. After merging: put the server back on `main` (`git checkout -q main`, delete the branch)
+   and start the timer. It deploys the merge within about a minute of its checks passing, and
+   the crash log lists what changed. Don't chain server steps onto `gh pr merge` in one command.
+5. Changing `deploy/*.service` or `*.timer` needs the units reinstalled on the server (the
+   `sed`/`tee` loop in `deploy/setup.sh`, then `sudo systemctl daemon-reload`).
+
+## Windows quirks
+
+- Git converts line endings; committed files must have LF. Check with
+  `git show HEAD:<file> | tr -cd '\r' | wc -c` (should print 0).
+- Edit with the Edit tool. In a script, read and write as UTF-8 (`python -X utf8`) and write
+  with `newline="\n"`. Bash heredocs mangle `\n` and `\x..` escapes inside Python strings.
+- Anchor `.gitignore` folder patterns (`/backups/`): a bare `backups/` also hides
+  `butterbot/features/backups/`, and ruff then skips those files too.
+
+## Before suggesting "next steps"
+
+Read `git log --first-parent origin/main` first: an older plan may already be done.
