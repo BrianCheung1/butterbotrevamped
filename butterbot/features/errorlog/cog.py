@@ -82,6 +82,11 @@ def head_commit() -> str | None:
     return (_git("rev-parse", "HEAD") or "").strip() or None
 
 
+def current_branch() -> str | None:
+    """'main', a test branch's name, or 'HEAD' when no branch is checked out."""
+    return (_git("rev-parse", "--abbrev-ref", "HEAD") or "").strip() or None
+
+
 def changes_since(old: str) -> list[report.Change] | None:
     """What was merged since `old`, newest first; None if git can't tell
     (e.g. `old` is no longer in the history)."""
@@ -168,7 +173,12 @@ class ErrorLog(commands.Cog):
         self.started = True
         uptime = getattr(self.bot, "uptime", None)
         head = await asyncio.to_thread(head_commit)
-        changes = await self._changes(head)
+        branch = await asyncio.to_thread(current_branch)
+        # A branch under test isn't released: list nothing and remember nothing,
+        # so its changes are listed once, when the merge reaches main. A
+        # detached checkout ("HEAD") isn't a test branch: it reports as before.
+        testing = branch if branch not in (None, "HEAD", report.MAIN_BRANCH) else None
+        changes = None if testing else await self._changes(head)
         embed = report.startup_embed(
             uptime.last_run if uptime else None,
             utcnow(),
@@ -178,9 +188,10 @@ class ErrorLog(commands.Cog):
             servers=len(self.bot.guilds),
             changes=changes,
             repo_url=await asyncio.to_thread(repo_url) if changes else None,
+            testing=testing,
         )
         await self.post(embed, key=CRASH_KEY)
-        if head:
+        if head and not testing:
             await self._save_commit(head)
 
     # ---------------- What changed since the last start ----------------
