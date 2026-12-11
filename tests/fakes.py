@@ -169,6 +169,9 @@ class FakeBot:
     async def wallet(self, user_id: int) -> int:
         return await self.economy.repo.wallet(user_id)
 
+    def get_guild(self, guild_id: int):
+        return next((g for g in self.guilds if g.id == guild_id), None)
+
 
 class FakeGuild:
     """A server with these members."""

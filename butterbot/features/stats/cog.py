@@ -1,4 +1,4 @@
-"""/stats, /leaderboard, and the daily leaderboard post at midnight UTC."""
+"""/stats, /profile, /leaderboard, and the daily leaderboard post at midnight UTC."""
 
 import datetime
 
@@ -7,7 +7,9 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from butterbot.core.logger import setup_logger
+from butterbot.core.replies import refuse
 from butterbot.core.scheduling import keep_running, start_jobs
+from butterbot.features.stats.profile import ProfileData, profile_embed
 from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.stats.views import (
     OVERVIEW,
@@ -90,6 +92,42 @@ class Stats(commands.Cog):
         view = StatsView(interaction.user.id, show, build)
         await interaction.response.send_message(embed=await build(show), view=view)
         view.message = await interaction.original_response()
+
+    @app_commands.command(
+        name="profile", description="See someone's profile card, or your own."
+    )
+    @app_commands.describe(user="Whose profile to see; leave empty for yours")
+    @app_commands.allowed_installs(guilds=True, users=True)
+    @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+    async def profile(
+        self, interaction: discord.Interaction, user: discord.User | None = None
+    ) -> None:
+        user = user or interaction.user
+        if user.bot:
+            await refuse(interaction, "Bots don't have profiles. Try a player.")
+            return
+        # Eight leaderboards take a moment on a big database.
+        await interaction.response.defer()
+        # A user-installed command can run in a server the bot isn't in. Its
+        # members aren't known there, so rank against everyone instead.
+        guild = interaction.guild
+        if guild is not None and self.bot.get_guild(guild.id) is None:
+            guild = None
+        members = human_ids(guild)
+
+        async def board(kind: str) -> list[dict]:
+            return await self.repo.leaderboard(kind, members)
+
+        owned, _ = await self.bot.economy.repo.titles(user.id)
+        data = ProfileData(
+            money=await self.bot.economy.profile(user.id),
+            work=await self.repo.work_stats(user.id),
+            titles_owned=owned,
+            boards=await load_all(board),
+        )
+        await interaction.followup.send(
+            embed=profile_embed(user, data, in_server=members is not None)
+        )
 
 
 class Leaderboard(commands.Cog):

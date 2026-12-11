@@ -107,6 +107,13 @@ def next_level_xp(level: int) -> int:
     return xp_for_level(level + 1)
 
 
+def level_progress(level: int, xp: int) -> tuple[int, int]:
+    """(XP earned in this level, XP this level takes), for a progress bar.
+    `xp` is the running total, so the bar starts where the level started."""
+    start = xp_for_level(level)
+    return max(xp - start, 0), next_level_xp(level) - start
+
+
 def level_for_xp(xp: int) -> int:
     """The level a total of `xp` reaches."""
     level = 1
