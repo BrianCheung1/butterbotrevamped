@@ -10,6 +10,15 @@ from butterbot.core.logger import setup_logger
 logger = setup_logger("DatabaseManager")
 
 
+def like(text: str, anywhere: bool = False) -> str:
+    """A LIKE pattern (use with ESCAPE '\\') for what a player typed, lower-case:
+    names starting with it, or containing it anywhere. %, _ and \\ match
+    themselves."""
+    escaped = text.strip().lower().replace("\\", "\\\\")
+    escaped = escaped.replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%" if anywhere else f"{escaped}%"
+
+
 class DatabaseManager:
     def __init__(self, *, connection: aiosqlite.Connection) -> None:
         self.connection = connection

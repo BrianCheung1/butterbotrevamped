@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.26.0 - 2026-12-11
+
+TFT stats: placements, your best comp, and every game's board.
+
+### New
+- `/tft stats name tag`: rank and LP, average place, top 4 rate, first places, every place, your last 10 games and your best comp. Pick a queue (Ranked by default) and a region (NA by default).
+- The Matches tab lists your recent games; pick one to see the whole lobby: each player's place, level, traits, units with stars and items, and augments.
+
 ## 1.25.0 - 2026-12-11
 
 Valorant MMR shows your last 8 hours by default.

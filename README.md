@@ -1,6 +1,6 @@
 # ButterBot Revamped
 
-A Discord bot with an economy and casino games, Valorant stats, a shared movie list per server,
+A Discord bot with an economy and casino games, Valorant and TFT stats, a shared movie list per server,
 and server tools (announcement channels, moderation, logs).
 It runs on discord.py slash commands with a single SQLite database.
 
@@ -19,6 +19,7 @@ It runs on discord.py slash commands with a single SQLite database.
 | 🕵️ Steal | `/steal` (rob a player, or see the odds and who you can rob) |
 | 📊 Stats | `/stats`, `/leaderboard` |
 | 🎯 Valorant | `/valorant stats`, `/valorant mmr`, `/valorant leaderboard` |
+| 🧩 TFT | `/tft stats` (placements, the best comp, and every game's board) |
 | 🎬 Movies | `/movie add`, `/movie list`, `/movie remove` (whoever added it, or a mod) |
 | 😀 Emotes | `/emote copy` (moderators approve), `/emote delete` (Manage Emojis) |
 | 🔇 Moderation | `/mute`, `/unmute` (mods; only shown to members with Timeout Members) |
@@ -44,6 +45,7 @@ Two Valorant clean-up commands live there too and mods can use them:
 | Just after midnight UTC | Lottery draw (also holds draws missed while offline), then pruning activity older than 7 days | Leaderboard channel, and DMs to winners |
 | 04:45 UTC | Database backup, checked and gzipped | Backups channel (owner only) |
 | Every 6 hours | Refresh stored Valorant ranks | — |
+| 10:00 UTC (and on first start) | TFT unit, item, trait and augment names from Community Dragon | — |
 | Daily (and on startup) | Forget saved messages older than 30 days | — |
 | Hourly | DM reminders before a `/daily` streak runs out | DMs |
 | Every 5 seconds | Errors the bot logged, grouped | Error log channel (owner only) |
@@ -92,6 +94,7 @@ the database. The live bot runs 24/7 on a server; see [deploy/README.md](deploy/
 | `DEV_GUILD_ID` | **Required.** The server where the owner and dev commands are registered. |
 | `INVITE_LINK` | `/invite` |
 | `VAL_KEY` | `/valorant` — a [HenrikDev](https://docs.henrikdev.xyz) API key. The Basic key allows 30 requests a minute, and the bot stays under that. |
+| `RIOT_KEY` | `/tft` — a Riot personal API key from the [Riot Developer Portal](https://developer.riotgames.com/). It allows 20 requests a second and 100 every 2 minutes, and the bot stays under that. |
 | `OMDBAPI_KEY` | `/movie add` — an [OMDb](https://www.omdbapi.com/apikey.aspx) key. The free tier allows 1,000 requests a day. |
 
 If an optional key is missing, the bot still starts; that command replies that it isn't set up.
