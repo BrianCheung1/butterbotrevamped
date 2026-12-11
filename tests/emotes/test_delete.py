@@ -59,3 +59,20 @@ async def test_deleted_embed_without_image_when_it_cant_be_read():
     target = FakeEmoji(data=None)
     embed, image = await views.delete_emoji(target, User())
     assert target.deleted and image is None and embed.thumbnail.url is None
+
+
+async def test_delete_button_rechecks_the_permission():
+    from types import SimpleNamespace
+
+    from tests.fakes import FakeInteraction, FakeUser
+
+    view = views.DeleteEmojiView(1, [emoji(1)])
+    view.chosen = view.emojis[0]
+    user = FakeUser(1)
+    user.guild_permissions = SimpleNamespace(manage_emojis_and_stickers=False)
+    i = FakeInteraction(user)
+    await view._delete(i)
+    assert i.sent[-1]["ephemeral"] and "Manage Emojis" in (
+        i.sent[-1]["embed"].description
+    )
+    assert view.chosen is not None and not view.is_finished()

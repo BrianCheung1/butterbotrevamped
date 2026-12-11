@@ -40,11 +40,13 @@ MOD_NOTE = "🛡️ Mods only: needs the Timeout Members permission"
 
 
 def restriction(command: app_commands.Command) -> str | None:
-    """Who can use it, when not everyone: mods (the moderator check) or a
-    named permission (the command's extras["needs"])."""
+    """Who can use it, when not everyone: mods (the moderator check), a named
+    group (extras["only"]) or a named permission (extras["needs"])."""
     checks = list(command.checks) + list(getattr(command.parent, "checks", []))
     if is_owner_or_mod_check in checks:
         return MOD_ONLY
+    if only := command.extras.get("only"):
+        return f"🛡️ {only}"
     if needs := command.extras.get("needs"):
         return f"🔒 Needs {needs}"
     return None

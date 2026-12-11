@@ -20,13 +20,26 @@ def clean_reason(reason: str) -> str:
 
 
 def refusal(
-    target_id: int, moderator_id: int, bot_id: int, owner_id: int | None
+    target_id: int,
+    moderator_id: int,
+    bot_id: int,
+    owner_id: int | None,
+    *,
+    action: str = "mute",
+    outranked: bool = False,
 ) -> str | None:
-    """Why this member can't be muted, or None if they can."""
+    """Why this member can't be muted (or unmuted), or None if they can.
+    `outranked`: the target's highest role is at or above the moderator's.
+    The caller leaves it False for the server owner and the bot owner."""
     if target_id == moderator_id:
-        return "You can't mute yourself."
+        return f"You can't {action} yourself."
     if target_id == bot_id:
-        return "You can't mute the bot."
+        return f"You can't {action} the bot."
     if target_id == owner_id:
-        return "You can't mute the server owner."
+        return f"You can't {action} the server owner."
+    if outranked:
+        return (
+            f"You can't {action} someone whose highest role is the same as or "
+            "above yours."
+        )
     return None

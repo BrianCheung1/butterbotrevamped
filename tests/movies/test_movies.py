@@ -162,3 +162,42 @@ def test_error_text_explains_key_and_limit_problems():
     assert "today" in error_text(OmdbUnavailable("Request limit reached!"))
     assert "isn't responding" in error_text(OmdbUnavailable("HTTP 500"))
     assert "inception" in error_text(MovieNotFound("x"), "inception")
+
+
+# ---------------- /movie remove ----------------
+
+
+class Perms:
+    def __init__(self, mod: bool) -> None:
+        self.moderate_members = mod
+
+
+async def try_remove(db, user_id: int, mod: bool = False):
+    from types import SimpleNamespace
+
+    from butterbot.features.movies.cog import Movies
+    from tests.fakes import FakeInteraction, FakeUser
+
+    repo = MovieRepository(db)
+    await add(repo, 1, "Alien", "tt1")  # added by user 7
+    cog = Movies.__new__(Movies)
+    cog.repo = repo
+    i = FakeInteraction(FakeUser(user_id))
+    member = SimpleNamespace(guild_permissions=Perms(mod))
+    i.guild = SimpleNamespace(get_member=lambda _id: member, name="Server")
+    i.guild_id = 1
+    i.client = SimpleNamespace(owner_id=None)
+    await Movies.remove.callback(cog, i, "tt1")
+    return i, [m.title for m in await repo.for_guild(1)]
+
+
+async def test_only_the_adder_or_a_mod_can_remove_a_movie(db):
+    i, left = await try_remove(db, user_id=8)
+    assert left == ["Alien"] and i.sent[-1]["ephemeral"]
+    assert "Only bob (who added it) or a mod" in i.sent[-1]["embed"].description
+
+
+@pytest.mark.parametrize("user_id, mod", [(7, False), (8, True), (1, False)])
+async def test_adder_mod_and_bot_owner_can_remove(db, user_id, mod):
+    _, left = await try_remove(db, user_id, mod)
+    assert left == []
