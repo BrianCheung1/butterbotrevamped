@@ -10,7 +10,7 @@ import pytest
 from butterbot.features.emotes import views
 from butterbot.features.emotes.cog import Emotes
 from butterbot.features.emotes.rules import EmoteError
-from tests.fakes import FakeBot, FakeInteraction, FakeMessage, http_error, press
+from tests.fakes import FakeBot, FakeInteraction, FakeMessage, http_error, pick, press
 
 
 class Person:
@@ -38,6 +38,7 @@ class Emoji(discord.PartialEmoji):
         super().__init__(name=name, id=emoji_id, animated=animated)
         self.deleted = False
         self.fail: Exception | None = None
+        self.server = None
 
     async def read(self) -> bytes:
         return b"PNG"
@@ -46,19 +47,27 @@ class Emoji(discord.PartialEmoji):
         if self.fail:
             raise self.fail
         self.deleted = True
+        if self.server:
+            self.server.emojis.remove(self)
 
 
 class Server:
     def __init__(self, *emojis: Emoji) -> None:
         self.id = 1
         self.emojis = list(emojis)
+        for emoji in emojis:
+            emoji.server = self
         self.emoji_limit = 50
         self.fail: Exception | None = None
+
+    def get_emoji(self, emoji_id: int) -> "Emoji | None":
+        return next((e for e in self.emojis if e.id == emoji_id), None)
 
     async def create_custom_emoji(self, name, image, reason=None) -> Emoji:
         if self.fail:
             raise self.fail
         emoji = Emoji(900 + len(self.emojis), name)
+        emoji.server = self
         self.emojis.append(emoji)
         return emoji
 
@@ -225,3 +234,84 @@ async def test_autocomplete_matches_names(cog):
     server = Server(Emoji(5, "pog"), Emoji(6, "Pogchamp"), Emoji(7, "kek"))
     choices = await cog.emoji_autocomplete(interaction(MOD, server), "pog")
     assert [(c.name, c.value) for c in choices] == [("pog", "5"), ("Pogchamp", "6")]
+
+
+# ---------------- the /emote delete panel ----------------
+
+
+async def open_panel(cog, server) -> views.DeleteEmojiView:
+    [reply] = (await delete(cog, server)).sent
+    return reply["view"]
+
+
+async def click(view, label, server) -> FakeInteraction:
+    await press(view, label, i := interaction(MOD, server))
+    return i
+
+
+async def choose(view, emoji, server) -> None:
+    await pick(view, str(emoji.id), interaction(MOD, server))
+
+
+async def test_the_panel_lists_the_emojis_with_their_images(cog):
+    server = Server(Emoji(5, "pog"), Emoji(6, "kek", animated=True))
+    embed = (await open_panel(cog, server)).embed()
+    assert "<:pog:5> `pog`" in embed.description
+    assert "<a:kek:6> `kek`" in embed.description
+
+
+async def test_after_deleting_the_panel_comes_back_to_delete_another(cog):
+    server = Server(pog := Emoji(5, "pog"), Emoji(6, "kek"))
+    view = await open_panel(cog, server)
+    await choose(view, pog, server)
+    i = await click(view, "Delete", server)
+    assert pog.deleted and not view.is_finished()
+    [edit] = i.edits
+    embed = edit["embed"]
+    assert "Deleted `:pog:`" in embed.description and "`kek`" in embed.description
+    assert "`pog`" not in embed.description.split("\n", 1)[1]
+    assert embed.fields[0].name == "Deleted (1)"
+    assert edit["attachments"][0].filename == "5.png"
+    assert embed.thumbnail.url == "attachment://5.png"
+    assert isinstance(view.children[0], discord.ui.Select)
+    assert [o.label for o in view.children[0].options] == ["kek"]
+
+
+async def test_deleting_the_last_emoji_closes_the_panel(cog):
+    server = Server(pog := Emoji(5, "pog"))
+    view = await open_panel(cog, server)
+    await choose(view, pog, server)
+    [edit] = (await click(view, "Delete", server)).edits
+    assert view.is_finished() and edit["view"] is None
+    assert edit["embed"].title.endswith("Deleted 1 emoji")
+
+
+async def test_a_page_emptied_by_deleting_goes_back_a_page(cog):
+    server = Server(*(Emoji(100 + n, f"e{n:02}") for n in range(26)))
+    view = await open_panel(cog, server)
+    view.page = 1
+    view._build()
+    await choose(view, last := server.emojis[-1], server)
+    await click(view, "Delete", server)
+    assert last.deleted and view.page == 0 and view.pages == 1
+
+
+async def test_an_emoji_deleted_elsewhere_is_dropped_from_the_list(cog):
+    server = Server(pog := Emoji(5, "pog"), Emoji(6, "kek"))
+    view = await open_panel(cog, server)
+    await choose(view, pog, server)
+    server.emojis.remove(pog)
+    [edit] = (await click(view, "Delete", server)).edits
+    assert "already gone" in edit["embed"].description
+    assert [e.name for e in view.emojis] == ["kek"]
+
+
+async def test_done_closes_the_panel_with_what_was_deleted(cog):
+    server = Server(pog := Emoji(5, "pog"), Emoji(6, "kek"))
+    view = await open_panel(cog, server)
+    await choose(view, pog, server)
+    await click(view, "Delete", server)
+    [edit] = (await click(view, "Done", server)).edits
+    assert view.is_finished() and edit["view"] is None
+    assert edit["embed"].title.endswith("Deleted 1 emoji")
+    assert "`:pog:`" in edit["embed"].description
