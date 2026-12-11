@@ -1,0 +1,242 @@
+"""/valorant stats, mmr and leaderboard, the remove commands and the background
+loading, run through the cog with a fake service."""
+
+import dataclasses
+
+import pytest
+
+from butterbot.features.valorant import cog as cog_module
+from butterbot.features.valorant.api import (
+    ApiUnavailable,
+    PlayerNotFound,
+    RateLimited,
+    ValorantNotConfigured,
+)
+from butterbot.features.valorant.cog import Valorant, error_text, error_title
+from butterbot.features.valorant.service import NoMatches
+from butterbot.features.valorant.views import StatsView
+from tests.fakes import FakeBot, FakeInteraction, FakeMessage
+from tests.valorant.test_screens import mmr_report, stats_report
+
+BOARD = [
+    {"name": "BoB", "tag": "NA1", "rank": "Gold 3", "elo": 40,
+     "last_updated": "2026-01-10 12:00:00"},
+    {"name": "amy", "tag": "EU2", "rank": "Gold 1", "elo": 10,
+     "last_updated": "2026-01-10 12:00:00"},
+]  # fmt: skip
+
+
+class Service:
+    """Answers with `stats`/`mmr` (a report, a list of reports in turn, or an
+    exception), the leaderboard BOARD, and removes whoever is on it."""
+
+    def __init__(self, stats=None, mmr=None) -> None:
+        self._stats, self._mmr = stats, mmr
+        self.asked: list[tuple] = []
+
+    async def stats(self, name, tag, region, period, background=False):
+        self.asked.append((name, tag, region, period))
+        answer = self._stats.pop(0) if isinstance(self._stats, list) else self._stats
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    async def mmr(self, name, tag, region, period):
+        if isinstance(self._mmr, Exception):
+            raise self._mmr
+        return self._mmr
+
+    async def leaderboard(self):
+        return BOARD
+
+    async def remove(self, players):
+        known = {(e["name"].lower(), e["tag"].lower()) for e in BOARD}
+        return [p for p in players if p in known]
+
+
+@pytest.fixture
+def cog(db):
+    return Valorant(FakeBot(db))
+
+
+async def saved_report(n=20):
+    return dataclasses.replace(await stats_report(n), source="saved")
+
+
+# ---------------- Errors ----------------
+
+
+@pytest.mark.parametrize(
+    "error, text, title",
+    [
+        (ValorantNotConfigured(), "isn't set up", "Valorant unavailable"),
+        (PlayerNotFound(), "**bob#na1** wasn't found", "Player not found"),
+        (RateLimited(42), "Try again in 42 seconds", "Slow down"),
+        (ApiUnavailable(), "isn't responding", "Valorant unavailable"),
+        (NoMatches("No ranked games today."), "No ranked games", "No matches in"),
+    ],
+)
+def test_error_messages(error, text, title):
+    assert text in error_text(error, "bob", "na1")
+    assert error_title(error).startswith(title)
+
+
+def test_an_unnamed_player_is_that_player():
+    assert error_text(PlayerNotFound()).startswith("That player")
+
+
+# ---------------- /valorant stats ----------------
+
+
+async def test_stats_shows_loading_then_the_report(cog):
+    report = await saved_report()
+    cog.service = Service(report)
+    i = FakeInteraction()
+    await cog.stats.callback(cog, i, " @BoB ", " #NA1", None, " NA ")
+    assert cog.service.asked == [("BoB", "NA1", "na", "act")]
+    assert "BoB" in i.sent[0]["embed"].title  # the loading screen, at once
+    [shown] = (await i.original_response()).edits
+    assert isinstance(shown["view"], StatsView) and not shown["view"].loading
+    assert shown["embed"].title == StatsView(report, 1).embed().title
+    assert cog._loading == set()  # saved matches: nothing more to load
+
+
+async def test_stats_errors_are_private(cog):
+    cog.service = Service(PlayerNotFound())
+    i = FakeInteraction()
+    await cog.stats.callback(cog, i, "bob", "na1", None, None)
+    [refusal] = i.followups
+    assert refusal["ephemeral"] and refusal["embed"].title.endswith("Player not found")
+
+
+async def test_loading_keeps_editing_until_complete(cog):
+    start = dataclasses.replace(await stats_report(5), expected=20, source="live")
+    more = dataclasses.replace(await stats_report(10), expected=20, source="live")
+    done = dataclasses.replace(more, source="saved")
+    cog.service = Service([more, done])
+    view = StatsView(start, owner_id=1, loading=True)
+    view.message = FakeMessage()
+    await cog._finish_loading(view, "bob", "na1", "na", "act", seconds=5)
+    assert len(view.message.edits) == 2 and not view.loading
+
+
+async def test_loading_that_makes_no_progress_stops(cog):
+    partial = dataclasses.replace(await stats_report(5), expected=20, source="live")
+    cog.service = Service([partial, partial])
+    view = StatsView(partial, owner_id=1, loading=True)
+    view.message = FakeMessage()
+    await cog._finish_loading(view, "bob", "na1", "na", "act", seconds=5)
+    assert len(view.message.edits) == 1 and not view.loading
+
+
+async def test_loading_stops_when_the_api_fails(cog):
+    partial = dataclasses.replace(await stats_report(5), expected=20, source="live")
+    cog.service = Service([RateLimited(30)])
+    view = StatsView(partial, owner_id=1, loading=True)
+    view.message = FakeMessage()
+    await cog._finish_loading(view, "bob", "na1", "na", "act", seconds=5)
+    assert (
+        len(view.message.edits) == 1 and not view.loading
+    )  # the API failed: show what loaded
+
+
+# ---------------- /valorant mmr ----------------
+
+
+async def test_mmr_with_matches_has_pages(cog):
+    cog.service = Service(mmr=mmr_report([20, -10, 15]))
+    await cog.mmr.callback(cog, i := FakeInteraction(), "bob", "na1", None, None)
+    [reply] = i.followups
+    assert "BoB" in reply["embed"].title and reply["view"] is not None
+
+
+async def test_mmr_without_matches_is_one_page(cog):
+    report = mmr_report([])
+    report.summary = None
+    cog.service = Service(mmr=report)
+    await cog.mmr.callback(cog, i := FakeInteraction(), "bob", "na1", None, None)
+    assert "view" not in i.followups[0]
+
+
+@pytest.mark.parametrize(
+    "error, title", [(PlayerNotFound(), "Player not found"), (ValueError(), "rank")]
+)
+async def test_mmr_errors_are_private(cog, error, title):
+    cog.service = Service(mmr=error)
+    await cog.mmr.callback(cog, i := FakeInteraction(), "bob", "na1", None, None)
+    [refusal] = i.followups
+    assert refusal["ephemeral"] and title in refusal["embed"].title
+
+
+# ---------------- /valorant leaderboard and removing players ----------------
+
+
+async def test_the_leaderboard(cog):
+    cog.service = Service()
+    await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
+    assert "BoB" in i.followups[0]["embed"].description
+
+
+async def test_finding_one_player_on_the_leaderboard(cog):
+    cog.service = Service()
+    await cog.leaderboard.callback(cog, i := FakeInteraction(), "AMY", "#eu2")
+    assert "#2" in i.followups[0]["embed"].description
+
+
+@pytest.mark.parametrize(
+    "name, tag, text",
+    [("zed", "na1", "isn't on the leaderboard"), ("bob", None, "Give both")],
+)
+async def test_leaderboard_lookups_that_fail(cog, name, tag, text):
+    cog.service = Service()
+    i = FakeInteraction()
+    await cog.leaderboard.callback(cog, i, name, tag)
+    [refusal] = i.sent or i.followups
+    assert refusal["ephemeral"] and text in refusal["embed"].description
+
+
+async def test_removing_players(cog):
+    cog.service = Service()
+    i = FakeInteraction()
+    await cog.bulk_remove.callback(cog, i, "bob#na1, ghost#x, nonsense")
+    fields = {f.name: f.value for f in i.followups[0]["embed"].fields}
+    assert "bob" in fields["✅ Removed (1)"] and "ghost" in fields["⚠️ Not found (1)"]
+
+    await cog.remove.callback(cog, one := FakeInteraction(), " AMY ", "EU2")
+    assert "✅ Removed (1)" in [f.name for f in one.followups[0]["embed"].fields]
+
+
+async def test_bulk_remove_needs_name_and_tag(cog):
+    cog.service = Service()
+    await cog.bulk_remove.callback(cog, i := FakeInteraction(), "nobody")
+    assert "name#tag" in i.sent[0]["embed"].description
+
+
+# ---------------- Autocomplete and the loops ----------------
+
+
+async def test_autocomplete_never_raises(cog, monkeypatch):
+    async def broken(*args):
+        raise RuntimeError("database gone")
+
+    monkeypatch.setattr(cog.repo, "search_names", broken)
+    monkeypatch.setattr(cog.repo, "search_tags", broken)
+    i = FakeInteraction()
+    assert await cog.name_autocomplete(i, "b") == []
+    i.namespace = type("Namespace", (), {"name": None})()
+    assert await cog.tag_autocomplete(i, "n") == []
+    i.namespace.name = "bob"
+    assert await cog.tag_autocomplete(i, "n") == []
+
+
+async def test_the_daily_leaderboard_is_broadcast(cog, monkeypatch):
+    cog.service = Service()
+    sent = []
+
+    async def broadcast(bot, key, embed, view=None):
+        sent.append((key, embed, view()))
+
+    monkeypatch.setattr(cog.bot.channels, "broadcast", broadcast)
+    await cog.daily_leaderboard.coro(cog)
+    [(key, embed, view)] = sent
+    assert key == cog_module.LEADERBOARD_CHANNEL and view.timeout == 86400

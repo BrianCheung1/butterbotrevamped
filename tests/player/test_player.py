@@ -1,9 +1,11 @@
 """/player: the owner's fixes, their undo, and the panel that runs them."""
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 
+from butterbot.core import embeds
 from butterbot.features.economy.ledger import BANK, WALLET, Reason
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.gambling.repository import GamblingRepository
@@ -12,7 +14,7 @@ from butterbot.features.player.rules import BadInput, new_amount
 from butterbot.features.player.service import PlayerService
 from butterbot.features.player.views import PlayerPanel, money_embed, overview_embed
 from butterbot.features.work import rules as work_rules
-from tests.fakes import FakeInteraction, FakeUser
+from tests.fakes import FakeBot, FakeInteraction, FakeUser
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 OWNER = 99
@@ -219,3 +221,34 @@ async def test_someone_else_cant_use_the_panel(service):
     )
     stranger = FakeInteraction(FakeUser(5))
     assert not await panel.interaction_check(stranger)
+
+
+# ---------------- /player ----------------
+
+
+async def test_player_opens_the_panel_with_work_and_games_tabs(db):
+    from butterbot.features.player.cog import Player
+
+    bot = FakeBot(db)
+    logged = []
+    bot.get_cog = lambda name: (
+        SimpleNamespace(post=_append(logged)) if name == "ErrorLog" else None
+    )
+    cog = Player(bot)
+    await cog.player.callback(cog, i := FakeInteraction(FakeUser(OWNER)), FakeUser(1))
+    [reply] = i.sent
+    assert reply["ephemeral"] and reply["embeds"]
+    panel = reply["view"]
+    for label in ["Work", "Games"]:
+        await button(panel, label).callback(p := FakeInteraction(FakeUser(OWNER)))
+        assert p.edits[-1]["embeds"], label
+
+    await cog._post_log(embeds.info("🛠️ Player fix"))
+    assert [e.title for e in logged] == ["🛠️ Player fix"]
+
+
+def _append(into: list):
+    async def post(embed):
+        into.append(embed)
+
+    return post
