@@ -75,13 +75,6 @@ def give_embed(
     return embed
 
 
-def set_balance_embed(user: discord.abc.User, amount: int) -> discord.Embed:
-    return embeds.success(
-        "Balance set",
-        description=f"{user.mention}'s wallet is now **{money(amount)}**.",
-    )
-
-
 def daily_embed(user: discord.abc.User, claim: DailyClaim) -> discord.Embed:
     embed = embeds.success(
         f"{Icon.GIFT} Daily reward claimed",
