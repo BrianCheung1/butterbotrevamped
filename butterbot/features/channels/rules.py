@@ -38,7 +38,7 @@ TYPES = (
         "mod_log_channel_id",
         "Mod log",
         "🔨",
-        "Joins, leaves, role changes, and edited or deleted messages.",
+        "Joins, leaves, mutes, role changes, and edited or deleted messages.",
         private=True,
     ),
     ChannelType(

@@ -1,10 +1,11 @@
-"""Server logs: every message to the log file, and member, role and message
-changes to the server's mod log channel.
+"""Server logs: every message to the log file, and member (joins, leaves, bans,
+mutes), role and message changes to the server's mod log channel.
 
 Messages with attachments or stickers are also saved to the database and kept
 in a small cache, so a delete log can still show what was attached.
 """
 
+import asyncio
 from datetime import timedelta
 
 import discord
@@ -14,13 +15,15 @@ from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
 from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.channels.service import ChannelService
-from butterbot.features.logs import views
+from butterbot.features.logs import rules, views
 from butterbot.features.logs.cache import CachedMessage, MessageCache
 from butterbot.features.logs.repository import MessageLogRepository
 
 logger = setup_logger("MessageLogger")
 
 KEEP_SAVED_MESSAGES = timedelta(days=30)
+AUDIT_LOG_DELAY = 1.0  # seconds to wait for the audit log entry
+AUDIT_LOG_WINDOW = timedelta(seconds=30)  # an entry this recent is the one
 
 
 class Logs(commands.Cog):
@@ -120,6 +123,45 @@ class Logs(commands.Cog):
     @commands.Cog.listener()
     async def on_member_unban(self, guild: discord.Guild, user: discord.User) -> None:
         await self._post(guild, views.member_unbanned(user))
+
+    @commands.Cog.listener()
+    async def on_member_update(
+        self, before: discord.Member, after: discord.Member
+    ) -> None:
+        """Mutes and unmutes: from /mute, /unmute or Discord's own Timeout."""
+        change = rules.timeout_change(
+            before.timed_out_until, after.timed_out_until, utcnow()
+        )
+        if change is None:
+            return
+        moderator, reason = await self._who_timed_out(after)
+        if change == rules.MUTED:
+            embed = views.member_muted(after, after.timed_out_until, moderator, reason)
+        else:
+            embed = views.member_unmuted(after, moderator, reason)
+        await self._post(after.guild, embed)
+
+    async def _who_timed_out(
+        self, member: discord.Member
+    ) -> tuple[discord.abc.User | None, str | None]:
+        """Who changed the member's timeout and why, from the audit log; (None,
+        None) when the bot can't read it."""
+        await asyncio.sleep(AUDIT_LOG_DELAY)  # the entry lands just after the event
+        try:
+            async for entry in member.guild.audit_logs(
+                limit=5, action=discord.AuditLogAction.member_update
+            ):
+                recent = utcnow() - entry.created_at < AUDIT_LOG_WINDOW
+                timeout = hasattr(entry.after, "timed_out_until")
+                if (
+                    recent
+                    and timeout
+                    and getattr(entry.target, "id", None) == member.id
+                ):
+                    return entry.user, entry.reason
+        except discord.HTTPException:
+            pass  # no View Audit Log permission
+        return None, None
 
     # ---------------- Roles ----------------
 
