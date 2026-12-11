@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.19.0 - 2026-12-11
+
+Mutes show up in the mod log.
+
+### New
+- 🔇 Mutes and unmutes are posted to the mod log, whether they came from `/mute`, `/unmute`
+  or Discord's own Timeout, with who did it, why and until when. Give the bot **View Audit
+  Log** to see who did it.
+
 ## 1.18.0 - 2026-12-11
 
 The version number, wherever you look.

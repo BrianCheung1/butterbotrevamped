@@ -1,4 +1,6 @@
-"""Mod log embeds: members, roles and messages."""
+"""Mod log embeds: members, mutes, roles and messages."""
+
+from datetime import datetime
 
 import discord
 
@@ -47,6 +49,47 @@ def member_unbanned(user: discord.abc.User) -> discord.Embed:
         color=Color.SUCCESS,
         user=user,
     )
+
+
+NO_AUDIT_LOG = "Unknown: give me **View Audit Log** to see who"
+
+
+def _who_and_why(
+    embed: discord.Embed, moderator: discord.abc.User | None, reason: str | None
+) -> discord.Embed:
+    embed.add_field(name="By", value=moderator.mention if moderator else NO_AUDIT_LOG)
+    embed.add_field(
+        name="Reason", value=clip(reason or "No reason given", 500), inline=False
+    )
+    return embed
+
+
+def member_muted(
+    member: discord.Member,
+    until: datetime,
+    moderator: discord.abc.User | None,
+    reason: str | None,
+) -> discord.Embed:
+    embed = make(
+        "🔇 Member muted",
+        description=f"{member.mention} (`{member.id}`) is muted until "
+        f"{embeds.when(until)}.",
+        color=Color.WARNING,
+        user=member,
+    )
+    return _who_and_why(embed, moderator, reason)
+
+
+def member_unmuted(
+    member: discord.Member, moderator: discord.abc.User | None, reason: str | None
+) -> discord.Embed:
+    embed = make(
+        "🔊 Member unmuted",
+        description=f"{member.mention} (`{member.id}`) can talk again.",
+        color=Color.SUCCESS,
+        user=member,
+    )
+    return _who_and_why(embed, moderator, reason)
 
 
 def role_created(role: discord.Role) -> discord.Embed:
