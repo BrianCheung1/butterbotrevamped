@@ -147,6 +147,7 @@ class Economy(EconomyRefusals, commands.Cog):
     @tasks.loop(hours=1)
     @keep_running
     async def streak_reminders(self):
+        """DMs players whose daily streak is about to break."""
         for user_id, streak in await self.economy.due_reminders():
             try:
                 user = self.bot.get_user(user_id) or await self.bot.fetch_user(user_id)
@@ -167,6 +168,7 @@ class Economy(EconomyRefusals, commands.Cog):
     @tasks.loop(seconds=HEARTBEAT_EVERY.total_seconds())
     @keep_running
     async def heartbeat(self):
+        """Notes that the bot is up, so time it's offline doesn't count against streaks or draws."""
         await self.economy.uptime.beat()
 
     # ---------------- Bank ----------------
@@ -197,6 +199,7 @@ class Economy(EconomyRefusals, commands.Cog):
     @tasks.loop(time=time(0, 0, tzinfo=UTC))
     @keep_running
     async def daily_interest(self):
+        """Pays bank interest and saves the day's economy snapshot."""
         count = await self.economy.apply_interest()
         logger.info(f"💸 Daily interest applied for {count} users.")
         snap = await self.economy.close_the_day()

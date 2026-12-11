@@ -89,6 +89,7 @@ class Info(commands.Cog):
             "commands": botstats.commands_embed(
                 bot, command_groups(bot.tree), all_time
             ),
+            "jobs": botstats.jobs_embed(bot),
         }
         view = botstats.BotStatsView(interaction.user.id, pages)
         view.message = await interaction.followup.send(

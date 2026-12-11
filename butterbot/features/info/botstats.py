@@ -1,4 +1,4 @@
-"""/bot-stats: everything about the running bot, on four tabs."""
+"""/bot-stats: everything about the running bot, on five tabs."""
 
 import ctypes
 import os
@@ -12,7 +12,7 @@ from pathlib import Path
 
 import discord
 
-from butterbot.core import embeds, git
+from butterbot.core import embeds, git, scheduling
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Icon, compact, money
 from butterbot.core.views import OwnedView
@@ -260,16 +260,71 @@ def commands_embed(
     return embed
 
 
+def every(loop) -> str:
+    """How often a job runs: "Daily", "Every 6 h", "Every 2 min"."""
+    if loop.time:
+        return "Daily" if len(loop.time) == 1 else f"{len(loop.time)} times a day"
+    for amount, unit in ((loop.hours, "h"), (loop.minutes, "min"), (loop.seconds, "s")):
+        if amount:
+            return f"Every {amount:g} {unit}"
+    return "Constantly"
+
+
+def job_field(job: scheduling.Job) -> tuple[str, str]:
+    """A job's field name and value: what it does, status, schedule, last
+    and next run, and its progress."""
+    running = job.loop.is_running()
+    last = job.last
+    if last and not last.ok:
+        icon, ran = (
+            "⚠️",
+            f"last run **failed** {embeds.relative(last.at)} (see error log)",
+        )
+    elif last:
+        icon, ran = ("🟢" if running else "✅"), f"last ran {embeds.relative(last.at)}"
+    else:
+        icon, ran = ("🟢" if running else "⏹️"), "hasn't run yet"
+    parts = [every(job.loop), ran]
+    if running and (upcoming := job.loop.next_iteration):
+        parts.append(f"next {embeds.relative(upcoming)}")
+    elif not running:
+        parts.append("finished" if last and last.ok else "stopped")
+    value = " • ".join(parts)
+    if job.about:
+        value = f"-# {job.about}\n{value}"
+    if job.note:
+        value += f"\n{job.note}"
+    return f"{icon} {job.name}", value
+
+
+def jobs_embed(bot) -> discord.Embed:
+    embed = _header(bot, "Jobs")
+    found = scheduling.jobs()
+    if not found:
+        embed.description = "No scheduled jobs are running."
+    for job in found:
+        name, value = job_field(job)
+        embed.add_field(name=name, value=value, inline=False)
+    if busy := scheduling.activities():
+        embed.add_field(
+            name="⏳ Other background work",
+            value="\n".join(f"**{name}** • {text}" for name, text in busy.items()),
+            inline=False,
+        )
+    return embed
+
+
 TABS = {
     "overview": ("Overview", Icon.STATS),
     "system": ("System", "💻"),
     "data": ("Data", "🗄️"),
     "commands": ("Commands", "⌨️"),
+    "jobs": ("Jobs", "⏱️"),
 }
 
 
 class BotStatsView(OwnedView):
-    """The four tabs; the embeds are built when the command runs."""
+    """The five tabs; the embeds are built when the command runs."""
 
     remove_on_timeout = True
 

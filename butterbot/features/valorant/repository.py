@@ -148,6 +148,16 @@ class GameRepository:
         ) as cursor:
             return [r[0] for r in await cursor.fetchall()]
 
+    async def refetch_counts(self) -> tuple[int, int]:
+        """(Saved games still waiting to be downloaded again, all saved games)."""
+        async with self._conn.execute(
+            "SELECT count(*) FILTER (WHERE json_extract(data, '$.v') IS NULL "
+            "AND json_extract(data, '$.refetch_failed') IS NULL), count(*) "
+            "FROM valorant_games"
+        ) as cursor:
+            waiting, total = await cursor.fetchone()
+        return waiting, total
+
     async def mark_refetch_failed(self, ids: list[str]) -> None:
         """Keep these games as they are and stop asking for them again."""
         if not ids:

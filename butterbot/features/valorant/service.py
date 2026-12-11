@@ -147,6 +147,8 @@ class RefetchResult:
     failed: int = 0  # HenrikDev couldn't serve them: kept as they were
     left: bool = False  # more old games after this batch
     rate_limited: bool = False
+    waiting: int = 0  # old games still to download, after this batch
+    total: int = 0  # all saved games
 
 
 @dataclass
@@ -669,6 +671,7 @@ class ValorantService:
             result.saved += 1
         await self.games.mark_refetch_failed(failed)
         result.failed = len(failed)
+        result.waiting, result.total = await self.games.refetch_counts()
         return result
 
     async def mmr(

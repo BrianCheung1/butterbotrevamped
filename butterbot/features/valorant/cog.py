@@ -16,7 +16,13 @@ from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import find_channel
 from butterbot.core.replies import refuse
-from butterbot.core.scheduling import is_live, keep_running, start_jobs
+from butterbot.core.scheduling import (
+    activity,
+    is_live,
+    keep_running,
+    note,
+    start_jobs,
+)
 from butterbot.features.valorant import chart, rules, views
 from butterbot.features.valorant.api import (
     ApiUnavailable,
@@ -87,6 +93,8 @@ def _clean(name: str, tag: str, region: str | None) -> tuple[str, str, str | Non
 
 
 class Valorant(commands.Cog):
+    _screens = 0  # /valorant stats screens still loading games, for /bot-stats
+
     group = app_commands.Group(
         name="valorant",
         description="Valorant ranks, stats and the leaderboard",
@@ -203,13 +211,25 @@ class Valorant(commands.Cog):
     async def _run_loading(self, view, entry: LoadingMessage, seconds: float) -> None:
         """_finish_loading, then forget the message. A shutdown cancels this
         before the message is forgotten, so the next start picks it up."""
+        self._count_screens(+1)
         try:
             await self._finish_loading(
                 view, entry.name, entry.tag, entry.region, entry.period, seconds
             )
         except Exception:
             logger.exception(f"[VALORANT] loading {entry.name}#{entry.tag} failed")
+        finally:
+            self._count_screens(-1)
         await self.loading.remove(entry.message_id)
+
+    def _count_screens(self, change: int) -> None:
+        """Keep /bot-stats' count of stats screens still loading games."""
+        self._screens += change
+        n = self._screens
+        activity(
+            "Valorant stats loading",
+            f"{n} screen{'s' if n != 1 else ''} still downloading games" if n else None,
+        )
 
     async def _resume_loading(self) -> None:
         """After a restart: carry on loading messages that were still loading,
@@ -447,6 +467,7 @@ class Valorant(commands.Cog):
     @tasks.loop(time=clock_time(0, 0, tzinfo=UTC))
     @keep_running
     async def daily_leaderboard(self) -> None:
+        """Posts the Valorant leaderboard every day."""
         board = await self.service.leaderboard()
         await self.bot.channels.broadcast(
             self.bot,
@@ -458,15 +479,24 @@ class Valorant(commands.Cog):
     @tasks.loop(hours=6)
     @keep_running
     async def refresh_ranks(self) -> None:
+        """Updates saved players' ranks for the leaderboard and autocomplete."""
         await self.service.refresh(pause=REFRESH_PAUSE)
 
     @tasks.loop(minutes=REFETCH_EVERY)
     @keep_running
     async def refetch_games(self) -> None:
-        """Old saved games, downloaded again for rounds, sides and guns."""
+        """Downloads old saved games again for rounds, sides and guns; stops
+        once every one has been checked."""
         result = await self.service.refetch_old_games()
         if result.saved or result.failed:
             logger.info(f"[VALORANT] refetched old games: {result}")
+        if result.total:  # 0: no saved games at all
+            done = result.total - result.waiting
+            note(
+                self.refetch_games,
+                f"**{done} of {result.total}** saved games checked for rounds and guns"
+                + (" (paused: the API is busy)" if result.rate_limited else ""),
+            )
         if not result.left:
             self.refetch_games.stop()  # all done; new games already have them
 

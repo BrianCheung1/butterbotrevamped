@@ -73,6 +73,7 @@ class Backups(commands.Cog):
     @tasks.loop(time=NIGHTLY)
     @keep_running
     async def nightly(self) -> None:
+        """Posts a copy of the database to the backup channel every night."""
         await self.post_backup()
 
     @nightly.before_loop

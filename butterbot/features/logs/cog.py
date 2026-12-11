@@ -44,6 +44,7 @@ class Logs(commands.Cog):
     @tasks.loop(hours=24)
     @keep_running
     async def forget_old_messages(self) -> None:
+        """Deletes saved messages older than 30 days."""
         dropped = await self.repo.prune(utcnow() - KEEP_SAVED_MESSAGES)
         if dropped:
             logger.info(f"Forgot {dropped} saved message(s) older than 30 days")

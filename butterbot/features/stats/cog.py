@@ -185,6 +185,7 @@ class Leaderboard(commands.Cog):
     @tasks.loop(time=datetime.time(0, 0, tzinfo=datetime.UTC))
     @keep_running
     async def daily_post(self) -> None:
+        """Posts the daily leaderboards to each server's announcements channel."""
         for guild in self.bot.guilds:
             channel_id = await self.bot.channels.repo.get(
                 guild.id, "leaderboard_announcements_channel_id"
