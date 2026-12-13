@@ -90,11 +90,18 @@ def first_death_lost(t: rules.Totals) -> str | None:
 
 
 def trades_line(t: rules.Totals) -> str | None:
-    """How often their deaths were traded, and their trade kills."""
+    """Trades both ways: their deaths a teammate traded (share of their
+    deaths), and teammates' deaths they traded (share of their kills)."""
     row = t.log.get("trade")
     if not t.log_games or not row:
         return None
-    return f"Deaths traded {_share(row)} • Trade kills **{t.log.get('tk', 0)}**"
+    lines = [f"Teammates traded your death **{row[0]}** times ({_share(row)})"]
+    traded = t.log.get("tk", 0)
+    kills = t.log.get("kills", 0)
+    mine = f"You traded a teammate's death **{traded}** times"
+    if kills:
+        mine += f" ({_share([traded, kills])} of your kills)"
+    return "\n".join(lines + [mine])
 
 
 BUY_LABELS = {"eco": "Eco", "force": "Force buy", "full": "Full buy"}
