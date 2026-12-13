@@ -13,6 +13,16 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.30.0 - 2026-12-13
+
+`/valorant stats` shows trades, buy rounds, spike sites and rounds lost after dying first.
+
+### New
+- Openers: how often you lose the round after dying first, how often your deaths get traded, and your trade kills.
+- Rounds: your round win rate on eco, force-buy and full-buy rounds.
+- Each map's page has a **Spike** section: rounds won after planting on each site, and retakes when the other team plants.
+- These come from round-by-round data the bot is still adding to older games, so for a while they may say which games they cover.
+
 ## 1.29.0 - 2026-12-13
 
 `/valorant stats` shows MVPs, streaks, who you queue with and how your lobbies are ranked.

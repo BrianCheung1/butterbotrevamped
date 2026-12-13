@@ -268,8 +268,15 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
             f"First deaths **{fd}** ({rules.ratio(fd, games):.1f} a game)",
             f"Average placement **{avg}** • MVP **{t.mvp}** • Top 3 **{t.top3}**",
         ]
+        after = []
         if (won := t.fb_conversion) is not None:
-            lines.insert(1, f"Rounds won after your first blood **{won:.0f}%**")
+            after.append(f"Rounds won after your first blood **{won:.0f}%**")
+        if (lost := breakdowns.first_death_lost(t)) is not None:
+            after.append(f"lost after your first death {lost}")
+        if after:
+            lines.insert(1, " • ".join(after))
+        if trades := breakdowns.trades_line(t):
+            lines.insert(len(lines) - 1, trades)
         embed.add_field(
             name="🩸 Openers"
             + (
@@ -298,9 +305,13 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         fields[-1] = (title, f"{value}\n-# Every {things} is in the tabs below")
     for title, value in fields:
         embed.add_field(name=title, value=value, inline=False)
-    if t.extras_games and (note := breakdowns.coverage_note(t)):
-        footer = embed.footer.text
-        embed.set_footer(text=f"{footer} • {note}" if footer else note)
+    for note in (
+        breakdowns.coverage_note(t) if t.extras_games else None,
+        breakdowns.log_note(t),
+    ):
+        if note:
+            footer = embed.footer.text
+            embed.set_footer(text=f"{footer} • {note}" if footer else note)
     return _decorate(embed, report.name, report.tag, report.rank)
 
 

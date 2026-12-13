@@ -378,6 +378,9 @@ class Totals:
     # Rounds won after a first blood, over games with both details and extras.
     fb_won: int = 0
     fb_won_of: int = 0
+    # Trades, buys and spike sites (rounds.log_stats), over log_games games.
+    log: dict = field(default_factory=dict)
+    log_games: int = 0
     # Placement (1-10 by ACS in the lobby), from the games with match details.
     place_sum: int = 0
     places: int = 0
@@ -498,6 +501,9 @@ def totals(
             t.fd += detail.first_deaths.get(puuid, 0)
             t.fb_games += 1
             _add_lobby(t, detail, puuid, index)
+        if stats.get("log"):
+            rounds.merge(t.log, stats["log"])
+            t.log_games += 1
         if stats.get("extras"):
             rounds.merge(t.extras, stats["extras"])
             t.extras_games += 1
@@ -778,7 +784,7 @@ def game_detail(game: dict) -> MatchDetail:
     )
 
 
-def record_for(game: dict, puuid: str) -> dict | None:
+def record_for(game: dict, puuid: str, log: list[dict] | None = None) -> dict | None:
     """One player's view of a saved game, in the v1 stored-match shape the
     totals read, plus "detail" (every player's ACS, first bloods/deaths)."""
     me = next((p for p in game["players"] if p["puuid"] == puuid), None)
@@ -808,6 +814,8 @@ def record_for(game: dict, puuid: str) -> dict | None:
             # Rounds, sides and guns: games saved before they were kept don't
             # have them until the background job downloads them again.
             "extras": me.get("x") if rounds.has_extras(game) else None,
+            # Trades, buys and spike sites, from the game's round log.
+            "log": rounds.log_stats(log, game["players"], puuid) if log else None,
         },
         "teams": dict(game["rounds"]),
         "detail": {

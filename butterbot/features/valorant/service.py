@@ -547,10 +547,15 @@ class ValorantService:
         if state is not None and source == "live":
             await repo.set_sync(puuid, state)
         games = await repo.games(plan.ids)
+        logs = await repo.round_logs([mid for mid in plan.ids if mid in games])
         records = []
         for mid in plan.ids:
             game = games.get(mid)
-            record = rules.record_for(game, puuid) if game else stored.get(mid)
+            record = (
+                rules.record_for(game, puuid, logs.get(mid))
+                if game
+                else stored.get(mid)
+            )
             if record:
                 records.append(record)
         newest = games.get(plan.ids[0]) if plan.ids else None
