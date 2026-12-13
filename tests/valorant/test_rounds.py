@@ -228,7 +228,7 @@ async def test_old_games_are_downloaded_again_newest_first(games_repo):
     second = await service.refetch_old_games(batch=2)
     assert (second.saved, second.failed, second.left) == (1, 0, False)
     assert (second.waiting, second.total) == (0, 3)
-    assert await games_repo.without_extras(10) == []  # b failed: not asked again
+    assert await games_repo.outdated(10) == []  # b failed: not asked again
     saved = await games_repo.games(["a", "b"])
     assert rounds.has_extras(saved["a"]) and not rounds.has_extras(saved["b"])
     assert json.dumps(saved["b"]).count("refetch_failed") == 1
@@ -239,7 +239,7 @@ async def test_refetch_stops_when_rate_limited(games_repo):
     api = Refetch({"a": RateLimited(30), "b": PlayerNotFound()})
     result = await ValorantService(api, None, games_repo).refetch_old_games()
     assert result.rate_limited and result.left and result.saved == 0
-    assert await games_repo.without_extras(10) == ["a", "b"]  # nothing marked
+    assert await games_repo.outdated(10) == ["a", "b"]  # nothing marked
 
 
 async def test_refetch_waits_out_an_outage_instead_of_giving_up(games_repo):
@@ -247,7 +247,7 @@ async def test_refetch_waits_out_an_outage_instead_of_giving_up(games_repo):
     api = Refetch({"a": ApiUnavailable()})
     result = await ValorantService(api, None, games_repo).refetch_old_games()
     assert result.left and not result.rate_limited and result.failed == 0
-    assert await games_repo.without_extras(10) == ["a"]  # tried again next run
+    assert await games_repo.outdated(10) == ["a"]  # tried again next run
 
 
 async def test_a_game_that_comes_back_without_rounds_isnt_asked_for_again(
@@ -256,7 +256,7 @@ async def test_a_game_that_comes_back_without_rounds_isnt_asked_for_again(
     await games_repo.save_games([old_game("a", 1)])
     api = Refetch({"a": v4("a", 1)})  # no round data again
     result = await ValorantService(api, None, games_repo).refetch_old_games()
-    assert result.failed == 1 and await games_repo.without_extras(10) == []
+    assert result.failed == 1 and await games_repo.outdated(10) == []
 
 
 def test_games_without_round_data_are_saved_without_extras():
@@ -278,3 +278,59 @@ async def test_refetch_with_nothing_left(games_repo):
     await games_repo.save_games([rules.compact_game(full("new", 1))])
     result = await ValorantService(Refetch({}), None, games_repo).refetch_old_games()
     assert (result.saved, result.left) == (0, False)
+
+
+# ---------------- The round log (game version 3) ----------------
+
+
+def test_the_round_log_keeps_each_rounds_plant_economy_and_kills():
+    raw = v4("a", 1, also=("mate",))  # players: me, you, mate
+    first = rnd(0, "Red", "Attacker")
+    first["plant"] = {"round_time_in_ms": 40000, "site": "B",
+                      "player": {"puuid": "mate"}}  # fmt: skip
+    first["defuse"] = None
+    first["result"] = "Detonate"
+    first["stats"] = [{"player": {"puuid": "me"}, "economy": {
+        "loadout_value": 3900, "remaining": 200,
+        "weapon": {"name": "Vandal"}, "armor": {"name": "Heavy Armor"}}}]  # fmt: skip
+    raw["rounds"] = [first]
+    raw["kills"] = [
+        kill(0, 9000, "you", "me", gun="Sheriff"),
+        kill(0, 2000, "me", "you", assists=("mate",)),
+        kill(0, 50000, "you", "mate", gun="Spike", kind="Bomb"),
+    ]
+    [log] = rules.compact_game(raw)["r"]
+    assert (log["w"], log["s"], log["res"]) == ("red", "atk", "Detonate")
+    assert log["pl"] == [40000, "B", 2] and log["df"] is None
+    assert log["e"] == [[3900, 200, "Vandal", "Heavy Armor"], None, None]
+    assert log["k"] == [  # in order, players by their place in the game
+        [2000, 0, 1, "Vandal", [2]],
+        [9000, 1, 0, "Sheriff", []],
+        [50000, 1, 2, "Bomb", []],
+    ]
+
+
+async def test_the_round_log_is_saved_apart_from_the_game(games_repo):
+    raw = v4("a", 1)
+    raw["rounds"] = [rnd(0, "Red", "Attacker")]
+    game_ = rules.compact_game(raw)
+    assert rounds.is_current(game_)
+    await games_repo.save_games([game_])
+    saved = (await games_repo.games(["a"]))["a"]
+    assert "r" not in saved and rounds.has_extras(saved)
+    assert (await games_repo.round_logs(["a"]))["a"] == game_["r"]
+
+
+async def test_games_saved_before_the_round_log_are_downloaded_again(games_repo):
+    raw = v4("a", 1)
+    raw["rounds"] = [rnd(0, "Red", "Attacker")]
+    v2 = rules.compact_game(raw)
+    v2["v"] = rounds.EXTRAS_VERSION
+    del v2["r"]
+    await games_repo.save_games([v2])
+    assert rounds.has_extras(v2) and not rounds.is_current(v2)
+    assert await games_repo.outdated(10) == ["a"]
+    service = ValorantService(Refetch({"a": raw}), None, games_repo)
+    assert (await service.refetch_old_games()).saved == 1
+    assert await games_repo.outdated(10) == []
+    assert (await games_repo.round_logs(["a"]))["a"][0]["w"] == "red"

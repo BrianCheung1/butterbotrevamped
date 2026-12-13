@@ -639,14 +639,14 @@ class ValorantService:
     async def refetch_old_games(
         self, batch: int = REFETCH_BATCH, region: str = rules.DEFAULT_REGION
     ) -> RefetchResult:
-        """Download saved games from before rounds, sides and guns were kept,
-        newest first, in the background (people's commands go first). Ones
+        """Download saved games from before the current version (round data,
+        then the round log), newest first, in the background (people's commands go first). Ones
         HenrikDev doesn't have (404) are kept as they were and not asked for
         again; when it's busy or down, the rest wait for the next run."""
         result = RefetchResult()
         if self.games is None:
             return result
-        ids = await self.games.without_extras(batch + 1)
+        ids = await self.games.outdated(batch + 1)
         result.left = len(ids) > batch
         failed = []
         for mid in ids[:batch]:
@@ -661,7 +661,7 @@ class ValorantService:
                 raw = {}  # HenrikDev doesn't have this game
             game = rules.compact_game(raw)
             # Still no round data: asking again won't help.
-            if game is None or game["id"] != mid or not rounds.has_extras(game):
+            if game is None or game["id"] != mid or not rounds.is_current(game):
                 failed.append(mid)
                 continue
             await self.games.save_games([game])

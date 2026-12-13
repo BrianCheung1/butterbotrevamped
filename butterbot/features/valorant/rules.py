@@ -706,7 +706,8 @@ def _v4_first_kills(match: dict) -> tuple[dict[str, int], dict[str, int]]:
 
 
 def compact_game(match: dict) -> dict | None:
-    """A v4 match (about 500 KB) as the few KB the bot needs, or None if broken."""
+    """A v4 match (about 500 KB) as the few KB the bot needs, or None if
+    broken. Its round log, "r", is saved apart (valorant_rounds)."""
     meta = match.get("metadata") or {}
     if not meta.get("match_id") or not meta.get("started_at"):
         return None
@@ -759,6 +760,7 @@ def compact_game(match: dict) -> dict | None:
     }
     if extras:
         game["v"] = rounds.GAME_VERSION
+        game["r"] = rounds.round_log(match, [p["puuid"] for p in players])
     return game
 
 

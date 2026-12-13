@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from butterbot.core.database import DatabaseManager
+from butterbot.features.valorant import rounds
 
 UPSERT = (
     "INSERT INTO valorant_players (name, tag, rank, elo, last_updated) "
@@ -14,6 +15,16 @@ UPSERT = (
     "elo = excluded.elo, last_updated = CURRENT_TIMESTAMP"
 )
 COLUMNS = "name, tag, rank, elo, last_updated"
+# A saved game older than the version given as the parameter, that HenrikDev
+# hasn't already failed to serve again.
+OUTDATED = (
+    "coalesce(json_extract(data, '$.v'), 0) < ? "
+    "AND json_extract(data, '$.refetch_failed') IS NULL"
+)
+
+
+def _json(value) -> str:
+    return json.dumps(value, separators=(",", ":"))
 
 
 def _clean(name: str, tag: str) -> tuple[str, str]:
@@ -104,15 +115,15 @@ class GameRepository:
     # ---------------- Games ----------------
 
     async def save_games(self, games: list[dict]) -> None:
-        rows = [
-            (
-                g["id"],
-                g["started_at"],
-                g.get("season"),
-                json.dumps(g, separators=(",", ":")),
-            )
-            for g in games
-        ]
+        """Save games; each one's round log ("r") goes in valorant_rounds."""
+        rows, logs = [], []
+        for g in games:
+            game = {k: v for k, v in g.items() if k != "r"}
+            rows.append(
+                (g["id"], g["started_at"], g.get("season"), _json(game))
+            )  # fmt: skip
+            if g.get("r") is not None:
+                logs.append((g["id"], _json(g["r"])))
         if not rows:
             return
         async with self.db.transaction():
@@ -121,6 +132,26 @@ class GameRepository:
                 "(match_id, started_at, season, data) VALUES (?, ?, ?, ?)",
                 rows,
             )
+            await self._conn.executemany(
+                "INSERT OR REPLACE INTO valorant_rounds (match_id, data) VALUES (?, ?)",
+                logs,
+            )
+
+    async def round_logs(self, ids: list[str]) -> dict[str, list[dict]]:
+        """Saved games' round logs (rounds.round_log), by match id."""
+        out: dict[str, list[dict]] = {}
+        ids = list(dict.fromkeys(ids))
+        for start in range(0, len(ids), 500):  # SQLite variable limit
+            chunk = ids[start : start + 500]
+            marks = ",".join("?" * len(chunk))
+            async with self._conn.execute(
+                f"SELECT match_id, data FROM valorant_rounds "
+                f"WHERE match_id IN ({marks})",
+                chunk,
+            ) as cursor:
+                for match_id, data in await cursor.fetchall():
+                    out[match_id] = json.loads(data)
+        return out
 
     async def games(self, ids: list[str]) -> dict[str, dict]:
         out: dict[str, dict] = {}
@@ -136,24 +167,21 @@ class GameRepository:
                     out[match_id] = json.loads(data)
         return out
 
-    async def without_extras(self, limit: int) -> list[str]:
-        """Saved games from before rounds, sides and guns were kept (newest
-        first), leaving out ones HenrikDev couldn't serve again."""
+    async def outdated(self, limit: int) -> list[str]:
+        """Saved games from before the current version (rounds.GAME_VERSION),
+        newest first, leaving out ones HenrikDev couldn't serve again."""
         async with self._conn.execute(
-            "SELECT match_id FROM valorant_games "
-            "WHERE json_extract(data, '$.v') IS NULL "
-            "AND json_extract(data, '$.refetch_failed') IS NULL "
+            f"SELECT match_id FROM valorant_games WHERE {OUTDATED} "
             "ORDER BY started_at DESC LIMIT ?",
-            (limit,),
+            (rounds.GAME_VERSION, limit),
         ) as cursor:
             return [r[0] for r in await cursor.fetchall()]
 
     async def refetch_counts(self) -> tuple[int, int]:
         """(Saved games still waiting to be downloaded again, all saved games)."""
         async with self._conn.execute(
-            "SELECT count(*) FILTER (WHERE json_extract(data, '$.v') IS NULL "
-            "AND json_extract(data, '$.refetch_failed') IS NULL), count(*) "
-            "FROM valorant_games"
+            f"SELECT count(*) FILTER (WHERE {OUTDATED}), count(*) FROM valorant_games",
+            (rounds.GAME_VERSION,),
         ) as cursor:
             waiting, total = await cursor.fetchone()
         return waiting, total

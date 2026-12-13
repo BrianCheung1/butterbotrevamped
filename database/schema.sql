@@ -158,6 +158,13 @@ CREATE TABLE IF NOT EXISTS valorant_games (
     data TEXT NOT NULL
 );
 
+-- Each saved game's round log (rounds.round_log): every round's winner, plant,
+-- defuse, each player's economy and the kills, for stats built on rounds.
+CREATE TABLE IF NOT EXISTS valorant_rounds (
+    match_id TEXT PRIMARY KEY,
+    data TEXT NOT NULL
+);
+
 -- Each looked-up player's Competitive match list from Riot, newest first.
 CREATE TABLE IF NOT EXISTS valorant_history (
     puuid TEXT NOT NULL,
