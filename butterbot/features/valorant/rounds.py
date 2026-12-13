@@ -228,6 +228,7 @@ def log_stats(log: list[dict], players: list[dict], puuid: str) -> dict | None:
         trade    [deaths traded, deaths]: a teammate killed their killer
                  within TRADE_MS
         tk       trade kills: they killed someone who'd just killed a teammate
+        kills    their kills (spike deaths aside), for tk's share
         buy      {pistol/eco/force/full: [won, played]} by their team's buy
         site     {site: [won, planted]} when their team planted
         retake   [won, rounds] when the other team planted
@@ -238,11 +239,12 @@ def log_stats(log: list[dict], players: list[dict], puuid: str) -> dict | None:
         return None
     mine = team[me]
     mates = [i for i, t in enumerate(team) if t == mine]
-    out = {"fd": [0, 0], "trade": [0, 0], "tk": 0,
+    out = {"fd": [0, 0], "trade": [0, 0], "tk": 0, "kills": 0,
            "buy": {}, "site": {}, "retake": [0, 0]}  # fmt: skip
     for number, rnd in enumerate(log):
         won = rnd.get("w") == mine
         kills = [k for k in rnd.get("k") or [] if k[3] != "Bomb"]
+        out["kills"] += sum(k[1] == me and k[2] is not None for k in kills)
         if kills and kills[0][2] == me:
             out["fd"][0] += not won
             out["fd"][1] += 1

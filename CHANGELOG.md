@@ -13,6 +13,13 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.31.0 - 2026-12-13
+
+Clearer trade stats in `/valorant stats`.
+
+### Changed
+- Trades now read both ways with a count and a share: "Teammates traded your death 220 times (22%)" and "You traded a teammate's death 207 times (22% of your kills)".
+
 ## 1.30.0 - 2026-12-13
 
 `/valorant stats` shows trades, buy rounds, spike sites and rounds lost after dying first.

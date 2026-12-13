@@ -364,7 +364,7 @@ def test_trades_both_ways():
         (4000, 1, 2, "Vandal", []),    # ...mate kills you 3 s later: traded
         (10000, 3, 1, "Vandal", []),   # foe kills mate...
         (12000, 4, 1, "Vandal", []),   # (a second kill can't trade twice)
-        (13000, 0, 3, "Vandal", []),   # ...I'm dead, so this is someone else's
+        (13000, 0, 3, "Vandal", []),   # mine, but foe killed mate 3 s before
     ]), logged(kills=[
         (1000, 3, 0, "Vandal", []),    # foe kills me; nobody trades in time
         (9000, 1, 3, "Vandal", []),
@@ -374,7 +374,12 @@ def test_trades_both_ways():
         (20000, 0, 3, "Vandal", []),   # too late after anything: not a trade
     ])]  # fmt: skip
     stats = rounds.log_stats(log, PLAYERS, "me")
-    assert stats["trade"] == [1, 2] and stats["tk"] == 2
+    assert stats["trade"] == [1, 2] and stats["tk"] == 2 and stats["kills"] == 3
+    t = rules.Totals(log=stats, log_games=1)
+    assert breakdowns.trades_line(t) == (
+        "Teammates traded your death **1** times (**50%**)\n"
+        "You traded a teammate's death **2** times (**67%** of your kills)"
+    )
 
 
 def test_buys_by_the_teams_average_loadout():
@@ -409,7 +414,10 @@ def test_log_stats_reach_the_totals_and_the_pages():
     t = rules.totals([record, {**record, "stats": {"team": "Red"}}])
     assert t.log_games == 1 and t.log["fd"] == [1, 1]
     assert breakdowns.first_death_lost(t) == "**100%**"
-    assert breakdowns.trades_line(t) == "Deaths traded **0%** • Trade kills **0**"
+    assert breakdowns.trades_line(t) == (
+        "Teammates traded your death **0** times (**0%**)\n"
+        "You traded a teammate's death **0** times"
+    )
     assert breakdowns.spike_lines(t) == ["Retakes (they planted): **0%** won (1)"]
     assert breakdowns.log_note(t) == "Trades, buys and spike sites from 1 of 2 games"
 
