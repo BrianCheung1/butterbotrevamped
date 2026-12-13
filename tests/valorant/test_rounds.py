@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from butterbot.features.valorant import rounds, rules
+from butterbot.features.valorant import breakdowns, rounds, rules
 from butterbot.features.valorant.api import ApiUnavailable, PlayerNotFound, RateLimited
 from butterbot.features.valorant.repository import GameRepository
 from butterbot.features.valorant.service import ValorantService
@@ -334,3 +334,98 @@ async def test_games_saved_before_the_round_log_are_downloaded_again(games_repo)
     assert (await service.refetch_old_games()).saved == 1
     assert await games_repo.outdated(10) == []
     assert (await games_repo.round_logs(["a"]))["a"][0]["w"] == "red"
+
+
+# ---------------- Stats from the round log ----------------
+
+PLAYERS = [{"puuid": p, "team": "Red"} for p in RED] + [
+    {"puuid": p, "team": "Blue"} for p in BLUE
+]  # me 0, mate 1 (Red); you 2, foe 3, third 4 (Blue)
+
+
+def logged(w="red", kills=(), plant=None, economy=None):
+    return {"w": w, "s": "atk", "res": "Elimination", "pl": plant, "df": None,
+            "e": economy or [None] * 5, "k": [list(k) for k in kills]}  # fmt: skip
+
+
+def test_rounds_lost_after_dying_first():
+    log = [
+        logged("blue", [(1000, 2, 0, "Vandal", [])]),  # died first, lost
+        logged("red", [(1000, 2, 0, "Vandal", [])]),  # died first, won
+        logged("red", [(1000, 0, 2, "Vandal", [])]),  # got the first kill
+        logged("blue", [(500, 2, 0, "Bomb", []), (900, 3, 1, "Vandal", [])]),
+    ]  # the spike doesn't count as a first death
+    assert rounds.log_stats(log, PLAYERS, "me")["fd"] == [1, 2]
+
+
+def test_trades_both_ways():
+    log = [logged(kills=[
+        (1000, 2, 0, "Vandal", []),    # you kill me...
+        (4000, 1, 2, "Vandal", []),    # ...mate kills you 3 s later: traded
+        (10000, 3, 1, "Vandal", []),   # foe kills mate...
+        (12000, 4, 1, "Vandal", []),   # (a second kill can't trade twice)
+        (13000, 0, 3, "Vandal", []),   # ...I'm dead, so this is someone else's
+    ]), logged(kills=[
+        (1000, 3, 0, "Vandal", []),    # foe kills me; nobody trades in time
+        (9000, 1, 3, "Vandal", []),
+    ]), logged(kills=[
+        (1000, 2, 1, "Vandal", []),    # you kill mate...
+        (3000, 0, 2, "Vandal", []),    # ...I kill you: a trade kill
+        (20000, 0, 3, "Vandal", []),   # too late after anything: not a trade
+    ])]  # fmt: skip
+    stats = rounds.log_stats(log, PLAYERS, "me")
+    assert stats["trade"] == [1, 2] and stats["tk"] == 2
+
+
+def test_buys_by_the_teams_average_loadout():
+    def eco(red_value):
+        return [[red_value, 0, "Vandal", None]] * 2 + [[4000, 0, "Vandal", None]] * 3
+
+    log = [logged(economy=eco(800))] + [logged(economy=eco(1500))] * 11
+    log += [logged(economy=eco(800))]  # round 12: a pistol round again
+    log += [logged("blue", economy=eco(3000)), logged(economy=eco(4500))]
+    buys = rounds.log_stats(log, PLAYERS, "me")["buy"]
+    assert buys == {"pistol": [2, 2], "eco": [11, 11], "force": [0, 1],
+                    "full": [1, 1]}  # fmt: skip
+
+
+def test_spike_sites_and_retakes():
+    log = [
+        logged("red", plant=[30000, "A", 1]),  # mate planted A, won
+        logged("blue", plant=[30000, "A", 0]),  # I planted A, lost
+        logged("red", plant=[30000, "B", 3]),  # they planted, we retook
+        logged("blue", plant=[30000, "B", 4]),
+        logged("red"),  # no plant
+    ]
+    stats = rounds.log_stats(log, PLAYERS, "me")
+    assert stats["site"] == {"A": [1, 2]} and stats["retake"] == [1, 2]
+
+
+def test_log_stats_reach_the_totals_and_the_pages():
+    log = [logged("blue", [(1000, 2, 0, "Vandal", [])], plant=[1, "A", 2])]
+    record = {"meta": {"id": "a", "map": {"name": "Ascent"}},
+              "stats": {"team": "Red", "log": rounds.log_stats(log, PLAYERS, "me")},
+              "teams": {"red": 5, "blue": 13}}  # fmt: skip
+    t = rules.totals([record, {**record, "stats": {"team": "Red"}}])
+    assert t.log_games == 1 and t.log["fd"] == [1, 1]
+    assert breakdowns.first_death_lost(t) == "**100%**"
+    assert breakdowns.trades_line(t) == "Deaths traded **0%** • Trade kills **0**"
+    assert breakdowns.spike_lines(t) == ["Retakes (they planted): **0%** won (1)"]
+    assert breakdowns.log_note(t) == "Trades, buys and spike sites from 1 of 2 games"
+
+
+def test_no_log_means_no_new_lines():
+    t = rules.Totals(matches=3)
+    assert breakdowns.trades_line(t) is None and breakdowns.buys_line(t) is None
+    assert breakdowns.spike_lines(t) == [] and breakdowns.log_note(t) is None
+    assert breakdowns.first_death_lost(t) is None
+
+
+def test_rounds_with_missing_economy_or_kill_times_dont_break_or_inflate():
+    log = [
+        {"w": "red", "k": [[None, 2, 0, "Vandal", []], [90000, 1, 2, "Vandal", []]]},
+        logged(economy=[[3000, 0, "Spectre", None]]),  # a short economy list
+    ]
+    stats = rounds.log_stats(log, PLAYERS, "me")
+    assert stats["trade"] == [0, 1] and stats["tk"] == 0
+    assert stats["buy"] == {"pistol": [1, 1], "force": [1, 1]}  # mate missing

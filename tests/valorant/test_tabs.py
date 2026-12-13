@@ -73,6 +73,8 @@ async def test_tabs_row_and_the_overview(games_repo):
     assert best[1].startswith("Agent **")
     openers = next(v for k, v in fields.items() if "Openers" in k)
     assert "a game" in openers and "MVP **5** • Top 3 **5**" in openers
+    assert "Deaths traded" in openers  # "me" never dies first here
+    assert "Rounds won: " not in fields["🧭 Rounds"]  # only pistol rounds here
     assert "Longest 🔥 **2W** • 🧊 **1L**" in fields["📅 Last 10 (newest first)"]
     assert "Average rank: You **Gold 3**" in fields["👥 Party & lobby"]
     assert "Top agents" not in fields and "🗺️ Maps" not in fields

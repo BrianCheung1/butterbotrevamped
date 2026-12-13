@@ -198,6 +198,100 @@ def _clutches(out, team, kills, winner) -> None:
                 return
 
 
+# A team's average loadout value at the start of a round (credits).
+ECO_BELOW = 2000
+FULL_BUY_FROM = 3900
+BUYS = ("pistol", "eco", "force", "full")
+
+
+def _buy(number: int, economy: list, mates: list[int]) -> str | None:
+    """The kind of round for a team: pistol, eco, force or full buy."""
+    if number in PISTOL_ROUNDS:
+        return "pistol"
+    values = [
+        e[0]
+        for i in mates
+        if i < len(economy) and (e := economy[i]) and e[0] is not None
+    ]
+    if not values:
+        return None
+    average = sum(values) / len(values)
+    if average < ECO_BELOW:
+        return "eco"
+    return "force" if average < FULL_BUY_FROM else "full"
+
+
+def log_stats(log: list[dict], players: list[dict], puuid: str) -> dict | None:
+    """One player's numbers from a game's round log (see the module
+    docstring); `players` is the saved game's list, whose order the log uses.
+        fd       [rounds lost, rounds] after they died first
+        trade    [deaths traded, deaths]: a teammate killed their killer
+                 within TRADE_MS
+        tk       trade kills: they killed someone who'd just killed a teammate
+        buy      {pistol/eco/force/full: [won, played]} by their team's buy
+        site     {site: [won, planted]} when their team planted
+        retake   [won, rounds] when the other team planted
+    None when they aren't in the game."""
+    team = [(p.get("team") or "").lower() for p in players]
+    me = next((i for i, p in enumerate(players) if p["puuid"] == puuid), None)
+    if me is None:
+        return None
+    mine = team[me]
+    mates = [i for i, t in enumerate(team) if t == mine]
+    out = {"fd": [0, 0], "trade": [0, 0], "tk": 0,
+           "buy": {}, "site": {}, "retake": [0, 0]}  # fmt: skip
+    for number, rnd in enumerate(log):
+        won = rnd.get("w") == mine
+        kills = [k for k in rnd.get("k") or [] if k[3] != "Bomb"]
+        if kills and kills[0][2] == me:
+            out["fd"][0] += not won
+            out["fd"][1] += 1
+        _trades(out, kills, me, team)
+        if buy := _buy(number, rnd.get("e") or [], mates):
+            row = out["buy"].setdefault(buy, [0, 0])
+            row[0] += won
+            row[1] += 1
+        if plant := rnd.get("pl"):
+            planter = plant[2]
+            if planter is not None and team[planter] == mine:
+                row = out["site"].setdefault(plant[1] or "?", [0, 0])
+            elif planter is not None:
+                row = out["retake"]
+            else:
+                continue
+            row[0] += won
+            row[1] += 1
+    return out
+
+
+def _trades(out: dict, kills: list, me: int, team: list[str]) -> None:
+    """Their deaths that were traded, and their kills that traded a teammate."""
+
+    def soon(first, then) -> bool:
+        """Within TRADE_MS; a kill with no time can't be a trade."""
+        if first[0] is None or then[0] is None:
+            return False
+        return then[0] - first[0] <= TRADE_MS
+
+    for i, kill in enumerate(kills):
+        killer, victim = kill[1], kill[2]
+        if killer is None or victim is None:
+            continue
+        if victim == me:
+            out["trade"][1] += 1
+            out["trade"][0] += any(
+                k[2] == killer and k[1] is not None and team[k[1]] == team[me]
+                for k in kills[i + 1 :]
+                if soon(kill, k)
+            )
+        elif killer == me:
+            out["tk"] += any(
+                k[1] == victim and k[2] is not None and team[k[2]] == team[me]
+                for k in kills[:i]
+                if soon(k, kill)
+            )
+
+
 def has_extras(game: dict) -> bool:
     """Saved with each player's extras (games from before, or with no round
     data, don't have them)."""

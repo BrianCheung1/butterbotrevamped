@@ -76,7 +76,59 @@ def rounds_summary(t: rules.Totals) -> str | None:
         f"Aces **{multi.get('5', 0)}**\n"
         f"Plants **{rules.ratio(x.get('plants', 0), n):.1f}** • "
         f"Defuses **{rules.ratio(x.get('defuses', 0), n):.1f}** a game"
-    )
+    ) + (f"\n{buys}" if (buys := buys_line(t)) else "")
+
+
+def _share(row: list[int] | None) -> str:
+    """**60%** of [part, whole]."""
+    return f"**{pct(rules.ratio(row[0], row[1]) * 100)}**" if row and row[1] else "–"
+
+
+def first_death_lost(t: rules.Totals) -> str | None:
+    row = t.log.get("fd")
+    return _share(row) if row and row[1] else None
+
+
+def trades_line(t: rules.Totals) -> str | None:
+    """How often their deaths were traded, and their trade kills."""
+    row = t.log.get("trade")
+    if not t.log_games or not row:
+        return None
+    return f"Deaths traded {_share(row)} • Trade kills **{t.log.get('tk', 0)}**"
+
+
+BUY_LABELS = {"eco": "Eco", "force": "Force buy", "full": "Full buy"}
+
+
+def buys_line(t: rules.Totals) -> str | None:
+    """Round win rate by their team's buy (pistols are already shown)."""
+    buys = t.log.get("buy") or {}
+    parts = [
+        f"{label} {_share(row)} ({row[1]})"
+        for key, label in BUY_LABELS.items()
+        if (row := buys.get(key)) and row[1]
+    ]
+    return "Rounds won: " + " • ".join(parts) if parts else None
+
+
+def spike_lines(t: rules.Totals) -> list[str]:
+    """Rounds won after planting on each site, and retakes."""
+    sites = t.log.get("site") or {}
+    lines = [
+        f"Planted on **{site}**: {_share(row)} won ({row[1]})"
+        for site, row in sorted(sites.items())
+        if row[1]
+    ]
+    if (row := t.log.get("retake")) and row[1]:
+        lines.append(f"Retakes (they planted): {_share(row)} won ({row[1]})")
+    return lines
+
+
+def log_note(t: rules.Totals) -> str | None:
+    """Which games trades, buys and spike sites come from, when not all."""
+    if not t.log_games or t.log_games >= t.matches:
+        return None
+    return f"Trades, buys and spike sites from {t.log_games} of {games(t.matches)}"
 
 
 def coverage_note(t: rules.Totals) -> str | None:
@@ -153,8 +205,9 @@ def _tab(
 ) -> discord.Embed:
     """A tab's embed; the footer notes games without round data among
     `totals` (default: the whole period)."""
-    note = coverage_note(totals or report.totals)
-    text = " • ".join(p for p in (scope(report), footer, note) if p)
+    t = totals or report.totals
+    note, log = coverage_note(t), log_note(t)
+    text = " • ".join(p for p in (scope(report), footer, note, log) if p)
     return make(title, color=Color.INFO, footer=text)
 
 
@@ -219,6 +272,8 @@ def detail_embed(report: StatsReport, who: str, kind: str, key: str) -> discord.
         for name, s in report.breakdown(split, matches).items()
     ]
     embed.add_field(name=other, value=clip("\n".join(rows), 1024), inline=False)
+    if kind == "map" and (spike := spike_lines(t)):
+        embed.add_field(name="💣 Spike", value="\n".join(spike), inline=False)
     if kind == "map" and (top := guns(t, 3)):
         embed.add_field(name="🔫 Top guns", value="\n".join(top), inline=False)
     return embed
