@@ -245,11 +245,10 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         value=f"**{t.kills}/{t.deaths}/{t.assists}**\nKD {t.kd:.2f}",
         inline=True,
     )
-    embed.add_field(
-        name="📅 Last 10 (newest first)",
-        value=form_line(report.matches) or "–",
-        inline=True,
-    )
+    form = form_line(report.matches) or "–"
+    if t.win_streak or t.loss_streak:
+        form += f"\nLongest 🔥 **{t.win_streak}W** • 🧊 **{t.loss_streak}L**"
+    embed.add_field(name="📅 Last 10 (newest first)", value=form, inline=True)
     embed.add_field(name="📈 Averages", value=averages(t), inline=False)
     partial = (
         report.source == "live" and report.details_loaded < report.details_expected
@@ -263,15 +262,14 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         )
     elif not report.details_skipped and report.details:
         fb, fd, games = t.fb, t.fd, t.fb_games
-        places = report.placements()
-        avg = f"#{sum(places) / len(places):.1f}" if places else "–"
+        avg = breakdowns.placement(t) or "–"
         lines = [
             f"First bloods **{fb}** ({rules.ratio(fb, games):.1f} a game) • "
             f"First deaths **{fd}** ({rules.ratio(fd, games):.1f} a game)",
-            f"Average placement {avg}",
+            f"Average placement **{avg}** • MVP **{t.mvp}** • Top 3 **{t.top3}**",
         ]
         if (won := t.fb_conversion) is not None:
-            lines[1] += f" • Rounds won after your first blood **{won:.0f}%**"
+            lines.insert(1, f"Rounds won after your first blood **{won:.0f}%**")
         embed.add_field(
             name="🩸 Openers"
             + (
@@ -282,6 +280,8 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
             value="\n".join(lines),
             inline=False,
         )
+    if lobby := _party_and_lobby(t):
+        embed.add_field(name="👥 Party & lobby", value=lobby, inline=False)
     if summary := breakdowns.rounds_summary(t):
         embed.add_field(name="🧭 Rounds", value=summary, inline=False)
     fields = [
@@ -302,6 +302,50 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         footer = embed.footer.text
         embed.set_footer(text=f"{footer} • {note}" if footer else note)
     return _decorate(embed, report.name, report.tag, report.rank)
+
+
+PARTNERS_SHOWN = 3
+MIN_PARTNER_GAMES = 3
+
+
+def _wld(row: list[int]) -> str:
+    """**5W-3L** (63%), with draws when there are any."""
+    wins, losses, draws = row[:3]
+    text = f"**{wins}W-{losses}L" + (f"-{draws}D" if draws else "") + "**"
+    return f"{text} ({rules.ratio(wins, wins + losses + draws) * 100:.0f}%)"
+
+
+def _party_and_lobby(t: rules.Totals) -> str:
+    """Solo against party record, who they win with, and lobby ranks."""
+    lines = []
+    sides = [
+        f"{label} {_wld(row)}"
+        for label, row in (("Solo", t.solo), ("With a party", t.party))
+        if sum(row)
+    ]
+    if sides:
+        lines.append(" • ".join(sides))
+    mates = sorted(
+        (row for row in t.partners.values() if sum(row[:3]) >= MIN_PARTNER_GAMES),
+        key=lambda row: (sum(row[:3]), row[0]),
+        reverse=True,
+    )[:PARTNERS_SHOWN]
+    lines += [
+        f"With **{row[3]}** {breakdowns.games(sum(row[:3]))} • {_wld(row)}"
+        for row in mates
+    ]
+    ranks = [
+        f"{label} **{name}**"
+        for label, tiers in (
+            ("You", t.own_tiers),
+            ("Teammates", t.team_tiers),
+            ("Enemies", t.enemy_tiers),
+        )
+        if (name := rules.avg_tier(tiers))
+    ]
+    if ranks:
+        lines.append("Average rank: " + " • ".join(ranks))
+    return "\n".join(lines)
 
 
 def _old_act_note(report: StatsReport) -> str:

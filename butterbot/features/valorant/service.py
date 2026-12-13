@@ -112,15 +112,6 @@ class StatsReport:
             self._breakdowns[key] = out
         return out
 
-    def placements(self) -> list[int]:
-        out = []
-        for m in self.matches:
-            detail = self.details.get((m.get("meta") or {}).get("id"))
-            place = detail.placement(self.puuid) if detail and self.puuid else None
-            if place:
-                out.append(place)
-        return out
-
 
 @dataclass
 class MMRReport:
