@@ -38,6 +38,11 @@ def fb_per_game(t: rules.Totals) -> str | None:
     return f"{rules.ratio(t.fb, t.fb_games):.1f}"
 
 
+def placement(t: rules.Totals) -> str | None:
+    """ "#5.2", the average lobby placement, or None without match details."""
+    return f"#{t.avg_place:.1f}" if t.avg_place is not None else None
+
+
 def sides(t: rules.Totals) -> str | None:
     """Attack and defense round win %, or None before any round data."""
     if not t.extras_games:
@@ -51,6 +56,8 @@ def group_line(t: rules.Totals) -> str:
     second = [part for part in (sides(t),) if part]
     if (fb := fb_per_game(t)) is not None:
         second.append(f"First bloods **{fb}** a game")
+    if place := placement(t):
+        second.append(f"Placement **{place}**")
     return first + ("\n" + " • ".join(second) if second else "")
 
 
@@ -195,8 +202,13 @@ def detail_embed(report: StatsReport, who: str, kind: str, key: str) -> discord.
         f"K/D/A **{kda(t)}** a game • ACS **{t.acs:.0f}** • ADR **{t.adr:.0f}** "
         f"• HS **{t.hs:.0f}%**",
     ]
+    openers = []
     if (fb := fb_per_game(t)) is not None:
-        summary.append(f"First bloods **{fb}** a game")
+        openers.append(f"First bloods **{fb}** a game")
+    if place := placement(t):
+        openers.append(f"Average placement **{place}** • MVP **{t.mvp}**")
+    if openers:
+        summary.append(" • ".join(openers))
     embed = _tab(report, f"{icon} {key} • {who}", None, t)
     embed.description = "\n".join(summary)
     if extra := rounds_summary(t):

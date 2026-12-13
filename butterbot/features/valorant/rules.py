@@ -378,6 +378,23 @@ class Totals:
     # Rounds won after a first blood, over games with both details and extras.
     fb_won: int = 0
     fb_won_of: int = 0
+    # Placement (1-10 by ACS in the lobby), from the games with match details.
+    place_sum: int = 0
+    places: int = 0
+    mvp: int = 0  # placed #1
+    top3: int = 0
+    # Lobby ranks (tier numbers, ranked players only), from match details.
+    own_tiers: list[int] = field(default_factory=list)
+    team_tiers: list[int] = field(default_factory=list)
+    enemy_tiers: list[int] = field(default_factory=list)
+    # Solo or with a party: [wins, losses, draws], from games that say.
+    solo: list[int] = field(default_factory=lambda: [0, 0, 0])
+    party: list[int] = field(default_factory=lambda: [0, 0, 0])
+    # Teammates queued with: puuid -> [wins, losses, draws, "name#tag"].
+    partners: dict = field(default_factory=dict)
+    # Longest runs of wins and losses, in the order the matches are given.
+    win_streak: int = 0
+    loss_streak: int = 0
 
     @property
     def win_rate(self) -> float:
@@ -429,6 +446,15 @@ class Totals:
         won, played = self.extras.get(key, [0, 0])
         return ratio(won, played) * 100 if played else None
 
+    @property
+    def avg_place(self) -> float | None:
+        return ratio(self.place_sum, self.places) if self.places else None
+
+
+def avg_tier(tiers: list[int]) -> str | None:
+    """The rank name of the average tier, or None without any."""
+    return tier_name(round(sum(tiers) / len(tiers))) if tiers else None
+
 
 def totals(
     matches: list[dict],
@@ -438,6 +464,7 @@ def totals(
     """Record, K/D/A, HS%, ACS, damage and round data over v1 stored matches;
     first bloods from `details` (match id -> MatchDetail) for `puuid`."""
     t = Totals()
+    run = ("", 0)  # the current streak: result and length
     for m in matches:
         stats = m.get("stats") or {}
         shots = stats.get("shots") or {}
@@ -460,11 +487,17 @@ def totals(
         t.wins += index == 0
         t.losses += index == 1
         t.draws += index == 2
+        run = (o.result, run[1] + 1 if run[0] == o.result else 1)
+        if o.result == "win":
+            t.win_streak = max(t.win_streak, run[1])
+        elif o.result == "loss":
+            t.loss_streak = max(t.loss_streak, run[1])
         detail = (details or {}).get((m.get("meta") or {}).get("id"))
         if detail and puuid:
             t.fb += detail.first_bloods.get(puuid, 0)
             t.fd += detail.first_deaths.get(puuid, 0)
             t.fb_games += 1
+            _add_lobby(t, detail, puuid, index)
         if stats.get("extras"):
             rounds.merge(t.extras, stats["extras"])
             t.extras_games += 1
@@ -473,6 +506,40 @@ def totals(
                 t.fb_won += stats["extras"].get("fb_won", 0)
                 t.fb_won_of += detail.first_bloods.get(puuid, 0)
     return t
+
+
+def _add_lobby(t: Totals, detail: "MatchDetail", puuid: str, index: int) -> None:
+    """Placement, lobby ranks and party from one game's details; `index` is
+    0, 1 or 2 for a win, loss or draw."""
+    if place := detail.placement(puuid):
+        t.place_sum += place
+        t.places += 1
+        t.mvp += place == 1
+        t.top3 += place <= 3
+    team = detail.teams.get(puuid)
+    if team is None:
+        return
+    for other, tier in detail.tiers.items():
+        if tier is None or tier < 3:  # unrated
+            continue
+        if other == puuid:
+            t.own_tiers.append(tier)
+        else:
+            (t.team_tiers if detail.teams.get(other) == team else t.enemy_tiers).append(
+                tier
+            )
+    party = detail.parties.get(puuid)
+    if party is None:
+        return
+    mates = [
+        other
+        for other, p in detail.parties.items()
+        if p == party and other != puuid and detail.teams.get(other) == team
+    ]
+    (t.party if mates else t.solo)[index] += 1
+    for mate in mates:
+        row = t.partners.setdefault(mate, [0, 0, 0, detail.names.get(mate, "?")])
+        row[index] += 1
 
 
 def map_of(match: dict) -> str:
@@ -551,6 +618,11 @@ class MatchDetail:
     acs: dict[str, int]  # puuid -> ACS
     first_bloods: dict[str, int]
     first_deaths: dict[str, int]
+    # Everyone in the game, by puuid (empty for details saved without them).
+    teams: dict[str, str] = field(default_factory=dict)  # "red" or "blue"
+    tiers: dict[str, int | None] = field(default_factory=dict)
+    parties: dict[str, str | None] = field(default_factory=dict)
+    names: dict[str, str] = field(default_factory=dict)  # "name#tag"
 
     def placement(self, puuid: str) -> int | None:
         """1-10 by ACS across both teams."""
@@ -566,6 +638,7 @@ def match_detail(details: dict) -> MatchDetail:
         for p in match_players(details)
         if p.get("puuid")
     }
+    players = [p for p in match_players(details) if p.get("puuid")]
     fb, fd = defaultdict(int), defaultdict(int)
     for rnd in ((details or {}).get("data") or {}).get("rounds") or []:
         kills = [
@@ -580,7 +653,15 @@ def match_detail(details: dict) -> MatchDetail:
             fb[first["killer_puuid"]] += 1
         if first.get("victim_puuid"):
             fd[first["victim_puuid"]] += 1
-    return MatchDetail(acs, dict(fb), dict(fd))
+    return MatchDetail(
+        acs,
+        dict(fb),
+        dict(fd),
+        {p["puuid"]: (p.get("team") or "").lower() for p in players},
+        {p["puuid"]: p.get("currenttier") for p in players},
+        {p["puuid"]: p.get("party_id") for p in players},
+        {p["puuid"]: f"{p.get('name', '?')}#{p.get('tag', '')}" for p in players},
+    )
 
 
 # ---------------- Players ----------------
@@ -683,10 +764,15 @@ def compact_game(match: dict) -> dict | None:
 
 def game_detail(game: dict) -> MatchDetail:
     played = sum(game["rounds"].values()) or 1
+    players = game["players"]
     return MatchDetail(
-        {p["puuid"]: round(p["score"] / played) for p in game["players"]},
+        {p["puuid"]: round(p["score"] / played) for p in players},
         dict(game.get("fb") or {}),
         dict(game.get("fd") or {}),
+        {p["puuid"]: (p.get("team") or "").lower() for p in players},
+        {p["puuid"]: p.get("tier") for p in players},
+        {p["puuid"]: p.get("party") for p in players},
+        {p["puuid"]: f"{p.get('name') or '?'}#{p.get('tag') or ''}" for p in players},
     )
 
 
@@ -726,6 +812,10 @@ def record_for(game: dict, puuid: str) -> dict | None:
             "acs": detail.acs,
             "first_bloods": detail.first_bloods,
             "first_deaths": detail.first_deaths,
+            "teams": detail.teams,
+            "tiers": detail.tiers,
+            "parties": detail.parties,
+            "names": detail.names,
         },
     }
 
@@ -738,6 +828,10 @@ def record_detail(record: dict) -> MatchDetail | None:
         dict(detail.get("acs") or {}),
         dict(detail.get("first_bloods") or {}),
         dict(detail.get("first_deaths") or {}),
+        dict(detail.get("teams") or {}),
+        dict(detail.get("tiers") or {}),
+        dict(detail.get("parties") or {}),
+        dict(detail.get("names") or {}),
     )
 
 

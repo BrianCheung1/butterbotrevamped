@@ -13,6 +13,16 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.29.0 - 2026-12-13
+
+`/valorant stats` shows MVPs, streaks, who you queue with and how your lobbies are ranked.
+
+### New
+- Placement on every map and agent: the Maps and Agents tabs and each map's or agent's page show your average lobby placement, and the pages your MVP count.
+- The Overview's Openers show how often you were MVP (#1 in the lobby) and in the top 3.
+- Your longest win and loss streaks in the period, under Last 10.
+- A **Party & lobby** section: your record solo and with a party, the three people you've queued with most (3+ games) and your record with them, and the average rank of you, your teammates and your enemies.
+
 ## 1.28.0 - 2026-12-13
 
 `/valorant stats` shows your most-played map and agent.

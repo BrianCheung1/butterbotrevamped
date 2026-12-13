@@ -71,7 +71,10 @@ async def test_tabs_row_and_the_overview(games_repo):
     best = fields["⭐ Best"].splitlines()
     assert best[0] == "Map **Ascent** • **2W-1L** (67%)"
     assert best[1].startswith("Agent **")
-    assert "a game" in next(v for k, v in fields.items() if "Openers" in k)
+    openers = next(v for k, v in fields.items() if "Openers" in k)
+    assert "a game" in openers and "MVP **5** • Top 3 **5**" in openers
+    assert "Longest 🔥 **2W** • 🧊 **1L**" in fields["📅 Last 10 (newest first)"]
+    assert "Average rank: You **Gold 3**" in fields["👥 Party & lobby"]
     assert "Top agents" not in fields and "🗺️ Maps" not in fields
 
 
@@ -83,6 +86,7 @@ async def test_maps_tab_and_one_maps_page(games_repo):
     assert [f.name for f in maps.fields] == ["Ascent • 3 games", "Bind • 2 games"]
     ascent = maps.fields[0].value
     assert ascent.startswith("**2W-1L** (67%) • K/D/A **20.0/10.0/4.0**")
+    assert ascent.endswith("Placement **#1.0**")
     assert "Attack **" in ascent and "First bloods **" in ascent
     picker = view.children[-1]
     assert [o.label for o in picker.options] == ["Ascent", "Bind"]
