@@ -22,22 +22,17 @@ def mmr(tier=(14, "Gold 3"), rr=54, **data):
     return {"data": {"current": current, **data}}
 
 
-def test_rank_shows_peak_this_act_and_rr_to_go():
+def test_rank_shows_peak_and_rr_to_go():
     rank = rules.parse_rank(mmr(
         peak={"season": {"short": "e10a2"}, "tier": {"name": "Platinum 1"}},
-        seasonal=[
-            {"season": {"short": "e10a6"}, "wins": 34, "games": 60},
-            {"season": {"short": "e11a1"}, "wins": 3, "wins_with_placements": 5,
-             "games": 9},  # the latest; "wins" leaves out placements
-            {"season": {"short": "e9a3"}, "wins": 50, "games": 90},
-        ],
+        seasonal=[{"season": {"short": "e11a1"}, "wins": 5, "games": 9}],
     ))  # fmt: skip
     assert rank.peak == "Platinum 1 (V25 Act 2)"
-    assert (rank.act_wins, rank.act_games) == (5, 9)
     assert rank.to_next == 46
     line = views._rank_line(rank)
     assert line.startswith("**Gold 3** • 54 RR (46 to rank up)")
-    assert "-# 🏔️ Peak Platinum 1 (V25 Act 2) • This act 5W in 9 games" in line
+    assert line.endswith("-# 🏔️ Peak Platinum 1 (V25 Act 2)")
+    assert "This act" not in line  # Riot's act record is left out
 
 
 def test_immortal_has_no_rr_cap_and_shows_the_leaderboard():
@@ -47,7 +42,7 @@ def test_immortal_has_no_rr_cap_and_shows_the_leaderboard():
     ))  # fmt: skip
     assert rank.to_next is None and rank.leaderboard == 1234
     assert "#1,234 on the leaderboard" in views._rank_line(rank)
-    assert "-#" not in views._rank_line(rank)  # no peak or act data
+    assert "-#" not in views._rank_line(rank)  # no peak
 
 
 def test_unrated_has_nothing_to_rank_up_to():

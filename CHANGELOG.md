@@ -13,6 +13,13 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.27.0 - 2026-12-13
+
+The Valorant rank line no longer shows a separate act win count.
+
+### Removed
+- `/valorant stats` and `/valorant mmr` no longer show "This act …W in … games" under your rank. It came from Riot's act total, which could disagree with the record from your loaded games below it.
+
 ## 1.26.0 - 2026-12-11
 
 `/emote delete` lists every emoji and lets you delete several in a row.

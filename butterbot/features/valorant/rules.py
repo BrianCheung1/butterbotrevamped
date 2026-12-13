@@ -122,8 +122,6 @@ class Rank:
     shields: int = 0
     tier: int | None = None  # competitive tier number, for the rank icon
     peak: str | None = None  # "Platinum 1 (V26 Act 2)"
-    act_wins: int | None = None  # this act's ranked record
-    act_games: int | None = None
     leaderboard: int | None = None  # Immortal and up: position in the region
 
     @property
@@ -146,7 +144,6 @@ def parse_rank(mmr: dict) -> Rank:
     extras = {
         "peak": _peak(data.get("peak")),
         "leaderboard": (current.get("leaderboard_placement") or {}).get("rank"),
-        **_act_record(data.get("seasonal")),
     }
     if games_needed > 0:
         return Rank("Unrated", 0, games_needed, shields, **extras)
@@ -168,20 +165,6 @@ def _peak(peak: dict | None) -> str | None:
         return None
     act = act_label((peak.get("season") or {}).get("short"))
     return f"{name} ({act})" if act else name
-
-
-def _act_record(seasonal: list | None) -> dict:
-    """This act's wins and games, from v3 mmr's seasonal list (the latest act)."""
-    acts = [s for s in seasonal or [] if (s.get("season") or {}).get("short")]
-    if not acts:
-        return {}
-    latest = max(acts, key=lambda s: season_key(s["season"]["short"]))
-    # Riot's "wins" leaves out placement wins while "games" counts them, so
-    # 19 wins in 36 games reads as 16; wins_with_placements matches "games".
-    wins = latest.get("wins_with_placements")
-    if wins is None:
-        wins = latest.get("wins")
-    return {"act_wins": wins or 0, "act_games": latest.get("games") or 0}
 
 
 def account_name(mmr: dict | None) -> tuple[str, str] | None:

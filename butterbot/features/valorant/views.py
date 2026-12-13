@@ -43,7 +43,7 @@ def player(name: str, tag: str) -> str:
 
 
 def _rank_line(rank: rules.Rank | None) -> str:
-    """The rank, RR to the next one and shields; then peak and this act."""
+    """The rank, RR to the next one and shields; then the peak."""
     if rank is None:
         return ""
     line = f"**{rank.name}** • {rank.rr} RR"
@@ -58,8 +58,6 @@ def _rank_line(rank: rules.Rank | None) -> str:
     extras = []
     if rank.peak:
         extras.append(f"🏔️ Peak {rank.peak}")
-    if rank.act_games:
-        extras.append(f"This act {rank.act_wins}W in {rank.act_games} games")
     if extras:
         line += "\n-# " + " • ".join(extras)
     return line
