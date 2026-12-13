@@ -419,3 +419,13 @@ def test_no_log_means_no_new_lines():
     assert breakdowns.trades_line(t) is None and breakdowns.buys_line(t) is None
     assert breakdowns.spike_lines(t) == [] and breakdowns.log_note(t) is None
     assert breakdowns.first_death_lost(t) is None
+
+
+def test_rounds_with_missing_economy_or_kill_times_dont_break_or_inflate():
+    log = [
+        {"w": "red", "k": [[None, 2, 0, "Vandal", []], [90000, 1, 2, "Vandal", []]]},
+        logged(economy=[[3000, 0, "Spectre", None]]),  # a short economy list
+    ]
+    stats = rounds.log_stats(log, PLAYERS, "me")
+    assert stats["trade"] == [0, 1] and stats["tk"] == 0
+    assert stats["buy"] == {"pistol": [1, 1], "force": [1, 1]}  # mate missing

@@ -208,7 +208,11 @@ def _buy(number: int, economy: list, mates: list[int]) -> str | None:
     """The kind of round for a team: pistol, eco, force or full buy."""
     if number in PISTOL_ROUNDS:
         return "pistol"
-    values = [e[0] for i in mates if (e := economy[i]) and e[0] is not None]
+    values = [
+        e[0]
+        for i in mates
+        if i < len(economy) and (e := economy[i]) and e[0] is not None
+    ]
     if not values:
         return None
     average = sum(values) / len(values)
@@ -263,11 +267,11 @@ def log_stats(log: list[dict], players: list[dict], puuid: str) -> dict | None:
 def _trades(out: dict, kills: list, me: int, team: list[str]) -> None:
     """Their deaths that were traded, and their kills that traded a teammate."""
 
-    def at(kill) -> float:
-        return float("inf") if kill[0] is None else kill[0]
-
     def soon(first, then) -> bool:
-        return at(then) - at(first) <= TRADE_MS
+        """Within TRADE_MS; a kill with no time can't be a trade."""
+        if first[0] is None or then[0] is None:
+            return False
+        return then[0] - first[0] <= TRADE_MS
 
     for i, kill in enumerate(kills):
         killer, victim = kill[1], kill[2]
