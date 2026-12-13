@@ -772,7 +772,7 @@ def game_detail(game: dict) -> MatchDetail:
         {p["puuid"]: (p.get("team") or "").lower() for p in players},
         {p["puuid"]: p.get("tier") for p in players},
         {p["puuid"]: p.get("party") for p in players},
-        {p["puuid"]: f"{p['name']}#{p['tag']}" for p in players},
+        {p["puuid"]: f"{p.get('name') or '?'}#{p.get('tag') or ''}" for p in players},
     )
 
 
