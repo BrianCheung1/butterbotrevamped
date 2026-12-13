@@ -82,10 +82,35 @@ async def test_the_backup_is_posted_as_a_file(setup):
     assert "deploy/README.md" in post["embed"].footer.text
 
 
+async def test_a_big_backup_is_posted_in_parts_that_join_back(setup, monkeypatch):
+    cog, repo, channel = setup
+    await repo.set(1, KEY, 50)
+    monkeypatch.setattr(rules, "MAX_UPLOAD", 4000)
+    assert await cog.post_backup() == 1
+    posts = channel.sent
+    assert len(posts) > 1  # one part per message
+    names = [p["file"].filename for p in posts]
+    assert names[0].endswith(".db.gz.001") and names[1].endswith(".db.gz.002")
+    assert posts[0]["embed"].fields[-1].name == f"🧩 {len(posts)} parts"
+    assert all(p.get("embed") is None for p in posts[1:])
+    joined = b"".join(p["file"].fp.read() for p in posts)
+    restored = repository.unpack(joined)
+    assert restored.execute("SELECT balance FROM users").fetchone() == (500,)
+
+
+def test_parts_cover_the_file_exactly(monkeypatch):
+    monkeypatch.setattr(rules, "MAX_UPLOAD", 4)
+    snap = rules.Snapshot(b"0123456789", 20, 1, NOW)
+    assert snap.part_count == 3 and snap.fits
+    assert [d for _, d in snap.parts()] == [b"0123", b"4567", b"89"]
+    monkeypatch.setattr(rules, "MAX_UPLOAD", 10)
+    assert snap.parts() == [(snap.filename(), b"0123456789")]  # exactly one
+
+
 async def test_a_backup_too_big_for_discord_warns_instead(setup, monkeypatch):
     cog, repo, channel = setup
     await repo.set(1, KEY, 50)
-    monkeypatch.setattr(rules, "MAX_UPLOAD", 10)
+    monkeypatch.setattr(rules, "MAX_UPLOAD", 10)  # far more than MAX_PARTS
     assert await cog.post_backup() == 1
     [post] = channel.sent
     assert "file" not in post
