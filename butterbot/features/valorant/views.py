@@ -284,8 +284,20 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         )
     if summary := breakdowns.rounds_summary(t):
         embed.add_field(name="🧭 Rounds", value=summary, inline=False)
-    if favourites := _best_line(report):
-        embed.add_field(name="⭐ Best", value=favourites, inline=False)
+    fields = [
+        (title, value)
+        for title, value in (
+            ("🔁 Most played", _most_played_line(report)),
+            ("⭐ Best", _best_line(report)),
+        )
+        if value
+    ]
+    if fields:  # the hint goes under the last of them
+        things = "map, agent and gun" if t.extras_games else "map and agent"
+        title, value = fields[-1]
+        fields[-1] = (title, f"{value}\n-# Every {things} is in the tabs below")
+    for title, value in fields:
+        embed.add_field(name=title, value=value, inline=False)
     if t.extras_games and (note := breakdowns.coverage_note(t)):
         footer = embed.footer.text
         embed.set_footer(text=f"{footer} • {note}" if footer else note)
@@ -305,17 +317,30 @@ def _old_act_note(report: StatsReport) -> str:
     )
 
 
+MAP_AND_AGENT = (("Map", rules.map_of), ("Agent", rules.agent_of))
+
+
+def _most_played_line(report: StatsReport) -> str:
+    """The most-played map and agent, with their games and record."""
+    parts = []
+    for label, key in MAP_AND_AGENT:
+        if found := breakdowns.most_played(report.breakdown(key)):
+            name, s = found
+            parts.append(
+                f"{label} **{name}** • {breakdowns.games(s.matches)} • "
+                f"{breakdowns.record(s)}"
+            )
+    return "\n".join(parts)
+
+
 def _best_line(report: StatsReport) -> str:
     """The best map and agent (win rate over 3+ games); the tabs show the rest."""
     parts = []
-    for label, key in (("Map", rules.map_of), ("Agent", rules.agent_of)):
+    for label, key in MAP_AND_AGENT:
         if found := breakdowns.best(report.breakdown(key)):
             name, s = found
             parts.append(f"{label} **{name}** • {breakdowns.record(s)}")
-    if not parts:
-        return ""
-    things = "map, agent and gun" if report.totals.extras_games else "map and agent"
-    return "\n".join(parts) + f"\n-# Every {things} is in the tabs below"
+    return "\n".join(parts)
 
 
 def match_pages(report: StatsReport) -> list[discord.Embed]:
