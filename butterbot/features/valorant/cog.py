@@ -490,7 +490,7 @@ class Valorant(commands.Cog):
     @tasks.loop(minutes=REFETCH_EVERY)
     @keep_running
     async def refetch_games(self) -> None:
-        """Downloads old saved games again for rounds, sides and guns; stops
+        """Downloads old saved games again for their full round data; stops
         once every one has been checked."""
         result = await self.service.refetch_old_games()
         if result.saved or result.failed:
@@ -499,7 +499,7 @@ class Valorant(commands.Cog):
             done = result.total - result.waiting
             note(
                 self.refetch_games,
-                f"**{done} of {result.total}** saved games checked for rounds and guns"
+                f"**{done} of {result.total}** saved games checked for round data"
                 + (" (paused: the API is busy)" if result.rate_limited else ""),
             )
         if not result.left:

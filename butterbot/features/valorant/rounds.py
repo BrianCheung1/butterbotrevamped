@@ -15,11 +15,23 @@ Each player's "x" (extras) in a saved game:
                   up); ability and melee kills count under ABILITIES and MELEE
 
 Only Competitive games are saved, so the pistol rounds are rounds 0 and 12.
+
+From version 3 a game also keeps a round log (round_log), saved apart from the
+game (valorant_rounds) so loading stats doesn't read it. Players are numbers:
+their place in the game's "players" list. One dict per round:
+    w     winning team ("red" or "blue"); s its side ("atk" or "def")
+    res   how it ended ("Elimination", "Defuse", "Detonate", ...)
+    pl    [ms into the round, site, planter] or None; df [ms, defuser] or None
+    e     per player: [loadout value, credits left, gun, armor] or None
+    k     kills in order: [ms into the round, killer, victim, weapon, [assists]]
+          (weapon: the gun's name; "Ability", "Bomb" etc. for other kills)
+Positions, images and damage events are left out (most of the 400 KB).
 """
 
 from collections import defaultdict
 
-GAME_VERSION = 2  # saved games from here on carry each player's "x"
+EXTRAS_VERSION = 2  # saved games from here on carry each player's "x"
+GAME_VERSION = 3  # ... and a round log
 PISTOL_ROUNDS = (0, 12)  # first round of each half
 TRADE_MS = 5000  # a teammate kills your killer within this: you were traded
 ABILITIES = "Abilities"
@@ -189,7 +201,59 @@ def _clutches(out, team, kills, winner) -> None:
 def has_extras(game: dict) -> bool:
     """Saved with each player's extras (games from before, or with no round
     data, don't have them)."""
+    return (game.get("v") or 0) >= EXTRAS_VERSION
+
+
+def is_current(game: dict) -> bool:
+    """Saved with everything the bot keeps now, round log included."""
     return (game.get("v") or 0) >= GAME_VERSION
+
+
+def _weapon(kill: dict) -> str | None:
+    weapon = kill.get("weapon") or {}
+    kind = weapon.get("type") or ""
+    return weapon.get("name") if kind.lower() == "weapon" else (kind or None)
+
+
+def round_log(match: dict, order: list[str]) -> list[dict]:
+    """The round log (see the module docstring) for a v4 match; `order` is
+    the saved players' puuids, whose positions stand for them."""
+    index = {puuid: i for i, puuid in enumerate(order)}
+
+    def who(player: dict | None) -> int | None:
+        return index.get(_puuid(player))
+
+    kills_in = _kills_by_round(match)
+    log = []
+    for rnd in match.get("rounds") or []:
+        economy: list = [None] * len(order)
+        for row in rnd.get("stats") or []:
+            at, eco = who(row.get("player")), row.get("economy") or {}
+            if at is not None and eco:
+                economy[at] = [
+                    eco.get("loadout_value"),
+                    eco.get("remaining"),
+                    (eco.get("weapon") or {}).get("name"),
+                    (eco.get("armor") or {}).get("name"),
+                ]
+        plant, defuse = rnd.get("plant") or {}, rnd.get("defuse") or {}
+        log.append({
+            "w": (rnd.get("winning_team") or "").lower(),
+            "s": SIDES.get((rnd.get("winning_team_role") or "").lower()),
+            "res": rnd.get("result"),
+            "pl": [plant.get("round_time_in_ms"), plant.get("site"),
+                   who(plant.get("player"))] if plant else None,
+            "df": [defuse.get("round_time_in_ms"), who(defuse.get("player"))]
+            if defuse else None,
+            "e": economy,
+            "k": [
+                [k.get("time_in_round_in_ms"), who(k.get("killer")),
+                 who(k.get("victim")), _weapon(k),
+                 [i for a in k.get("assistants") or [] if (i := who(a)) is not None]]
+                for k in kills_in.get(rnd.get("id"), [])
+            ],
+        })  # fmt: skip
+    return log
 
 
 def merge(into: dict, extras: dict) -> dict:
