@@ -13,6 +13,13 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.28.0 - 2026-12-13
+
+`/valorant stats` shows your most-played map and agent.
+
+### New
+- The `/valorant stats` Overview has a **Most played** section above **Best**: the map and agent you've played most, with how many games and your record on them.
+
 ## 1.27.0 - 2026-12-13
 
 The Valorant rank line no longer shows a separate act win count.

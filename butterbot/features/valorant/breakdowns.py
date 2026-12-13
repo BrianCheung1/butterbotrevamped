@@ -93,6 +93,15 @@ def best(breakdown: dict[str, rules.Totals]) -> tuple[str, rules.Totals] | None:
     return max(enough.items(), key=lambda kv: (kv[1].win_rate, kv[1].matches))
 
 
+def most_played(
+    breakdown: dict[str, rules.Totals],
+) -> tuple[str, rules.Totals] | None:
+    """The one with the most games (the better win rate on a tie)."""
+    if not breakdown:
+        return None
+    return max(breakdown.items(), key=lambda kv: (kv[1].matches, kv[1].win_rate))
+
+
 def guns(t: rules.Totals, n: int = LINES_SHOWN) -> list[str]:
     """One line per gun, most kills first; ability and melee kills last."""
     rows = (t.extras.get("guns") or {}).items()

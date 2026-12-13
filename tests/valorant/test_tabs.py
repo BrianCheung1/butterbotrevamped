@@ -46,6 +46,10 @@ async def report_for(games_repo, games=GAMES):
     return await load_all(FakeApi(games), games_repo)
 
 
+def names(embed):
+    return [f.name for f in embed.fields]
+
+
 def labels(view):
     return [getattr(c, "label", None) or getattr(c, "placeholder", None)
             for c in view.children]  # fmt: skip
@@ -58,6 +62,12 @@ async def test_tabs_row_and_the_overview(games_repo):
     overview = view.embed()
     fields = {f.name: f.value for f in overview.fields}
     assert "Pistols **60%**" in fields["🧭 Rounds"]  # 3 of 5 games won both
+    most = fields["🔁 Most played"].splitlines()
+    assert most[0] == "Map **Ascent** • 3 games • **2W-1L** (67%)"
+    assert most[1].startswith("Agent **")
+    assert (
+        names(overview).index("🔁 Most played") == names(overview).index("⭐ Best") - 1
+    )
     best = fields["⭐ Best"].splitlines()
     assert best[0] == "Map **Ascent** • **2W-1L** (67%)"
     assert best[1].startswith("Agent **")
@@ -148,6 +158,24 @@ def test_best_needs_three_games():
     assert breakdowns.best({"A": t(2, 4), "B": t(3, 3), "C": t(1, 1)})[0] == "B"
     assert breakdowns.best({"A": t(1, 2), "B": t(1, 1)}) is None  # too few games
     assert breakdowns.best({}) is None
+
+
+def test_most_played_counts_games_and_breaks_ties_on_win_rate():
+    def t(wins, games):
+        return rules.Totals(matches=games, wins=wins)
+
+    assert breakdowns.most_played({"A": t(1, 4), "B": t(3, 3)})[0] == "A"
+    assert breakdowns.most_played({"A": t(1, 2), "B": t(2, 2)})[0] == "B"
+    assert breakdowns.most_played({"A": t(0, 1)})[0] == "A"  # even one game
+    assert breakdowns.most_played({}) is None
+
+
+async def test_the_tabs_hint_moves_to_most_played_without_a_best(games_repo):
+    games = [played("x", 1, "Ascent", "Jett"), played("y", 2, "Bind", "Sova")]
+    fields = {f.name: f.value for f in views.stats_overview(
+        await report_for(games_repo, games)).fields}  # fmt: skip
+    assert "⭐ Best" not in fields  # nothing has 3 games yet
+    assert fields["🔁 Most played"].endswith("is in the tabs below")
 
 
 async def test_a_maps_page_notes_only_its_own_games(games_repo):
