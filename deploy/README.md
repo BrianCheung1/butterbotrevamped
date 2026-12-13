@@ -92,7 +92,11 @@ Two kinds of backup run every night:
 To restore from Discord on a new (or the same) server:
 
 1. Set the server up as in step 2, and copy `.env` across.
-2. Download the newest `butterbot-….db.gz` from the Backups channel.
+2. Download the newest `butterbot-….db.gz` from the Backups channel. A backup
+   over Discord's upload limit comes in parts (`….db.gz.001`, `.002`, ...), one
+   message each: download them all and join them first,
+   `cat butterbot-2026-12-11-0445.db.gz.0* > butterbot-2026-12-11-0445.db.gz`
+   (on Windows, 7-Zip opens the `.001` file as one).
 3. Unzip it, stop the bot, remove the old database's leftover journal files
    (SQLite would otherwise replay them onto the restored copy), copy it over
    and start the bot:

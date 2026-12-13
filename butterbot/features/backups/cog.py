@@ -56,8 +56,11 @@ class Backups(commands.Cog):
         for channel in channels:
             try:
                 if snap.fits:
-                    file = discord.File(io.BytesIO(snap.data), snap.filename())
-                    await channel.send(embed=backup_embed(snap, reason), file=file)
+                    embed = backup_embed(snap, reason)
+                    for name, data in snap.parts():  # the embed goes with the first
+                        file = discord.File(io.BytesIO(data), name)
+                        await channel.send(embed=embed, file=file)
+                        embed = None
                 else:
                     await channel.send(embed=too_big_embed(snap))
                 posted += 1
@@ -65,7 +68,8 @@ class Backups(commands.Cog):
                 logger.error(f"Couldn't post the backup in {channel.id}: {e}")
         if snap.fits:
             logger.info(
-                f"Backup posted to {posted} channel(s): {size_text(snap.size)}, "
+                f"Backup posted to {posted} channel(s): {size_text(snap.size)}"
+                f"{f' in {snap.part_count} parts' if snap.part_count > 1 else ''}, "
                 f"{snap.players} players"
             )
         return posted
