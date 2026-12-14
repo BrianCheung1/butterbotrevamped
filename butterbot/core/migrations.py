@@ -23,6 +23,8 @@ UNUSED_COLUMNS = {
     "user_heist_stats": ["backstabs", "times_betrayed"],
     # Worked out from the level (work.rules.next_level_xp), not stored.
     "user_work_stats": ["mining_next_level_xp", "fishing_next_level_xp"],
+    # Never shown or set: the old bot always saved it empty.
+    "movies": ["notes"],
 }  # fmt: skip
 
 

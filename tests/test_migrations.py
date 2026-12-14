@@ -49,6 +49,7 @@ async def test_old_columns_are_dropped_and_data_kept(tmp_path):
                 VALUES (1, 7, 4000);
             CREATE TABLE user_player_stats (user_id INTEGER PRIMARY KEY);
             CREATE TABLE steam_games (id INTEGER);
+            CREATE TABLE movies (id INTEGER PRIMARY KEY, notes TEXT);
             INSERT INTO user_game_stats (user_id, rolls_played) VALUES (1, 17);
             INSERT INTO guild_settings (guild_id, interest_channel_id) VALUES (9, 55);
             """
