@@ -64,11 +64,12 @@ async def test_requests_go_to_the_regions_hosts_and_are_cached():
         Response(200, ["m1"]),
         Response(200, [{"queueType": "RANKED_TFT"}]),
     )
-    assert (await riot.account("butter pop", "NA1", "na"))["puuid"] == "p"
-    await riot.account("butter pop", "NA1", "na")  # cached: no request
+    assert (await riot.account("butter pop", "NA1", "oce"))["puuid"] == "p"
+    await riot.account("butter pop", "NA1", "oce")  # cached: no request
     assert await riot.match_ids("p", "euw", 30) == ["m1"]
     await riot.league("p", "kr")
     assert session.urls == [
+        # accounts always go to americas: the sea cluster doesn't serve them
         "https://americas.api.riotgames.com/riot/account/v1/accounts/by-riot-id/"
         "butter%20pop/NA1",
         "https://europe.api.riotgames.com/tft/match/v1/matches/by-puuid/p/ids?count=30",
@@ -93,6 +94,7 @@ async def test_riot_errors(answer, error):
         await riot.match("NA1_1", "na")
     if error is RateLimited:
         assert raised.value.retry_after == 7
+        assert riot.limiter._delay(0) > 6  # everything waits out Retry-After
 
 
 async def test_matches_are_not_cached_and_names_are_escaped():

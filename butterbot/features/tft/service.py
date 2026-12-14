@@ -7,6 +7,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from butterbot.core.clock import to_db_time, utcnow
 from butterbot.core.logger import setup_logger
 from butterbot.features.tft import rules
 from butterbot.features.tft.api import (
@@ -98,6 +99,11 @@ class TftService:
                 f"{MATCHES_LOOKED_AT}. Try another `queue`, or All queues."
             )
         rank, rank_known = await self._rank(puuid, region)
+        saved_region = await self.repo.region_of(puuid)
+        if rank is None and saved_region not in (None, region):
+            # Matches only need the cluster, so a wrong region from the same one
+            # still finds games; its league answer is empty. Keep what's saved.
+            region, rank_known = saved_region, False
         await self.repo.save_player(
             *shown,
             region,
@@ -153,7 +159,7 @@ class TftService:
     async def refresh_ranks(self) -> RankRefresh:
         """Ask Riot for every saved player's rank, in the background (it leaves
         room for people's commands). Stops at a rate limit."""
-        result, ranks = RankRefresh(), []
+        result, ranks, started = RankRefresh(), [], to_db_time(utcnow())
         for p in await self.repo.players():
             try:
                 entries = await self.api.league(p["puuid"], p["region"], LATER)
@@ -170,7 +176,7 @@ class TftService:
             ranks.append(
                 (p["key"], rank.label if rank else None, rank.lp if rank else None)
             )
-        await self.repo.save_ranks(ranks)
+        await self.repo.save_ranks(ranks, started)
         result.updated = len(ranks)
         return result
 

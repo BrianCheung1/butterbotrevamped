@@ -32,9 +32,15 @@ class TftRepository:
         update_rank: bool = True,
     ) -> None:
         """Save a looked-up player. update_rank False: Riot didn't say their rank,
-        so a saved one is kept."""
+        so a saved one is kept. A player is one puuid: rows under an old Riot ID
+        (a renamed player) are dropped."""
         rank_update = ", rank = excluded.rank, lp = excluded.lp" if update_rank else ""
+        key = _clean(name, tag)
         async with self.db.transaction():
+            await self._conn.execute(
+                "DELETE FROM tft_players WHERE puuid = ? AND NOT (name = ? AND tag = ?)",
+                (puuid, *key),
+            )
             await self._conn.execute(
                 "INSERT INTO tft_players (name, tag, region, puuid, rank, lp, "
                 "updated_at, shown_name, shown_tag) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
@@ -43,7 +49,7 @@ class TftRepository:
                 f"shown_name = excluded.shown_name, shown_tag = excluded.shown_tag"
                 f"{rank_update}",
                 (
-                    *_clean(name, tag),
+                    *key,
                     region,
                     puuid,
                     rank,
@@ -67,18 +73,29 @@ class TftRepository:
                 for r in await cursor.fetchall()
             ]
 
+    async def region_of(self, puuid: str) -> str | None:
+        """The region a player was last saved with (None: not saved)."""
+        async with self._conn.execute(
+            "SELECT region FROM tft_players WHERE puuid = ?", (puuid,)
+        ) as cursor:
+            row = await cursor.fetchone()
+        return row[0] if row else None
+
     async def save_ranks(
-        self, ranks: list[tuple[tuple[str, str], str | None, int | None]]
+        self,
+        ranks: list[tuple[tuple[str, str], str | None, int | None]],
+        started: str,
     ) -> None:
-        """New ranks from the refresh job: ((name, tag) key, rank, lp)."""
+        """New ranks from the refresh job: ((name, tag) key, rank, lp). A player
+        saved by a lookup since the job started (`started`) keeps that newer rank."""
         if not ranks:
             return
         now = to_db_time(utcnow())
         async with self.db.transaction():
             await self._conn.executemany(
                 "UPDATE tft_players SET rank = ?, lp = ?, updated_at = ? "
-                "WHERE name = ? AND tag = ?",
-                [(rank, lp, now, *key) for key, rank, lp in ranks],
+                "WHERE name = ? AND tag = ? AND updated_at <= ?",
+                [(rank, lp, now, *key, started) for key, rank, lp in ranks],
             )
 
     async def search_names(self, prefix: str, limit: int = 25) -> list[str]:

@@ -243,6 +243,8 @@ def test_the_limiter_keeps_to_both_windows_and_a_reserve():
     limiter._sent = [0.0, 0.0, 1.0]
     assert limiter._delay(NOW) == 0  # 4th of 4 in 10 s
     assert limiter._delay(LATER) == pytest.approx(9.0)  # background keeps 1 back
+    limiter.pause(30)  # Riot said 429
+    assert limiter._delay(NOW) == pytest.approx(30.0)
 
 
 # ---------------- Lookups ----------------
@@ -459,3 +461,31 @@ async def test_the_leaderboard_view_pages_and_medals(db):
     assert "`10.` **P9#NA1**" in embed.description
     assert embed.footer.text.startswith("Page 1/2 • 12 players")
     assert "No ranked players" in views.LeaderboardView([]).generate_embed().description
+
+
+async def test_a_wrong_region_keeps_the_saved_rank_and_region(db):
+    repo = TftRepository(db)
+    service = TftService(FakeApi(GAMES, GOLD), repo)
+    await service.stats("me", "na1", "na", "ranked")
+    service.api.league_entries = []  # br1 doesn't know them: looks unranked
+    report = await service.stats("me", "na1", "br", "ranked")
+    assert report.region == "na" and not report.rank_known
+    [saved] = await repo.players()
+    assert (saved["region"], saved["rank"], saved["lp"]) == ("na", "Gold II", 45)
+
+
+async def test_a_renamed_player_is_listed_once(db):
+    repo = TftRepository(db)
+    await repo.save_player("Old", "NA1", "na", "me", "Gold II", 45)
+    await repo.save_player("New", "NA1", "na", "me", "Gold I", 10)
+    [saved] = await repo.players()
+    assert (saved["name"], saved["rank"]) == ("New", "Gold I")
+
+
+async def test_the_refresh_keeps_a_newer_rank_from_a_lookup(db):
+    repo = TftRepository(db)
+    await repo.save_player("Me", "NA1", "na", "me", "Gold I", 10)
+    # the refresh started before the lookup that saved Gold I
+    await repo.save_ranks([(("me", "na1"), "Silver I", 0)], "2000-01-01 00:00:00")
+    [saved] = await repo.players()
+    assert saved["rank"] == "Gold I"
