@@ -1,6 +1,7 @@
 """/emote delete: the picker with emoji images, and the deleted emoji's image."""
 
 import discord
+import pytest
 
 from butterbot.features.emotes import views
 
@@ -13,6 +14,8 @@ class FakeEmoji:
     def __init__(self, data: bytes | None = b"PNG", animated: bool = False) -> None:
         self.name, self.id, self.animated = "pog", 42, animated
         self.data, self.deleted = data, False
+        end = "webp?animated=true" if animated else "png"
+        self.url = f"https://cdn.discordapp.com/emojis/42.{end}"
 
     async def read(self) -> bytes:
         if self.data is None:
@@ -44,15 +47,19 @@ async def test_picking_shows_the_emoji_before_deleting():
     view._build()
     embed = view.embed()
     assert embed.title.endswith("Delete :e01:?")
-    assert embed.thumbnail.url.endswith("1001.gif")
+    assert (
+        embed.thumbnail.url
+        == "https://cdn.discordapp.com/emojis/1001.webp?animated=true"
+    )
     assert [c.label for c in view.children] == ["Delete", "Cancel"]
 
 
-async def test_deleted_embed_carries_the_emoji_image():
-    target = FakeEmoji()
+@pytest.mark.parametrize("animated, name", [(False, "42.png"), (True, "42.webp")])
+async def test_deleted_embed_carries_the_emoji_image(animated, name):
+    target = FakeEmoji(animated=animated)
     embed, image = await views.delete_emoji(target, User())
-    assert target.deleted and image.filename == "42.png"
-    assert embed.thumbnail.url == "attachment://42.png"
+    assert target.deleted and image.filename == name  # named after its url
+    assert embed.thumbnail.url == f"attachment://{name}"
 
 
 async def test_deleted_embed_without_image_when_it_cant_be_read():
