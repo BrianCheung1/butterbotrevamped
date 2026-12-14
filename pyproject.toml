@@ -20,6 +20,11 @@ ignore = ["E501", "B905", "B008"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+# A leaked connection or file fails the test run instead of printing a warning.
+filterwarnings = [
+    "error::ResourceWarning",
+    "error::pytest.PytestUnraisableExceptionWarning",  # how a leak caught at clean-up shows
+]
 
 [tool.ruff.lint.isort]
 known-first-party = ["butterbot", "main"]

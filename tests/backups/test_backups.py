@@ -1,6 +1,7 @@
 """Nightly database backups posted to Discord: the snapshot, the post, the
 size limit, and the Backups notification type."""
 
+from contextlib import closing
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -29,9 +30,9 @@ async def test_a_snapshot_is_a_checked_gzipped_copy(db):
     assert snap.size < snap.raw_size  # compressed
     assert snap.filename() == "butterbot-2026-12-11-0445.db.gz"
 
-    copy = repository.unpack(snap.data)  # a working database again
-    balances = copy.execute("SELECT user_id, balance FROM users ORDER BY 1")
-    assert balances.fetchall() == [(1, 500), (2, 900)]
+    with closing(repository.unpack(snap.data)) as copy:  # a working database again
+        balances = copy.execute("SELECT user_id, balance FROM users ORDER BY 1")
+        assert balances.fetchall() == [(1, 500), (2, 900)]
 
 
 def test_a_damaged_copy_is_refused():
@@ -75,8 +76,8 @@ async def test_the_backup_is_posted_as_a_file(setup):
     [post] = channel.sent
     file: discord.File = post["file"]
     assert file.filename.endswith(".db.gz")
-    restored = repository.unpack(file.fp.read())
-    assert restored.execute("SELECT balance FROM users").fetchone() == (500,)
+    with closing(repository.unpack(file.fp.read())) as restored:
+        assert restored.execute("SELECT balance FROM users").fetchone() == (500,)
     fields = {f.name: f.value for f in post["embed"].fields}
     assert fields["👥 Players"] == "1" and "Integrity" in fields["✅ Check"]
     assert "deploy/README.md" in post["embed"].footer.text
@@ -94,8 +95,8 @@ async def test_a_big_backup_is_posted_in_parts_that_join_back(setup, monkeypatch
     assert posts[0]["embed"].fields[-1].name == f"🧩 {len(posts)} parts"
     assert all(p.get("embed") is None for p in posts[1:])
     joined = b"".join(p["file"].fp.read() for p in posts)
-    restored = repository.unpack(joined)
-    assert restored.execute("SELECT balance FROM users").fetchone() == (500,)
+    with closing(repository.unpack(joined)) as restored:
+        assert restored.execute("SELECT balance FROM users").fetchone() == (500,)
 
 
 def test_parts_cover_the_file_exactly(monkeypatch):

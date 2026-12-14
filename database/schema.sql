@@ -229,7 +229,6 @@ CREATE TABLE IF NOT EXISTS movies (
     added_by_id INTEGER NOT NULL,
     added_by_name TEXT NOT NULL,
     added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    notes TEXT,
     UNIQUE (guild_id, imdb_id)
 );
 
