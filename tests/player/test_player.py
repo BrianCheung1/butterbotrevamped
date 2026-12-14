@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import discord
 import pytest
 
 from butterbot.core import embeds
@@ -11,10 +12,10 @@ from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.gambling.repository import GamblingRepository
 from butterbot.features.player.repository import PlayerRepository
 from butterbot.features.player.rules import BadInput, new_amount
-from butterbot.features.player.service import PlayerService
+from butterbot.features.player.service import PlayerService, fixable_items, item_name
 from butterbot.features.player.views import PlayerPanel, money_embed, overview_embed
 from butterbot.features.work import rules as work_rules
-from tests.fakes import FakeBot, FakeInteraction, FakeUser
+from tests.fakes import FakeBot, FakeInteraction, FakeUser, fill, pick, press
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 OWNER = 99
@@ -252,3 +253,106 @@ def _append(into: list):
         into.append(embed)
 
     return post
+
+
+# ---------------- The Items and Refund bet pickers ----------------
+
+
+async def open_fix(service, user_id=1):
+    panel = PlayerPanel(
+        service,
+        FakeUser(user_id),
+        OWNER,
+        {},
+        _append([]),
+        FakeInteraction(FakeUser(OWNER)),
+    )
+    await panel.layout()
+    await press(panel, "Fix", FakeInteraction(FakeUser(OWNER)))
+    return panel
+
+
+async def pick_and_confirm(panel, value: str, reason: str) -> FakeInteraction:
+    """Pick `value` in the panel's menu, give a reason, and confirm the fix."""
+    opened = FakeInteraction(FakeUser(OWNER))
+    await pick(panel, value, opened)
+    [modal] = opened.modals
+    assert modal.value is None  # a picked fix asks only for the reason
+    fill(modal, "reason", reason)
+    await modal.on_submit(FakeInteraction(FakeUser(OWNER)))
+    assert panel.mode == "confirm"
+    done = FakeInteraction(FakeUser(OWNER))
+    await press(panel, "Confirm", done)
+    return done
+
+
+def menu(panel) -> discord.ui.Select:
+    return next(c for c in panel.children if isinstance(c, discord.ui.Select))
+
+
+def test_every_fixable_item_fits_in_one_menu():
+    assert len(fixable_items()) <= 25  # Discord's limit; the picker shows 25
+
+
+async def test_items_picker_gives_and_takes_tools_and_titles(service, economy):
+    await economy.set_wallet(1, 0)
+    await (await service.toggle_item(1, "title_mogul", OWNER, "Prize")).run()
+    panel = await open_fix(service)
+
+    await press(panel, "Items", FakeInteraction(FakeUser(OWNER)))
+    options = {o.value: o for o in menu(panel).options}
+    assert list(options) == fixable_items()
+    assert options["title_mogul"].description == "Owned: pick to take it away"
+    assert options["pickaxe_gold"].description == "Not owned: pick to give it"
+    assert str(options["pickaxe_gold"].emoji) == "➕"
+
+    opened = FakeInteraction(FakeUser(OWNER))
+    await pick(panel, "pickaxe_gold", opened)
+    assert opened.modals[0].title == f"Give or take: {item_name('pickaxe_gold')}"[:45]
+
+    await pick_and_confirm(panel, "pickaxe_gold", "Lost in a bug")
+    assert "pickaxe_gold" in (await service.state(1)).tools
+    assert panel.mode == "tabs" and panel.tab == "overview"
+
+    await press(panel, "Fix", FakeInteraction(FakeUser(OWNER)))
+    await press(panel, "Items", FakeInteraction(FakeUser(OWNER)))
+    await pick_and_confirm(panel, "title_mogul", "Given by mistake")
+    assert (await service.state(1)).titles == []
+
+    await press(panel, "Undo", FakeInteraction(FakeUser(OWNER)))
+    assert (await service.state(1)).titles == ["mogul"]
+
+
+async def test_back_leaves_the_picker_without_a_change(service, economy):
+    await economy.set_wallet(1, 0)
+    panel = await open_fix(service)
+    await press(panel, "Items", FakeInteraction(FakeUser(OWNER)))
+    await press(panel, "Back", FakeInteraction(FakeUser(OWNER)))
+    assert panel.mode == "tabs" and panel.pending is None
+    assert not any(isinstance(c, discord.ui.Select) for c in panel.children)
+    assert (await service.state(1)).titles == []
+
+
+async def test_refund_bet_picker(service, economy, db):
+    await economy.set_wallet(1, 1_000)
+    panel = await open_fix(service)
+
+    nothing = FakeInteraction(FakeUser(OWNER))
+    await press(panel, "Refund bet", nothing)  # no open bets: stays on Fix
+    assert panel.mode == "tabs"
+    assert "They have no open bets." in nothing.edits[-1]["embeds"][0].description
+
+    bet_id, _ = await GamblingRepository(db, economy).place_bet(1, "blackjack", 400)
+    await press(panel, "Refund bet", FakeInteraction(FakeUser(OWNER)))
+    [option] = menu(panel).options
+    assert (option.label, option.value) == ("$400 on blackjack", str(bet_id))
+
+    opened = FakeInteraction(FakeUser(OWNER))
+    await pick(panel, str(bet_id), opened)
+    assert opened.modals[0].title == "Refund a stuck bet"
+
+    done = await pick_and_confirm(panel, str(bet_id), "Bot restarted mid-game")
+    assert await economy.wallet(1) == 1_000
+    assert (await service.state(1)).open_bets == []
+    assert "Undo" not in [getattr(c, "label", None) for c in panel.children]
+    assert "done." in done.edits[-1]["embeds"][0].description

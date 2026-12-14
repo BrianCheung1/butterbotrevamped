@@ -17,12 +17,10 @@ Check a slice against the code before starting it; this file can go stale.
   to match CI (`checks.yml`), `deploy/setup.sh` and `pyproject.toml` (it is 3.14). Ubuntu
   26.04 has no `python3.13` package, so this needs the owner to pick a source (deadsnakes
   PPA or a `uv`-managed Python). Local only, no PR. (The docs half is in Done.)
-- [ ] **Tests for the `/player` fix panel's picker:** cover the Items (give or take a tool or
-  title) and Refund bet menus in `player/views.py` (`_picker`), in `tests/player/`. Fix
-  `player/views.py` only if the tests find a bug.
 
 ## Done
 
+- [x] #88 Tests for the `/player` Items and Refund bet pickers; views coverage 77% to 89% (internal)
 - [x] #87 Lottery panels moved to `views.py`; draw path tested, cog coverage 72% to 91% (internal)
 - [x] #86 Linux commands in `CLAUDE.md` and `README.md` (internal)
 - [x] #85 Map and agent lines say which games their round stats come from (1.34.0)
