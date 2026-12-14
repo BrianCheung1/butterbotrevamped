@@ -26,7 +26,9 @@ TOP_FOUR = 4
 TIERS = ("IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND",
          "MASTER", "GRANDMASTER", "CHALLENGER")  # fmt: skip
 APEX = {"MASTER", "GRANDMASTER", "CHALLENGER"}  # no divisions
-PREFIX = re.compile(r"^(TFT\d*_)?(Item_|Augment_|TeamupAugment_)?")
+# Set 19 ids look like DA_Nasus19, DA_19_Ahri, DA_KDA19_Emblem.
+PREFIX = re.compile(r"^(DA_(\d+_)?|TFT\d*_)?(Item_|Augment_|TeamupAugment_)?")
+SET_SUFFIX = re.compile(r"(?<=[A-Za-z])\d+(?=_|$)")
 
 
 def queue_label(queue: str) -> str:
@@ -51,8 +53,9 @@ def in_queue(game: dict, queue: str) -> bool:
 
 def tidy(api_name: str) -> str:
     """A readable name from an id with no known name: 'TFT17_MissFortune' ->
-    'Miss Fortune'."""
-    core = PREFIX.sub("", api_name or "").replace("_", " ")
+    'Miss Fortune', 'DA_KDA19_Emblem' -> 'KDA Emblem'."""
+    core = SET_SUFFIX.sub("", PREFIX.sub("", api_name or ""))
+    core = core.removesuffix("_UniqueTrait").replace("_", " ")
     return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", core).strip() or api_name
 
 

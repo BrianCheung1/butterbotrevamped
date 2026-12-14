@@ -148,6 +148,12 @@ def test_comp_names_and_tidy_fallbacks():
     assert rules.tidy("TFT17_MissFortune") == "Miss Fortune"
     assert rules.tidy("TFT_Item_InfinityEdge") == "Infinity Edge"
     assert rules.tidy("TFT17_Augment_Uplink") == "Uplink"
+    # Set 19's ids, before Community Dragon names them
+    assert rules.tidy("DA_Nasus19") == "Nasus"
+    assert rules.tidy("DA_19_Ahri") == "Ahri"
+    assert rules.tidy("DA_KDA19_Emblem") == "KDA Emblem"
+    assert rules.tidy("DA_Akali_TrueDamage19_UniqueTrait") == "Akali True Damage"
+    assert rules.tidy("DA_DrMundo19") == "Dr Mundo"
 
 
 def test_totals_count_places():
