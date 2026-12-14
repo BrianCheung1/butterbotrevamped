@@ -728,7 +728,8 @@ def scoreboard_embed(
             reverse=True,
         )
         embed.add_field(
-            name=f"{emoji} {team.title()} Team ({score})",
+            name=f"{emoji} {team.title()} Team ({score})"
+            + _team_extras(parsed, [p.get("puuid", "") for p in members]),
             value=clip(
                 "\n".join(line(p) for p in members) or "No players", FIELD_LIMIT
             ),
@@ -737,6 +738,24 @@ def scoreboard_embed(
     if you:
         embed.add_field(name="📊 Your game", value=you, inline=False)
     return embed
+
+
+def _team_extras(detail: rules.MatchDetail, team: list[str]) -> str:
+    """ " • Avg Gold 2 • Parties 3+2" for a team's header: its ranked players'
+    average rank and its parties of two or more."""
+    parts = []
+    tiers = [t for pid in team if (t := detail.tiers.get(pid)) and t >= 3]
+    if avg := rules.avg_tier(tiers):
+        parts.append(f"Avg {avg}")
+    sizes: dict[str, int] = {}
+    for pid in team:
+        if party := detail.parties.get(pid):
+            sizes[party] = sizes.get(party, 0) + 1
+    if groups := sorted((n for n in sizes.values() if n > 1), reverse=True):
+        parts.append(
+            "5-stack" if groups == [5] else "Party " + "+".join(map(str, groups))
+        )
+    return "".join(f" • {p}" for p in parts)
 
 
 # ---------------- /valorant mmr ----------------

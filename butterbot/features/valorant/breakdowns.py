@@ -136,22 +136,13 @@ def spike_lines(t: rules.Totals) -> list[str]:
 
 
 def game_summary(t: rules.Totals) -> str | None:
-    """One game's openers, trades, rounds and spike sites (totals over just
-    that game), or None when it has none of them saved."""
+    """One game's first bloods and deaths and its rounds (totals over just
+    that game), or None when it has neither saved."""
     lines = []
     if t.fb_games:
         lines.append(f"First bloods **{t.fb}** • First deaths **{t.fd}**")
-    after = []
-    if (won := t.fb_conversion) is not None:
-        after.append(f"Rounds won after your first blood **{won:.0f}%**")
-    if (lost := first_death_lost(t)) is not None:
-        after.append(f"lost after your first death {lost}")
-    if after:
-        lines.append(" • ".join(after))
-    for part in (trades_line(t), rounds_summary(t)):
-        if part:
-            lines.append(part)
-    lines += spike_lines(t)
+    if summary := rounds_summary(t):
+        lines.append(summary)
     return clip("\n".join(lines), 1024) if lines else None
 
 

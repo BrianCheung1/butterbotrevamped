@@ -13,12 +13,13 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
-## 1.32.0 - 2026-12-13
+## 1.32.0 - 2026-12-14
 
-`/valorant stats` shows your stats for one game under its scoreboard.
+`/valorant stats` scoreboards show each team's average rank and parties, and your own game stats.
 
 ### New
-- The **Last game** tab, and any game picked on **Matches**, has a **Your game** section: first bloods and deaths, rounds won after your first blood and lost after your first death, trades, sides, pistols, KAST, clutches, multi-kills, plants and defuses, buy rounds and spike sites for that game.
+- Scoreboards (the **Last game** tab and any game picked on **Matches**) show each team's average rank and party sizes next to its score, e.g. "Avg Gold 3 • Party 3+2".
+- Under the scoreboard, a **Your game** section: first bloods and deaths, sides, pistols, KAST, clutches, multi-kills, plants and defuses, and buy rounds for that game.
 
 ## 1.31.0 - 2026-12-13
 

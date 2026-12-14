@@ -296,7 +296,10 @@ async def test_last_game_and_a_picked_game_show_your_game(games_repo):
     assert view.board is not None
     last = {f.name: f.value for f in view.board.fields}["📊 Your game"]
     assert last.startswith("First bloods **2** • First deaths **0**")
-    assert "Teammates traded your death" in last
+    assert "traded" not in last and "Planted" not in last
+    assert "Rounds won after" not in last
+    red = next(f.name for f in view.board.fields if f.name.startswith("🔴"))
+    assert red == "🔴 Red Team (13) • Avg Gold 3"
     assert "Pistols **100%**" in last and "Plants **0** • Defuses **0**" in last
     assert "a game" not in last
 
@@ -317,3 +320,15 @@ async def test_a_picked_game_without_report_details_uses_the_saved_game(games_re
     game = (await games_repo.games(["c"]))["c"]
     assert not view._game_stats("c").startswith("First bloods")
     assert view._game_stats("c", game).startswith("First bloods **")
+
+
+def test_team_headers_show_average_rank_and_parties():
+    detail = rules.MatchDetail(
+        {}, {}, {}, {},
+        {"a": 14, "b": 16, "c": 0, "d": None, "e": 15},
+        {"a": "p1", "b": "p1", "c": "p2", "d": "p2", "e": "p2"},
+    )  # fmt: skip
+    assert views._team_extras(detail, list("abcde")) == " • Avg Platinum 1 • Party 3+2"
+    five = rules.MatchDetail({}, {}, {}, {}, {}, dict.fromkeys("abcde", "p"))
+    assert views._team_extras(five, list("abcde")) == " • 5-stack"
+    assert views._team_extras(rules.MatchDetail({}, {}, {}), ["a"]) == ""
