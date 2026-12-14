@@ -9,10 +9,10 @@ import pytest
 
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.lottery import cog as lottery_cog
-from butterbot.features.lottery.cog import Lottery, LotteryPanel, PublicPanel
+from butterbot.features.lottery.cog import Lottery
 from butterbot.features.lottery.repository import LotteryRepository
 from butterbot.features.lottery.service import LotteryService
-from butterbot.features.lottery.views import public_embed
+from butterbot.features.lottery.views import LotteryPanel, PublicPanel, public_embed
 from tests.fakes import FakeChannel, FakeInteraction, FakeUser
 
 DAY = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)

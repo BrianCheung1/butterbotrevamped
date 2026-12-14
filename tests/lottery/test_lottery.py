@@ -11,7 +11,6 @@ from butterbot.core.embeds import Color
 from butterbot.features.economy.errors import InsufficientFunds
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.lottery import rules
-from butterbot.features.lottery.cog import LotteryPanel
 from butterbot.features.lottery.repository import (
     Entry,
     FreeTicketLimit,
@@ -21,6 +20,7 @@ from butterbot.features.lottery.repository import (
 )
 from butterbot.features.lottery.service import LotteryService
 from butterbot.features.lottery.views import (
+    LotteryPanel,
     daily_line,
     draw_embed,
     how_it_works,
