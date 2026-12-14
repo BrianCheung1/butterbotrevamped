@@ -1,6 +1,7 @@
 """The emote request embed and its Approve / Deny buttons; the delete menu."""
 
 import io
+import urllib.parse
 from datetime import datetime
 
 import discord
@@ -166,7 +167,8 @@ async def delete_emoji(
     )
     if image is None:
         return embed, None
-    filename = f"{emoji.id}.{'gif' if emoji.animated else 'png'}"
+    # Named after emoji.url, which read() fetched, so the extension matches the bytes.
+    filename = urllib.parse.urlparse(emoji.url).path.rsplit("/", 1)[-1]
     embed.set_thumbnail(url=f"attachment://{filename}")
     return embed, discord.File(io.BytesIO(image), filename=filename)
 
