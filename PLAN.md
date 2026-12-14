@@ -13,10 +13,10 @@ Check a slice against the code before starting it; this file can go stale.
   adds a table for who's watched and where to post.
 - [ ] **Split `valorant/rules.py`** (about 900 lines: ranks, MMR, totals, saved games).
   Needs a decision: splitting a module.
-- [ ] **Linux setup docs and Python 3.13 venv:** `CLAUDE.md` (Checks, coverage line) and
-  `README.md` give only `.venv/Scripts/...`; add the `.venv/bin/...` commands. Rebuild the
-  local `.venv` on Python 3.13 to match CI (`checks.yml`), `deploy/setup.sh` and
-  `pyproject.toml` (it was 3.14).
+- [ ] **Python 3.13 venv on the Linux workstation:** rebuild the local `.venv` on Python 3.13
+  to match CI (`checks.yml`), `deploy/setup.sh` and `pyproject.toml` (it is 3.14). Ubuntu
+  26.04 has no `python3.13` package, so this needs the owner to pick a source (deadsnakes
+  PPA or a `uv`-managed Python). Local only, no PR. (The docs half is in Done.)
 - [ ] **Lottery panels out of the cog, and draw tests:** move `TicketModal`, `LotteryPanel` and
   `PublicPanel` from `lottery/cog.py` into `lottery/views.py`; test the draw path
   (`hold_draws`, `_tell_winner`, `refresh`, `close_all`, `close_idle_panels`) in
@@ -27,6 +27,7 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Done
 
+- [x] #86 Linux commands in `CLAUDE.md` and `README.md` (internal)
 - [x] #85 Map and agent lines say which games their round stats come from (1.34.0)
 - [x] #84 Weapons tab says "main gun in N rounds" (1.33.0)
 - [x] #81 Scoreboards show each team's average rank and parties, and a "Your game" field (1.32.0)
