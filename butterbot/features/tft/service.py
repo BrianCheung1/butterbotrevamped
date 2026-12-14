@@ -10,6 +10,7 @@ from pathlib import Path
 from butterbot.core.logger import setup_logger
 from butterbot.features.tft import rules
 from butterbot.features.tft.api import (
+    LATER,
     NOW,
     ApiUnavailable,
     PlayerNotFound,
@@ -45,6 +46,13 @@ class TftReport:
 
     def me(self, game: dict) -> dict | None:
         return rules.player_in(game, self.puuid)
+
+
+@dataclass
+class RankRefresh:
+    updated: int = 0
+    kept: int = 0  # Riot didn't answer; the saved rank stays
+    stopped: bool = False  # rate limited: the rest wait for the next run
 
 
 class TftService:
@@ -138,6 +146,33 @@ class TftService:
             return None, True
         except (RateLimited, ApiUnavailable):
             return None, False  # the games still show; the rank is left out
+
+    async def leaderboard(self) -> list[dict]:
+        return rules.board(await self.repo.players())
+
+    async def refresh_ranks(self) -> RankRefresh:
+        """Ask Riot for every saved player's rank, in the background (it leaves
+        room for people's commands). Stops at a rate limit."""
+        result, ranks = RankRefresh(), []
+        for p in await self.repo.players():
+            try:
+                entries = await self.api.league(p["puuid"], p["region"], LATER)
+            except PlayerNotFound:
+                entries = []
+            except RateLimited:
+                result.stopped = True
+                break
+            except ApiUnavailable as e:
+                logger.warning(f"[TFT] kept {p['name']}#{p['tag']}'s rank: {e}")
+                result.kept += 1
+                continue
+            rank = rules.parse_rank(entries)
+            ranks.append(
+                (p["key"], rank.label if rank else None, rank.lp if rank else None)
+            )
+        await self.repo.save_ranks(ranks)
+        result.updated = len(ranks)
+        return result
 
     async def saved_game(self, match_id: str) -> dict | None:
         return (await self.repo.games([match_id])).get(match_id)

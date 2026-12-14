@@ -29,6 +29,7 @@ ITEMS_SHOWN = 3  # most built items per unit
 TIERS = ("IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND",
          "MASTER", "GRANDMASTER", "CHALLENGER")  # fmt: skip
 APEX = {"MASTER", "GRANDMASTER", "CHALLENGER"}  # no divisions
+DIVISIONS = ("IV", "III", "II", "I")
 # Set 19 ids look like DA_Nasus19, DA_19_Ahri, DA_KDA19_Emblem.
 PREFIX = re.compile(r"^(DA_(\d+_)?|TFT\d*_)?(Item_|Augment_|TeamupAugment_)?")
 SET_SUFFIX = re.compile(r"(?<=[A-Za-z])\d+(?=_|$)")
@@ -276,6 +277,29 @@ class Rank:
     @property
     def games(self) -> int:
         return self.wins + self.losses
+
+
+def rank_score(label: str | None, lp: int | None) -> int | None:
+    """A number to sort saved ranks by ('Gold II', 45 LP); None if unranked.
+    Each tier is 400 points (4 divisions of 100 LP); Master and up count LP."""
+    if not label:
+        return None
+    tier, _, division = label.upper().partition(" ")
+    if tier not in TIERS:
+        return None
+    base = TIERS.index(tier) * 400
+    if tier in APEX:
+        return TIERS.index("MASTER") * 400 + (lp or 0)
+    step = DIVISIONS.index(division) if division in DIVISIONS else 0
+    return base + step * 100 + (lp or 0)
+
+
+def board(players: list[dict]) -> list[dict]:
+    """Ranked players, best first (ties by name)."""
+    ranked = [p for p in players if rank_score(p["rank"], p["lp"]) is not None]
+    return sorted(
+        ranked, key=lambda p: (-rank_score(p["rank"], p["lp"]), p["name"], p["tag"])
+    )
 
 
 def parse_rank(entries: list[dict] | None) -> Rank | None:

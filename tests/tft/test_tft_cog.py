@@ -181,3 +181,36 @@ async def test_the_name_job_keeps_the_names(cog, monkeypatch):
     await cog.refresh_names.coro(cog)
     assert await cog.repo.names() == {"X": "Ex"}
     assert cog.refresh_names.coro.__doc__.startswith("Downloads unit")
+
+
+async def test_leaderboard_command_shows_saved_ranks(cog):
+    await cog.stats.callback(cog, FakeInteraction(), "Me", "NA1", None, None)
+    i = FakeInteraction()
+    await cog.leaderboard.callback(cog, i)
+    [reply] = i.followups
+    assert reply["embed"].title == "🧩 TFT Leaderboard"
+    assert "**Me#NA1** • Gold II • 45 LP" in reply["embed"].description
+
+
+async def test_the_daily_post_names_its_event(cog, monkeypatch):
+    sent = []
+
+    async def broadcast(bot, column, embed, view=None, event=None):
+        sent.append((column, embed.title, event))
+
+    monkeypatch.setattr(cog.bot.channels, "broadcast", broadcast)
+    await cog.daily_leaderboard.coro(cog)
+    assert sent == []  # nobody ranked: no post
+    await cog.stats.callback(cog, FakeInteraction(), "Me", "NA1", None, None)
+    await cog.daily_leaderboard.coro(cog)
+    assert sent == [
+        ("leaderboard_announcements_channel_id", "🧩 TFT Leaderboard", "tft")
+    ]
+
+
+async def test_the_rank_job_waits_for_a_key(cog):
+    cog.api.api_key = ""
+    await cog.refresh_ranks.coro(cog)  # no key: does nothing
+    cog.api.api_key = "key"
+    await cog.stats.callback(cog, FakeInteraction(), "Me", "NA1", None, None)
+    await cog.refresh_ranks.coro(cog)

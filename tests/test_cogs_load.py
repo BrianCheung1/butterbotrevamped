@@ -44,6 +44,7 @@ GLOBAL_COMMANDS = {
     "valorant leaderboard",
     "valorant mmr",
     "valorant stats",
+    "tft leaderboard",
     "tft stats",
 }  # fmt: skip
 

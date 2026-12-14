@@ -19,7 +19,7 @@ It runs on discord.py slash commands with a single SQLite database.
 | 🕵️ Steal | `/steal` (rob a player, or see the odds and who you can rob) |
 | 📊 Stats | `/stats`, `/leaderboard` |
 | 🎯 Valorant | `/valorant stats`, `/valorant mmr`, `/valorant leaderboard` |
-| 🧩 TFT | `/tft stats` (placements, your comps and units, the best comp, and every game's board) |
+| 🧩 TFT | `/tft stats` (placements, your comps and units, the best comp, and every game's board), `/tft leaderboard` |
 | 🎬 Movies | `/movie add`, `/movie list`, `/movie remove` (whoever added it, or a mod) |
 | 😀 Emotes | `/emote copy` (moderators approve), `/emote delete` (Manage Emojis) |
 | 🔇 Moderation | `/mute`, `/unmute` (mods; only shown to members with Timeout Members) |
@@ -42,9 +42,11 @@ Two Valorant clean-up commands live there too and mods can use them:
 | Midnight UTC | Bank interest (0.5% a day, up to each account's bank cap), then the nightly economy snapshot and pruning ledger rows older than 90 days | Interest channel |
 | Midnight UTC | Economy leaderboards (one post with a board menu) | Leaderboard channel |
 | Midnight UTC | Valorant leaderboard | Leaderboard channel |
+| Midnight UTC | TFT leaderboard (skipped while nobody is ranked) | Leaderboard channel |
 | Just after midnight UTC | Lottery draw (also holds draws missed while offline), then pruning activity older than 7 days | Leaderboard channel, and DMs to winners |
 | 04:45 UTC | Database backup, checked and gzipped | Backups channel (owner only) |
 | Every 6 hours | Refresh stored Valorant ranks | — |
+| Every 6 hours | Refresh stored TFT ranks | — |
 | 10:00 UTC (and on first start) | TFT unit, item and trait names from Community Dragon | — |
 | Daily (and on startup) | Forget saved messages older than 30 days | — |
 | Hourly | DM reminders before a `/daily` streak runs out | DMs |

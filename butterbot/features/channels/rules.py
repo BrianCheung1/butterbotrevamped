@@ -28,9 +28,11 @@ ALL_EVENTS = frozenset(e.key for e in MOD_LOG_EVENTS)  # the mod log's
 
 # The nightly posts in the Daily leaderboards channel, each from its own feature.
 SERVER_BOARDS, VALORANT_BOARD, LOTTERY_DRAW = "server", "valorant", "lottery"
+TFT_BOARD = "tft"
 LEADERBOARD_EVENTS = (
     Event(SERVER_BOARDS, "Server leaderboards", "🏆"),
     Event(VALORANT_BOARD, "Valorant leaderboard", "🎯"),
+    Event(TFT_BOARD, "TFT leaderboard", "🧩"),
     Event(LOTTERY_DRAW, "Lottery draw", "🎟️"),
 )
 
@@ -68,8 +70,8 @@ TYPES = (
         LEADERBOARDS,
         "Daily leaderboards",
         "🏆",
-        "The top players, the Valorant leaderboard and the lottery draw every "
-        "night, with a dropdown to switch boards.",
+        "The top players, the Valorant and TFT leaderboards and the lottery draw "
+        "every night, with a dropdown to switch boards.",
         "Choose which in the menu below.",
         events=LEADERBOARD_EVENTS,
         events_column="leaderboard_events",

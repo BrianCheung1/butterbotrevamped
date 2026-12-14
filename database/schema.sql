@@ -150,8 +150,8 @@ CREATE TABLE IF NOT EXISTS valorant_players (
     PRIMARY KEY (name, tag)
 );
 
--- TFT players looked up (names and tags lower-case), for autocomplete and the
--- leaderboard. Times are clock.to_db_time.
+-- TFT players looked up (names and tags lower-case; shown_* as Riot writes them),
+-- for autocomplete and the leaderboard. Times are clock.to_db_time.
 CREATE TABLE IF NOT EXISTS tft_players (
     name TEXT NOT NULL,
     tag TEXT NOT NULL,
@@ -160,6 +160,8 @@ CREATE TABLE IF NOT EXISTS tft_players (
     rank TEXT,
     lp INTEGER,
     updated_at TEXT NOT NULL,
+    shown_name TEXT,
+    shown_tag TEXT,
     PRIMARY KEY (name, tag)
 );
 

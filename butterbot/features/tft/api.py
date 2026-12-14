@@ -177,10 +177,12 @@ class RiotClient:
             f"{cluster}/tft/match/v1/matches/{match_id}", "match", priority
         )
 
-    async def league(self, puuid: str, region: str) -> list[dict]:
+    async def league(self, puuid: str, region: str, priority: int = NOW) -> list[dict]:
         """The player's ranked entries (one per ranked queue they've played)."""
         platform, _ = region_hosts(region)
-        return await self._get(f"{platform}/tft/league/v1/by-puuid/{puuid}", "league")
+        return await self._get(
+            f"{platform}/tft/league/v1/by-puuid/{puuid}", "league", priority
+        )
 
     async def static_data(self) -> bytes:
         """Community Dragon's TFT data (about 24 MB; no key needed)."""

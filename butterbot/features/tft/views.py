@@ -7,7 +7,7 @@ import discord
 
 from butterbot.core.clock import from_db_time
 from butterbot.core.embeds import Color, clip, make, relative
-from butterbot.core.pagination import page_buttons
+from butterbot.core.pagination import PaginatedView, page_buttons
 from butterbot.core.replies import refuse
 from butterbot.core.views import OwnedView
 from butterbot.features.tft import breakdowns, rules
@@ -344,3 +344,41 @@ class TftStatsView(OwnedView):
 def _comp_value(stats: rules.CompStats) -> str:
     """A comp's menu value (trait ids; 100 characters at most)."""
     return ("|".join(stats.key) or "-")[:100]
+
+
+# ---------------- Leaderboard ----------------
+
+BOARD_PER_PAGE = 10
+MEDALS = ("🥇", "🥈", "🥉")
+
+
+class LeaderboardView(PaginatedView):
+    """The TFT leaderboard in pages of 10. With no interaction (the daily post)
+    anyone can turn pages."""
+
+    def __init__(self, players: list[dict], interaction=None, timeout: float = 300):
+        super().__init__(
+            players,
+            interaction,
+            entries_per_page=BOARD_PER_PAGE,
+            timeout=timeout,
+            owner_hint="Run `/tft leaderboard` to get your own.",
+        )
+
+    def generate_embed(self) -> discord.Embed:
+        start = self.page * BOARD_PER_PAGE
+        lines = []
+        for i, p in enumerate(self.data[start : start + BOARD_PER_PAGE], start + 1):
+            medal = MEDALS[i - 1] if i <= len(MEDALS) else f"`{i:>2}.`"
+            line = f"{medal} **{player(p['name'], p['tag'])}** • {p['rank']} • {p['lp']} LP"
+            if when := from_db_time(p.get("updated_at")):
+                line += f" • {relative(when)}"
+            lines.append(line)
+        return make(
+            f"{ICON} TFT Leaderboard",
+            description="\n".join(lines)
+            or "No ranked players yet. Use `/tft stats` to add one.",
+            color=Color.INFO,
+            footer=f"Page {self.page + 1}/{self.max_page + 1} • {len(self.data)} players "
+            "• Ranked • ranks refresh every 6 hours",
+        )

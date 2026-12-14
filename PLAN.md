@@ -6,8 +6,6 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Up next
 
-- [ ] **TFT leaderboard:** `/tft leaderboard`, a rank refresh job and a daily post. Needs a
-  decision: the daily post joins the Daily leaderboards events (cross-feature).
 - [ ] **Valorant game-ended alerts:** post a short summary when a linked player finishes a
   Competitive game (poll the match lists, busier players more often). Needs a decision: it
   adds a table for who's watched and where to post.
@@ -16,6 +14,7 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Done
 
+- [x] #PR `/tft leaderboard`, a 6-hour rank refresh and a nightly post (1.39.0)
 - [x] #PR `/tft stats` Comps and Units tabs, and a page per comp (1.38.0)
 - [x] #71 `/tft stats` with Overview and Matches tabs, saved games, Community Dragon names (1.37.0)
 - [x] #93 `/notifications` overview with a page per notification; event menus for the mod log and Daily leaderboards (1.36.0)

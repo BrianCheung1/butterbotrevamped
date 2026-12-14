@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.39.0 - 2026-12-14
+
+A TFT leaderboard.
+
+### New
+- `/tft leaderboard`: everyone looked up with `/tft stats`, ranked by tier, division and LP. Ranks refresh every 6 hours.
+- The **TFT leaderboard** is posted every night in the Daily leaderboards channel. Turn it off in `/notifications` → Daily leaderboards if your server doesn't play TFT.
+
 ## 1.38.0 - 2026-12-14
 
 TFT stats: your comps and your units.

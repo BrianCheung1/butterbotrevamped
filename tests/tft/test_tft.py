@@ -102,7 +102,7 @@ class FakeApi:
             raise answer
         return answer
 
-    async def league(self, puuid, region):
+    async def league(self, puuid, region, priority=NOW):
         if isinstance(self.league_entries, Exception):
             raise self.league_entries
         return self.league_entries
@@ -406,3 +406,48 @@ async def test_games_without_the_player_are_no_games(db):
     service = TftService(FakeApi([stranger]), TftRepository(db))
     with pytest.raises(NoGames, match="Try another `queue`"):
         await service.stats("me", "na1", "na", "all")
+
+
+# ---------------- Leaderboard ----------------
+
+
+def test_ranks_sort_by_tier_division_and_lp():
+    assert rules.rank_score("Gold II", 45) > rules.rank_score("Gold III", 99)
+    assert rules.rank_score("Platinum IV", 0) > rules.rank_score("Gold I", 99)
+    assert rules.rank_score("Grandmaster", 600) > rules.rank_score("Master", 300)
+    assert rules.rank_score("Master", 0) > rules.rank_score("Diamond I", 99)
+    assert rules.rank_score(None, None) is None
+    assert rules.rank_score("Wood V", 3) is None
+
+
+async def test_the_leaderboard_and_the_rank_refresh(db):
+    repo = TftRepository(db)
+    await repo.save_player("Me", "NA1", "na", "me", "Gold II", 45)
+    await repo.save_player("Pro", "EUW", "euw", "pro", "Master", 120)
+    await repo.save_player("New", "NA1", "na", "new", None, None)
+    service = TftService(FakeApi(GAMES, GOLD), repo)
+    board = await service.leaderboard()
+    assert [(p["name"], p["tag"]) for p in board] == [("Pro", "EUW"), ("Me", "NA1")]
+
+    # Riot now says Gold II for everyone; 'New' gets ranked too
+    result = await service.refresh_ranks()
+    assert (result.updated, result.kept, result.stopped) == (3, 0, False)
+    board = await service.leaderboard()
+    assert [p["rank"] for p in board] == ["Gold II"] * 3
+
+    service.api.league_entries = RateLimited(5)
+    assert (await service.refresh_ranks()).stopped
+
+
+async def test_the_leaderboard_view_pages_and_medals(db):
+    players = [
+        {"name": f"P{i}", "tag": "NA1", "rank": "Gold I", "lp": 99 - i,
+         "updated_at": "2026-12-01 20:00:00"}
+        for i in range(12)
+    ]  # fmt: skip
+    view = views.LeaderboardView(players)
+    embed = view.generate_embed()
+    assert embed.description.startswith("🥇 **P0#NA1** • Gold I • 99 LP • <t:")
+    assert "`10.` **P9#NA1**" in embed.description
+    assert embed.footer.text.startswith("Page 1/2 • 12 players")
+    assert "No ranked players" in views.LeaderboardView([]).generate_embed().description
