@@ -1,4 +1,5 @@
-"""/tft stats, and the daily job that refreshes unit, item and augment names."""
+"""/tft stats and /tft leaderboard, and three jobs: unit, item and trait names
+from Community Dragon, the 6-hour rank refresh and the midnight leaderboard post."""
 
 from datetime import UTC
 from datetime import time as clock_time
@@ -9,7 +10,8 @@ from discord.ext import commands, tasks
 
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
-from butterbot.core.scheduling import is_live, keep_running, start_jobs
+from butterbot.core.scheduling import is_live, keep_running, note, start_jobs
+from butterbot.features.channels import rules as channel_rules
 from butterbot.features.tft import rules, views
 from butterbot.features.tft.api import (
     DEFAULT_REGION,
@@ -27,6 +29,7 @@ from butterbot.features.tft.service import NoGames, TftService
 logger = setup_logger("Tft")
 
 NAMES_AT = clock_time(10, 0, tzinfo=UTC)  # a quiet hour for the daily name refresh
+BOARD_AT = clock_time(0, 0, tzinfo=UTC)  # with the other nightly leaderboards
 
 
 def error_text(error: TftError, name: str, tag: str) -> str:
@@ -66,10 +69,14 @@ class Tft(commands.Cog):
         if not self.api.configured:
             logger.warning("RIOT_KEY is not set; TFT commands will say so.")
         if is_live(self.bot):
-            start_jobs(self.bot, self.refresh_names)
+            start_jobs(
+                self.bot, self.refresh_names, self.refresh_ranks, self.daily_leaderboard
+            )
 
     async def cog_unload(self) -> None:
         self.refresh_names.cancel()
+        self.refresh_ranks.cancel()
+        self.daily_leaderboard.cancel()
         await self.api.close()
 
     # ---------------- Autocomplete ----------------
@@ -142,12 +149,44 @@ class Tft(commands.Cog):
             embed=view.embed(), view=view, wait=True
         )
 
+    @group.command(name="leaderboard", description="See the TFT ranked leaderboard.")
+    async def leaderboard(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        view = views.LeaderboardView(await self.service.leaderboard(), interaction)
+        await interaction.followup.send(embed=view.generate_embed(), view=view)
+
     # ---------------- Jobs ----------------
+
+    @tasks.loop(hours=6)
+    @keep_running
+    async def refresh_ranks(self) -> None:
+        """Updates saved TFT players' ranks for the leaderboard."""
+        if not self.api.configured:
+            return
+        result = await self.service.refresh_ranks()
+        note(self.refresh_ranks, f"{result.updated} updated, {result.kept} kept"
+             + (", stopped at Riot's rate limit" if result.stopped else ""))  # fmt: skip
+        logger.info(f"[TFT] rank refresh: {result}")
+
+    @tasks.loop(time=BOARD_AT)
+    @keep_running
+    async def daily_leaderboard(self) -> None:
+        """Posts the TFT leaderboard every day."""
+        board = await self.service.leaderboard()
+        if not board:
+            return
+        await self.bot.channels.broadcast(
+            self.bot,
+            channel_rules.LEADERBOARDS,
+            views.LeaderboardView(board).generate_embed(),
+            view=lambda: views.LeaderboardView(board, timeout=86400),
+            event=channel_rules.TFT_BOARD,
+        )
 
     @tasks.loop(time=NAMES_AT)
     @keep_running
     async def refresh_names(self) -> None:
-        """Downloads unit, item, trait and augment names from Community Dragon."""
+        """Downloads unit, item and trait names from Community Dragon."""
         count = await self.service.refresh_names()
         logger.info(f"[TFT] refreshed {count} names")
 

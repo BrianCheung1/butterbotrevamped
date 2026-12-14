@@ -331,6 +331,7 @@ async def test_leaderboards_have_their_own_events_menu(setup):
     assert [o.label for o in page.events_menu.options] == [
         "Server leaderboards",
         "Valorant leaderboard",
+        "TFT leaderboard",
         "Lottery draw",
     ]
     i = FakeInteraction(FakeUser(7), values=["server", "lottery"])

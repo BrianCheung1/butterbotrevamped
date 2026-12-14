@@ -32,30 +32,84 @@ class TftRepository:
         update_rank: bool = True,
     ) -> None:
         """Save a looked-up player. update_rank False: Riot didn't say their rank,
-        so a saved one is kept."""
+        so a saved one is kept. A player is one puuid: rows under an old Riot ID
+        (a renamed player) are dropped."""
         rank_update = ", rank = excluded.rank, lp = excluded.lp" if update_rank else ""
+        key = _clean(name, tag)
         async with self.db.transaction():
             await self._conn.execute(
-                "INSERT INTO tft_players "
-                "(name, tag, region, puuid, rank, lp, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "DELETE FROM tft_players WHERE puuid = ? AND NOT (name = ? AND tag = ?)",
+                (puuid, *key),
+            )
+            await self._conn.execute(
+                "INSERT INTO tft_players (name, tag, region, puuid, rank, lp, "
+                "updated_at, shown_name, shown_tag) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(name, tag) DO UPDATE SET region = excluded.region, "
-                f"puuid = excluded.puuid, updated_at = excluded.updated_at{rank_update}",
-                (*_clean(name, tag), region, puuid, rank, lp, to_db_time(utcnow())),
+                "puuid = excluded.puuid, updated_at = excluded.updated_at, "
+                f"shown_name = excluded.shown_name, shown_tag = excluded.shown_tag"
+                f"{rank_update}",
+                (
+                    *key,
+                    region,
+                    puuid,
+                    rank,
+                    lp,
+                    to_db_time(utcnow()),
+                    name.strip(),
+                    tag.strip(),
+                ),
+            )
+
+    async def players(self) -> list[dict]:
+        """Every saved player: name and tag as Riot writes them (lower-case if
+        saved before that was kept), region, puuid, rank, lp, updated_at."""
+        async with self._conn.execute(
+            "SELECT coalesce(shown_name, name), coalesce(shown_tag, tag), region, "
+            "puuid, rank, lp, updated_at, name, tag FROM tft_players"
+        ) as cursor:
+            keys = ("name", "tag", "region", "puuid", "rank", "lp", "updated_at")
+            return [
+                dict(zip(keys, r[:7], strict=True)) | {"key": (r[7], r[8])}
+                for r in await cursor.fetchall()
+            ]
+
+    async def region_of(self, puuid: str) -> str | None:
+        """The region a player was last saved with (None: not saved)."""
+        async with self._conn.execute(
+            "SELECT region FROM tft_players WHERE puuid = ?", (puuid,)
+        ) as cursor:
+            row = await cursor.fetchone()
+        return row[0] if row else None
+
+    async def save_ranks(
+        self,
+        ranks: list[tuple[tuple[str, str], str | None, int | None]],
+        started: str,
+    ) -> None:
+        """New ranks from the refresh job: ((name, tag) key, rank, lp). A player
+        saved by a lookup since the job started (`started`) keeps that newer rank."""
+        if not ranks:
+            return
+        now = to_db_time(utcnow())
+        async with self.db.transaction():
+            await self._conn.executemany(
+                "UPDATE tft_players SET rank = ?, lp = ?, updated_at = ? "
+                "WHERE name = ? AND tag = ? AND updated_at <= ?",
+                [(rank, lp, now, *key, started) for key, rank, lp in ranks],
             )
 
     async def search_names(self, prefix: str, limit: int = 25) -> list[str]:
         async with self._conn.execute(
-            "SELECT DISTINCT name FROM tft_players WHERE name LIKE ? ESCAPE '\\' "
-            "ORDER BY name LIMIT ?",
+            "SELECT DISTINCT coalesce(shown_name, name) FROM tft_players "
+            "WHERE name LIKE ? ESCAPE '\\' ORDER BY name LIMIT ?",
             (like(prefix), limit),
         ) as cursor:
             return [r[0] for r in await cursor.fetchall()]
 
     async def search_tags(self, name: str, prefix: str, limit: int = 25) -> list[str]:
         async with self._conn.execute(
-            "SELECT tag FROM tft_players WHERE name = ? AND tag LIKE ? ESCAPE '\\' "
-            "ORDER BY tag LIMIT ?",
+            "SELECT coalesce(shown_tag, tag) FROM tft_players "
+            "WHERE name = ? AND tag LIKE ? ESCAPE '\\' ORDER BY tag LIMIT ?",
             (name.strip().lower(), like(prefix), limit),
         ) as cursor:
             return [r[0] for r in await cursor.fetchall()]

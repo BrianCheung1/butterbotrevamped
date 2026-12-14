@@ -95,6 +95,7 @@ async def test_only_types_with_events_have_an_events_column(repo):
     assert rules.parse_events(None, rules.LEADERBOARD_EVENTS) == {
         "server",
         "valorant",
+        "tft",
         "lottery",
     }
     assert rules.format_events({"lottery", "edits"}, rules.LEADERBOARD_EVENTS) == (

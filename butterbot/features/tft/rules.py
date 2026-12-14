@@ -26,9 +26,12 @@ DEFAULT_QUEUE = "ranked"
 TOP_FOUR = 4
 CORE_SHARE = 0.5  # a comp's core units are on the board in half its games or more
 ITEMS_SHOWN = 3  # most built items per unit
+MIN_GAMES_FOR_BEST = 3  # a "best comp" needs this many games
+NO_TRAITS = "No traits"
 TIERS = ("IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND",
          "MASTER", "GRANDMASTER", "CHALLENGER")  # fmt: skip
 APEX = {"MASTER", "GRANDMASTER", "CHALLENGER"}  # no divisions
+DIVISIONS = ("IV", "III", "II", "I")
 # Set 19 ids look like DA_Nasus19, DA_19_Ahri, DA_KDA19_Emblem.
 PREFIX = re.compile(r"^(DA_(\d+_)?|TFT\d*_)?(Item_|Augment_|TeamupAugment_)?")
 SET_SUFFIX = re.compile(r"(?<=[A-Za-z])\d+(?=_|$)")
@@ -131,8 +134,11 @@ def _big_traits(player: dict, n: int) -> list:
 
 def comp(player: dict, names: dict[str, str], n: int = 2) -> str:
     """One board's comp: its biggest traits, e.g. '6 Bruiser • 2 Sniper'."""
-    return " • ".join(
-        f"{units} {named(names, tid)}" for tid, units, _ in _big_traits(player, n)
+    return (
+        " • ".join(
+            f"{units} {named(names, tid)}" for tid, units, _ in _big_traits(player, n)
+        )
+        or NO_TRAITS
     )
 
 
@@ -143,7 +149,7 @@ def comp_key(player: dict) -> tuple[str, ...]:
 
 
 def comp_label(key: tuple[str, ...], names: dict[str, str]) -> str:
-    return " • ".join(named(names, tid) for tid in key)
+    return " • ".join(named(names, tid) for tid in key) or NO_TRAITS
 
 
 # ---------------- Totals ----------------
@@ -189,45 +195,6 @@ def _top(counter: Counter, n: int) -> list[tuple[str, int]]:
 
 
 @dataclass(frozen=True)
-class CompStats:
-    key: tuple[str, ...]  # trait ids, see comp_key
-    totals: Totals
-    games: tuple[dict, ...]  # newest first
-    units: tuple[tuple[str, int], ...]  # unit id, games it was on the board
-    items: dict[str, tuple[tuple[str, int], ...]]  # unit id -> its items, most first
-
-    def core(self, share: float = CORE_SHARE) -> list[tuple[str, int]]:
-        """Units on the board in at least `share` of the comp's games."""
-        return [(u, n) for u, n in self.units if n >= share * self.totals.games]
-
-
-def comps(games: list[dict], puuid: str) -> list[CompStats]:
-    """Each comp the player played, most played first (then best average)."""
-    groups: dict[tuple[str, ...], list[tuple[dict, dict]]] = defaultdict(list)
-    for game in games:
-        if me := player_in(game, puuid):
-            groups[comp_key(me)].append((game, me))
-    found = []
-    for key, entries in groups.items():
-        units: Counter = Counter()
-        items: dict[str, Counter] = defaultdict(Counter)
-        for _, me in entries:
-            units.update({u[0] for u in me["units"]})
-            for uid, _, held, _ in me["units"]:
-                items[uid].update(held)
-        found.append(
-            CompStats(
-                key=key,
-                totals=Totals(tuple(me["place"] for _, me in entries)),
-                games=tuple(game for game, _ in entries),
-                units=tuple(_top(units, len(units))),
-                items={u: tuple(_top(c, ITEMS_SHOWN)) for u, c in items.items() if c},
-            )
-        )
-    return sorted(found, key=lambda c: (-c.totals.games, c.totals.average, c.key))
-
-
-@dataclass(frozen=True)
 class UnitStats:
     unit: str
     totals: Totals  # places in the games the unit was on the board
@@ -257,6 +224,39 @@ def units(games: list[dict], puuid: str) -> list[UnitStats]:
     return sorted(found, key=lambda u: (-u.totals.games, u.totals.average, u.unit))
 
 
+@dataclass(frozen=True)
+class CompStats:
+    key: tuple[str, ...]  # trait ids, see comp_key
+    totals: Totals
+    games: tuple[dict, ...]  # newest first
+    units: tuple[UnitStats, ...]  # the units in these games, most played first
+
+    def core(self) -> list[UnitStats]:
+        """Units on the board in at least CORE_SHARE of the comp's games."""
+        return [
+            u for u in self.units if u.totals.games >= CORE_SHARE * self.totals.games
+        ]
+
+
+def comps(games: list[dict], puuid: str) -> list[CompStats]:
+    """Each comp the player played, most played first (then best average)."""
+    groups: dict[tuple[str, ...], list[dict]] = defaultdict(list)
+    for game in games:
+        if me := player_in(game, puuid):
+            groups[comp_key(me)].append(game)
+    found = [
+        CompStats(key, totals(group, puuid), tuple(group), tuple(units(group, puuid)))
+        for key, group in groups.items()
+    ]
+    return sorted(found, key=lambda c: (-c.totals.games, c.totals.average, c.key))
+
+
+def best_comp(found: list[CompStats]) -> CompStats | None:
+    """The comp with the best average place among those played 3+ times."""
+    enough = [c for c in found if c.key and c.totals.games >= MIN_GAMES_FOR_BEST]
+    return min(enough, key=lambda c: (c.totals.average, -c.totals.games), default=None)
+
+
 # ---------------- Ranks ----------------
 
 
@@ -276,6 +276,31 @@ class Rank:
     @property
     def games(self) -> int:
         return self.wins + self.losses
+
+
+def rank_score(label: str | None, lp: int | None) -> int | None:
+    """A number to sort saved ranks by ('Gold II', 45 LP); None if unranked.
+    Each tier is 400 points (4 divisions of 100 LP); Master and up count LP."""
+    if not label:
+        return None
+    tier, _, division = label.upper().partition(" ")
+    if tier not in TIERS:
+        return None
+    if tier in APEX:
+        return TIERS.index("MASTER") * 400 + (lp or 0)
+    step = DIVISIONS.index(division) if division in DIVISIONS else 0
+    return TIERS.index(tier) * 400 + step * 100 + (lp or 0)
+
+
+def board(players: list[dict]) -> list[dict]:
+    """Ranked players, best first (ties by name)."""
+    scored = [
+        (score, p)
+        for p in players
+        if (score := rank_score(p["rank"], p["lp"])) is not None
+    ]
+    scored.sort(key=lambda sp: (-sp[0], sp[1]["name"], sp[1]["tag"]))
+    return [p for _, p in scored]
 
 
 def parse_rank(entries: list[dict] | None) -> Rank | None:

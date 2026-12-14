@@ -27,6 +27,9 @@ REGIONS = {
     "oce": ("oc1", "sea"),
 }
 DEFAULT_REGION = "na"
+# account-v1 answers only on americas, asia and europe; any of them finds every
+# account, so lookups by Riot ID use one (OCE's "sea" cluster would refuse them).
+ACCOUNT_HOST = "https://americas.api.riotgames.com"
 # A personal key's limits: (requests, seconds). Background work leaves RESERVE
 # of the longer window for people's commands.
 LIMITS = ((20, 1.0), (100, 120.0))
@@ -67,11 +70,18 @@ class Limiter:
         self.reserve = reserve
         self.clock = clock
         self._sent: list[float] = []
+        self._paused_until = 0.0  # after a 429, nothing goes out until then
         self._lock = asyncio.Lock()
+
+    def pause(self, seconds: float) -> None:
+        """Riot said 429: hold every request for Retry-After seconds."""
+        self._paused_until = max(self._paused_until, self.clock() + seconds)
 
     def _delay(self, priority: int) -> float:
         """Seconds until one more request fits (0: now)."""
         now = self.clock()
+        if now < self._paused_until:
+            return self._paused_until - now
         longest = max(seconds for _, seconds in self.limits)
         self._sent = [t for t in self._sent if now - t < longest]
         delay = 0.0
@@ -145,6 +155,7 @@ class RiotClient:
                     raise PlayerNotFound(kind)
                 if response.status == 429:
                     retry = float(response.headers.get("Retry-After") or 10)
+                    self.limiter.pause(retry)
                     raise RateLimited(retry)
                 # 401/403: the key is wrong or has expired.
                 logger.error(f"Riot API {response.status} for {kind}")
@@ -153,10 +164,9 @@ class RiotClient:
             raise ApiUnavailable(str(e) or type(e).__name__) from e
 
     async def account(self, name: str, tag: str, region: str) -> dict:
-        """{puuid, gameName, tagLine} for a Riot ID."""
-        _, cluster = region_hosts(region)
+        """{puuid, gameName, tagLine} for a Riot ID (any region's account)."""
         return await self._get(
-            f"{cluster}/riot/account/v1/accounts/by-riot-id/{quote(name, safe='')}/{quote(tag, safe='')}",
+            f"{ACCOUNT_HOST}/riot/account/v1/accounts/by-riot-id/{quote(name, safe='')}/{quote(tag, safe='')}",
             "account",
         )
 
@@ -177,10 +187,12 @@ class RiotClient:
             f"{cluster}/tft/match/v1/matches/{match_id}", "match", priority
         )
 
-    async def league(self, puuid: str, region: str) -> list[dict]:
+    async def league(self, puuid: str, region: str, priority: int = NOW) -> list[dict]:
         """The player's ranked entries (one per ranked queue they've played)."""
         platform, _ = region_hosts(region)
-        return await self._get(f"{platform}/tft/league/v1/by-puuid/{puuid}", "league")
+        return await self._get(
+            f"{platform}/tft/league/v1/by-puuid/{puuid}", "league", priority
+        )
 
     async def static_data(self) -> bytes:
         """Community Dragon's TFT data (about 24 MB; no key needed)."""

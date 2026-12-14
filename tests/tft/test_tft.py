@@ -102,7 +102,7 @@ class FakeApi:
             raise answer
         return answer
 
-    async def league(self, puuid, region):
+    async def league(self, puuid, region, priority=NOW):
         if isinstance(self.league_entries, Exception):
             raise self.league_entries
         return self.league_entries
@@ -165,9 +165,12 @@ def test_comps_group_by_their_two_biggest_traits():
     ]
     big = found[0]
     assert big.totals.placements == (1, 3, 6, 8) and len(big.games) == 4
-    assert big.units == (("TFT17_Jinx", 4), ("TFT17_Vi", 4))
-    assert big.core() == [("TFT17_Jinx", 4), ("TFT17_Vi", 4)]
-    assert big.items == {"TFT17_Jinx": (("TFT_Item_InfinityEdge", 4),)}
+    assert [(u.unit, u.totals.games) for u in big.core()] == [
+        ("TFT17_Jinx", 4),
+        ("TFT17_Vi", 4),
+    ]
+    assert big.units[0].items == (("TFT_Item_InfinityEdge", 4),)
+    assert rules.best_comp(found) is big  # the Mage comp has only 1 game
     assert rules.comp_label(big.key, NAMES) == "Bruiser • Sniper"
     # a different size of the same traits is the same comp
     smaller = rules.player_in(games[0], "me") | {
@@ -240,6 +243,8 @@ def test_the_limiter_keeps_to_both_windows_and_a_reserve():
     limiter._sent = [0.0, 0.0, 1.0]
     assert limiter._delay(NOW) == 0  # 4th of 4 in 10 s
     assert limiter._delay(LATER) == pytest.approx(9.0)  # background keeps 1 back
+    limiter.pause(30)  # Riot said 429
+    assert limiter._delay(NOW) == pytest.approx(30.0)
 
 
 # ---------------- Lookups ----------------
@@ -257,7 +262,7 @@ async def test_a_lookup_saves_games_once_and_counts_the_queue(service):
     again = await service.stats("me", "na1", "na", "all")
     assert service.api.asked == []  # every game was saved
     assert len(again.games) == 5
-    assert await service.repo.search_names("m") == ["me"]
+    assert await service.repo.search_names("m") == ["Me"]  # as Riot writes it
     assert await service.saved_game("m3") is not None
 
 
@@ -285,14 +290,18 @@ async def test_no_games_and_no_rank(db):
 
 async def test_overview_shows_placements_and_the_best_comp(service):
     report = await service.stats("me", "na1", "na", "all")
-    embed = views.overview_embed(report)
+    embed = views.overview_embed(report, rules.comps(report.games, report.puuid))
     fields = {f.name: f.value for f in embed.fields}
-    assert embed.description.startswith("**Gold II** • 45 LP")
-    assert fields["🏆 Placements"] == "Average **4.0** • Top 4 **60%** • 1st **1**"
-    assert "🥇 1st **1**" in fields["📊 Every place"]
-    assert fields["📅 Last 5 (newest first)"] == "🥇1 🥉3 🟥6 🥈2 🟥8"
-    assert fields["⭐ Best comp"].startswith(
-        "**Bruiser • Sniper** • average **4.5** in 4 games"
+    assert embed.description.startswith("**Gold II** │ 45 LP │ 42 ranked games")
+    assert fields["🏆 Placements"] == "Avg **4.0** │ Top 4 **60%** │ Wins **1**"
+    chart = fields["📊 Every place"].split("\n")
+    assert chart[0] == chart[-1] == "```"
+    assert chart[1] == "1st ████████████ 1" and chart[4] == "4th ·            0"
+    assert fields["📅 Last 5 (newest first)"] == (
+        "🥇 1st · 🥉 3rd · 🟥 6th · 🥈 2nd · 🟥 8th"
+    )
+    assert fields["⭐ Best comp"] == (
+        "**Bruiser • Sniper**\n└ 4 games │ Avg **4.5** │ Top 4 **50%** │ Wins **1**"
     )
     assert embed.url.startswith("https://tactics.tools/player/na/Me/NA1")
 
@@ -302,7 +311,7 @@ async def test_matches_open_a_games_board(service):
     view = views.TftStatsView(report, owner_id=None, load_game=service.saved_game)
     await press(view, "Matches", FakeInteraction())
     page = view.embed().description
-    assert page.startswith("🥇 **1st** • 6 Bruiser • 2 Sniper • level 8 • <t:")
+    assert page.startswith("🥇 **1st** │ 6 Bruiser • 2 Sniper │ Level 8 │ <t:")
     assert "└ Jinx ⭐⭐⭐ • Vi ⭐⭐" in page
     menu = next(c for c in view.children if isinstance(c, discord.ui.Select))
     assert [o.value for o in menu.options] == ["m1", "m2", "m4", "m5"]
@@ -312,9 +321,8 @@ async def test_matches_open_a_games_board(service):
     board = hit.edits[-1]["embed"]
     assert board.title == "🎮 Ranked • 33 min" and len(board.fields) == 8
     mine = next(f for f in board.fields if "➤" in f.name)
-    assert mine.name == "🥉 ➤ 3rd • Me#NA1 • level 8"
+    assert mine.name == "🥉 ➤ 3rd │ Me#NA1 │ Level 8"
     assert "Jinx ⭐⭐⭐ (Infinity Edge)" in mine.value
-    assert "-# Augments: Cybernetic Uplink" in mine.value
 
     back = FakeInteraction()
     await press(view, "Matches", back)
@@ -331,21 +339,23 @@ async def test_comps_and_units_tabs(service):
     page = view.embed()
     assert page.title == "🧩 Me#NA1 • Comps"
     assert page.description.startswith(
-        "**Bruiser • Sniper**\n└ 4 games • avg **4.5** • top 4 50% • 1st 1"
+        "**Bruiser • Sniper**\n└ 4 games │ Avg **4.5** │ Top 4 **50%** │ Wins **1**"
     )
     menu = next(c for c in view.children if isinstance(c, discord.ui.Select))
     assert [o.label for o in menu.options] == ["Bruiser • Sniper", "Mage • Sniper"]
 
-    hit = FakeInteraction(values=["TFT17_Bruiser|TFT17_Sniper"])
-    await pick(view, "TFT17_Bruiser|TFT17_Sniper", hit)
+    hit = FakeInteraction(values=["0"])
+    await pick(view, "0", hit)
     comp = hit.edits[-1]["embed"]
     fields = {f.name: f.value for f in comp.fields}
     assert comp.title == "🧩 Bruiser • Sniper"
     assert fields["🛡️ Core units"].startswith(
-        "**Jinx** in 4/4\n-# Infinity Edge ×4\n**Vi** in 4/4"
+        "**Jinx** in 4 of 4\n-# Infinity Edge ×4\n**Vi** in 4 of 4"
     )
-    assert fields["📅 Games (newest first)"].startswith("🥇 1 • 6 Bruiser • 2 Sniper")
-    assert "🥇 1 **1**" in fields["📊 Every place"]
+    assert fields["📅 Games (newest first)"].startswith(
+        "🥇 **1st** │ 6 Bruiser • 2 Sniper │ Level 8 │ <t:"
+    )
+    assert "1st ████████████ 1" in fields["📊 Every place"]
 
     back = FakeInteraction()
     await press(view, "Comps", back)
@@ -355,8 +365,8 @@ async def test_comps_and_units_tabs(service):
     units = view.embed()
     assert units.title == "🛡️ Me#NA1 • Units"
     assert units.description.startswith(
-        "**Jinx** • 5 games • avg **4.0** • top 4 60% • 1st 1 • ⭐⭐⭐ ×5\n"
-        "-# Infinity Edge ×5\n**Vi**"
+        "**Jinx**  ⭐⭐⭐ ×5\n└ 5 games │ Avg **4.0** │ Top 4 **60%** │ Wins **1**\n"
+        "-# Infinity Edge ×5\n**Vi**\n"
     )
     assert not any(isinstance(c, discord.ui.Select) for c in view.children)
 
@@ -388,7 +398,7 @@ async def test_a_failed_rank_lookup_keeps_the_saved_rank(db):
     service.api.league_entries = RateLimited(3)
     report = await service.stats("me", "na1", "na", "ranked")
     assert report.rank is None and not report.rank_known
-    assert views.overview_embed(report).description == "Rank unavailable right now"
+    assert views.overview_embed(report, []).description == "Rank unavailable right now"
     async with db.connection.execute("SELECT rank, lp FROM tft_players") as cursor:
         assert [tuple(r) for r in await cursor.fetchall()] == [("Gold II", 45)]
 
@@ -406,3 +416,76 @@ async def test_games_without_the_player_are_no_games(db):
     service = TftService(FakeApi([stranger]), TftRepository(db))
     with pytest.raises(NoGames, match="Try another `queue`"):
         await service.stats("me", "na1", "na", "all")
+
+
+# ---------------- Leaderboard ----------------
+
+
+def test_ranks_sort_by_tier_division_and_lp():
+    assert rules.rank_score("Gold II", 45) > rules.rank_score("Gold III", 99)
+    assert rules.rank_score("Platinum IV", 0) > rules.rank_score("Gold I", 99)
+    assert rules.rank_score("Grandmaster", 600) > rules.rank_score("Master", 300)
+    assert rules.rank_score("Master", 0) > rules.rank_score("Diamond I", 99)
+    assert rules.rank_score(None, None) is None
+    assert rules.rank_score("Wood V", 3) is None
+
+
+async def test_the_leaderboard_and_the_rank_refresh(db):
+    repo = TftRepository(db)
+    await repo.save_player("Me", "NA1", "na", "me", "Gold II", 45)
+    await repo.save_player("Pro", "EUW", "euw", "pro", "Master", 120)
+    await repo.save_player("New", "NA1", "na", "new", None, None)
+    service = TftService(FakeApi(GAMES, GOLD), repo)
+    board = await service.leaderboard()
+    assert [(p["name"], p["tag"]) for p in board] == [("Pro", "EUW"), ("Me", "NA1")]
+
+    # Riot now says Gold II for everyone; 'New' gets ranked too
+    result = await service.refresh_ranks()
+    assert (result.updated, result.kept, result.stopped) == (3, 0, False)
+    board = await service.leaderboard()
+    assert [p["rank"] for p in board] == ["Gold II"] * 3
+
+    service.api.league_entries = RateLimited(5)
+    assert (await service.refresh_ranks()).stopped
+
+
+async def test_the_leaderboard_view_pages_and_medals(db):
+    players = [
+        {"name": f"P{i}", "tag": "NA1", "rank": "Gold I", "lp": 99 - i,
+         "updated_at": "2026-12-01 20:00:00"}
+        for i in range(12)
+    ]  # fmt: skip
+    view = views.LeaderboardView(players)
+    embed = view.generate_embed()
+    assert embed.description.startswith("🥇 **P0#NA1** • Gold I • 99 LP • <t:")
+    assert "`10.` **P9#NA1**" in embed.description
+    assert embed.footer.text.startswith("Page 1/2 • 12 players")
+    assert "No ranked players" in views.LeaderboardView([]).generate_embed().description
+
+
+async def test_a_wrong_region_keeps_the_saved_rank_and_region(db):
+    repo = TftRepository(db)
+    service = TftService(FakeApi(GAMES, GOLD), repo)
+    await service.stats("me", "na1", "na", "ranked")
+    service.api.league_entries = []  # br1 doesn't know them: looks unranked
+    report = await service.stats("me", "na1", "br", "ranked")
+    assert report.region == "na" and not report.rank_known
+    [saved] = await repo.players()
+    assert (saved["region"], saved["rank"], saved["lp"]) == ("na", "Gold II", 45)
+
+
+async def test_a_renamed_player_is_listed_once(db):
+    repo = TftRepository(db)
+    await repo.save_player("Old", "NA1", "na", "me", "Gold II", 45)
+    await repo.save_player("New", "NA1", "na", "me", "Gold I", 10)
+    [saved] = await repo.players()
+    assert (saved["name"], saved["rank"]) == ("New", "Gold I")
+
+
+async def test_the_refresh_keeps_a_newer_rank_from_a_lookup(db):
+    repo = TftRepository(db)
+    await repo.save_player("Me", "NA1", "na", "me", "Gold I", 10)
+    # the refresh started before the lookup that saved Gold I
+    await repo.save_ranks([(("me", "na1"), "Silver I", 0)], "2000-01-01 00:00:00")
+    [saved] = await repo.players()
+    assert saved["rank"] == "Gold I"
