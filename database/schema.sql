@@ -150,6 +150,34 @@ CREATE TABLE IF NOT EXISTS valorant_players (
     PRIMARY KEY (name, tag)
 );
 
+-- TFT players looked up (names and tags lower-case), for autocomplete and the
+-- leaderboard. Times are clock.to_db_time.
+CREATE TABLE IF NOT EXISTS tft_players (
+    name TEXT NOT NULL,
+    tag TEXT NOT NULL,
+    region TEXT NOT NULL,
+    puuid TEXT NOT NULL,
+    rank TEXT,
+    lp INTEGER,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (name, tag)
+);
+
+-- TFT games, saved once each with all 8 players (compact JSON); started_at is
+-- clock.to_db_time.
+CREATE TABLE IF NOT EXISTS tft_games (
+    match_id TEXT PRIMARY KEY,
+    started_at TEXT NOT NULL,
+    queue INTEGER,
+    data TEXT NOT NULL
+);
+
+-- TFT unit, item, trait and augment names by their Riot id, from Community Dragon.
+CREATE TABLE IF NOT EXISTS tft_names (
+    api_name TEXT PRIMARY KEY,
+    name TEXT NOT NULL
+);
+
 -- Live Valorant games, saved once each with all 10 players (compact JSON).
 CREATE TABLE IF NOT EXISTS valorant_games (
     match_id TEXT PRIMARY KEY,
