@@ -6,9 +6,6 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Up next
 
-- [ ] **Partial round data per line:** while older games are still downloading, map and agent
-  lines say which of their games the sides and rounds come from ("from 3 of 5 games"),
-  not only the footer.
 - [ ] **TFT `/tft stats`:** rebase draft PR #71 on `main` and bump it to the next version once
   the Riot key (`RIOT_KEY`) works; check real match JSON on the server, then merge.
 - [ ] **Valorant game-ended alerts:** post a short summary when a linked player finishes a
@@ -30,6 +27,7 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Done
 
+- [x] #85 Map and agent lines say which games their round stats come from (1.34.0)
 - [x] #84 Weapons tab says "main gun in N rounds" (1.33.0)
 - [x] #81 Scoreboards show each team's average rank and parties, and a "Your game" field (1.32.0)
 - [x] #80 Trade stats read both ways with counts and shares (1.31.0)
