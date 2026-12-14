@@ -18,6 +18,17 @@ Check a slice against the code before starting it; this file can go stale.
   adds a table for who's watched and where to post.
 - [ ] **Split `valorant/rules.py`** (about 900 lines: ranks, MMR, totals, saved games).
   Needs a decision: splitting a module.
+- [ ] **Linux setup docs and Python 3.13 venv:** `CLAUDE.md` (Checks, coverage line) and
+  `README.md` give only `.venv/Scripts/...`; add the `.venv/bin/...` commands. Rebuild the
+  local `.venv` on Python 3.13 to match CI (`checks.yml`), `deploy/setup.sh` and
+  `pyproject.toml` (it was 3.14).
+- [ ] **Lottery panels out of the cog, and draw tests:** move `TicketModal`, `LotteryPanel` and
+  `PublicPanel` from `lottery/cog.py` into `lottery/views.py`; test the draw path
+  (`hold_draws`, `_tell_winner`, `refresh`, `close_all`, `close_idle_panels`) in
+  `tests/lottery/`.
+- [ ] **Tests for the `/player` fix panel's picker:** cover the Items (give or take a tool or
+  title) and Refund bet menus in `player/views.py` (`_picker`), in `tests/player/`. Fix
+  `player/views.py` only if the tests find a bug.
 
 ## Done
 
