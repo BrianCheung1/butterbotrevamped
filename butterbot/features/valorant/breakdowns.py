@@ -203,7 +203,7 @@ def guns(t: rules.Totals, n: int = LINES_SHOWN) -> list[str]:
         tiny = kills and share < 0.5
         line = f"**{name}** • **{kills}** kills ({'<1' if tiny else f'{share:.0f}'}%)"
         if held:
-            line += f" • held {held} rounds, **{won / held * 100:.0f}%** won"
+            line += f" • main gun in {held} rounds, **{won / held * 100:.0f}%** won"
         lines.append(line)
     return lines
 

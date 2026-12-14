@@ -6,8 +6,6 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Up next
 
-- [ ] **Weapons wording:** on the `/valorant stats` Weapons tab, "held N rounds" becomes
-  "main gun in N rounds" (`breakdowns.guns`).
 - [ ] **Partial round data per line:** while older games are still downloading, map and agent
   lines say which of their games the sides and rounds come from ("from 3 of 5 games"),
   not only the footer.
@@ -32,6 +30,7 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Done
 
+- [x] #84 Weapons tab says "main gun in N rounds" (1.33.0)
 - [x] #81 Scoreboards show each team's average rank and parties, and a "Your game" field (1.32.0)
 - [x] #80 Trade stats read both ways with counts and shares (1.31.0)
 - [x] #79 Round-log stats: rounds lost after dying first, trades, buy rounds, spike sites (1.30.0)

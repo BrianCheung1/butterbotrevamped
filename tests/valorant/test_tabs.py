@@ -118,7 +118,10 @@ async def test_weapons_tab(games_repo):
     view = views.StatsView(await report_for(games_repo), owner_id=1)
     view.tab = "weapons"
     lines = view.embed().description.splitlines()
-    assert lines[0] == "**Phantom** • **5** kills (50%) • held 5 rounds, **60%** won"
+    assert (
+        lines[0]
+        == "**Phantom** • **5** kills (50%) • main gun in 5 rounds, **60%** won"
+    )
     assert lines[1].startswith("**Vandal** • **5** kills")
 
 
