@@ -50,6 +50,25 @@ class GuildSettingsRepository:
             )
         return cursor.rowcount > 0
 
+    async def mod_log(self, guild_id: int) -> tuple[int | None, str | None]:
+        """The server's mod log channel and its saved events (None: all)."""
+        async with self._conn.execute(
+            "SELECT mod_log_channel_id, mod_log_events FROM guild_settings "
+            "WHERE guild_id = ?",
+            (guild_id,),
+        ) as cursor:
+            row = await cursor.fetchone()
+        return (row[0], row[1]) if row else (None, None)
+
+    async def set_mod_log_events(self, guild_id: int, events: str | None) -> None:
+        async with self.db.transaction():
+            await self._conn.execute(
+                "INSERT INTO guild_settings (guild_id, mod_log_events) VALUES (?, ?) "
+                "ON CONFLICT(guild_id) DO UPDATE SET "
+                "mod_log_events = excluded.mod_log_events",
+                (guild_id, events),
+            )
+
     async def everywhere(self, key: str, fallback: str | None = None) -> list[int]:
         """The channel set for `key` in every server that set one. With a
         `fallback` type, servers that didn't set `key` use that one instead."""

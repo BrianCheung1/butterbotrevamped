@@ -6,10 +6,15 @@ import discord
 import pytest
 
 from butterbot.features.channels import rules
-from butterbot.features.channels.cog import ChannelsPanel, panel_embed, problem_with
+from butterbot.features.channels.cog import (
+    ChannelsPanel,
+    fetch_uncached,
+    panel_embed,
+    problem_with,
+)
 from butterbot.features.channels.repository import GuildSettingsRepository
 from butterbot.features.channels.service import ChannelService
-from tests.fakes import FakeInteraction, FakeUser
+from tests.fakes import FakeInteraction, FakeUser, http_error, press
 
 ALL = discord.Permissions(view_channel=True, send_messages=True, embed_links=True)
 EVERYONE, ME = object(), object()
@@ -38,8 +43,15 @@ class FakeGuild:
         for c in channels:
             c.guild = self
 
+        self.archived = {}  # threads Discord has but the cache doesn't
+
     def get_channel_or_thread(self, channel_id):
         return self.channels.get(channel_id)
+
+    async def fetch_channel(self, channel_id):
+        if channel_id in self.archived:
+            return self.archived[channel_id]
+        raise http_error("gone", 404, discord.NotFound)
 
 
 def test_missing_permissions_named_as_in_discord():
@@ -196,3 +208,85 @@ async def test_every_type_has_an_example():
         found = await example_embeds(kind.key, None, guild)
         assert found, kind.key
         assert all(e.footer.text.startswith("📋 Example") for e in found)
+
+
+async def test_an_archived_thread_isnt_called_deleted():
+    here = FakeChannel(10)
+    guild = FakeGuild(here)
+    thread = FakeChannel(40)
+    thread.guild = guild
+    guild.archived[40] = thread
+    settings = {t.key: None for t in rules.TYPES}
+    settings |= {"patchnotes_channel_id": 40, "interest_channel_id": 99}
+    fetched = await fetch_uncached(guild, settings)
+    assert fetched == {40: thread}
+    embed = panel_embed(guild, here, settings, fetched=fetched)
+    values = {f.name: f.value for f in embed.fields}
+    assert values["🛠️ Patch notes"].startswith("🟢 Connected in <#40>")
+    assert values["🏦 Bank interest"].startswith("❌ Its channel was deleted")
+
+
+def test_the_mod_log_field_says_which_events_it_posts():
+    here = FakeChannel(10)
+    settings = {t.key: None for t in rules.TYPES}
+
+    def mod_log(embed):
+        return next(f.value for f in embed.fields if f.name == "🔨 Mod log")
+
+    assert "**Posts:** All events" in mod_log(
+        panel_embed(FakeGuild(here), here, settings)
+    )
+    only = frozenset({rules.EDITS})
+    embed = panel_embed(FakeGuild(here), here, settings, events=only)
+    assert "**Posts:** Edited messages" in mod_log(embed)
+
+
+async def test_the_events_page_saves_the_choice_and_goes_back(setup):
+    repo, panel = setup
+    await press(panel, "Mod log events", i := FakeInteraction(FakeUser(7)))
+    page = i.edits[0]["view"]
+    assert i.edits[0]["embed"].title.endswith("Mod log events")
+    assert "isn't connected yet" in i.edits[0]["embed"].description
+    assert all(o.default for o in page.menu.options)  # everything, to start
+
+    async def choose(*picked):
+        i = FakeInteraction(FakeUser(7), values=list(picked))
+        page.menu._refresh_state(i, i.data)  # as discord.py does
+        await page.menu.callback(i)
+        return i
+
+    i = await choose("edits", "deletes")
+    assert await repo.mod_log(1) == (None, "edits,deletes")
+    assert panel.events == {"edits", "deletes"}
+    assert [o.value for o in page.menu.options if o.default] == ["edits", "deletes"]
+    assert "Edited messages, Deleted messages" in i.edits[0]["embed"].fields[0].value
+
+    await choose(*rules.ALL_EVENTS)  # all again: saved as unset
+    assert await repo.mod_log(1) == (None, None)
+
+    panel.stop()  # the panel timed out while the events page was open
+    await press(page, "Back", i := FakeInteraction(FakeUser(7)))
+    back = i.edits[0]["view"]
+    assert isinstance(back, ChannelsPanel) and not back.is_finished()
+    assert back.events == rules.ALL_EVENTS
+    assert i.edits[0]["embed"].title.endswith("Notifications")
+
+
+async def test_the_command_answers_first_then_sends_the_panel(db):
+    from butterbot.features.channels.cog import Channels
+    from tests.fakes import FakeBot
+
+    bot = FakeBot(db)
+    bot.owner_id = 1  # not the user below: a mod
+    here = FakeChannel(10)
+    guild = FakeGuild(here)
+    await bot.channels.repo.set(1, "patchnotes_channel_id", 99)  # deleted
+    await bot.channels.repo.set_mod_log_events(1, "edits")
+    cog = Channels(bot)
+    i = FakeInteraction(FakeUser(7), channel=here)
+    i.guild = guild
+    await cog.notifications.callback(cog, i)
+    [reply] = i.followups
+    assert reply["ephemeral"] and isinstance(reply["view"], ChannelsPanel)
+    assert reply["view"].events == {"edits"}
+    assert "deleted" in reply["embed"].fields[0].value

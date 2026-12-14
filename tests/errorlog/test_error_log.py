@@ -172,6 +172,7 @@ async def test_old_databases_get_the_new_column(tmp_path):
             "guild_settings.error_log_channel_id",
             "guild_settings.crash_log_channel_id",
             "guild_settings.backups_channel_id",
+            "guild_settings.mod_log_events",
         ]
         assert await add_missing_columns(conn) == []  # safe on every start
         assert {"error_log_channel_id", "crash_log_channel_id"} <= await columns(
@@ -195,7 +196,13 @@ async def test_the_owners_panel_wraps_its_toggles_onto_a_second_row():
     panel = ChannelsPanel(None, SimpleNamespace(id=1), here, settings, 1, kinds)
     rows = [panel.toggles[t.key].row for t in kinds]
     assert rows == [0, 0, 0, 0, 0, 1, 1]
-    assert (panel.kind_menu.row, panel.channel_menu.row) == (2, 3)
+    assert panel.events_button.row == 1  # after the last toggle
+    menus = (panel.kind_menu.row, panel.channel_menu.row, panel.example_menu.row)
+    assert menus == (2, 3, 4)  # Discord's last row
+
+    mods = ChannelsPanel(None, SimpleNamespace(id=1), here, settings, 1)
+    assert mods.events_button.row == 0
+    assert mods.example_menu.row == 3
 
 
 async def test_errors_are_posted_to_every_error_log_channel(db):

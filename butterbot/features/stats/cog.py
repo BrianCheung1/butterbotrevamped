@@ -7,6 +7,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from butterbot.core.logger import setup_logger
+from butterbot.core.lookup import LOOKUP_ERRORS, find_postable
 from butterbot.core.replies import refuse
 from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.stats.profile import ProfileData, profile_embed
@@ -190,9 +191,12 @@ class Leaderboard(commands.Cog):
             channel_id = await self.bot.channels.repo.get(
                 guild.id, "leaderboard_announcements_channel_id"
             )
-            channel = guild.get_channel(channel_id) if channel_id else None
-            if channel is None:
+            if not channel_id:
                 continue
+            try:
+                channel = await find_postable(guild, channel_id)
+            except LOOKUP_ERRORS:
+                continue  # deleted, or hidden from the bot
             # One message; anyone can switch boards from the dropdown for a day.
             view = await self._board(OVERVIEW, guild, timeout=86400)
             try:

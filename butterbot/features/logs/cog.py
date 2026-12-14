@@ -14,6 +14,7 @@ from discord.ext import commands, tasks
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
 from butterbot.core.scheduling import keep_running, start_jobs
+from butterbot.features.channels import rules as events
 from butterbot.features.channels.service import ChannelService
 from butterbot.features.logs import rules, views
 from butterbot.features.logs.cache import CachedMessage, MessageCache
@@ -49,9 +50,11 @@ class Logs(commands.Cog):
         if dropped:
             logger.info(f"Forgot {dropped} saved message(s) older than 30 days")
 
-    async def _post(self, guild: discord.Guild | None, embed: discord.Embed) -> None:
+    async def _post(self, guild: discord.Guild | None, event: str, build) -> None:
+        """Post `build()`'s embed if the server logs `event` (see
+        ChannelService.mod_log; `build` may be async)."""
         try:
-            await self.channels.mod_log(guild, embed)
+            await self.channels.mod_log(guild, event, build)
         except Exception:
             logger.exception("Couldn't post to the mod log")
 
@@ -85,7 +88,9 @@ class Logs(commands.Cog):
     ) -> None:
         if before.author.bot or not before.guild or before.content == after.content:
             return
-        await self._post(before.guild, views.message_edited(before, after))
+        await self._post(
+            before.guild, events.EDITS, lambda: views.message_edited(before, after)
+        )
         self.cache.edit(after.id, after.content)
         try:
             await self.repo.edited(after.id, before.content, after.content, utcnow())
@@ -100,7 +105,9 @@ class Logs(commands.Cog):
         content = cached.content if cached else message.content
         attachments = cached.attachments if cached else []
         await self._post(
-            message.guild, views.message_deleted(message, content, attachments)
+            message.guild,
+            events.DELETES,
+            lambda: views.message_deleted(message, content, attachments),
         )
         try:
             await self.repo.deleted(message.id, utcnow())
@@ -111,19 +118,21 @@ class Logs(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member) -> None:
-        await self._post(member.guild, views.member_joined(member))
+        await self._post(
+            member.guild, events.JOINS, lambda: views.member_joined(member)
+        )
 
     @commands.Cog.listener()
     async def on_member_remove(self, member: discord.Member) -> None:
-        await self._post(member.guild, views.member_left(member))
+        await self._post(member.guild, events.LEAVES, lambda: views.member_left(member))
 
     @commands.Cog.listener()
     async def on_member_ban(self, guild: discord.Guild, user: discord.User) -> None:
-        await self._post(guild, views.member_banned(user))
+        await self._post(guild, events.BANS, lambda: views.member_banned(user))
 
     @commands.Cog.listener()
     async def on_member_unban(self, guild: discord.Guild, user: discord.User) -> None:
-        await self._post(guild, views.member_unbanned(user))
+        await self._post(guild, events.BANS, lambda: views.member_unbanned(user))
 
     @commands.Cog.listener()
     async def on_member_update(
@@ -135,17 +144,21 @@ class Logs(commands.Cog):
         )
         if change is None:
             return
-        moderator, reason = await self._from_audit_log(
-            after.guild,
-            discord.AuditLogAction.member_update,
-            after.id,
-            lambda entry: hasattr(entry.after, "timed_out_until"),
-        )
-        if change == rules.MUTED:
-            embed = views.member_muted(after, after.timed_out_until, moderator, reason)
-        else:
-            embed = views.member_unmuted(after, moderator, reason)
-        await self._post(after.guild, embed)
+
+        async def build() -> discord.Embed:
+            moderator, reason = await self._from_audit_log(
+                after.guild,
+                discord.AuditLogAction.member_update,
+                after.id,
+                lambda entry: hasattr(entry.after, "timed_out_until"),
+            )
+            if change == rules.MUTED:
+                return views.member_muted(
+                    after, after.timed_out_until, moderator, reason
+                )
+            return views.member_unmuted(after, moderator, reason)
+
+        await self._post(after.guild, events.MUTES, build)
 
     async def _from_audit_log(
         self,
@@ -169,21 +182,33 @@ class Logs(commands.Cog):
 
     # ---------------- Roles ----------------
 
-    async def _role_by(
-        self, role: discord.Role, action: discord.AuditLogAction
-    ) -> discord.abc.User | None:
-        moderator, _ = await self._from_audit_log(role.guild, action, role.id)
-        return moderator
+    async def _post_role(
+        self, role: discord.Role, action: discord.AuditLogAction, embed_for
+    ) -> None:
+        """Post `embed_for(who did it)`, reading the audit log only when the
+        server logs role changes."""
+
+        async def build() -> discord.Embed:
+            moderator, _ = await self._from_audit_log(role.guild, action, role.id)
+            return embed_for(moderator)
+
+        await self._post(role.guild, events.ROLES, build)
 
     @commands.Cog.listener()
     async def on_guild_role_create(self, role: discord.Role) -> None:
-        by = await self._role_by(role, discord.AuditLogAction.role_create)
-        await self._post(role.guild, views.role_created(role, by))
+        await self._post_role(
+            role,
+            discord.AuditLogAction.role_create,
+            lambda by: views.role_created(role, by),
+        )
 
     @commands.Cog.listener()
     async def on_guild_role_delete(self, role: discord.Role) -> None:
-        by = await self._role_by(role, discord.AuditLogAction.role_delete)
-        await self._post(role.guild, views.role_deleted(role, by))
+        await self._post_role(
+            role,
+            discord.AuditLogAction.role_delete,
+            lambda by: views.role_deleted(role, by),
+        )
 
     @commands.Cog.listener()
     async def on_guild_role_update(
@@ -191,8 +216,11 @@ class Logs(commands.Cog):
     ) -> None:
         changes = views.role_changes(before, after)
         if changes:
-            by = await self._role_by(after, discord.AuditLogAction.role_update)
-            await self._post(after.guild, views.role_updated(after, changes, by))
+            await self._post_role(
+                after,
+                discord.AuditLogAction.role_update,
+                lambda by: views.role_updated(after, changes, by),
+            )
 
 
 async def setup(bot) -> None:

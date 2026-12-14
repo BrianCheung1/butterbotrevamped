@@ -36,6 +36,7 @@ ADDED_COLUMNS = {
         "error_log_channel_id": "INTEGER",
         "crash_log_channel_id": "INTEGER",
         "backups_channel_id": "INTEGER",
+        "mod_log_events": "TEXT",
     },
     "lottery_tickets": {"free_tickets": "INTEGER NOT NULL DEFAULT 0"},
     "lottery_draws": {"jackpot": "INTEGER NOT NULL DEFAULT 0"},
