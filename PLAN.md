@@ -10,11 +10,6 @@ Check a slice against the code before starting it; this file can go stale.
   Split, Fold, the timeout refund and the "Play again pressed twice" guard
   (`gambling/views.py` about lines 390-456, `gambling/cog.py` about 120-150); each money
   test ends with `assert_books_balance`. Cog 83% and views 86% today. Tests only, internal.
-- [ ] **Close leaked test connections; fail the suite on leaks:** `tests/backups/test_backups.py`
-  never closes the connections `repository.unpack()` returns (3 places), which prints
-  `ResourceWarning: unclosed database` on every run. Close them, then make pytest turn
-  `ResourceWarning` into an error (`pyproject.toml`). Also settle `movies.notes`, a column
-  nothing reads: use it or add it to `UNUSED_COLUMNS`. Internal.
 - [ ] **TFT `/tft stats`:** rebase draft PR #71 on `main` and bump it to the next version once
   the Riot key (`RIOT_KEY`) works; check real match JSON on the server, then merge.
 - [ ] **Valorant game-ended alerts:** post a short summary when a linked player finishes a
@@ -25,6 +20,7 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Done
 
+- [x] #89 Tests close their backup connections; a leaked connection fails the run; `movies.notes` dropped (internal)
 - [x] Local `.venv` rebuilt on Python 3.13 with a `uv`-managed Python (local only, no PR)
 - [x] #88 Tests for the `/player` Items and Refund bet pickers; views coverage 77% to 89% (internal)
 - [x] #87 Lottery panels moved to `views.py`; draw path tested, cog coverage 72% to 91% (internal)
