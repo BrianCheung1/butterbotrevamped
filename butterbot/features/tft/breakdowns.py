@@ -12,6 +12,15 @@ COMPS_SHOWN = 10  # comps listed on the Comps tab (the menu offers up to 25)
 COMPS_PICKED = 25  # Discord's limit for a menu
 UNITS_SHOWN = 15
 GAMES_SHOWN = 10  # a comp's games on its page
+SEP = " │ "  # between stats; "•" stays between trait names
+BAR_WIDTH = 12  # the longest bar in the "Every place" chart
+RECENT_PER_LINE = 5
+SUFFIX = {1: "st", 2: "nd", 3: "rd"}
+
+
+def ordinal(n: int) -> str:
+    """1st, 2nd, 3rd, 4th ... (places only go up to 8)."""
+    return f"{n}{SUFFIX.get(n, 'th')}"
 
 
 def place_icon(place: int) -> str:
@@ -29,11 +38,34 @@ def games(n: int) -> str:
     return f"{n} game" if n == 1 else f"{n} games"
 
 
-def summary(t: rules.Totals) -> str:
-    """'5 games • avg **3.2** • top 4 80% • 1st 1'."""
-    return (
-        f"{games(t.games)} • avg **{t.average:.1f}** • top 4 {t.top_four_rate:.0f}% "
-        f"• 1st {t.firsts}"
+def summary(t: rules.Totals, count: bool = True, bold: bool = True) -> str:
+    """'5 games │ Avg **3.2** │ Top 4 **80%** │ Wins **1**' (a win is 1st place)."""
+    b = "**" if bold else ""
+    parts = [
+        f"Avg {b}{t.average:.1f}{b}",
+        f"Top 4 {b}{t.top_four_rate:.0f}%{b}",
+        f"Wins {b}{t.firsts}{b}",
+    ]
+    return SEP.join(([games(t.games)] if count else []) + parts)
+
+
+def spread_chart(t: rules.Totals) -> str:
+    """Every place as a bar chart in a code block, 1st to 8th."""
+    counts = t.spread()
+    most = max(counts) or 1
+    rows = []
+    for place, count in enumerate(counts, start=1):
+        bar = "█" * round(count / most * BAR_WIDTH) if count else "·"
+        rows.append(f"{ordinal(place):>3} {bar:<{BAR_WIDTH}} {count}")
+    return "```\n" + "\n".join(rows) + "\n```"
+
+
+def recent(places: tuple[int, ...]) -> str:
+    """Places newest first, five to a line: '🥇 1st · 🟥 6th · ...'."""
+    shown = [f"{place_icon(p)} {ordinal(p)}" for p in places]
+    return "\n".join(
+        " · ".join(shown[i : i + RECENT_PER_LINE])
+        for i in range(0, len(shown), RECENT_PER_LINE)
     )
 
 
@@ -72,18 +104,10 @@ def comp_embed(report: TftReport, stats: rules.CompStats) -> discord.Embed:
         footer=f"{_player(report)} • core units are on the board in half the games "
         "or more",
     )
-    embed.add_field(
-        name="📊 Every place",
-        value=" • ".join(
-            f"{place_icon(place)} {place} **{count}**"
-            for place, count in enumerate(t.spread(), start=1)
-            if count
-        ),
-        inline=False,
-    )
+    embed.add_field(name="📊 Every place", value=spread_chart(t), inline=False)
     core = []
     for u in stats.core():
-        line = f"**{rules.named(names, u.unit)}** in {u.totals.games}/{t.games}"
+        line = f"**{rules.named(names, u.unit)}** in {u.totals.games} of {t.games}"
         if u.items:
             line += f"\n-# {item_list(u.items, names)}"
         core.append(line)
@@ -97,8 +121,8 @@ def comp_embed(report: TftReport, stats: rules.CompStats) -> discord.Embed:
         me = report.me(game)
         when = from_db_time(game["started_at"])
         shown.append(
-            f"{place_icon(me['place'])} {me['place']} • "
-            f"{rules.comp(me, names)} • level {me['level']} • {relative(when)}"
+            f"{place_icon(me['place'])} **{ordinal(me['place'])}**{SEP}"
+            f"{rules.comp(me, names)}{SEP}Level {me['level']}{SEP}{relative(when)}"
         )
     embed.add_field(
         name=f"📅 Games (newest first{', last 10' if t.games > GAMES_SHOWN else ''})",
@@ -112,7 +136,7 @@ def comp_option(stats: rules.CompStats, names: dict[str, str]) -> tuple[str, str
     """(label, description) for the Comps menu."""
     t = stats.totals
     label = rules.comp_label(stats.key, names)
-    about = f"{games(t.games)} • avg {t.average:.1f} • top 4 {t.top_four_rate:.0f}%"
+    about = summary(t, bold=False)
     return label[:100], about[:100]
 
 
@@ -120,9 +144,10 @@ def units_embed(report: TftReport, found: list[rules.UnitStats]) -> discord.Embe
     names = report.names
     lines = []
     for u in found[:UNITS_SHOWN]:
-        line = f"**{rules.named(names, u.unit)}** • {summary(u.totals)}"
+        line = f"**{rules.named(names, u.unit)}**"
         if u.three_stars:
-            line += f" • ⭐⭐⭐ ×{u.three_stars}"
+            line += f"  ⭐⭐⭐ ×{u.three_stars}"
+        line += f"\n└ {summary(u.totals)}"
         if u.items:
             line += f"\n-# {item_list(u.items, names)}"
         lines.append(line)

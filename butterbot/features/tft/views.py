@@ -11,7 +11,16 @@ from butterbot.core.pagination import PaginatedView, page_buttons
 from butterbot.core.replies import refuse
 from butterbot.core.views import OwnedView
 from butterbot.features.tft import breakdowns, rules
-from butterbot.features.tft.breakdowns import games, place_icon, player
+from butterbot.features.tft.breakdowns import (
+    SEP,
+    games,
+    ordinal,
+    place_icon,
+    player,
+    recent,
+    spread_chart,
+    summary,
+)
 from butterbot.features.tft.service import TftReport
 
 ICON = "🧩"
@@ -21,12 +30,6 @@ UNITS_ON_LINE = 3  # units on a match line
 TIMEOUT = 300
 # A board has 8 players; Discord allows 6,000 characters in one embed.
 FIELD_SHOWN = 650
-SUFFIX = {1: "st", 2: "nd", 3: "rd"}
-
-
-def ordinal(n: int) -> str:
-    """1st, 2nd, 3rd, 4th ... (places only go up to 8)."""
-    return f"{n}{SUFFIX.get(n, 'th')}"
 
 
 def stars(tier: int) -> str:
@@ -51,14 +54,14 @@ def _rank_line(report: TftReport) -> str:
         return (
             "Unranked this set" if report.rank_known else "Rank unavailable right now"
         )
-    return f"**{rank.label}** • {rank.lp} LP • {rank.games} ranked games this set"
+    return f"**{rank.label}**{SEP}{rank.lp} LP{SEP}{rank.games} ranked games this set"
 
 
 def _footer(report: TftReport) -> str:
-    parts = [f"{rules.queue_label(report.queue)} • last {games(report.totals.games)}"]
+    parts = [f"{rules.queue_label(report.queue)} · last {games(report.totals.games)}"]
     if report.missing:
         parts.append(f"{report.missing} older games not downloaded yet (API busy)")
-    return " • ".join(parts)
+    return " · ".join(parts)
 
 
 def _decorate(embed: discord.Embed, report: TftReport) -> discord.Embed:
@@ -74,30 +77,18 @@ def overview_embed(report: TftReport, comps: list[rules.CompStats]) -> discord.E
         color=Color.INFO,
         footer=_footer(report),
     )
-    embed.add_field(
-        name="🏆 Placements",
-        value=f"Average **{t.average:.1f}** • Top 4 **{t.top_four_rate:.0f}%** "
-        f"• 1st **{t.firsts}**",
-        inline=False,
-    )
-    embed.add_field(
-        name="📊 Every place",
-        value=" • ".join(
-            f"{place_icon(place)} {ordinal(place)} **{count}**"
-            for place, count in enumerate(t.spread(), start=1)
-        ),
-        inline=False,
-    )
+    embed.add_field(name="🏆 Placements", value=summary(t, count=False), inline=False)
+    embed.add_field(name="📊 Every place", value=spread_chart(t), inline=False)
     embed.add_field(
         name=f"📅 Last {min(LAST_N, t.games)} (newest first)",
-        value=" ".join(f"{place_icon(p)}{p}" for p in t.placements[:LAST_N]),
+        value=recent(t.placements[:LAST_N]),
         inline=False,
     )
     if best := rules.best_comp(comps):
         embed.add_field(
             name="⭐ Best comp",
-            value=f"**{rules.comp_label(best.key, report.names)}** • average "
-            f"**{best.totals.average:.1f}** in {games(best.totals.games)}",
+            value=f"**{rules.comp_label(best.key, report.names)}**\n"
+            f"└ {summary(best.totals)}",
             inline=False,
         )
     return _decorate(embed, report)
@@ -109,9 +100,9 @@ def _match_line(game: dict, report: TftReport) -> str:
         return ""
     when = from_db_time(game["started_at"])
     return (
-        f"{place_icon(me['place'])} **{ordinal(me['place'])}** • "
-        f"{rules.comp(me, report.names)} • level {me['level']} "
-        f"• {relative(when)}\n"
+        f"{place_icon(me['place'])} **{ordinal(me['place'])}**{SEP}"
+        f"{rules.comp(me, report.names)}{SEP}Level {me['level']}{SEP}"
+        f"{relative(when)}\n"
         f"└ {_units(me, report.names, UNITS_ON_LINE)}"
     )
 
@@ -128,7 +119,7 @@ def match_pages(report: TftReport) -> list[discord.Embed]:
                 "\n".join(_match_line(g, report) for g in chunk) or "No games.", 4096
             ),
             color=Color.INFO,
-            footer=f"Page {i + 1}/{total} • {_footer(report)}",
+            footer=f"Page {i + 1}/{total} · {_footer(report)}",
         )
         pages.append(_decorate(embed, report))
     return pages
@@ -152,8 +143,8 @@ def board_embed(game: dict, puuid: str | None, names: dict[str, str]) -> discord
             _units(p, names, items=True),
         ]
         embed.add_field(
-            name=f"{place_icon(p['place'])} {mark}{ordinal(p['place'])} • {who} "
-            f"• level {p['level']}",
+            name=f"{place_icon(p['place'])} {mark}{ordinal(p['place'])}{SEP}{who}"
+            f"{SEP}Level {p['level']}",
             value=clip("\n".join(lines), FIELD_SHOWN),
             inline=False,
         )
@@ -165,7 +156,7 @@ def _match_option(game: dict, report: TftReport) -> tuple[str, str]:
     label = f"{place_icon(me['place'])} {ordinal(me['place'])} • " + rules.comp(
         me, report.names
     )
-    return label[:100], f"Level {me['level']} • {_units(me, report.names, 3)}"[:100]
+    return label[:100], f"Level {me['level']}{SEP}{_units(me, report.names, 3)}"[:100]
 
 
 class TftStatsView(OwnedView):

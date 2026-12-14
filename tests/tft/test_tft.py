@@ -290,12 +290,16 @@ async def test_overview_shows_placements_and_the_best_comp(service):
     report = await service.stats("me", "na1", "na", "all")
     embed = views.overview_embed(report, rules.comps(report.games, report.puuid))
     fields = {f.name: f.value for f in embed.fields}
-    assert embed.description.startswith("**Gold II** • 45 LP")
-    assert fields["🏆 Placements"] == "Average **4.0** • Top 4 **60%** • 1st **1**"
-    assert "🥇 1st **1**" in fields["📊 Every place"]
-    assert fields["📅 Last 5 (newest first)"] == "🥇1 🥉3 🟥6 🥈2 🟥8"
-    assert fields["⭐ Best comp"].startswith(
-        "**Bruiser • Sniper** • average **4.5** in 4 games"
+    assert embed.description.startswith("**Gold II** │ 45 LP │ 42 ranked games")
+    assert fields["🏆 Placements"] == "Avg **4.0** │ Top 4 **60%** │ Wins **1**"
+    chart = fields["📊 Every place"].split("\n")
+    assert chart[0] == chart[-1] == "```"
+    assert chart[1] == "1st ████████████ 1" and chart[4] == "4th ·            0"
+    assert fields["📅 Last 5 (newest first)"] == (
+        "🥇 1st · 🥉 3rd · 🟥 6th · 🥈 2nd · 🟥 8th"
+    )
+    assert fields["⭐ Best comp"] == (
+        "**Bruiser • Sniper**\n└ 4 games │ Avg **4.5** │ Top 4 **50%** │ Wins **1**"
     )
     assert embed.url.startswith("https://tactics.tools/player/na/Me/NA1")
 
@@ -305,7 +309,7 @@ async def test_matches_open_a_games_board(service):
     view = views.TftStatsView(report, owner_id=None, load_game=service.saved_game)
     await press(view, "Matches", FakeInteraction())
     page = view.embed().description
-    assert page.startswith("🥇 **1st** • 6 Bruiser • 2 Sniper • level 8 • <t:")
+    assert page.startswith("🥇 **1st** │ 6 Bruiser • 2 Sniper │ Level 8 │ <t:")
     assert "└ Jinx ⭐⭐⭐ • Vi ⭐⭐" in page
     menu = next(c for c in view.children if isinstance(c, discord.ui.Select))
     assert [o.value for o in menu.options] == ["m1", "m2", "m4", "m5"]
@@ -315,7 +319,7 @@ async def test_matches_open_a_games_board(service):
     board = hit.edits[-1]["embed"]
     assert board.title == "🎮 Ranked • 33 min" and len(board.fields) == 8
     mine = next(f for f in board.fields if "➤" in f.name)
-    assert mine.name == "🥉 ➤ 3rd • Me#NA1 • level 8"
+    assert mine.name == "🥉 ➤ 3rd │ Me#NA1 │ Level 8"
     assert "Jinx ⭐⭐⭐ (Infinity Edge)" in mine.value
 
     back = FakeInteraction()
@@ -333,7 +337,7 @@ async def test_comps_and_units_tabs(service):
     page = view.embed()
     assert page.title == "🧩 Me#NA1 • Comps"
     assert page.description.startswith(
-        "**Bruiser • Sniper**\n└ 4 games • avg **4.5** • top 4 50% • 1st 1"
+        "**Bruiser • Sniper**\n└ 4 games │ Avg **4.5** │ Top 4 **50%** │ Wins **1**"
     )
     menu = next(c for c in view.children if isinstance(c, discord.ui.Select))
     assert [o.label for o in menu.options] == ["Bruiser • Sniper", "Mage • Sniper"]
@@ -344,10 +348,12 @@ async def test_comps_and_units_tabs(service):
     fields = {f.name: f.value for f in comp.fields}
     assert comp.title == "🧩 Bruiser • Sniper"
     assert fields["🛡️ Core units"].startswith(
-        "**Jinx** in 4/4\n-# Infinity Edge ×4\n**Vi** in 4/4"
+        "**Jinx** in 4 of 4\n-# Infinity Edge ×4\n**Vi** in 4 of 4"
     )
-    assert fields["📅 Games (newest first)"].startswith("🥇 1 • 6 Bruiser • 2 Sniper")
-    assert "🥇 1 **1**" in fields["📊 Every place"]
+    assert fields["📅 Games (newest first)"].startswith(
+        "🥇 **1st** │ 6 Bruiser • 2 Sniper │ Level 8 │ <t:"
+    )
+    assert "1st ████████████ 1" in fields["📊 Every place"]
 
     back = FakeInteraction()
     await press(view, "Comps", back)
@@ -357,8 +363,8 @@ async def test_comps_and_units_tabs(service):
     units = view.embed()
     assert units.title == "🛡️ Me#NA1 • Units"
     assert units.description.startswith(
-        "**Jinx** • 5 games • avg **4.0** • top 4 60% • 1st 1 • ⭐⭐⭐ ×5\n"
-        "-# Infinity Edge ×5\n**Vi**"
+        "**Jinx**  ⭐⭐⭐ ×5\n└ 5 games │ Avg **4.0** │ Top 4 **60%** │ Wins **1**\n"
+        "-# Infinity Edge ×5\n**Vi**\n"
     )
     assert not any(isinstance(c, discord.ui.Select) for c in view.children)
 
