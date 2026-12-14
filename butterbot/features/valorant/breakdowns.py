@@ -50,19 +50,28 @@ def sides(t: rules.Totals) -> str | None:
     return f"Attack **{pct(t.rate('atk'))}** • Defense **{pct(t.rate('def'))}**"
 
 
-def from_games(t: rules.Totals) -> str:
-    """ " (from 3 of 5 games)" when only some of these games have round data
-    (older ones still downloading), else ""."""
-    if not t.extras_games or t.extras_games >= t.matches:
+def from_games(part: int, total: int) -> str:
+    """ " (from 3 of 5 games)" when a stat comes from only some of the games
+    (the rest still downloading), else ""."""
+    if not part or part >= total:
         return ""
-    return f" (from {t.extras_games} of {games(t.matches)})"
+    return f" (from {part} of {games(total)})"
+
+
+def rounds_field(t: rules.Totals) -> tuple[str, str] | None:
+    """The 🧭 Rounds field's name and value, or None before any round data."""
+    if not (summary := rounds_summary(t)):
+        return None
+    return "🧭 Rounds" + from_games(t.extras_games, t.matches), summary
 
 
 def group_line(t: rules.Totals) -> str:
     """A map's or agent's line: record, K/D/A, ACS; then sides (with the
     games they come from, while some lack round data) and openers."""
     first = f"{record(t)} • K/D/A **{kda(t)}** • ACS **{t.acs:.0f}**"
-    second = [side + from_games(t)] if (side := sides(t)) else []
+    second = (
+        [side + from_games(t.extras_games, t.matches)] if (side := sides(t)) else []
+    )
     if (fb := fb_per_game(t)) is not None:
         second.append(f"First bloods **{fb}** a game")
     if place := placement(t):
@@ -295,8 +304,8 @@ def detail_embed(report: StatsReport, who: str, kind: str, key: str) -> discord.
         summary.append(" • ".join(openers))
     embed = _tab(report, f"{icon} {key} • {who}", None, t)
     embed.description = "\n".join(summary)
-    if extra := rounds_summary(t):
-        embed.add_field(name="🧭 Rounds" + from_games(t), value=extra, inline=False)
+    if field := rounds_field(t):
+        embed.add_field(name=field[0], value=field[1], inline=False)
     rows = [
         f"**{name}** {games(s.matches)} • {s.win_rate:.0f}% wins • KD {s.kd:.2f} "
         f"• ACS {s.acs:.0f}"
@@ -307,6 +316,8 @@ def detail_embed(report: StatsReport, who: str, kind: str, key: str) -> discord.
         embed.add_field(name="💣 Spike", value="\n".join(spike), inline=False)
     if kind == "map" and (top := guns(t, 3)):
         embed.add_field(
-            name="🔫 Top guns" + from_games(t), value="\n".join(top), inline=False
+            name="🔫 Top guns" + from_games(t.extras_games, t.matches),
+            value="\n".join(top),
+            inline=False,
         )
     return embed

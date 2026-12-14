@@ -284,7 +284,7 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         embed.add_field(
             name="🩸 Openers"
             + (
-                f" (from {report.details_loaded} of {report.details_expected} games)"
+                breakdowns.from_games(report.details_loaded, report.details_expected)
                 if partial
                 else ""
             ),
@@ -293,10 +293,8 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         )
     if lobby := _party_and_lobby(t):
         embed.add_field(name="👥 Party & lobby", value=lobby, inline=False)
-    if summary := breakdowns.rounds_summary(t):
-        embed.add_field(
-            name="🧭 Rounds" + breakdowns.from_games(t), value=summary, inline=False
-        )
+    if field := breakdowns.rounds_field(t):
+        embed.add_field(name=field[0], value=field[1], inline=False)
     fields = [
         (title, value)
         for title, value in (
