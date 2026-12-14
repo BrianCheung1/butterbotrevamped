@@ -71,19 +71,21 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
 ## Checks (all must pass before a commit)
 
 Hooks in `.claude/settings.json` format each edited `.py` file and block a `git commit`
-that fails these.
+that fails these. The venv's tools are in `.venv/Scripts/` on Windows and `.venv/bin/` on
+Linux; the venv should be Python 3.13, like CI and the server.
 
 ```bash
-.venv/Scripts/ruff check .
-.venv/Scripts/ruff format .
-.venv/Scripts/python -m pytest -q
+.venv/Scripts/ruff check .              # Linux: .venv/bin/ruff check .
+.venv/Scripts/ruff format .             # Linux: .venv/bin/ruff format .
+.venv/Scripts/python -m pytest -q       # Linux: .venv/bin/python -m pytest -q
 ```
 
 Tests use a temporary database and the stand-ins in `tests/fakes.py`, never the real bot.
 Command and button tests build the real cog on `FakeBot(db)` (the services `main.py`
 builds) and call `cog.command.callback(cog, interaction, ...)`; anything that moves money
 ends with `assert_books_balance(bot, *user_ids)`. See which lines a change leaves untested
-with `.venv/Scripts/python -m pytest -q --cov=butterbot --cov-report=term-missing`.
+with `.venv/Scripts/python -m pytest -q --cov=butterbot --cov-report=term-missing`
+(`.venv/bin/python` on Linux).
 `tests/test_architecture.py` checks the rules under "Writing code" (layers, SQL only in
 repositories, money through the ledger, shared helpers, times, private errors). When it fails,
 follow the rule; a real exception goes in that test's allowlist with its reason.
@@ -111,6 +113,8 @@ follow the rule; a real exception goes in that test's allowlist with its reason.
    `sqlite3.connect("file:database/database.db?mode=ro", uri=True)`.
 
 ## Windows quirks
+
+These apply on Windows only; on Linux, git and the shell keep LF as is.
 
 - Git converts line endings; committed files must have LF. Check with
   `git show HEAD:<file> | tr -cd '\r' | wc -c` (should print 0).

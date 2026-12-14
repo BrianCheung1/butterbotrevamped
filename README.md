@@ -65,9 +65,10 @@ You need **Python 3.13**.
    ```bash
    git clone https://github.com/BrianCheung1/butterbotrevamped.git
    cd butterbotrevamped
-   py -3.13 -m venv .venv
-   .venv\Scripts\activate          # Windows
-   # source .venv/bin/activate     # macOS / Linux
+   py -3.13 -m venv .venv            # Windows
+   .venv\Scripts\activate
+   # python3.13 -m venv .venv        # Linux / macOS
+   # source .venv/bin/activate
    pip install -r requirements.txt
    ```
 2. Copy `.env.example` to `.env` and fill it in (see below).
