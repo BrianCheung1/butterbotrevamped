@@ -160,6 +160,38 @@ async def test_some_games_without_round_data_are_noted(games_repo):
     assert note in views.stats_overview(report).footer.text
 
 
+async def test_lines_say_which_games_their_rounds_come_from(games_repo):
+    # Ascent: a, b with rounds, x without; Bind: d without rounds at all.
+    games = GAMES[:2] + [
+        played("x", 9, "Ascent", "Jett", rounds=False),
+        played("y", 10, "Bind", "Jett", rounds=False),
+    ]
+    report = await report_for(games_repo, games)
+    view = views.StatsView(report, owner_id=1)
+    assert "🧭 Rounds (from 2 of 4 games)" in names(view.embed())
+
+    view.tab = "maps"
+    fields = {f.name: f.value for f in view.embed().fields}
+    assert "Defense **100%** (from 2 of 3 games)" in fields["Ascent • 3 games"]
+    assert "Attack" not in fields["Bind • 1 game"]  # no round data, no sides
+
+    view.picked = "Ascent"
+    assert {"🧭 Rounds (from 2 of 3 games)", "🔫 Top guns (from 2 of 3 games)"} <= set(
+        names(view.embed())
+    )
+
+    view.tab, view.picked = "agents", None
+    fields = {f.name: f.value for f in view.embed().fields}
+    assert "(from 2 of 4 games)" in fields["Jett • 4 games"]
+
+
+async def test_lines_with_every_game_downloaded_have_no_note(games_repo):
+    report = await report_for(games_repo)
+    view = views.StatsView(report, owner_id=1)
+    view.tab = "maps"
+    assert all("(from" not in f.value for f in view.embed().fields)
+
+
 def test_best_needs_three_games():
     def t(wins, games):
         return rules.Totals(matches=games, wins=wins)
