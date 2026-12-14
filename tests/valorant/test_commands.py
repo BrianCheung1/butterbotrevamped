@@ -237,7 +237,8 @@ async def test_the_daily_leaderboard_is_broadcast(cog, monkeypatch):
     cog.service = Service()
     sent = []
 
-    async def broadcast(bot, key, embed, view=None):
+    async def broadcast(bot, key, embed, view=None, event=None):
+        assert event == "valorant"  # a server can turn this board off
         sent.append((key, embed, view()))
 
     monkeypatch.setattr(cog.bot.channels, "broadcast", broadcast)

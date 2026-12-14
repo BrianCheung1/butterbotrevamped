@@ -1,6 +1,38 @@
 """The channels a server can point the bot at, with no Discord or database code."""
 
 from dataclasses import dataclass
+from enum import Enum
+
+
+@dataclass(frozen=True)
+class Event:
+    """One thing a notification posts, which a server can turn off."""
+
+    key: str  # saved in the type's events column
+    name: str
+    emoji: str
+
+
+JOINS, LEAVES, BANS, MUTES = "joins", "leaves", "bans", "mutes"
+EDITS, DELETES, ROLES = "edits", "deletes", "roles"
+MOD_LOG_EVENTS = (
+    Event(JOINS, "Joins", "📥"),
+    Event(LEAVES, "Leaves", "📤"),
+    Event(BANS, "Bans and unbans", "🔨"),
+    Event(MUTES, "Mutes and unmutes", "🔇"),
+    Event(EDITS, "Edited messages", "✏️"),
+    Event(DELETES, "Deleted messages", "🗑️"),
+    Event(ROLES, "Role changes", "🎭"),
+)
+ALL_EVENTS = frozenset(e.key for e in MOD_LOG_EVENTS)  # the mod log's
+
+# The nightly posts in the Daily leaderboards channel, each from its own feature.
+SERVER_BOARDS, VALORANT_BOARD, LOTTERY_DRAW = "server", "valorant", "lottery"
+LEADERBOARD_EVENTS = (
+    Event(SERVER_BOARDS, "Server leaderboards", "🏆"),
+    Event(VALORANT_BOARD, "Valorant leaderboard", "🎯"),
+    Event(LOTTERY_DRAW, "Lottery draw", "🎟️"),
+)
 
 
 @dataclass(frozen=True)
@@ -9,10 +41,12 @@ class ChannelType:
     name: str
     emoji: str
     about: str  # what gets posted and when
-    note: str = ""  # how to set it up; shown on the panel only
+    note: str = ""  # how to set it up
     private: bool = False  # only mods should see it
     owner_only: bool = False  # only the bot owner sees it on the panel
     needs_files: bool = False  # posts attachments: needs Attach Files too
+    events: tuple[Event, ...] = ()  # what it posts, each turned on or off
+    events_column: str | None = None  # where the chosen events are saved
 
     @property
     def description(self) -> str:
@@ -20,6 +54,8 @@ class ChannelType:
         return f"{self.about} {self.note}".strip()
 
 
+MOD_LOG = "mod_log_channel_id"
+LEADERBOARDS = "leaderboard_announcements_channel_id"
 OWNER_NOTE = "Only you, the bot owner, see this option."
 TYPES = (
     ChannelType(
@@ -29,11 +65,14 @@ TYPES = (
         "New features and fixes, posted when an update ships.",
     ),
     ChannelType(
-        "leaderboard_announcements_channel_id",
+        LEADERBOARDS,
         "Daily leaderboards",
         "🏆",
-        "The top players and the lottery draw every night, with a "
-        "dropdown to switch boards.",
+        "The top players, the Valorant leaderboard and the lottery draw every "
+        "night, with a dropdown to switch boards.",
+        "Choose which in the menu below.",
+        events=LEADERBOARD_EVENTS,
+        events_column="leaderboard_events",
     ),
     ChannelType(
         "interest_channel_id",
@@ -42,12 +81,14 @@ TYPES = (
         "A note every night when everyone's bank interest is paid.",
     ),
     ChannelType(
-        "mod_log_channel_id",
+        MOD_LOG,
         "Mod log",
         "🔨",
         "Joins, leaves, bans, mutes, role changes, and edited or deleted messages.",
-        "Choose which with ⚙️ Mod log events.",
+        "Choose which in the menu below.",
         private=True,
+        events=MOD_LOG_EVENTS,
+        events_column="mod_log_events",
     ),
     ChannelType(
         "error_log_channel_id",
@@ -82,55 +123,54 @@ TYPES = (
         needs_files=True,
     ),
 )
-BUTTONS_PER_ROW = 5
 BY_KEY = {t.key: t for t in TYPES}
 
 
-@dataclass(frozen=True)
-class ModLogEvent:
-    key: str  # saved in guild_settings.mod_log_events
-    name: str
-    emoji: str
+def keys(options: tuple[Event, ...]) -> frozenset[str]:
+    return frozenset(e.key for e in options)
 
 
-JOINS, LEAVES, BANS, MUTES = "joins", "leaves", "bans", "mutes"
-EDITS, DELETES, ROLES = "edits", "deletes", "roles"
-MOD_LOG_EVENTS = (
-    ModLogEvent(JOINS, "Joins", "📥"),
-    ModLogEvent(LEAVES, "Leaves", "📤"),
-    ModLogEvent(BANS, "Bans and unbans", "🔨"),
-    ModLogEvent(MUTES, "Mutes and unmutes", "🔇"),
-    ModLogEvent(EDITS, "Edited messages", "✏️"),
-    ModLogEvent(DELETES, "Deleted messages", "🗑️"),
-    ModLogEvent(ROLES, "Role changes", "🎭"),
-)
-ALL_EVENTS = frozenset(e.key for e in MOD_LOG_EVENTS)
-
-
-def parse_events(saved: str | None) -> frozenset[str]:
-    """The events a server logs, from its saved text. Never set (None): all
+def parse_events(
+    saved: str | None, options: tuple[Event, ...] = MOD_LOG_EVENTS
+) -> frozenset[str]:
+    """The events a server posts, from its saved text. Never set (None): all
     of them. Names no longer known are dropped."""
     if saved is None:
-        return ALL_EVENTS
-    return frozenset(saved.split(",")) & ALL_EVENTS
+        return keys(options)
+    return frozenset(saved.split(",")) & keys(options)
 
 
-def format_events(chosen) -> str | None:
+def format_events(chosen, options: tuple[Event, ...] = MOD_LOG_EVENTS) -> str | None:
     """The text to save for a choice of events: None when it's all of them, so
     a server that never chose keeps getting every event."""
-    chosen = frozenset(chosen) & ALL_EVENTS
-    if chosen == ALL_EVENTS:
+    chosen = frozenset(chosen) & keys(options)
+    if chosen == keys(options):
         return None
-    return ",".join(e.key for e in MOD_LOG_EVENTS if e.key in chosen)
+    return ",".join(e.key for e in options if e.key in chosen)
 
 
-def events_summary(chosen: frozenset[str]) -> str:
-    """One line on what the mod log posts, for the panel."""
-    if chosen == ALL_EVENTS:
+def events_summary(
+    chosen: frozenset[str], options: tuple[Event, ...] = MOD_LOG_EVENTS
+) -> str:
+    """One line on what a notification posts, for the panel."""
+    if chosen == keys(options):
         return "All events"
     if not chosen:
         return "No events: nothing is posted"
-    return ", ".join(e.name for e in MOD_LOG_EVENTS if e.key in chosen)
+    return ", ".join(e.name for e in options if e.key in chosen)
+
+
+class State(Enum):
+    ON = "on"
+    OFF = "off"
+    GONE = "gone"  # its channel was deleted
+
+
+def state(channel_id: int | None, exists: bool) -> State:
+    """Whether a notification is on, off, or set to a channel that's gone."""
+    if channel_id is None:
+        return State.OFF
+    return State.ON if exists else State.GONE
 
 
 def visible_types(owner: bool) -> tuple[ChannelType, ...]:

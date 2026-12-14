@@ -63,6 +63,45 @@ async def test_broadcast_skips_servers_without_a_channel(repo):
     assert good.sent == [{"embed": "embed", "view": None}]
 
 
+async def test_broadcast_skips_servers_that_turned_the_event_off(repo):
+    one, two = FakeChannel(), FakeChannel()
+    channels = {10: one, 20: two}
+
+    async def fetch_channel(channel_id):
+        return channels[channel_id]
+
+    bot = SimpleNamespace(
+        guilds=[SimpleNamespace(id=1), SimpleNamespace(id=2)],
+        fetch_channel=fetch_channel,
+        get_channel=lambda channel_id: None,
+    )
+    service = ChannelService(repo)
+    await repo.set(1, rules.LEADERBOARDS, 10)
+    await repo.set(2, rules.LEADERBOARDS, 20)
+    await service.set_events(2, rules.LEADERBOARDS, frozenset({rules.SERVER_BOARDS}))
+
+    stats = await service.broadcast(
+        bot, rules.LEADERBOARDS, "draw", event=rules.LOTTERY_DRAW
+    )
+    assert (stats.sent, stats.turned_off) == (1, 1)
+    assert one.sent and two.sent == []
+    assert await service.wants(2, rules.LEADERBOARDS, rules.SERVER_BOARDS)
+    assert await service.wants(3, rules.LEADERBOARDS, rules.LOTTERY_DRAW)  # unset
+
+
+async def test_only_types_with_events_have_an_events_column(repo):
+    with pytest.raises(ValueError):
+        await repo.set_events(1, "patchnotes_channel_id", None)
+    assert rules.parse_events(None, rules.LEADERBOARD_EVENTS) == {
+        "server",
+        "valorant",
+        "lottery",
+    }
+    assert rules.format_events({"lottery", "edits"}, rules.LEADERBOARD_EVENTS) == (
+        "lottery"
+    )
+
+
 def not_found(code: int) -> discord.NotFound:
     """A 404 as Discord sends it, with its error code."""
     response = SimpleNamespace(status=404, reason="Not Found")
@@ -103,7 +142,7 @@ async def test_mod_log_posts_only_the_chosen_events(repo):
     guild = mod_log_server(channel)
     service = ChannelService(repo)
     await repo.set(1, "mod_log_channel_id", 7)
-    await repo.set_mod_log_events(1, rules.format_events({rules.EDITS}))
+    await repo.set_events(1, rules.MOD_LOG, rules.format_events({rules.EDITS}))
     assert await repo.mod_log(1) == (7, "edits")
 
     built = []

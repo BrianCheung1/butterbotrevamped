@@ -173,6 +173,7 @@ async def test_old_databases_get_the_new_column(tmp_path):
             "guild_settings.crash_log_channel_id",
             "guild_settings.backups_channel_id",
             "guild_settings.mod_log_events",
+            "guild_settings.leaderboard_events",
         ]
         assert await add_missing_columns(conn) == []  # safe on every start
         assert {"error_log_channel_id", "crash_log_channel_id"} <= await columns(
@@ -184,25 +185,19 @@ def test_only_the_owner_sees_the_error_and_crash_log_options():
     owner_only = {"error_log_channel_id", "crash_log_channel_id"}
     assert not owner_only & {t.key for t in rules.visible_types(False)}
     assert owner_only <= {t.key for t in rules.visible_types(True)}
-    assert len(rules.visible_types(False)) <= rules.BUTTONS_PER_ROW
 
 
-async def test_the_owners_panel_wraps_its_toggles_onto_a_second_row():
-    from butterbot.features.channels.cog import ChannelsPanel
+async def test_the_owners_overview_wraps_onto_a_second_row():
+    from butterbot.features.channels.views import Overview, Panel
 
     kinds = rules.visible_types(True)
     settings = {t.key: None for t in rules.TYPES}
     here = SimpleNamespace(id=5, mention="<#5>")
-    panel = ChannelsPanel(None, SimpleNamespace(id=1), here, settings, 1, kinds)
-    rows = [panel.toggles[t.key].row for t in kinds]
-    assert rows == [0, 0, 0, 0, 0, 1, 1]
-    assert panel.events_button.row == 1  # after the last toggle
-    menus = (panel.kind_menu.row, panel.channel_menu.row, panel.example_menu.row)
-    assert menus == (2, 3, 4)  # Discord's last row
-
-    mods = ChannelsPanel(None, SimpleNamespace(id=1), here, settings, 1)
-    assert mods.events_button.row == 0
-    assert mods.example_menu.row == 3
+    guild = SimpleNamespace(id=1, get_channel_or_thread=lambda _: None)
+    view = Overview(Panel(None, guild, here, settings, 1, kinds))
+    assert [b.row for b in view.children] == [0, 0, 0, 0, 0, 1, 1]
+    mods = Overview(Panel(None, guild, here, settings, 1))
+    assert {b.row for b in mods.children} == {0}
 
 
 async def test_errors_are_posted_to_every_error_log_channel(db):

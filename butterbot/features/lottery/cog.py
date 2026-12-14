@@ -11,6 +11,7 @@ from discord.ext import commands, tasks
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
 from butterbot.core.scheduling import keep_running, start_jobs
+from butterbot.features.channels import rules as channel_rules
 from butterbot.features.lottery.service import LotteryService
 from butterbot.features.lottery.views import (
     PublicPanel,
@@ -20,7 +21,7 @@ from butterbot.features.lottery.views import (
 
 logger = setup_logger("Lottery")
 
-ANNOUNCE_IN = "leaderboard_announcements_channel_id"
+ANNOUNCE_IN = channel_rules.LEADERBOARDS
 IDLE_FOR = datetime.timedelta(minutes=15)  # a public panel stops updating after
 
 
@@ -128,7 +129,9 @@ class Lottery(commands.Cog):
                 f"winners {draw.winners} ({draw.tickets} tickets)"
             )
             embed = draw_embed(result)
-            await self.bot.channels.broadcast(self.bot, ANNOUNCE_IN, embed)
+            await self.bot.channels.broadcast(
+                self.bot, ANNOUNCE_IN, embed, event=channel_rules.LOTTERY_DRAW
+            )
             for user_id, _ in draw.winners:
                 await self._tell_winner(user_id, embed)
             await self.refresh()  # a new day: fresh numbers on the panels

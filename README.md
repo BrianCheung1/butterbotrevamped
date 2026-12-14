@@ -22,7 +22,7 @@ It runs on discord.py slash commands with a single SQLite database.
 | 🎬 Movies | `/movie add`, `/movie list`, `/movie remove` (whoever added it, or a mod) |
 | 😀 Emotes | `/emote copy` (moderators approve), `/emote delete` (Manage Emojis) |
 | 🔇 Moderation | `/mute`, `/unmute` (mods; only shown to members with Timeout Members) |
-| ⚙️ Server settings | `/notifications` (mods): one panel to choose what the bot posts where |
+| ⚙️ Server settings | `/notifications` (mods): an overview of what the bot posts where, with a page to set up each notification |
 | 🛠️ Patch notes | `/patchnotes` |
 | 🧰 Info | `/help` (marks mod-only commands), `/ping`, `/invite` |
 

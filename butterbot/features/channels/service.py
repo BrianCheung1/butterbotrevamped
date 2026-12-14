@@ -18,6 +18,7 @@ logger = setup_logger("Channels")
 class BroadcastStats:
     sent: int = 0
     no_channel: int = 0
+    turned_off: int = 0  # the server turned this event off
     not_found: int = 0
     forbidden: int = 0
     failed: int = 0
@@ -28,8 +29,41 @@ class ChannelService:
         self.repo = repo
         # Mod log channels Discord said were deleted (ids are never reused),
         # so a server whose mod log is gone doesn't cost a call per event.
-        # Connecting a mod log again on the panel takes its id out.
+        # Connecting a channel again (connect) takes its id out.
         self.gone: set[int] = set()
+
+    async def panel_settings(
+        self, guild_id: int
+    ) -> tuple[dict[str, int | None], dict[str, frozenset[str]]]:
+        """The server's channels, and the events each type with events posts."""
+        settings, saved = await self.repo.panel(guild_id)
+        events = {
+            key: rules.parse_events(text, rules.channel_type(key).events)
+            for key, text in saved.items()
+        }
+        return settings, events
+
+    async def connect(self, guild_id: int, key: str, channel_id: int) -> None:
+        await self.repo.set(guild_id, key, channel_id)
+        self.gone.discard(channel_id)  # it's there now
+        logger.info(f"Set {key} to {channel_id} in {guild_id}")
+
+    async def disconnect(self, guild_id: int, key: str) -> None:
+        await self.repo.remove(guild_id, key)
+        logger.info(f"Removed {key} in {guild_id}")
+
+    async def set_events(self, guild_id: int, key: str, chosen: frozenset[str]) -> None:
+        options = rules.channel_type(key).events
+        await self.repo.set_events(guild_id, key, rules.format_events(chosen, options))
+        logger.info(f"Set {key} events to {sorted(chosen)} in {guild_id}")
+
+    async def wants(self, guild_id: int, key: str, event: str) -> bool:
+        """True if the server posts `event` in its `key` channel (the type's
+        events left unchosen mean all of them)."""
+        options = rules.channel_type(key).events
+        return event in rules.parse_events(
+            await self.repo.events(guild_id, key), options
+        )
 
     async def broadcast(
         self,
@@ -37,16 +71,21 @@ class ChannelService:
         key: str,
         embed: discord.Embed,
         view: discord.ui.View | Callable[[], discord.ui.View] | None = None,
+        event: str | None = None,
     ) -> BroadcastStats:
         """Send the embed to the chosen channel of every server that set one.
 
         Pass a function as `view` to give each server its own view (buttons
-        that keep state, such as pages, must not be shared between messages)."""
+        that keep state, such as pages, must not be shared between messages).
+        With an `event`, servers that turned that event off are skipped."""
         stats = BroadcastStats()
         for guild in bot.guilds:
             channel_id = await self.repo.get(guild.id, key)
             if not channel_id:
                 stats.no_channel += 1
+                continue
+            if event is not None and not await self.wants(guild.id, key, event):
+                stats.turned_off += 1
                 continue
             try:
                 channel = await find_postable(bot, channel_id)
