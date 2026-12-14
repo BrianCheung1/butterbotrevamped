@@ -13,6 +13,13 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.33.0 - 2026-12-14
+
+Clearer gun lines on the `/valorant stats` Weapons tab.
+
+### Changed
+- The Weapons tab now says "main gun in 12 rounds" instead of "held 12 rounds": the rounds you started with that gun in hand, and how many of them your team won.
+
 ## 1.32.0 - 2026-12-14
 
 `/valorant stats` scoreboards show each team's average rank and parties, and your own game stats.
