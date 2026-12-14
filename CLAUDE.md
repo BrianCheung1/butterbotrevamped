@@ -17,6 +17,12 @@ code is laid out; this file covers how to work on it.
 - Don't read, print or write `.env` values, and don't ask for secrets in chat. The owner
   edits `.env` and copies it to the server themselves.
 
+## Decisions
+
+Before a new table, a cross-feature change, a new dependency or splitting a module, stop and
+give the owner 2-3 options with tradeoffs and a recommendation; record the choice in
+`docs/decisions/`. Decide everything else yourself.
+
 ## Writing code
 
 - Each feature lives in `butterbot/features/<name>/`, split by job: `rules.py` (no Discord,
@@ -64,6 +70,9 @@ code is laid out; this file covers how to work on it.
 
 ## Checks (all must pass before a commit)
 
+Hooks in `.claude/settings.json` format each edited `.py` file and block a `git commit`
+that fails these.
+
 ```bash
 .venv/Scripts/ruff check .
 .venv/Scripts/ruff format .
@@ -89,21 +98,14 @@ follow the rule; a real exception goes in that test's allowlist with its reason.
    bump for anything new or changed, patch bump for fixes only; see the file's header): the
    first start on `main` after the merge posts it to every patch notes channel, so write it
    for players. Internal work (tests, refactors, deploy) gets no entry and no version.
-   Then open the PR, and end its body with the attribution line.
-2. "Test on server": run `./deploy/backup.sh`, stop `butterbot-update.timer`, then on the server
-   `git fetch && git checkout -q -B <branch> origin/<branch> && sudo systemctl restart butterbot`,
-   and check the journal for `Loaded N features` and no errors.
-3. **Merge only when the owner says "merge".** First check the PR's head on GitHub matches the
-   pushed commit (`gh api repos/<owner>/<repo>/pulls/N -q .head.sha`) and its checks passed,
-   then `gh pr merge N --merge --delete-branch --match-head-commit <sha>`.
-4. After merging: put the server back on `main` (`git checkout -q main`, delete the branch)
-   and start the timer. It deploys the merge within about a minute of its checks passing, and
-   the crash log lists what changed. Don't chain server steps onto `gh pr merge` in one command.
+   A PR that finishes a slice from `PLAN.md` also ticks it off there (moves it to Done with
+   its PR number). Then open the PR, and end its body with the attribution line.
+2. "Test on server": follow `/test-on-server`.
+3. **Merge only when the owner says "merge"**: follow `/merge`.
+4. After merging: follow `/post-merge`.
 5. Changing `deploy/*.service` or `*.timer` needs the units reinstalled on the server (the
    `sed`/`tee` loop in `deploy/setup.sh`, then `sudo systemctl daemon-reload`).
-6. A PR built on another branch (stacked): before merging the base PR, point the stacked one
-   at `main` (`gh pr edit N --base main`), so deleting the base branch can't close it. Then
-   merge the base, then the stacked one.
+6. A PR built on another branch (stacked): follow `/stacked-pr`.
 7. Fix a player's account with `/player` (logged, undoable, written to the ledger), not by
    editing the database. To read the database on the server, open it read-only:
    `sqlite3.connect("file:database/database.db?mode=ro", uri=True)`.
@@ -119,6 +121,7 @@ follow the rule; a real exception goes in that test's allowlist with its reason.
 
 ## Before suggesting "next steps"
 
-Read `git log --first-parent origin/main` first: an older plan may already be done. Then
-check each idea against the code itself (grep for it), and say which ones you checked: a plan,
-memory or PR title can be stale in either direction.
+Read `PLAN.md` first: its "Up next" list is the agreed order of slices. Then read
+`git log --first-parent origin/main`: an older plan may already be done. Then check each idea
+against the code itself (grep for it), and say which ones you checked: a plan, memory or PR
+title can be stale in either direction.
