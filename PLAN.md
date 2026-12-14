@@ -6,10 +6,6 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Up next
 
-- [ ] **Tests for the blackjack buttons and `/blackjack` cog:** cover Hit, Stand, Double down,
-  Split, Fold, the timeout refund and the "Play again pressed twice" guard
-  (`gambling/views.py` about lines 390-456, `gambling/cog.py` about 120-150); each money
-  test ends with `assert_books_balance`. Cog 83% and views 86% today. Tests only, internal.
 - [ ] **TFT `/tft stats`:** rebase draft PR #71 on `main` and bump it to the next version once
   the Riot key (`RIOT_KEY`) works; check real match JSON on the server, then merge.
 - [ ] **Valorant game-ended alerts:** post a short summary when a linked player finishes a
@@ -20,6 +16,7 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Done
 
+- [x] #90 Tests for the blackjack buttons and `/blackjack`; cog coverage 82% to 93%, views 86% to 96% (internal)
 - [x] #89 Tests close their backup connections; a leaked connection fails the run; `movies.notes` dropped (internal)
 - [x] Local `.venv` rebuilt on Python 3.13 with a `uv`-managed Python (local only, no PR)
 - [x] #88 Tests for the `/player` Items and Refund bet pickers; views coverage 77% to 89% (internal)
