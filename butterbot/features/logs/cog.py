@@ -135,30 +135,33 @@ class Logs(commands.Cog):
         )
         if change is None:
             return
-        moderator, reason = await self._who_timed_out(after)
+        moderator, reason = await self._from_audit_log(
+            after.guild,
+            discord.AuditLogAction.member_update,
+            after.id,
+            lambda entry: hasattr(entry.after, "timed_out_until"),
+        )
         if change == rules.MUTED:
             embed = views.member_muted(after, after.timed_out_until, moderator, reason)
         else:
             embed = views.member_unmuted(after, moderator, reason)
         await self._post(after.guild, embed)
 
-    async def _who_timed_out(
-        self, member: discord.Member
+    async def _from_audit_log(
+        self,
+        guild: discord.Guild,
+        action: discord.AuditLogAction,
+        target_id: int,
+        matches=lambda entry: True,
     ) -> tuple[discord.abc.User | None, str | None]:
-        """Who changed the member's timeout and why, from the audit log; (None,
-        None) when the bot can't read it."""
+        """Who did `action` to `target_id` and why, from the audit log; (None,
+        None) when the bot can't read it or finds no recent entry."""
         await asyncio.sleep(AUDIT_LOG_DELAY)  # the entry lands just after the event
         try:
-            async for entry in member.guild.audit_logs(
-                limit=5, action=discord.AuditLogAction.member_update
-            ):
+            async for entry in guild.audit_logs(limit=5, action=action):
                 recent = utcnow() - entry.created_at < AUDIT_LOG_WINDOW
-                timeout = hasattr(entry.after, "timed_out_until")
-                if (
-                    recent
-                    and timeout
-                    and getattr(entry.target, "id", None) == member.id
-                ):
+                target = getattr(entry.target, "id", None) == target_id
+                if recent and target and matches(entry):
                     return entry.user, entry.reason
         except discord.HTTPException:
             pass  # no View Audit Log permission
@@ -166,13 +169,21 @@ class Logs(commands.Cog):
 
     # ---------------- Roles ----------------
 
+    async def _role_by(
+        self, role: discord.Role, action: discord.AuditLogAction
+    ) -> discord.abc.User | None:
+        moderator, _ = await self._from_audit_log(role.guild, action, role.id)
+        return moderator
+
     @commands.Cog.listener()
     async def on_guild_role_create(self, role: discord.Role) -> None:
-        await self._post(role.guild, views.role_created(role))
+        by = await self._role_by(role, discord.AuditLogAction.role_create)
+        await self._post(role.guild, views.role_created(role, by))
 
     @commands.Cog.listener()
     async def on_guild_role_delete(self, role: discord.Role) -> None:
-        await self._post(role.guild, views.role_deleted(role))
+        by = await self._role_by(role, discord.AuditLogAction.role_delete)
+        await self._post(role.guild, views.role_deleted(role, by))
 
     @commands.Cog.listener()
     async def on_guild_role_update(
@@ -180,7 +191,8 @@ class Logs(commands.Cog):
     ) -> None:
         changes = views.role_changes(before, after)
         if changes:
-            await self._post(after.guild, views.role_updated(after, changes))
+            by = await self._role_by(after, discord.AuditLogAction.role_update)
+            await self._post(after.guild, views.role_updated(after, changes, by))
 
 
 async def setup(bot) -> None:

@@ -13,6 +13,13 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.34.1 - 2026-12-14
+
+Role logs say who made the change and show the role's current name.
+
+### Fixed
+- **Role created**, **Role updated** and **Role deleted** in the mod log now say who did it (the bot needs **View Audit Log**). Created and updated roles show as a mention, so a role made as "new role" and renamed right after shows its real name.
+
 ## 1.34.0 - 2026-12-14
 
 `/valorant stats` says which games each map's and agent's round stats come from.

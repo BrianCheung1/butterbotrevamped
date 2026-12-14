@@ -1,15 +1,38 @@
 """The mod log listeners: what each Discord event posts, and what's skipped."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import discord
 import pytest
 
+from butterbot.core.clock import utcnow
+from butterbot.features.logs import cog as logs_cog
 from butterbot.features.logs.cog import Logs
 from tests.fakes import FakeBot, FakeUser
 
-SERVER = SimpleNamespace(id=1, name="Nostromo", member_count=1234)
+
+class Server(SimpleNamespace):
+    """A server whose audit log holds `entries` (action, target id, user, how long
+    ago), or
+    refuses to show it."""
+
+    entries: list = []
+    forbidden = False
+
+    async def audit_logs(self, limit, action):
+        if self.forbidden:
+            raise discord.Forbidden(SimpleNamespace(status=403, reason=""), "no")
+        for kind, target_id, user, ago in self.entries[:limit]:
+            if kind is action:
+                yield SimpleNamespace(
+                    action=kind, target=SimpleNamespace(id=target_id), user=user,
+                    reason=None, created_at=utcnow() - ago,
+                )  # fmt: skip
+
+
+SERVER = Server(id=1, name="Nostromo", member_count=1234)
+MOD = FakeUser(3, "Dallas")
 CHANNEL = SimpleNamespace(id=5, name="general", mention="<#5>")
 CREATED = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -28,15 +51,20 @@ def message(content="hello", author=None, attachments=(), guild=SERVER, msg_id=4
     )  # fmt: skip
 
 
-def role(name="Crew", **kw):
-    values = dict(id=9, name=name, color=discord.Color.default(), hoist=False,
-                  mentionable=False, permissions=discord.Permissions.none(),
-                  guild=SERVER)  # fmt: skip
+def role(name="Crew", guild=SERVER, **kw):
+    values = dict(id=9, name=name, mention="<@&9>", color=discord.Color.default(),
+                  hoist=False, mentionable=False, permissions=discord.Permissions.none(),
+                  guild=guild)  # fmt: skip
     return SimpleNamespace(**(values | kw))
+
+
+def fields(embed) -> dict[str, str]:
+    return {f.name: f.value for f in embed.fields}
 
 
 @pytest.fixture
 def logs(db, monkeypatch):
+    monkeypatch.setattr(logs_cog, "AUDIT_LOG_DELAY", 0)
     cog = Logs(FakeBot(db))
     cog.posted = []
 
@@ -116,6 +144,48 @@ async def test_role_events(logs):
     changes = logs.posted[2].fields[0].value
     for line in ["**Name:**", "**Color:**", "Permissions", "Mentionable", "separately"]:
         assert line in changes
+
+
+async def test_role_logs_show_the_role_and_who_did_it(logs):
+    Action = discord.AuditLogAction
+    recent = timedelta(seconds=2)
+    server = Server(id=1, entries=[
+        (Action.role_create, 9, MOD, recent),
+        (Action.role_update, 9, MOD, recent),
+        (Action.role_delete, 9, MOD, recent),
+    ])  # fmt: skip
+    await logs.on_guild_role_create(role("new role", guild=server))
+    await logs.on_guild_role_update(
+        role("new role", guild=server), role("Officers", guild=server)
+    )
+    await logs.on_guild_role_delete(role("Officers", guild=server))
+
+    created, updated, deleted = logs.posted
+    assert created.description == "<@&9> was created."  # shows the current name
+    assert fields(created) == {"Name when created": "`new role`", "By": MOD.mention}
+    assert created.footer.text == "Role ID: 9"
+    assert updated.description == "<@&9> was updated."
+    assert fields(updated)["By"] == MOD.mention
+    assert deleted.description == "Role **Officers** was deleted."
+    assert fields(deleted)["By"] == MOD.mention
+
+
+@pytest.mark.parametrize(
+    "server",
+    [
+        Server(id=1, forbidden=True),
+        Server(id=1, entries=[(discord.AuditLogAction.role_create, 9, MOD,
+                               timedelta(minutes=5))]),  # too old
+        Server(id=1, entries=[(discord.AuditLogAction.role_create, 8, MOD,
+                               timedelta(seconds=2))]),  # another role
+    ],
+    ids=["no audit log permission", "old entry", "another role"],
+)  # fmt: skip
+async def test_a_role_log_without_a_matching_audit_entry_says_who_is_unknown(
+    logs, server
+):
+    await logs.on_guild_role_create(role(guild=server))
+    assert fields(logs.posted[0])["By"].startswith("Unknown")
 
 
 async def test_old_saved_messages_are_forgotten_daily(logs):

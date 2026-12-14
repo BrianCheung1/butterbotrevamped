@@ -92,20 +92,32 @@ def member_unmuted(
     return _who_and_why(embed, moderator, reason)
 
 
-def role_created(role: discord.Role) -> discord.Embed:
-    return make(
+def _role_by(embed: discord.Embed, by: discord.abc.User | None) -> discord.Embed:
+    embed.add_field(name="By", value=by.mention if by else NO_AUDIT_LOG)
+    return embed
+
+
+def role_created(role: discord.Role, by: discord.abc.User | None) -> discord.Embed:
+    """The mention shows the role's current name: one made in Server Settings
+    starts as "new role" and is renamed a moment later."""
+    embed = make(
         "➕ Role created",
-        description=f"Role **{role.name}** (`{role.id}`) was created.",
+        description=f"{role.mention} was created.",
         color=Color.SUCCESS,
+        footer=f"Role ID: {role.id}",
     )
+    embed.add_field(name="Name when created", value=f"`{role.name}`")
+    return _role_by(embed, by)
 
 
-def role_deleted(role: discord.Role) -> discord.Embed:
-    return make(
+def role_deleted(role: discord.Role, by: discord.abc.User | None) -> discord.Embed:
+    embed = make(
         "➖ Role deleted",
-        description=f"Role **{role.name}** (`{role.id}`) was deleted.",
+        description=f"Role **{role.name}** was deleted.",
         color=Color.FAILURE,
+        footer=f"Role ID: {role.id}",
     )
+    return _role_by(embed, by)
 
 
 def role_changes(before: discord.Role, after: discord.Role) -> list[str]:
@@ -126,14 +138,17 @@ def role_changes(before: discord.Role, after: discord.Role) -> list[str]:
     return changes
 
 
-def role_updated(after: discord.Role, changes: list[str]) -> discord.Embed:
+def role_updated(
+    after: discord.Role, changes: list[str], by: discord.abc.User | None
+) -> discord.Embed:
     embed = make(
         "✏️ Role updated",
-        description=f"Role **{after.name}** (`{after.id}`) was updated.",
+        description=f"{after.mention} was updated.",
         color=Color.WARNING,
+        footer=f"Role ID: {after.id}",
     )
     embed.add_field(name="Changes", value=clip("\n".join(changes)), inline=False)
-    return embed
+    return _role_by(embed, by)
 
 
 def message_edited(before: discord.Message, after: discord.Message) -> discord.Embed:
