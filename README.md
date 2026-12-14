@@ -219,14 +219,9 @@ The first time the bot starts on `main` with a version it hasn't announced, it p
 server's patch-notes channel; `/patchnotes` pages through every version. Internal changes get
 no entry, and a branch being tested on the server announces nothing.
 
-The flow for a change:
-
-1. Work on a branch, open a PR, and let the checks (ruff and pytest) pass.
-2. To try it live, pause auto-deploy on the server and check out the branch there
-   (`sudo systemctl stop butterbot-update.timer`, `git checkout -B <branch> origin/<branch>`,
-   `sudo systemctl restart butterbot`).
-3. Merge, then put the server back on `main` and start the timer again. About a minute after
-   the merge's checks pass, the server deploys it and the crash log lists the merged PRs.
+The full flow for a change (checks, testing on the server, merging, deploying) is in
+[CLAUDE.md](CLAUDE.md#workflow), with its steps as Claude Code commands in
+[`.claude/commands/`](.claude/commands/).
 
 ## License
 
