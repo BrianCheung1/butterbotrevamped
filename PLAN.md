@@ -6,8 +6,10 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Up next
 
-- [ ] **TFT `/tft stats`:** rebase draft PR #71 on `main` and bump it to the next version once
-  the Riot key (`RIOT_KEY`) works; check real match JSON on the server, then merge.
+- [ ] **TFT Comps and Units tabs** on `/tft stats` (stacked on #71). The match API no longer
+  returns augments, so there's no Augments tab.
+- [ ] **TFT leaderboard:** `/tft leaderboard`, a rank refresh job and a daily post. Needs a
+  decision: the daily post joins the Daily leaderboards events (cross-feature).
 - [ ] **Valorant game-ended alerts:** post a short summary when a linked player finishes a
   Competitive game (poll the match lists, busier players more often). Needs a decision: it
   adds a table for who's watched and where to post.
@@ -16,6 +18,7 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Done
 
+- [x] #71 `/tft stats` with Overview and Matches tabs, saved games, Community Dragon names (1.37.0)
 - [x] #93 `/notifications` overview with a page per notification; event menus for the mod log and Daily leaderboards (1.36.0)
 - [x] #92 Choose which mod log events each server gets; mod log works in threads (1.35.0)
 - [x] #91 Role logs say who did it and show the role as a mention (1.34.1)
