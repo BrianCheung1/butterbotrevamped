@@ -50,10 +50,19 @@ def sides(t: rules.Totals) -> str | None:
     return f"Attack **{pct(t.rate('atk'))}** • Defense **{pct(t.rate('def'))}**"
 
 
+def from_games(t: rules.Totals) -> str:
+    """ " (from 3 of 5 games)" when only some of these games have round data
+    (older ones still downloading), else ""."""
+    if not t.extras_games or t.extras_games >= t.matches:
+        return ""
+    return f" (from {t.extras_games} of {games(t.matches)})"
+
+
 def group_line(t: rules.Totals) -> str:
-    """A map's or agent's line: record, K/D/A, ACS; then sides and openers."""
+    """A map's or agent's line: record, K/D/A, ACS; then sides (with the
+    games they come from, while some lack round data) and openers."""
     first = f"{record(t)} • K/D/A **{kda(t)}** • ACS **{t.acs:.0f}**"
-    second = [part for part in (sides(t),) if part]
+    second = [side + from_games(t)] if (side := sides(t)) else []
     if (fb := fb_per_game(t)) is not None:
         second.append(f"First bloods **{fb}** a game")
     if place := placement(t):
@@ -287,7 +296,7 @@ def detail_embed(report: StatsReport, who: str, kind: str, key: str) -> discord.
     embed = _tab(report, f"{icon} {key} • {who}", None, t)
     embed.description = "\n".join(summary)
     if extra := rounds_summary(t):
-        embed.add_field(name="🧭 Rounds", value=extra, inline=False)
+        embed.add_field(name="🧭 Rounds" + from_games(t), value=extra, inline=False)
     rows = [
         f"**{name}** {games(s.matches)} • {s.win_rate:.0f}% wins • KD {s.kd:.2f} "
         f"• ACS {s.acs:.0f}"
@@ -297,5 +306,7 @@ def detail_embed(report: StatsReport, who: str, kind: str, key: str) -> discord.
     if kind == "map" and (spike := spike_lines(t)):
         embed.add_field(name="💣 Spike", value="\n".join(spike), inline=False)
     if kind == "map" and (top := guns(t, 3)):
-        embed.add_field(name="🔫 Top guns", value="\n".join(top), inline=False)
+        embed.add_field(
+            name="🔫 Top guns" + from_games(t), value="\n".join(top), inline=False
+        )
     return embed

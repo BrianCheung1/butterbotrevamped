@@ -13,6 +13,13 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.34.0 - 2026-12-14
+
+`/valorant stats` says which games each map's and agent's round stats come from.
+
+### Changed
+- While older games are still downloading, each map and agent line, and the **Rounds** and **Top guns** sections, say which games their sides and round stats come from, e.g. "(from 3 of 5 games)".
+
 ## 1.33.0 - 2026-12-14
 
 Clearer gun lines on the `/valorant stats` Weapons tab.
