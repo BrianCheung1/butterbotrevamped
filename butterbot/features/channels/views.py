@@ -1,6 +1,6 @@
 """The /notifications panel: an overview with one button per notification, and
 a page for each one to connect it, move it, see an example and (for the mod
-log) choose its events."""
+log and leaderboards) choose its events."""
 
 import asyncio
 from dataclasses import dataclass, field
@@ -107,8 +107,12 @@ class Panel:
     owner_id: int
     kinds: tuple[ChannelType, ...] = rules.visible_types(owner=False)
     bot: object = None  # for examples that read live data (the leaderboards)
-    events: frozenset[str] = rules.ALL_EVENTS  # the mod log's chosen events
+    events: dict[str, frozenset[str]] = field(default_factory=dict)  # by type key
     fetched: dict = field(default_factory=dict)  # see fetch_uncached
+
+    def chosen(self, kind: ChannelType) -> frozenset[str]:
+        """The events `kind` posts here; all of them until the server chooses."""
+        return self.events.get(kind.key, rules.keys(kind.events))
 
     def channel(self, kind: ChannelType):
         return channel_of(self.guild, self.settings[kind.key], self.fetched)
@@ -146,8 +150,9 @@ def status(panel: Panel, kind: ChannelType, short: bool = False) -> str:
             else "❌ Its channel was deleted: choose another below."
         )
     line = f"🟢 {'' if short else 'Posting '}{panel.where(panel.settings[kind.key])}"
-    if short and kind.events and panel.events != rules.ALL_EVENTS:
-        line += f" · {len(panel.events)} of {len(kind.events)} events"
+    chosen = panel.chosen(kind)
+    if short and kind.events and chosen != rules.keys(kind.events):
+        line += f" · {len(chosen)} of {len(kind.events)} events"
     if panel.is_public(kind):
         line += " · ⚠️ public" if short else f"\n{PUBLIC_WARNING}"
     return line
@@ -178,7 +183,7 @@ def page_embed(
     if kind.events:
         embed.add_field(
             name="Events",
-            value=f"{rules.events_summary(panel.events)}\n"
+            value=f"{rules.events_summary(panel.chosen(kind), kind.events)}\n"
             "-# Tick the events to post in the menu below.",
             inline=False,
         )
@@ -254,7 +259,7 @@ class NotificationPage(OwnedView):
                         label=e.name,
                         value=e.key,
                         emoji=e.emoji,
-                        default=e.key in panel.events,
+                        default=e.key in panel.chosen(kind),
                     )
                     for e in kind.events
                 ],
@@ -331,8 +336,8 @@ class NotificationPage(OwnedView):
     async def _choose_events(self, interaction: discord.Interaction) -> None:
         panel = self.panel
         chosen = frozenset(self.events_menu.values)
-        await panel.service.set_mod_log_events(panel.guild.id, chosen)
-        panel.events = chosen
+        await panel.service.set_events(panel.guild.id, self.kind.key, chosen)
+        panel.events[self.kind.key] = chosen
         await self._refresh(interaction, Notice.success("Saved."))
 
     async def _back(self, interaction: discord.Interaction) -> None:

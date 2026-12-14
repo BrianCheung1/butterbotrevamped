@@ -10,6 +10,7 @@ from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import LOOKUP_ERRORS, find_postable
 from butterbot.core.replies import refuse
 from butterbot.core.scheduling import keep_running, start_jobs
+from butterbot.features.channels import rules as channel_rules
 from butterbot.features.stats.profile import ProfileData, profile_embed
 from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.stats.views import (
@@ -189,9 +190,11 @@ class Leaderboard(commands.Cog):
         """Posts the daily leaderboards to each server's announcements channel."""
         for guild in self.bot.guilds:
             channel_id = await self.bot.channels.repo.get(
-                guild.id, "leaderboard_announcements_channel_id"
+                guild.id, channel_rules.LEADERBOARDS
             )
-            if not channel_id:
+            if not channel_id or not await self.bot.channels.wants(
+                guild.id, channel_rules.LEADERBOARDS, channel_rules.SERVER_BOARDS
+            ):
                 continue
             try:
                 channel = await find_postable(guild, channel_id)

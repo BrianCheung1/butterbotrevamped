@@ -34,10 +34,24 @@ class GuildSettingsRepository:
         saved = await self._row(guild_id)
         return {t.key: saved.get(t.key) for t in TYPES}
 
-    async def panel(self, guild_id: int) -> tuple[dict[str, int | None], str | None]:
-        """Every channel type (as `all`) and the saved mod log events, in one read."""
+    async def panel(
+        self, guild_id: int
+    ) -> tuple[dict[str, int | None], dict[str, str | None]]:
+        """Every channel type (as `all`) and each type's saved events text, by
+        type key, in one read."""
         saved = await self._row(guild_id)
-        return {t.key: saved.get(t.key) for t in TYPES}, saved.get("mod_log_events")
+        settings = {t.key: saved.get(t.key) for t in TYPES}
+        events = {t.key: saved.get(t.events_column) for t in TYPES if t.events_column}
+        return settings, events
+
+    async def events(self, guild_id: int, key: str) -> str | None:
+        """A type's saved events text (None: every event)."""
+        column = _events_column(key)
+        async with self._conn.execute(
+            f"SELECT {column} FROM guild_settings WHERE guild_id = ?", (guild_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+        return row[0] if row else None
 
     async def set(self, guild_id: int, key: str, channel_id: int) -> None:
         column = channel_type(key).key
@@ -69,12 +83,12 @@ class GuildSettingsRepository:
             row = await cursor.fetchone()
         return (row[0], row[1]) if row else (None, None)
 
-    async def set_mod_log_events(self, guild_id: int, events: str | None) -> None:
+    async def set_events(self, guild_id: int, key: str, events: str | None) -> None:
+        column = _events_column(key)
         async with self.db.transaction():
             await self._conn.execute(
-                "INSERT INTO guild_settings (guild_id, mod_log_events) VALUES (?, ?) "
-                "ON CONFLICT(guild_id) DO UPDATE SET "
-                "mod_log_events = excluded.mod_log_events",
+                f"INSERT INTO guild_settings (guild_id, {column}) VALUES (?, ?) "
+                f"ON CONFLICT(guild_id) DO UPDATE SET {column} = excluded.{column}",
                 (guild_id, events),
             )
 
@@ -88,3 +102,11 @@ class GuildSettingsRepository:
             f"SELECT {column} FROM guild_settings WHERE {column} IS NOT NULL"
         ) as cursor:
             return [row[0] for row in await cursor.fetchall()]
+
+
+def _events_column(key: str) -> str:
+    """The events column of a type that has one; only known columns reach SQL."""
+    column = channel_type(key).events_column
+    if column is None:
+        raise ValueError(f"{key} has no events to choose")
+    return column

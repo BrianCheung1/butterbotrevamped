@@ -241,7 +241,8 @@ CREATE TABLE IF NOT EXISTS guild_settings (
     error_log_channel_id INTEGER,
     crash_log_channel_id INTEGER,
     backups_channel_id INTEGER,
-    mod_log_events TEXT  -- comma-separated event keys; NULL: every event
+    mod_log_events TEXT,  -- comma-separated event keys; NULL: every event
+    leaderboard_events TEXT  -- the same, for the Daily leaderboards posts
 );
 
 -- Messages with attachments or stickers, so delete and edit logs can show

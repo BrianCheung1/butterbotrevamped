@@ -23,6 +23,7 @@ from butterbot.core.scheduling import (
     note,
     start_jobs,
 )
+from butterbot.features.channels import rules as channel_rules
 from butterbot.features.valorant import chart, rules, views
 from butterbot.features.valorant.api import (
     ApiUnavailable,
@@ -41,7 +42,7 @@ from butterbot.features.valorant.repository import (
 from butterbot.features.valorant.service import NoMatches, ValorantService
 
 DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
-LEADERBOARD_CHANNEL = "leaderboard_announcements_channel_id"
+LEADERBOARD_CHANNEL = channel_rules.LEADERBOARDS
 REFETCH_EVERY = 2  # minutes between batches of old games downloaded again
 REFRESH_PAUSE = 60  # seconds between refresh batches, to leave room for commands
 # A stats message keeps filling itself in for this long. Discord lets the bot
@@ -479,6 +480,7 @@ class Valorant(commands.Cog):
             LEADERBOARD_CHANNEL,
             views.LeaderboardView(board).generate_embed(),
             view=lambda: views.LeaderboardView(board, timeout=86400),
+            event=channel_rules.VALORANT_BOARD,
         )
 
     @tasks.loop(hours=6)

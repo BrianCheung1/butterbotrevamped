@@ -173,6 +173,7 @@ async def test_old_databases_get_the_new_column(tmp_path):
             "guild_settings.crash_log_channel_id",
             "guild_settings.backups_channel_id",
             "guild_settings.mod_log_events",
+            "guild_settings.leaderboard_events",
         ]
         assert await add_missing_columns(conn) == []  # safe on every start
         assert {"error_log_channel_id", "crash_log_channel_id"} <= await columns(

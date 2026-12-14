@@ -102,3 +102,16 @@ async def test_the_daily_post_goes_to_each_server_that_set_a_channel(bot):
     [post] = posted.sent  # after a server whose channel refused it
     assert broken.sent == []
     assert post["embed"].title == "🏆 Leaderboards" and post["view"].timeout == 86400
+
+
+async def test_the_daily_post_skips_a_server_that_turned_it_off(bot):
+    await rich(bot, u1=500)
+    channel = FakeChannel(10)
+    bot.guilds = [Server(1, channel)]
+    await bot.channels.repo.set(1, "leaderboard_announcements_channel_id", 10)
+    await bot.channels.set_events(
+        1, "leaderboard_announcements_channel_id", frozenset({"lottery"})
+    )
+    boards = Leaderboard(bot)
+    await boards.daily_post.coro(boards)
+    assert channel.sent == []

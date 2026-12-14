@@ -15,7 +15,10 @@ the rebuilt bot.
 
 ## 1.36.0 - 2026-12-14
 
-A tidier `/notifications`: an overview first, then a page for each notification.
+A tidier `/notifications`, and choose which nightly leaderboard posts your server gets.
+
+### New
+- **Daily leaderboards** has the same kind of menu: choose which of the nightly posts your server gets (server leaderboards, the Valorant leaderboard, the lottery draw). Servers that don't choose keep all three.
 
 ### Changed
 - `/notifications` opens on an overview: one line per notification saying where it posts, and a button for each (green when it's on, red when its channel was deleted).

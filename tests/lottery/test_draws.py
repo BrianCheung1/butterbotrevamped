@@ -36,7 +36,8 @@ async def setup(make_lottery, monkeypatch):
     users = {1: DmUser(1), 2: DmUser(2, fail=True)}
     sent = []
 
-    async def broadcast(bot, key, embed, view=None):
+    async def broadcast(bot, key, embed, view=None, event=None):
+        assert event == "lottery"  # a server can turn the draw off
         sent.append((key, embed))
 
     async def fetch_user(user_id):

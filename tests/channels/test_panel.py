@@ -108,7 +108,7 @@ def test_the_overview_has_one_short_line_each():
         "Bank interest": "❌ Channel deleted",
         "Mod log": "🟢 in <#20> · ⚠️ public",
     }
-    panel.events = frozenset({rules.EDITS, rules.BANS})
+    panel.events = {rules.MOD_LOG: frozenset({rules.EDITS, rules.BANS})}
     panel.settings["mod_log_channel_id"] = 10
     assert overview_lines(overview_embed(panel))["Mod log"] == "🟢 here · 2 of 7 events"
     panel.settings = settings_with()
@@ -281,9 +281,11 @@ async def test_the_service_connects_and_clears_a_deleted_mark(db):
     service.gone.add(20)
     await service.connect(1, "mod_log_channel_id", 20)
     assert service.gone == set()
-    await service.set_mod_log_events(1, rules.ALL_EVENTS - {rules.BANS})
+    await service.set_events(1, rules.MOD_LOG, rules.ALL_EVENTS - {rules.BANS})
     settings, events = await service.panel_settings(1)
-    assert settings["mod_log_channel_id"] == 20 and rules.BANS not in events
+    assert settings["mod_log_channel_id"] == 20
+    assert rules.BANS not in events[rules.MOD_LOG]
+    assert events[rules.LEADERBOARDS] == rules.keys(rules.LEADERBOARD_EVENTS)
     await service.disconnect(1, "mod_log_channel_id")
     assert (await service.panel_settings(1))[0]["mod_log_channel_id"] is None
 
@@ -308,7 +310,7 @@ async def test_the_events_menu_saves_the_ticked_events(setup):
 
     i = await choose(page, "edits", "deletes")
     assert await repo.mod_log(1) == (None, "edits,deletes")
-    assert panel.events == {"edits", "deletes"}
+    assert panel.events[rules.MOD_LOG] == {"edits", "deletes"}
     embed = i.edits[0]["embed"]
     assert embed.description.startswith("✅ Saved.")
     assert "Edited messages, Deleted messages" in embed.fields[1].value
@@ -320,7 +322,23 @@ async def test_the_events_menu_saves_the_ticked_events(setup):
     assert await repo.mod_log(1) == (None, None)
 
     other = await open_page(panel, "Patch notes")
-    assert other.events_menu is None  # only the mod log has events
+    assert other.events_menu is None  # only some types have events
+
+
+async def test_leaderboards_have_their_own_events_menu(setup):
+    repo, panel = setup
+    page = await open_page(panel, "Daily leaderboards")
+    assert [o.label for o in page.events_menu.options] == [
+        "Server leaderboards",
+        "Valorant leaderboard",
+        "Lottery draw",
+    ]
+    i = FakeInteraction(FakeUser(7), values=["server", "lottery"])
+    page.events_menu._refresh_state(i, i.data)
+    await page.events_menu.callback(i)
+    assert await repo.events(1, rules.LEADERBOARDS) == "server,lottery"
+    assert await repo.mod_log(1) == (None, None)  # the mod log's are untouched
+    assert "Server leaderboards, Lottery draw" in i.edits[0]["embed"].fields[1].value
 
 
 async def test_back_returns_to_a_fresh_overview(setup):
@@ -346,7 +364,7 @@ async def test_the_command_answers_first_then_sends_the_overview(db):
     here = FakeChannel(10)
     guild = FakeGuild(here)
     await bot.channels.repo.set(1, "patchnotes_channel_id", 99)  # deleted
-    await bot.channels.repo.set_mod_log_events(1, "edits")
+    await bot.channels.repo.set_events(1, rules.MOD_LOG, "edits")
     cog = Channels(bot)
     i = FakeInteraction(FakeUser(7), channel=here)
     i.guild = guild
@@ -354,7 +372,7 @@ async def test_the_command_answers_first_then_sends_the_overview(db):
     [reply] = i.followups
     view = reply["view"]
     assert reply["ephemeral"] and isinstance(view, Overview)
-    assert view.panel.events == {"edits"}
+    assert view.panel.events[rules.MOD_LOG] == {"edits"}
     assert "Error log" not in buttons(view)  # owner only
     assert view.origin is i
     assert overview_lines(reply["embed"])["Patch notes"] == "❌ Channel deleted"
