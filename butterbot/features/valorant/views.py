@@ -142,6 +142,10 @@ def _match_line(match: dict, report: StatsReport) -> str:
     )
 
 
+def _id(match: dict) -> str | None:
+    return (match.get("meta") or {}).get("id")
+
+
 def _match_option(match: dict) -> tuple[str, str]:
     """A game as a menu option: "✅ Ascent 13-5 • Jett" over "K/D/A 18/12/4 •
     ACS 260" (menus can't show Discord timestamps)."""
@@ -452,8 +456,14 @@ class StatsView(OwnedView):
         """New numbers (e.g. older matches finished loading); keeps the tab."""
         self.report, self.loading = report, loading
         self.matches = match_pages(report)
+        latest = report.matches[0] if report.matches else None
         self.board = (
-            scoreboard_embed(report.latest_details, report.puuid, report.latest_detail)
+            scoreboard_embed(
+                report.latest_details,
+                report.puuid,
+                report.latest_detail,
+                self._game_stats(_id(latest)) if latest else None,
+            )
             or self.board
         )
         self.page = min(self.page, len(self.matches) - 1)
@@ -575,13 +585,27 @@ class StatsView(OwnedView):
                 )
                 return
             self.game_board = scoreboard_embed(
-                rules.game_scoreboard(game), self.report.puuid, rules.game_detail(game)
+                rules.game_scoreboard(game),
+                self.report.puuid,
+                rules.game_detail(game),
+                self._game_stats(mid),
             )
             self.picked = mid
             await self._redraw(interaction)
 
         select.callback = pick
         return select
+
+    def _game_stats(self, mid: str | None) -> str | None:
+        """The player's openers, trades, rounds and spike sites in one game,
+        from its record in the report."""
+        report = self.report
+        record = next((m for m in report.matches if _id(m) == mid), None)
+        if not mid or record is None:
+            return None
+        return breakdowns.game_summary(
+            rules.totals([record], report.details, report.puuid)
+        )
 
     def _picker(self) -> discord.ui.Select:
         """Open one map or agent: its agents or maps, sides and guns."""
@@ -636,8 +660,10 @@ def scoreboard_embed(
     details: dict | None,
     puuid: str | None,
     detail: rules.MatchDetail | None = None,
+    you: str | None = None,
 ) -> discord.Embed | None:
-    """The full scoreboard of one match (v2 /match payload)."""
+    """The full scoreboard of one match (v2 /match payload), with `you`
+    (breakdowns.game_summary) under it."""
     if not details or not details.get("data"):
         return None
     data = details["data"]
@@ -703,6 +729,8 @@ def scoreboard_embed(
             ),
             inline=False,
         )
+    if you:
+        embed.add_field(name="📊 Your game", value=you, inline=False)
     return embed
 
 

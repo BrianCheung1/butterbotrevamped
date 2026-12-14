@@ -286,3 +286,25 @@ async def test_no_game_menu_without_saved_games(games_repo):
     view.tab = "matches"
     view._build()
     assert not any(isinstance(c, views.discord.ui.Select) for c in view.children)
+
+
+async def test_last_game_and_a_picked_game_show_your_game(games_repo):
+    report = await report_for(games_repo)
+    view = views.StatsView(
+        report, owner_id=1, load_game=lambda mid: games_repo.games([mid])
+    )
+    assert view.board is not None
+    last = {f.name: f.value for f in view.board.fields}["📊 Your game"]
+    assert last.startswith("First bloods **2** • First deaths **0**")
+    assert "Teammates traded your death" in last
+    assert "Pistols **100%**" in last and "Plants **0** • Defuses **0**" in last
+    assert "a game" not in last
+
+    summary = view._game_stats("c")  # a lost game
+    assert "Pistols **0%**" in summary
+    assert view._game_stats("nope") is None
+
+
+def test_no_your_game_without_a_summary():
+    t = rules.Totals(matches=1)
+    assert breakdowns.game_summary(t) is None

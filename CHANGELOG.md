@@ -13,6 +13,13 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.32.0 - 2026-12-13
+
+`/valorant stats` shows your stats for one game under its scoreboard.
+
+### New
+- The **Last game** tab, and any game picked on **Matches**, has a **Your game** section: first bloods and deaths, rounds won after your first blood and lost after your first death, trades, sides, pistols, KAST, clutches, multi-kills, plants and defuses, buy rounds and spike sites for that game.
+
 ## 1.31.0 - 2026-12-13
 
 Clearer trade stats in `/valorant stats`.
