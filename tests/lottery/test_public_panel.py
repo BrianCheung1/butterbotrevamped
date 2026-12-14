@@ -1,34 +1,19 @@
 """The public /lottery panel: what everyone sees, buttons that answer privately,
 live updates, one panel per channel, and panels closing when idle."""
 
-import random
-from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
+from datetime import timedelta
 
 import pytest
 
-from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.lottery import cog as lottery_cog
-from butterbot.features.lottery.cog import Lottery
-from butterbot.features.lottery.repository import LotteryRepository
-from butterbot.features.lottery.service import LotteryService
 from butterbot.features.lottery.views import LotteryPanel, PublicPanel, public_embed
 from tests.fakes import FakeChannel, FakeInteraction, FakeUser
-
-DAY = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
+from tests.lottery.conftest import DAY, public_panel
 
 
 @pytest.fixture
-async def setup(db):
-    economy = EconomyRepository(db)
-    now = [DAY]
-    service = LotteryService(
-        LotteryRepository(db, economy), random.Random(0), lambda: now[0]
-    )
-    for user_id in (1, 2):
-        await economy.set_wallet(user_id, 200_000)
-    bot = SimpleNamespace(lottery=service, active_blackjack_players=set())
-    return Lottery(bot), service, now
+async def setup(make_lottery):
+    return await make_lottery()
 
 
 def fields(embed):
@@ -82,7 +67,7 @@ async def test_buttons_answer_privately_and_update_public_panels(setup):
     panel = cog.live[5].message
 
     press = FakeInteraction(FakeUser(2), channel)
-    await cog.act(press, buy=10)
+    await public_panel(cog).act(press, buy=10)
     [reply] = press.sent
     assert reply["ephemeral"] and isinstance(reply["view"], LotteryPanel)
     assert reply["embed"].description.startswith("✅ You've bought **10**")
@@ -92,7 +77,9 @@ async def test_buttons_answer_privately_and_update_public_panels(setup):
     assert "Someone bought **10**" in fields(edit["embed"])["📣 Recent activity"]
 
     press = FakeInteraction(FakeUser(2), channel)
-    await cog.act(press, free=10)  # no saved free tickets: nothing changes
+    await public_panel(cog).act(
+        press, free=10
+    )  # no saved free tickets: nothing changes
     assert press.sent[0]["embed"].description.startswith("❌")
     assert len(panel.edits) == 1
 
@@ -102,7 +89,7 @@ async def test_the_private_panel_updates_public_panels_too(setup):
     channel = FakeChannel(5)
     await cog.lottery.callback(cog, FakeInteraction(FakeUser(1), channel))
     press = FakeInteraction(FakeUser(1), channel)
-    await cog.act(press)  # "My tickets"
+    await public_panel(cog).act(press)  # "My tickets"
     private = press.sent[0]["view"]
 
     click = FakeInteraction(FakeUser(1))

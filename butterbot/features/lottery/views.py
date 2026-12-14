@@ -234,8 +234,6 @@ def daily_line(status: LotteryStatus, new: bool = True) -> str:
 
 
 Changed = Callable[[], Awaitable[None]]
-# What a public panel button calls: Lottery.act(interaction, buy=, free=).
-Act = Callable[..., Awaitable[None]]
 
 
 async def nothing_changed() -> None:
@@ -369,9 +367,41 @@ class PublicPanel(discord.ui.View):
     """The panel everyone sees. Its buttons work for anyone, and answer only
     the person who pressed them. Persistent, so it still works after a restart."""
 
-    def __init__(self, act: Act) -> None:
+    def __init__(
+        self,
+        service: LotteryService,
+        busy: Callable[[int], bool] = lambda user_id: False,
+        on_change: Changed = nothing_changed,
+    ) -> None:
         super().__init__(timeout=None)
-        self.act = act
+        self.service, self.busy, self.on_change = service, busy, on_change
+
+    async def act(
+        self, interaction: discord.Interaction, buy: int = 0, free: int = 0
+    ) -> None:
+        """A button: do it, then answer with the presser's private panel."""
+        user = interaction.user
+        notice = None
+        if await self.service.catch_up_daily_ticket(user.id):
+            notice = Notice.info(
+                f"{FREE} You claimed `/daily` today, so a free ticket was saved for you."
+            )
+        if buy:
+            notice = await buy_notice(self.service, user.id, buy, self.busy(user.id))
+        elif free:
+            notice = await free_notice(self.service, user.id, free)
+        panel = LotteryPanel(
+            self.service,
+            user,
+            await self.service.status(user.id),
+            busy=self.busy,
+            on_change=self.on_change,
+        )
+        await interaction.response.send_message(
+            embed=panel.embed(notice), view=panel, ephemeral=True
+        )
+        if notice and notice.succeeded:
+            await self.on_change()
 
     @discord.ui.button(
         label="Buy 1",

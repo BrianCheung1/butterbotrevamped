@@ -10,16 +10,11 @@ from discord.ext import commands, tasks
 
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
-from butterbot.core.notice import Notice
 from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.lottery.service import LotteryService
 from butterbot.features.lottery.views import (
-    FREE,
-    LotteryPanel,
     PublicPanel,
-    buy_notice,
     draw_embed,
-    free_notice,
     public_embed,
 )
 
@@ -44,7 +39,7 @@ class Lottery(commands.Cog):
         self.last_change = utcnow()
 
     async def cog_load(self) -> None:
-        self.bot.add_view(PublicPanel(self.act))  # old panels' buttons keep working
+        self.bot.add_view(self._public_panel())  # old panels' buttons keep working
         start_jobs(self.bot, self.midnight_draw, self.close_idle_panels)
 
     async def cog_unload(self) -> None:
@@ -53,6 +48,9 @@ class Lottery(commands.Cog):
 
     def _busy(self, user_id: int) -> bool:
         return user_id in self.bot.active_blackjack_players
+
+    def _public_panel(self) -> PublicPanel:
+        return PublicPanel(self.service, self._busy, self.refresh)
 
     async def _public_embed(self, closed: bool = False) -> discord.Embed:
         status = await self.service.status(0)
@@ -68,7 +66,7 @@ class Lottery(commands.Cog):
     )
     async def lottery(self, interaction: discord.Interaction) -> None:
         await interaction.response.send_message(
-            embed=await self._public_embed(), view=PublicPanel(self.act)
+            embed=await self._public_embed(), view=self._public_panel()
         )
         sent = await interaction.original_response()
         channel_id = interaction.channel_id or 0
@@ -88,33 +86,6 @@ class Lottery(commands.Cog):
         )
         self.live[channel_id] = Live(message)
         self.last_change = utcnow()
-
-    async def act(
-        self, interaction: discord.Interaction, buy: int = 0, free: int = 0
-    ) -> None:
-        """A public panel button: do it, then answer with a private panel."""
-        user = interaction.user
-        notice = None
-        if await self.service.catch_up_daily_ticket(user.id):
-            notice = Notice.info(
-                f"{FREE} You claimed `/daily` today, so a free ticket was saved for you."
-            )
-        if buy:
-            notice = await buy_notice(self.service, user.id, buy, self._busy(user.id))
-        elif free:
-            notice = await free_notice(self.service, user.id, free)
-        panel = LotteryPanel(
-            self.service,
-            user,
-            await self.service.status(user.id),
-            busy=self._busy,
-            on_change=self.refresh,
-        )
-        await interaction.response.send_message(
-            embed=panel.embed(notice), view=panel, ephemeral=True
-        )
-        if notice and notice.succeeded:
-            await self.refresh()
 
     async def refresh(self) -> None:
         """Show the latest numbers on every live public panel."""
