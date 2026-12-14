@@ -1,7 +1,12 @@
 """Which channel each server uses for each purpose (the guild_settings table)."""
 
 from butterbot.core.database import DatabaseManager
-from butterbot.features.channels.rules import TYPES, channel_type
+from butterbot.features.channels.rules import (
+    TYPES,
+    channel_type,
+    format_events,
+    parse_events,
+)
 
 
 class GuildSettingsRepository:
@@ -20,15 +25,24 @@ class GuildSettingsRepository:
             row = await cursor.fetchone()
         return row[0] if row else None
 
-    async def all(self, guild_id: int) -> dict[str, int | None]:
-        """Every known channel type for the server, None where unset."""
+    async def _row(self, guild_id: int) -> dict:
+        """The server's guild_settings row by column name; {} if it has none."""
         async with self._conn.execute(
             "SELECT * FROM guild_settings WHERE guild_id = ?", (guild_id,)
         ) as cursor:
             row = await cursor.fetchone()
             names = [d[0] for d in cursor.description] if row else []
-        saved = dict(zip(names, row)) if row else {}
+        return dict(zip(names, row)) if row else {}
+
+    async def all(self, guild_id: int) -> dict[str, int | None]:
+        """Every known channel type for the server, None where unset."""
+        saved = await self._row(guild_id)
         return {t.key: saved.get(t.key) for t in TYPES}
+
+    async def panel(self, guild_id: int) -> tuple[dict[str, int | None], str | None]:
+        """Every channel type (as `all`) and the saved mod log events, in one read."""
+        saved = await self._row(guild_id)
+        return {t.key: saved.get(t.key) for t in TYPES}, saved.get("mod_log_events")
 
     async def set(self, guild_id: int, key: str, channel_id: int) -> None:
         column = channel_type(key).key
@@ -68,6 +82,19 @@ class GuildSettingsRepository:
                 "mod_log_events = excluded.mod_log_events",
                 (guild_id, events),
             )
+
+    async def toggle_mod_log_event(self, guild_id: int, event: str) -> frozenset[str]:
+        """Turn one mod log event on or off, reading what's saved in the same
+        transaction so a click never undoes another one. Returns the new events."""
+        async with self.db.transaction():
+            async with self._conn.execute(
+                "SELECT mod_log_events FROM guild_settings WHERE guild_id = ?",
+                (guild_id,),
+            ) as cursor:
+                row = await cursor.fetchone()
+            chosen = parse_events(row[0] if row else None) ^ {event}
+            await self.set_mod_log_events(guild_id, format_events(chosen))
+        return chosen
 
     async def everywhere(self, key: str, fallback: str | None = None) -> list[int]:
         """The channel set for `key` in every server that set one. With a

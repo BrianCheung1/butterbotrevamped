@@ -28,8 +28,30 @@ class ChannelService:
         self.repo = repo
         # Mod log channels Discord said were deleted (ids are never reused),
         # so a server whose mod log is gone doesn't cost a call per event.
-        # Connecting a mod log again on the panel takes its id out.
+        # Connecting a channel again (connect) takes its id out.
         self.gone: set[int] = set()
+
+    async def panel_settings(
+        self, guild_id: int
+    ) -> tuple[dict[str, int | None], frozenset[str]]:
+        """The server's channels and the mod log events it posts, for the panel."""
+        settings, saved = await self.repo.panel(guild_id)
+        return settings, rules.parse_events(saved)
+
+    async def connect(self, guild_id: int, key: str, channel_id: int) -> None:
+        await self.repo.set(guild_id, key, channel_id)
+        self.gone.discard(channel_id)  # it's there now
+        logger.info(f"Set {key} to {channel_id} in {guild_id}")
+
+    async def disconnect(self, guild_id: int, key: str) -> None:
+        await self.repo.remove(guild_id, key)
+        logger.info(f"Removed {key} in {guild_id}")
+
+    async def toggle_mod_log_event(self, guild_id: int, event: str) -> frozenset[str]:
+        """Turn one mod log event on or off; returns the events now posted."""
+        chosen = await self.repo.toggle_mod_log_event(guild_id, event)
+        logger.info(f"Set mod log events to {sorted(chosen)} in {guild_id}")
+        return chosen
 
     async def broadcast(
         self,

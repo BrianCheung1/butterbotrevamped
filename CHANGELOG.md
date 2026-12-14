@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.36.0 - 2026-12-14
+
+A tidier `/notifications`: an overview first, then a page for each notification.
+
+### Changed
+- `/notifications` opens on an overview: one line per notification saying where it posts, and a button for each (green when it's on, red when its channel was deleted).
+- Each notification has its own page: **Connect here** (or **Move here**), **Disconnect**, a channel picker to post somewhere else, and **Example**. No more choosing the notification in one menu and its channel in another.
+- The mod log's page has a button per event (joins, leaves, bans, mutes, edits, deletes, role changes): green means it's posted, and one click turns it on or off.
+
 ## 1.35.0 - 2026-12-14
 
 Choose which events the mod log posts, and the mod log works in threads.

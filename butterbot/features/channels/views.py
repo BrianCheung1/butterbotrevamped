@@ -1,0 +1,335 @@
+"""The /notifications panel: an overview with one button per notification, and
+a page for each one to connect it, move it, see an example and (for the mod
+log) choose its events."""
+
+import asyncio
+from dataclasses import dataclass, field
+
+import discord
+
+from butterbot.core import embeds
+from butterbot.core.logger import setup_logger
+from butterbot.core.lookup import find_channel
+from butterbot.core.notice import Notice
+from butterbot.core.views import OwnedView
+from butterbot.features.channels import rules
+from butterbot.features.channels.examples import example_embeds
+from butterbot.features.channels.rules import ChannelType, State
+from butterbot.features.channels.service import ChannelService
+
+logger = setup_logger("Channels")
+
+HINT = "Run `/notifications` to open your own panel."
+TIMEOUT = 600
+BUTTONS_PER_ROW = 5  # the overview's notifications
+EVENTS_PER_ROW = 4  # the mod log page's events, under its channel picker
+POSTABLE = [
+    discord.ChannelType.text,
+    discord.ChannelType.news,
+    discord.ChannelType.public_thread,
+    discord.ChannelType.private_thread,
+    discord.ChannelType.news_thread,
+]
+
+
+def can_post_in(channel) -> bool:
+    """Voice/stage channels and archived threads can't take announcements."""
+    if isinstance(channel, (discord.VoiceChannel, discord.StageChannel)):
+        return False
+    return not (isinstance(channel, discord.Thread) and channel.archived)
+
+
+def problem_with(
+    channel, me: discord.Member, kind: ChannelType | None = None
+) -> str | None:
+    """Why the bot can't post `kind` in `channel`, or None if it can."""
+    if not can_post_in(channel):
+        return (
+            f"{channel.mention} can't take notifications: use a text channel "
+            "or an open thread."
+        )
+    missing = rules.missing_permissions(
+        channel.permissions_for(me),
+        in_thread=isinstance(channel, discord.Thread),
+        files=kind is not None and kind.needs_files,
+    )
+    if missing:
+        return (
+            f"I can't post in {channel.mention}: I need **{', '.join(missing)}** there."
+        )
+    return None
+
+
+def is_public(channel) -> bool:
+    """True if @everyone can see the channel."""
+    return channel.permissions_for(channel.guild.default_role).view_channel
+
+
+def channel_of(guild, channel_id: int | None, fetched: dict | None = None):
+    """The channel or thread with this id: the server's cache, then `fetched`
+    (archived threads aren't cached; see fetch_uncached). None if neither has it."""
+    if channel_id is None:
+        return None
+    found = guild.get_channel_or_thread(channel_id)
+    return found if found is not None else (fetched or {}).get(channel_id)
+
+
+async def fetch_uncached(
+    guild, settings: dict[str, int | None], gone: set[int] = frozenset()
+) -> dict:
+    """The set channels missing from the cache that Discord still has, such
+    as archived threads, so the panel doesn't call them deleted. Channels
+    already known to be deleted (`gone`) aren't asked about again."""
+    missing = [
+        channel_id
+        for channel_id in set(settings.values()) - {None} - gone
+        if guild.get_channel_or_thread(channel_id) is None
+    ]
+    found = await asyncio.gather(
+        *(find_channel(guild, channel_id) for channel_id in missing),
+        return_exceptions=True,  # deleted, or hidden from the bot
+    )
+    return {
+        channel_id: channel
+        for channel_id, channel in zip(missing, found)
+        if not isinstance(channel, BaseException)
+    }
+
+
+@dataclass
+class Panel:
+    """What both pages show and change: one server's settings, as seen from
+    the channel the panel was opened in."""
+
+    service: ChannelService
+    guild: discord.Guild
+    here: object  # the channel /notifications was run in
+    settings: dict[str, int | None]
+    owner_id: int
+    kinds: tuple[ChannelType, ...] = rules.visible_types(owner=False)
+    bot: object = None  # for examples that read live data (the leaderboards)
+    events: frozenset[str] = rules.ALL_EVENTS  # the mod log's chosen events
+    fetched: dict = field(default_factory=dict)  # see fetch_uncached
+
+    def channel(self, kind: ChannelType):
+        return channel_of(self.guild, self.settings[kind.key], self.fetched)
+
+    def state(self, kind: ChannelType) -> State:
+        return rules.state(self.settings[kind.key], self.channel(kind) is not None)
+
+    def where(self, channel_id: int) -> str:
+        return "here" if channel_id == self.here.id else f"in <#{channel_id}>"
+
+    def is_public(self, kind: ChannelType) -> bool:
+        """A mods-only notification posting where everyone can see it."""
+        channel = self.channel(kind)
+        return kind.private and channel is not None and is_public(channel)
+
+
+PUBLIC_WARNING = "⚠️ Everyone can see this channel: keep it to mods."
+STYLE = {
+    State.ON: discord.ButtonStyle.success,
+    State.OFF: discord.ButtonStyle.secondary,
+    State.GONE: discord.ButtonStyle.danger,
+}
+
+
+def status(panel: Panel, kind: ChannelType, short: bool = False) -> str:
+    """Where `kind` posts: one line for the overview (`short`), or the
+    page's Status field."""
+    state = panel.state(kind)
+    if state is State.OFF:
+        return "⚪ Off"
+    if state is State.GONE:
+        return (
+            "❌ Channel deleted"
+            if short
+            else "❌ Its channel was deleted: choose another below."
+        )
+    line = f"🟢 {'' if short else 'Posting '}{panel.where(panel.settings[kind.key])}"
+    if short and kind.events and panel.events != rules.ALL_EVENTS:
+        line += f" · {len(panel.events)} of {len(kind.events)} events"
+    if panel.is_public(kind):
+        line += " · ⚠️ public" if short else f"\n{PUBLIC_WARNING}"
+    return line
+
+
+def _embed(title: str, lines: list[str], notice: Notice | None, **kw):
+    if notice:
+        lines = [str(notice), "", *lines]
+    color = notice.color if notice else embeds.Color.INFO
+    return embeds.make(title, description="\n".join(lines), color=color, **kw)
+
+
+def overview_embed(panel: Panel, notice: Notice | None = None) -> discord.Embed:
+    lines = [
+        f"{kind.emoji} **{kind.name}** {status(panel, kind, short=True)}"
+        for kind in panel.kinds
+    ]
+    return _embed(
+        "📋 Notifications", lines, notice, footer="Pick a notification to set it up."
+    )
+
+
+def page_embed(
+    panel: Panel, kind: ChannelType, notice: Notice | None = None
+) -> discord.Embed:
+    embed = _embed(f"{kind.emoji} {kind.name}", [kind.description], notice)
+    embed.add_field(name="Status", value=status(panel, kind), inline=False)
+    if kind.events:
+        embed.add_field(
+            name="Events",
+            value=f"{rules.events_summary(panel.events)}\n"
+            "-# Each button turns an event on (green) or off.",
+            inline=False,
+        )
+    return embed
+
+
+class Overview(OwnedView):
+    """Page one: every notification's status, and a button to open each."""
+
+    def __init__(self, panel: Panel, origin: discord.Interaction | None = None):
+        super().__init__(panel.owner_id, hint=HINT, timeout=TIMEOUT, origin=origin)
+        self.panel = panel
+        for i, kind in enumerate(panel.kinds):
+            button = discord.ui.Button(
+                emoji=kind.emoji,
+                label=kind.name,
+                style=STYLE[panel.state(kind)],
+                row=i // BUTTONS_PER_ROW,
+            )
+            button.callback = self._opener(kind)
+            self.add_item(button)
+
+    def embed(self, notice: Notice | None = None) -> discord.Embed:
+        return overview_embed(self.panel, notice)
+
+    def _opener(self, kind: ChannelType):
+        async def open_page(interaction: discord.Interaction) -> None:
+            self.stop()
+            page = NotificationPage(self.panel, kind, interaction)
+            await interaction.response.edit_message(embed=page.embed(), view=page)
+
+        return open_page
+
+
+class NotificationPage(OwnedView):
+    """Page two: one notification. Connect it here, pick another channel,
+    disconnect it, see an example, and turn its events on or off. Every
+    change rebuilds the page, so its buttons match the new state."""
+
+    def __init__(
+        self,
+        panel: Panel,
+        kind: ChannelType,
+        origin: discord.Interaction | None = None,
+    ) -> None:
+        super().__init__(panel.owner_id, hint=HINT, timeout=TIMEOUT, origin=origin)
+        self.panel, self.kind = panel, kind
+        channel_id = panel.settings[kind.key]
+        if channel_id != panel.here.id:
+            label = "Connect here" if channel_id is None else "Move here"
+            self._button(label, "📌", discord.ButtonStyle.success, self._connect_here)
+        if channel_id is not None:
+            self._button(
+                "Disconnect", "✖️", discord.ButtonStyle.danger, self._disconnect
+            )
+        self._button("Example", "👀", discord.ButtonStyle.secondary, self._example)
+        self._button("Back", "⬅️", discord.ButtonStyle.secondary, self._back)
+
+        self.channel_menu = discord.ui.ChannelSelect(
+            placeholder="Post in another channel…", channel_types=POSTABLE, row=1
+        )
+        self.channel_menu.callback = self._choose_channel
+        self.add_item(self.channel_menu)
+
+        for i, event in enumerate(kind.events):
+            on = State.ON if event.key in panel.events else State.OFF
+            self._button(
+                event.name,
+                event.emoji,
+                STYLE[on],
+                self._event_toggler(event),
+                row=2 + i // EVENTS_PER_ROW,
+            )
+
+    def _button(self, label, emoji, style, callback, row: int = 0) -> None:
+        button = discord.ui.Button(label=label, emoji=emoji, style=style, row=row)
+        button.callback = callback
+        self.add_item(button)
+
+    def embed(self, notice: Notice | None = None) -> discord.Embed:
+        return page_embed(self.panel, self.kind, notice)
+
+    async def _refresh(self, interaction: discord.Interaction, notice: Notice):
+        """Show this page again with fresh buttons and a one-line result."""
+        self.stop()
+        page = NotificationPage(self.panel, self.kind, interaction)
+        await interaction.response.edit_message(embed=page.embed(notice), view=page)
+
+    async def _move(self, channel) -> Notice:
+        """Post this notification in `channel`, or say why not."""
+        kind, panel = self.kind, self.panel
+        problem = problem_with(channel, panel.guild.me, kind)
+        if problem:
+            return Notice.failure(problem)
+        before = panel.settings[kind.key]
+        await panel.service.connect(panel.guild.id, kind.key, channel.id)
+        panel.settings[kind.key] = channel.id
+        moved = f" (moved from <#{before}>)" if before and before != channel.id else ""
+        return Notice.success(
+            f"Connected {panel.where(channel.id)}{moved}. Nothing was posted there."
+        )
+
+    async def _connect_here(self, interaction: discord.Interaction) -> None:
+        await self._refresh(interaction, await self._move(self.panel.here))
+
+    async def _disconnect(self, interaction: discord.Interaction) -> None:
+        panel, kind = self.panel, self.kind
+        await panel.service.disconnect(panel.guild.id, kind.key)
+        panel.settings[kind.key] = None
+        await self._refresh(
+            interaction,
+            Notice.info(
+                f"⚪ Disconnected: nothing more from {kind.name} will be posted."
+            ),
+        )
+
+    async def _choose_channel(self, interaction: discord.Interaction) -> None:
+        picked = self.channel_menu.values[0]
+        channel = self.panel.guild.get_channel_or_thread(picked.id)
+        if channel is None:
+            notice = Notice.failure(f"I can't see {picked.mention}.")
+        else:
+            notice = await self._move(channel)
+        await self._refresh(interaction, notice)
+
+    async def _example(self, interaction: discord.Interaction) -> None:
+        """This notification, as an example, only for you."""
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            found = await example_embeds(
+                self.kind.key, self.panel.bot, self.panel.guild
+            )
+        except Exception:  # an example is never worth failing the panel over
+            logger.exception(f"Couldn't build the {self.kind.key} examples")
+            found = []
+        if not found:
+            found = [embeds.info(f"There's no example of {self.kind.name} yet.")]
+        await interaction.followup.send(embeds=found[:10], ephemeral=True)
+
+    def _event_toggler(self, event: rules.ModLogEvent):
+        async def toggle(interaction: discord.Interaction) -> None:
+            panel = self.panel
+            chosen = await panel.service.toggle_mod_log_event(panel.guild.id, event.key)
+            panel.events = chosen  # what's saved, with anyone else's changes
+            verb = "now posted" if event.key in chosen else "no longer posted"
+            await self._refresh(interaction, Notice.success(f"{event.name}: {verb}."))
+
+        return toggle
+
+    async def _back(self, interaction: discord.Interaction) -> None:
+        self.stop()
+        overview = Overview(self.panel, interaction)
+        await interaction.response.edit_message(embed=overview.embed(), view=overview)

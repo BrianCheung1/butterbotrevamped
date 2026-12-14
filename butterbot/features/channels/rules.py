@@ -1,6 +1,28 @@
 """The channels a server can point the bot at, with no Discord or database code."""
 
 from dataclasses import dataclass
+from enum import Enum
+
+
+@dataclass(frozen=True)
+class ModLogEvent:
+    key: str  # saved in guild_settings.mod_log_events
+    name: str
+    emoji: str
+
+
+JOINS, LEAVES, BANS, MUTES = "joins", "leaves", "bans", "mutes"
+EDITS, DELETES, ROLES = "edits", "deletes", "roles"
+MOD_LOG_EVENTS = (
+    ModLogEvent(JOINS, "Joins", "📥"),
+    ModLogEvent(LEAVES, "Leaves", "📤"),
+    ModLogEvent(BANS, "Bans and unbans", "🔨"),
+    ModLogEvent(MUTES, "Mutes and unmutes", "🔇"),
+    ModLogEvent(EDITS, "Edited messages", "✏️"),
+    ModLogEvent(DELETES, "Deleted messages", "🗑️"),
+    ModLogEvent(ROLES, "Role changes", "🎭"),
+)
+ALL_EVENTS = frozenset(e.key for e in MOD_LOG_EVENTS)
 
 
 @dataclass(frozen=True)
@@ -9,10 +31,11 @@ class ChannelType:
     name: str
     emoji: str
     about: str  # what gets posted and when
-    note: str = ""  # how to set it up; shown on the panel only
+    note: str = ""  # how to set it up
     private: bool = False  # only mods should see it
     owner_only: bool = False  # only the bot owner sees it on the panel
     needs_files: bool = False  # posts attachments: needs Attach Files too
+    events: tuple[ModLogEvent, ...] = ()  # events it can post, each turned on or off
 
     @property
     def description(self) -> str:
@@ -20,6 +43,7 @@ class ChannelType:
         return f"{self.about} {self.note}".strip()
 
 
+MOD_LOG = "mod_log_channel_id"
 OWNER_NOTE = "Only you, the bot owner, see this option."
 TYPES = (
     ChannelType(
@@ -42,12 +66,13 @@ TYPES = (
         "A note every night when everyone's bank interest is paid.",
     ),
     ChannelType(
-        "mod_log_channel_id",
+        MOD_LOG,
         "Mod log",
         "🔨",
         "Joins, leaves, bans, mutes, role changes, and edited or deleted messages.",
-        "Choose which with ⚙️ Mod log events.",
+        "Choose which with the event buttons below.",
         private=True,
+        events=MOD_LOG_EVENTS,
     ),
     ChannelType(
         "error_log_channel_id",
@@ -82,29 +107,7 @@ TYPES = (
         needs_files=True,
     ),
 )
-BUTTONS_PER_ROW = 5
 BY_KEY = {t.key: t for t in TYPES}
-
-
-@dataclass(frozen=True)
-class ModLogEvent:
-    key: str  # saved in guild_settings.mod_log_events
-    name: str
-    emoji: str
-
-
-JOINS, LEAVES, BANS, MUTES = "joins", "leaves", "bans", "mutes"
-EDITS, DELETES, ROLES = "edits", "deletes", "roles"
-MOD_LOG_EVENTS = (
-    ModLogEvent(JOINS, "Joins", "📥"),
-    ModLogEvent(LEAVES, "Leaves", "📤"),
-    ModLogEvent(BANS, "Bans and unbans", "🔨"),
-    ModLogEvent(MUTES, "Mutes and unmutes", "🔇"),
-    ModLogEvent(EDITS, "Edited messages", "✏️"),
-    ModLogEvent(DELETES, "Deleted messages", "🗑️"),
-    ModLogEvent(ROLES, "Role changes", "🎭"),
-)
-ALL_EVENTS = frozenset(e.key for e in MOD_LOG_EVENTS)
 
 
 def parse_events(saved: str | None) -> frozenset[str]:
@@ -131,6 +134,19 @@ def events_summary(chosen: frozenset[str]) -> str:
     if not chosen:
         return "No events: nothing is posted"
     return ", ".join(e.name for e in MOD_LOG_EVENTS if e.key in chosen)
+
+
+class State(Enum):
+    ON = "on"
+    OFF = "off"
+    GONE = "gone"  # its channel was deleted
+
+
+def state(channel_id: int | None, exists: bool) -> State:
+    """Whether a notification is on, off, or set to a channel that's gone."""
+    if channel_id is None:
+        return State.OFF
+    return State.ON if exists else State.GONE
 
 
 def visible_types(owner: bool) -> tuple[ChannelType, ...]:
