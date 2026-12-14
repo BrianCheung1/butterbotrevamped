@@ -14,8 +14,8 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Done
 
-- [x] #PR `/tft leaderboard`, a 6-hour rank refresh and a nightly post (1.39.0)
-- [x] #PR `/tft stats` Comps and Units tabs, and a page per comp (1.38.0)
+- [x] #96 `/tft leaderboard`, a 6-hour rank refresh and a nightly post (1.39.0)
+- [x] #95 `/tft stats` Comps and Units tabs, and a page per comp (1.38.0)
 - [x] #71 `/tft stats` with Overview and Matches tabs, saved games, Community Dragon names (1.37.0)
 - [x] #93 `/notifications` overview with a page per notification; event menus for the mod log and Daily leaderboards (1.36.0)
 - [x] #92 Choose which mod log events each server gets; mod log works in threads (1.35.0)
