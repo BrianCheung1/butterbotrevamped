@@ -83,16 +83,16 @@ class TftRepository:
 
     async def search_names(self, prefix: str, limit: int = 25) -> list[str]:
         async with self._conn.execute(
-            "SELECT DISTINCT name FROM tft_players WHERE name LIKE ? ESCAPE '\\' "
-            "ORDER BY name LIMIT ?",
+            "SELECT DISTINCT coalesce(shown_name, name) FROM tft_players "
+            "WHERE name LIKE ? ESCAPE '\\' ORDER BY name LIMIT ?",
             (like(prefix), limit),
         ) as cursor:
             return [r[0] for r in await cursor.fetchall()]
 
     async def search_tags(self, name: str, prefix: str, limit: int = 25) -> list[str]:
         async with self._conn.execute(
-            "SELECT tag FROM tft_players WHERE name = ? AND tag LIKE ? ESCAPE '\\' "
-            "ORDER BY tag LIMIT ?",
+            "SELECT coalesce(shown_tag, tag) FROM tft_players "
+            "WHERE name = ? AND tag LIKE ? ESCAPE '\\' ORDER BY tag LIMIT ?",
             (name.strip().lower(), like(prefix), limit),
         ) as cursor:
             return [r[0] for r in await cursor.fetchall()]

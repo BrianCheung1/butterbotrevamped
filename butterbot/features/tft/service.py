@@ -71,7 +71,7 @@ class TftService:
         many names there are."""
         data = await self.api.static_data()
         names = await _build_names(data)
-        if names:
+        if names and names != await self.names():
             await self.repo.replace_names(names)
             self._names = names
         return len(names)

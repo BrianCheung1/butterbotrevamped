@@ -165,9 +165,12 @@ def test_comps_group_by_their_two_biggest_traits():
     ]
     big = found[0]
     assert big.totals.placements == (1, 3, 6, 8) and len(big.games) == 4
-    assert big.units == (("TFT17_Jinx", 4), ("TFT17_Vi", 4))
-    assert big.core() == [("TFT17_Jinx", 4), ("TFT17_Vi", 4)]
-    assert big.items == {"TFT17_Jinx": (("TFT_Item_InfinityEdge", 4),)}
+    assert [(u.unit, u.totals.games) for u in big.core()] == [
+        ("TFT17_Jinx", 4),
+        ("TFT17_Vi", 4),
+    ]
+    assert big.units[0].items == (("TFT_Item_InfinityEdge", 4),)
+    assert rules.best_comp(found) is big  # the Mage comp has only 1 game
     assert rules.comp_label(big.key, NAMES) == "Bruiser • Sniper"
     # a different size of the same traits is the same comp
     smaller = rules.player_in(games[0], "me") | {
@@ -257,7 +260,7 @@ async def test_a_lookup_saves_games_once_and_counts_the_queue(service):
     again = await service.stats("me", "na1", "na", "all")
     assert service.api.asked == []  # every game was saved
     assert len(again.games) == 5
-    assert await service.repo.search_names("m") == ["me"]
+    assert await service.repo.search_names("m") == ["Me"]  # as Riot writes it
     assert await service.saved_game("m3") is not None
 
 
@@ -285,7 +288,7 @@ async def test_no_games_and_no_rank(db):
 
 async def test_overview_shows_placements_and_the_best_comp(service):
     report = await service.stats("me", "na1", "na", "all")
-    embed = views.overview_embed(report)
+    embed = views.overview_embed(report, rules.comps(report.games, report.puuid))
     fields = {f.name: f.value for f in embed.fields}
     assert embed.description.startswith("**Gold II** • 45 LP")
     assert fields["🏆 Placements"] == "Average **4.0** • Top 4 **60%** • 1st **1**"
@@ -314,7 +317,6 @@ async def test_matches_open_a_games_board(service):
     mine = next(f for f in board.fields if "➤" in f.name)
     assert mine.name == "🥉 ➤ 3rd • Me#NA1 • level 8"
     assert "Jinx ⭐⭐⭐ (Infinity Edge)" in mine.value
-    assert "-# Augments: Cybernetic Uplink" in mine.value
 
     back = FakeInteraction()
     await press(view, "Matches", back)
@@ -336,8 +338,8 @@ async def test_comps_and_units_tabs(service):
     menu = next(c for c in view.children if isinstance(c, discord.ui.Select))
     assert [o.label for o in menu.options] == ["Bruiser • Sniper", "Mage • Sniper"]
 
-    hit = FakeInteraction(values=["TFT17_Bruiser|TFT17_Sniper"])
-    await pick(view, "TFT17_Bruiser|TFT17_Sniper", hit)
+    hit = FakeInteraction(values=["0"])
+    await pick(view, "0", hit)
     comp = hit.edits[-1]["embed"]
     fields = {f.name: f.value for f in comp.fields}
     assert comp.title == "🧩 Bruiser • Sniper"
@@ -388,7 +390,7 @@ async def test_a_failed_rank_lookup_keeps_the_saved_rank(db):
     service.api.league_entries = RateLimited(3)
     report = await service.stats("me", "na1", "na", "ranked")
     assert report.rank is None and not report.rank_known
-    assert views.overview_embed(report).description == "Rank unavailable right now"
+    assert views.overview_embed(report, []).description == "Rank unavailable right now"
     async with db.connection.execute("SELECT rank, lp FROM tft_players") as cursor:
         assert [tuple(r) for r in await cursor.fetchall()] == [("Gold II", 45)]
 

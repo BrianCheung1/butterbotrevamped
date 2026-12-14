@@ -168,9 +168,9 @@ def test_error_messages(error, text, title):
 async def test_autocomplete_offers_saved_players(cog):
     await cog.service.stats("me", "na1", "na", "ranked")
     i = FakeInteraction()
-    assert [c.value for c in await cog.name_autocomplete(i, "m")] == ["me"]
+    assert [c.value for c in await cog.name_autocomplete(i, "m")] == ["Me"]
     i.namespace = type("N", (), {"name": "me"})()
-    assert [c.value for c in await cog.tag_autocomplete(i, "")] == ["na1"]
+    assert [c.value for c in await cog.tag_autocomplete(i, "")] == ["NA1"]
 
 
 async def test_the_name_job_keeps_the_names(cog, monkeypatch):
