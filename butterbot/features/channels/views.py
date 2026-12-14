@@ -22,7 +22,6 @@ logger = setup_logger("Channels")
 HINT = "Run `/notifications` to open your own panel."
 TIMEOUT = 600
 BUTTONS_PER_ROW = 5  # the overview's notifications
-EVENTS_PER_ROW = 4  # the mod log page's events, under its channel picker
 POSTABLE = [
     discord.ChannelType.text,
     discord.ChannelType.news,
@@ -180,7 +179,7 @@ def page_embed(
         embed.add_field(
             name="Events",
             value=f"{rules.events_summary(panel.events)}\n"
-            "-# Each button turns an event on (green) or off.",
+            "-# Tick the events to post in the menu below.",
             inline=False,
         )
     return embed
@@ -216,7 +215,7 @@ class Overview(OwnedView):
 
 class NotificationPage(OwnedView):
     """Page two: one notification. Connect it here, pick another channel,
-    disconnect it, see an example, and turn its events on or off. Every
+    disconnect it, see an example, and choose its events. Every
     change rebuilds the page, so its buttons match the new state."""
 
     def __init__(
@@ -244,15 +243,25 @@ class NotificationPage(OwnedView):
         self.channel_menu.callback = self._choose_channel
         self.add_item(self.channel_menu)
 
-        for i, event in enumerate(kind.events):
-            on = State.ON if event.key in panel.events else State.OFF
-            self._button(
-                event.name,
-                event.emoji,
-                STYLE[on],
-                self._event_toggler(event),
-                row=2 + i // EVENTS_PER_ROW,
+        self.events_menu: discord.ui.Select | None = None
+        if kind.events:
+            self.events_menu = discord.ui.Select(
+                placeholder="Choose the events to post…",
+                min_values=0,
+                max_values=len(kind.events),
+                options=[
+                    discord.SelectOption(
+                        label=e.name,
+                        value=e.key,
+                        emoji=e.emoji,
+                        default=e.key in panel.events,
+                    )
+                    for e in kind.events
+                ],
+                row=2,
             )
+            self.events_menu.callback = self._choose_events
+            self.add_item(self.events_menu)
 
     def _button(self, label, emoji, style, callback, row: int = 0) -> None:
         button = discord.ui.Button(label=label, emoji=emoji, style=style, row=row)
@@ -319,15 +328,12 @@ class NotificationPage(OwnedView):
             found = [embeds.info(f"There's no example of {self.kind.name} yet.")]
         await interaction.followup.send(embeds=found[:10], ephemeral=True)
 
-    def _event_toggler(self, event: rules.ModLogEvent):
-        async def toggle(interaction: discord.Interaction) -> None:
-            panel = self.panel
-            chosen = await panel.service.toggle_mod_log_event(panel.guild.id, event.key)
-            panel.events = chosen  # what's saved, with anyone else's changes
-            verb = "now posted" if event.key in chosen else "no longer posted"
-            await self._refresh(interaction, Notice.success(f"{event.name}: {verb}."))
-
-        return toggle
+    async def _choose_events(self, interaction: discord.Interaction) -> None:
+        panel = self.panel
+        chosen = frozenset(self.events_menu.values)
+        await panel.service.set_mod_log_events(panel.guild.id, chosen)
+        panel.events = chosen
+        await self._refresh(interaction, Notice.success("Saved."))
 
     async def _back(self, interaction: discord.Interaction) -> None:
         self.stop()

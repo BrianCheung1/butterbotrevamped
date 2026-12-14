@@ -166,9 +166,6 @@ def buttons(view) -> dict[str, discord.ui.Button]:
     return {c.label: c for c in view.children if isinstance(c, discord.ui.Button)}
 
 
-EVENT_NAMES = [e.name for e in rules.MOD_LOG_EVENTS]
-
-
 def labels(view):
     return [c.label for c in view.children if isinstance(c, discord.ui.Button)]
 
@@ -284,9 +281,7 @@ async def test_the_service_connects_and_clears_a_deleted_mark(db):
     service.gone.add(20)
     await service.connect(1, "mod_log_channel_id", 20)
     assert service.gone == set()
-    assert await service.toggle_mod_log_event(1, rules.BANS) == rules.ALL_EVENTS - {
-        rules.BANS
-    }
+    await service.set_mod_log_events(1, rules.ALL_EVENTS - {rules.BANS})
     settings, events = await service.panel_settings(1)
     assert settings["mod_log_channel_id"] == 20 and rules.BANS not in events
     await service.disconnect(1, "mod_log_channel_id")
@@ -299,34 +294,33 @@ def test_a_notification_is_on_off_or_gone():
     assert rules.state(5, exists=False) is rules.State.GONE
 
 
-async def test_event_buttons_turn_events_on_and_off(setup):
+async def test_the_events_menu_saves_the_ticked_events(setup):
     repo, panel = setup
     page = await open_page(panel, "Mod log")
-    assert "isn't" not in page.embed().description
-    events = [buttons(page)[name] for name in EVENT_NAMES]
-    assert all(b.style == discord.ButtonStyle.success for b in events)
-    assert [b.row for b in events] == [2, 2, 2, 2, 3, 3, 3]
+    assert page.events_menu.row == 2 and page.events_menu.min_values == 0
+    assert all(o.default for o in page.events_menu.options)  # everything, to start
 
-    await press(page, "Joins", i := FakeInteraction(FakeUser(7)))
-    assert await repo.mod_log(1) == (None, "leaves,bans,mutes,edits,deletes,roles")
-    assert i.edits[0]["embed"].description.startswith("✅ Joins: no longer posted")
+    async def choose(page, *picked):
+        i = FakeInteraction(FakeUser(7), values=list(picked))
+        page.events_menu._refresh_state(i, i.data)  # as discord.py does
+        await page.events_menu.callback(i)
+        return i
+
+    i = await choose(page, "edits", "deletes")
+    assert await repo.mod_log(1) == (None, "edits,deletes")
+    assert panel.events == {"edits", "deletes"}
+    embed = i.edits[0]["embed"]
+    assert embed.description.startswith("✅ Saved.")
+    assert "Edited messages, Deleted messages" in embed.fields[1].value
     page = i.edits[0]["view"]
-    assert buttons(page)["Joins"].style == discord.ButtonStyle.secondary
+    ticked = [o.value for o in page.events_menu.options if o.default]
+    assert ticked == ["edits", "deletes"]
 
-    await press(page, "Joins", i := FakeInteraction(FakeUser(7)))  # all again
+    await choose(page, *rules.ALL_EVENTS)  # all again: saved as unset
     assert await repo.mod_log(1) == (None, None)
-    assert panel.events == rules.ALL_EVENTS
-    assert "now posted" in i.edits[0]["embed"].description
-
-    # Another mod turned Leaves off meanwhile: this page's next click keeps that.
-    await repo.set_mod_log_events(1, rules.format_events(rules.ALL_EVENTS - {"leaves"}))
-    await press(
-        i.edits[0]["view"], "Bans and unbans", i := FakeInteraction(FakeUser(7))
-    )
-    assert panel.events == rules.ALL_EVENTS - {"leaves", "bans"}
 
     other = await open_page(panel, "Patch notes")
-    assert not set(EVENT_NAMES) & set(labels(other))  # only the mod log has events
+    assert other.events_menu is None  # only the mod log has events
 
 
 async def test_back_returns_to_a_fresh_overview(setup):

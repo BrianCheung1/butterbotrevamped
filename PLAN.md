@@ -16,7 +16,7 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Done
 
-- [x] #93 `/notifications` overview with a page per notification; mod log events as buttons (1.36.0)
+- [x] #93 `/notifications` overview with a page per notification; mod log events menu on its page (1.36.0)
 - [x] #92 Choose which mod log events each server gets; mod log works in threads (1.35.0)
 - [x] #91 Role logs say who did it and show the role as a mention (1.34.1)
 - [x] #90 Tests for the blackjack buttons and `/blackjack`; cog coverage 82% to 93%, views 86% to 96% (internal)

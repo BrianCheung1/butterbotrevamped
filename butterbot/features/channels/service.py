@@ -47,11 +47,9 @@ class ChannelService:
         await self.repo.remove(guild_id, key)
         logger.info(f"Removed {key} in {guild_id}")
 
-    async def toggle_mod_log_event(self, guild_id: int, event: str) -> frozenset[str]:
-        """Turn one mod log event on or off; returns the events now posted."""
-        chosen = await self.repo.toggle_mod_log_event(guild_id, event)
+    async def set_mod_log_events(self, guild_id: int, chosen: frozenset[str]) -> None:
+        await self.repo.set_mod_log_events(guild_id, rules.format_events(chosen))
         logger.info(f"Set mod log events to {sorted(chosen)} in {guild_id}")
-        return chosen
 
     async def broadcast(
         self,
