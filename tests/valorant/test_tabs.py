@@ -308,3 +308,12 @@ async def test_last_game_and_a_picked_game_show_your_game(games_repo):
 def test_no_your_game_without_a_summary():
     t = rules.Totals(matches=1)
     assert breakdowns.game_summary(t) is None
+
+
+async def test_a_picked_game_without_report_details_uses_the_saved_game(games_repo):
+    report = await report_for(games_repo)
+    report.details.pop("c")
+    view = views.StatsView(report, owner_id=1)
+    game = (await games_repo.games(["c"]))["c"]
+    assert not view._game_stats("c").startswith("First bloods")
+    assert view._game_stats("c", game).startswith("First bloods **")

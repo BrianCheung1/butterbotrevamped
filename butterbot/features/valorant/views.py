@@ -588,7 +588,7 @@ class StatsView(OwnedView):
                 rules.game_scoreboard(game),
                 self.report.puuid,
                 rules.game_detail(game),
-                self._game_stats(mid),
+                self._game_stats(mid, game),
             )
             self.picked = mid
             await self._redraw(interaction)
@@ -596,16 +596,21 @@ class StatsView(OwnedView):
         select.callback = pick
         return select
 
-    def _game_stats(self, mid: str | None) -> str | None:
+    def _game_stats(self, mid: str | None, game: dict | None = None) -> str | None:
         """The player's openers, trades, rounds and spike sites in one game,
-        from its record in the report."""
+        from its record in the report; or from the saved `game` when the
+        report's record lacks the game's details (older stored matches)."""
         report = self.report
-        record = next((m for m in report.matches if _id(m) == mid), None)
-        if not mid or record is None:
+        if not mid:
             return None
-        return breakdowns.game_summary(
-            rules.totals([record], report.details, report.puuid)
-        )
+        record = next((m for m in report.matches if _id(m) == mid), None)
+        details = report.details
+        if game and (record is None or mid not in details):
+            record = rules.record_for(game, report.puuid) or record
+            details = {mid: rules.game_detail(game)}
+        if record is None:
+            return None
+        return breakdowns.game_summary(rules.totals([record], details, report.puuid))
 
     def _picker(self) -> discord.ui.Select:
         """Open one map or agent: its agents or maps, sides and guns."""
