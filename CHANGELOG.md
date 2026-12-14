@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.38.0 - 2026-12-14
+
+TFT stats: your comps and your units.
+
+### New
+- **Comps** tab on `/tft stats`: every comp you played (its two biggest traits), with games, average place, top 4 rate and first places. Pick one to see its core units with their items, and its games.
+- **Units** tab: your most played units with their average place, how often you 3-starred them and the items you built on them.
+
+### Changed
+- The Overview's **Best comp** counts boards with the same two biggest traits as one comp, whatever their size.
+
 ## 1.37.0 - 2026-12-14
 
 TFT stats: placements, your best comp, and every game's board.

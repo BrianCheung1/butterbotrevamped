@@ -1,6 +1,6 @@
-"""TFT embeds: the /tft stats Overview and Matches tabs, and one game's board."""
+"""TFT embeds: the /tft stats Overview and Matches tabs, one game's board, and the
+view with every tab (Comps and Units come from breakdowns.py)."""
 
-from collections import defaultdict
 from collections.abc import Awaitable, Callable
 
 import discord
@@ -10,7 +10,8 @@ from butterbot.core.embeds import Color, clip, make, relative
 from butterbot.core.pagination import page_buttons
 from butterbot.core.replies import refuse
 from butterbot.core.views import OwnedView
-from butterbot.features.tft import rules
+from butterbot.features.tft import breakdowns, rules
+from butterbot.features.tft.breakdowns import place_icon
 from butterbot.features.tft.service import TftReport
 
 ICON = "🧩"
@@ -21,17 +22,12 @@ UNITS_ON_LINE = 3  # units on a match line
 TIMEOUT = 300
 # A board has 8 players; Discord allows 6,000 characters in one embed.
 FIELD_SHOWN = 650
-PLACE = {1: "🥇", 2: "🥈", 3: "🥉", 4: "🟩"}  # 5th to 8th: 🟥
 SUFFIX = {1: "st", 2: "nd", 3: "rd"}
 
 
 def ordinal(n: int) -> str:
     """1st, 2nd, 3rd, 4th ... (places only go up to 8)."""
     return f"{n}{SUFFIX.get(n, 'th')}"
-
-
-def place_icon(place: int) -> str:
-    return PLACE.get(place, "🟥")
 
 
 def player(name: str, tag: str) -> str:
@@ -63,16 +59,14 @@ def _rank_line(report: TftReport) -> str:
     return f"**{rank.label}** • {rank.lp} LP • {rank.games} ranked games this set"
 
 
-def best_comp(report: TftReport) -> tuple[str, list[int]] | None:
+def best_comp(report: TftReport) -> rules.CompStats | None:
     """The comp with the best average place among those played 3+ times."""
-    groups: dict[str, list[int]] = defaultdict(list)
-    for game in report.games:
-        if me := report.me(game):
-            groups[rules.comp(me, report.names)].append(me["place"])
-    enough = {k: v for k, v in groups.items() if k and len(v) >= MIN_GAMES_FOR_BEST}
-    if not enough:
-        return None
-    return min(enough.items(), key=lambda kv: (sum(kv[1]) / len(kv[1]), -len(kv[1])))
+    enough = [
+        c
+        for c in rules.comps(report.games, report.puuid)
+        if c.key and c.totals.games >= MIN_GAMES_FOR_BEST
+    ]
+    return min(enough, key=lambda c: (c.totals.average, -c.totals.games), default=None)
 
 
 def _footer(report: TftReport) -> str:
@@ -114,12 +108,11 @@ def overview_embed(report: TftReport) -> discord.Embed:
         value=" ".join(f"{place_icon(p)}{p}" for p in t.placements[:LAST_N]),
         inline=False,
     )
-    if found := best_comp(report):
-        comp, places = found
+    if best := best_comp(report):
         embed.add_field(
             name="⭐ Best comp",
-            value=f"**{comp}** • average **{sum(places) / len(places):.1f}** "
-            f"in {len(places)} games",
+            value=f"**{rules.comp_label(best.key, report.names)}** • average "
+            f"**{best.totals.average:.1f}** in {best.totals.games} games",
             inline=False,
         )
     return _decorate(embed, report)
@@ -194,8 +187,8 @@ def _match_option(game: dict, report: TftReport) -> tuple[str, str]:
 
 
 class TftStatsView(OwnedView):
-    """Overview and Matches tabs on one /tft stats message; Matches can open any
-    listed game's board."""
+    """Overview, Comps, Units and Matches tabs on one /tft stats message. Comps can
+    open any comp's page and Matches any listed game's board."""
 
     def __init__(
         self,
@@ -211,12 +204,19 @@ class TftStatsView(OwnedView):
         self.message: discord.Message | None = None
         self.tab = "overview"
         self.page = 0
-        self.picked: str | None = None  # the game open on Matches
+        self.picked: str | None = None  # the game open on Matches, or comp on Comps
         self.board: discord.Embed | None = None
         self.pages = match_pages(report)
+        self.comps = rules.comps(report.games, report.puuid)
         self._build()
 
     def embed(self) -> discord.Embed:
+        if self.tab == "comps":
+            if self.picked and (stats := self._comp(self.picked)):
+                return breakdowns.comp_embed(self.report, stats)
+            return breakdowns.comps_embed(self.report, self.comps)
+        if self.tab == "units":
+            return breakdowns.units_embed(self.report)
         if self.tab == "matches":
             if self.picked and self.board:
                 return self.board
@@ -246,6 +246,8 @@ class TftStatsView(OwnedView):
     def _build(self) -> None:
         self.clear_items()
         self.add_item(self._tab_button("Overview", ICON, "overview"))
+        self.add_item(self._tab_button("Comps", "🧬", "comps"))
+        self.add_item(self._tab_button("Units", "🛡️", "units"))
         self.add_item(self._tab_button("Matches", "📜", "matches"))
         self.add_item(
             discord.ui.Button(
@@ -256,6 +258,8 @@ class TftStatsView(OwnedView):
                 row=0,
             )
         )
+        if self.tab == "comps" and self.comps:
+            self.add_item(self._comp_picker())
         if self.tab != "matches":
             return
         if len(self.pages) > 1:
@@ -301,6 +305,33 @@ class TftStatsView(OwnedView):
         select.callback = pick
         return select
 
+    def _comp(self, value: str) -> rules.CompStats | None:
+        return next((c for c in self.comps if _comp_value(c) == value), None)
+
+    def _comp_picker(self) -> discord.ui.Select:
+        options = []
+        for stats in self.comps[: breakdowns.COMPS_PICKED]:
+            label, about = breakdowns.comp_option(stats, self.report.names)
+            value = _comp_value(stats)
+            options.append(
+                discord.SelectOption(
+                    label=label,
+                    description=about,
+                    value=value,
+                    default=value == self.picked,
+                )
+            )
+        select = discord.ui.Select(
+            placeholder="Pick a comp for its units and games…", options=options, row=1
+        )
+
+        async def pick(interaction: discord.Interaction) -> None:
+            self.picked = select.values[0]
+            await self._redraw(interaction)
+
+        select.callback = pick
+        return select
+
     async def _turn(self, interaction: discord.Interaction, page: int) -> None:
         self.page, self.picked = page, None
         await self._redraw(interaction)
@@ -308,3 +339,8 @@ class TftStatsView(OwnedView):
     async def _redraw(self, interaction: discord.Interaction) -> None:
         self._build()
         await interaction.response.edit_message(embed=self.embed(), view=self)
+
+
+def _comp_value(stats: rules.CompStats) -> str:
+    """A comp's menu value (trait ids; 100 characters at most)."""
+    return ("|".join(stats.key) or "-")[:100]

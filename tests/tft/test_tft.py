@@ -156,6 +156,35 @@ def test_comp_names_and_tidy_fallbacks():
     assert rules.tidy("DA_DrMundo19") == "Dr Mundo"
 
 
+def test_comps_group_by_their_two_biggest_traits():
+    games = [rules.compact_game(g) for g in GAMES]
+    found = rules.comps(games, "me")
+    assert [c.key for c in found] == [
+        ("TFT17_Bruiser", "TFT17_Sniper"),
+        ("TFT17_Mage", "TFT17_Sniper"),
+    ]
+    big = found[0]
+    assert big.totals.placements == (1, 3, 6, 8) and len(big.games) == 4
+    assert big.units == (("TFT17_Jinx", 4), ("TFT17_Vi", 4))
+    assert big.core() == [("TFT17_Jinx", 4), ("TFT17_Vi", 4)]
+    assert big.items == {"TFT17_Jinx": (("TFT_Item_InfinityEdge", 4),)}
+    assert rules.comp_label(big.key, NAMES) == "Bruiser • Sniper"
+    # a different size of the same traits is the same comp
+    smaller = rules.player_in(games[0], "me") | {
+        "traits": [["TFT17_Bruiser", 4, 2], ["TFT17_Sniper", 3, 2]]
+    }
+    assert rules.comp_key(smaller) == big.key
+
+
+def test_units_count_games_three_stars_and_items():
+    games = [rules.compact_game(g) for g in GAMES]
+    jinx, vi = rules.units(games, "me")
+    assert jinx.unit == "TFT17_Jinx" and jinx.totals.games == 5
+    assert jinx.three_stars == 5 and jinx.items == (("TFT_Item_InfinityEdge", 5),)
+    assert vi.three_stars == 0 and vi.items == ()
+    assert rules.units(games, "nobody") == []
+
+
 def test_totals_count_places():
     games = [rules.compact_game(raw_match(f"g{p}", p, p)) for p in (1, 4, 5, 1, 8)]
     t = rules.totals(games, "me")
@@ -263,7 +292,7 @@ async def test_overview_shows_placements_and_the_best_comp(service):
     assert "🥇 1st **1**" in fields["📊 Every place"]
     assert fields["📅 Last 5 (newest first)"] == "🥇1 🥉3 🟥6 🥈2 🟥8"
     assert fields["⭐ Best comp"].startswith(
-        "**6 Bruiser • 2 Sniper** • average **4.5**"
+        "**Bruiser • Sniper** • average **4.5** in 4 games"
     )
     assert embed.url.startswith("https://tactics.tools/player/na/Me/NA1")
 
@@ -290,6 +319,46 @@ async def test_matches_open_a_games_board(service):
     back = FakeInteraction()
     await press(view, "Matches", back)
     assert view.picked is None and back.edits[-1]["embed"].title.endswith("Matches")
+
+
+async def test_comps_and_units_tabs(service):
+    report = await service.stats("me", "na1", "na", "all")
+    view = views.TftStatsView(report, owner_id=None, load_game=service.saved_game)
+    labels = [c.label for c in view.children if isinstance(c, discord.ui.Button)]
+    assert labels == ["Overview", "Comps", "Units", "Matches", "tactics.tools"]
+
+    await press(view, "Comps", FakeInteraction())
+    page = view.embed()
+    assert page.title == "🧩 Me#NA1 • Comps"
+    assert page.description.startswith(
+        "**Bruiser • Sniper**\n└ 4 games • avg **4.5** • top 4 50% • 1st 1"
+    )
+    menu = next(c for c in view.children if isinstance(c, discord.ui.Select))
+    assert [o.label for o in menu.options] == ["Bruiser • Sniper", "Mage • Sniper"]
+
+    hit = FakeInteraction(values=["TFT17_Bruiser|TFT17_Sniper"])
+    await pick(view, "TFT17_Bruiser|TFT17_Sniper", hit)
+    comp = hit.edits[-1]["embed"]
+    fields = {f.name: f.value for f in comp.fields}
+    assert comp.title == "🧩 Bruiser • Sniper"
+    assert fields["🛡️ Core units"].startswith(
+        "**Jinx** in 4/4\n-# Infinity Edge ×4\n**Vi** in 4/4"
+    )
+    assert fields["📅 Games (newest first)"].startswith("🥇 1 • 6 Bruiser • 2 Sniper")
+    assert "🥇 1 **1**" in fields["📊 Every place"]
+
+    back = FakeInteraction()
+    await press(view, "Comps", back)
+    assert view.picked is None and back.edits[-1]["embed"].title.endswith("Comps")
+
+    await press(view, "Units", FakeInteraction())
+    units = view.embed()
+    assert units.title == "🛡️ Me#NA1 • Units"
+    assert units.description.startswith(
+        "**Jinx** • 5 games • avg **4.0** • top 4 60% • 1st 1 • ⭐⭐⭐ ×5\n"
+        "-# Infinity Edge ×5\n**Vi**"
+    )
+    assert not any(isinstance(c, discord.ui.Select) for c in view.children)
 
 
 async def test_a_game_that_isnt_saved_is_refused(service):
