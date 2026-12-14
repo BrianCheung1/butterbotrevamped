@@ -74,8 +74,12 @@ def rounds_summary(t: rules.Totals) -> str | None:
         f"Clutches won **{won}** (last alive {played} times) • "
         f"3K **{multi.get('3', 0)}** • 4K **{multi.get('4', 0)}** • "
         f"Aces **{multi.get('5', 0)}**\n"
-        f"Plants **{rules.ratio(x.get('plants', 0), n):.1f}** • "
-        f"Defuses **{rules.ratio(x.get('defuses', 0), n):.1f}** a game"
+        + (
+            f"Plants **{x.get('plants', 0)}** • Defuses **{x.get('defuses', 0)}**"
+            if n == 1
+            else f"Plants **{rules.ratio(x.get('plants', 0), n):.1f}** • "
+            f"Defuses **{rules.ratio(x.get('defuses', 0), n):.1f}** a game"
+        )
     ) + (f"\n{buys}" if (buys := buys_line(t)) else "")
 
 
@@ -129,6 +133,17 @@ def spike_lines(t: rules.Totals) -> list[str]:
     if (row := t.log.get("retake")) and row[1]:
         lines.append(f"Retakes (they planted): {_share(row)} won ({row[1]})")
     return lines
+
+
+def game_summary(t: rules.Totals) -> str | None:
+    """One game's first bloods and deaths and its rounds (totals over just
+    that game), or None when it has neither saved."""
+    lines = []
+    if t.fb_games:
+        lines.append(f"First bloods **{t.fb}** • First deaths **{t.fd}**")
+    if summary := rounds_summary(t):
+        lines.append(summary)
+    return clip("\n".join(lines), 1024) if lines else None
 
 
 def log_note(t: rules.Totals) -> str | None:

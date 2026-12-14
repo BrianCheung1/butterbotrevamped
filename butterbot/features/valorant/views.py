@@ -142,6 +142,10 @@ def _match_line(match: dict, report: StatsReport) -> str:
     )
 
 
+def _id(match: dict) -> str | None:
+    return (match.get("meta") or {}).get("id")
+
+
 def _match_option(match: dict) -> tuple[str, str]:
     """A game as a menu option: "✅ Ascent 13-5 • Jett" over "K/D/A 18/12/4 •
     ACS 260" (menus can't show Discord timestamps)."""
@@ -452,8 +456,14 @@ class StatsView(OwnedView):
         """New numbers (e.g. older matches finished loading); keeps the tab."""
         self.report, self.loading = report, loading
         self.matches = match_pages(report)
+        latest = report.matches[0] if report.matches else None
         self.board = (
-            scoreboard_embed(report.latest_details, report.puuid, report.latest_detail)
+            scoreboard_embed(
+                report.latest_details,
+                report.puuid,
+                report.latest_detail,
+                self._game_stats(_id(latest)) if latest else None,
+            )
             or self.board
         )
         self.page = min(self.page, len(self.matches) - 1)
@@ -575,13 +585,32 @@ class StatsView(OwnedView):
                 )
                 return
             self.game_board = scoreboard_embed(
-                rules.game_scoreboard(game), self.report.puuid, rules.game_detail(game)
+                rules.game_scoreboard(game),
+                self.report.puuid,
+                rules.game_detail(game),
+                self._game_stats(mid, game),
             )
             self.picked = mid
             await self._redraw(interaction)
 
         select.callback = pick
         return select
+
+    def _game_stats(self, mid: str | None, game: dict | None = None) -> str | None:
+        """The player's openers, trades, rounds and spike sites in one game,
+        from its record in the report; or from the saved `game` when the
+        report's record lacks the game's details (older stored matches)."""
+        report = self.report
+        if not mid:
+            return None
+        record = next((m for m in report.matches if _id(m) == mid), None)
+        details = report.details
+        if game and (record is None or mid not in details):
+            record = rules.record_for(game, report.puuid) or record
+            details = {mid: rules.game_detail(game)}
+        if record is None:
+            return None
+        return breakdowns.game_summary(rules.totals([record], details, report.puuid))
 
     def _picker(self) -> discord.ui.Select:
         """Open one map or agent: its agents or maps, sides and guns."""
@@ -636,8 +665,10 @@ def scoreboard_embed(
     details: dict | None,
     puuid: str | None,
     detail: rules.MatchDetail | None = None,
+    you: str | None = None,
 ) -> discord.Embed | None:
-    """The full scoreboard of one match (v2 /match payload)."""
+    """The full scoreboard of one match (v2 /match payload), with `you`
+    (breakdowns.game_summary) under it."""
     if not details or not details.get("data"):
         return None
     data = details["data"]
@@ -697,13 +728,34 @@ def scoreboard_embed(
             reverse=True,
         )
         embed.add_field(
-            name=f"{emoji} {team.title()} Team ({score})",
+            name=f"{emoji} {team.title()} Team ({score})"
+            + _team_extras(parsed, [p.get("puuid", "") for p in members]),
             value=clip(
                 "\n".join(line(p) for p in members) or "No players", FIELD_LIMIT
             ),
             inline=False,
         )
+    if you:
+        embed.add_field(name="📊 Your game", value=you, inline=False)
     return embed
+
+
+def _team_extras(detail: rules.MatchDetail, team: list[str]) -> str:
+    """ " • Avg Gold 2 • Parties 3+2" for a team's header: its ranked players'
+    average rank and its parties of two or more."""
+    parts = []
+    tiers = [t for pid in team if (t := detail.tiers.get(pid)) and t >= 3]
+    if avg := rules.avg_tier(tiers):
+        parts.append(f"Avg {avg}")
+    sizes: dict[str, int] = {}
+    for pid in team:
+        if party := detail.parties.get(pid):
+            sizes[party] = sizes.get(party, 0) + 1
+    if groups := sorted((n for n in sizes.values() if n > 1), reverse=True):
+        parts.append(
+            "5-stack" if groups == [5] else "Party " + "+".join(map(str, groups))
+        )
+    return "".join(f" • {p}" for p in parts)
 
 
 # ---------------- /valorant mmr ----------------
