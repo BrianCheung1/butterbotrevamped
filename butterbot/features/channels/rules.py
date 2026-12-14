@@ -8,12 +8,19 @@ class ChannelType:
     key: str  # the guild_settings column
     name: str
     emoji: str
-    description: str  # what gets posted and when, shown on the /channels panel
+    about: str  # what gets posted and when
+    note: str = ""  # how to set it up; shown on the panel only
     private: bool = False  # only mods should see it
     owner_only: bool = False  # only the bot owner sees it on the panel
     needs_files: bool = False  # posts attachments: needs Attach Files too
 
+    @property
+    def description(self) -> str:
+        """What it posts and how to set it up, for the /notifications panel."""
+        return f"{self.about} {self.note}".strip()
 
+
+OWNER_NOTE = "Only you, the bot owner, see this option."
 TYPES = (
     ChannelType(
         "patchnotes_channel_id",
@@ -38,15 +45,16 @@ TYPES = (
         "mod_log_channel_id",
         "Mod log",
         "🔨",
-        "Joins, leaves, mutes, role changes, and edited or deleted messages.",
+        "Joins, leaves, bans, mutes, role changes, and edited or deleted messages.",
+        "Choose which with ⚙️ Mod log events.",
         private=True,
     ),
     ChannelType(
         "error_log_channel_id",
         "Error log",
         "🚨",
-        "Commands that failed and why, and other bot errors. "
-        "Only you, the bot owner, see this option.",
+        "Commands that failed and why, and other bot errors.",
+        OWNER_NOTE,
         private=True,
         owner_only=True,
     ),
@@ -56,8 +64,8 @@ TYPES = (
         "💥",
         "A note each time the bot starts, saying whether it stopped cleanly or "
         "crashed (with the crash), plus Discord connection problems and long "
-        "reconnects. Until it's set, these go to the error log. "
-        "Only you, the bot owner, see this option.",
+        "reconnects.",
+        f"Until it's set, these go to the error log. {OWNER_NOTE}",
         private=True,
         owner_only=True,
     ),
@@ -66,8 +74,9 @@ TYPES = (
         "Backups",
         "🗄️",
         "A copy of the bot's database every night, so nothing is "
-        "lost if the server goes down. It holds every player's game data: use "
-        "a channel only you can see. Only you, the bot owner, see this option.",
+        "lost if the server goes down.",
+        "It holds every player's game data: use a channel only you can see. "
+        + OWNER_NOTE,
         private=True,
         owner_only=True,
         needs_files=True,
@@ -75,6 +84,53 @@ TYPES = (
 )
 BUTTONS_PER_ROW = 5
 BY_KEY = {t.key: t for t in TYPES}
+
+
+@dataclass(frozen=True)
+class ModLogEvent:
+    key: str  # saved in guild_settings.mod_log_events
+    name: str
+    emoji: str
+
+
+JOINS, LEAVES, BANS, MUTES = "joins", "leaves", "bans", "mutes"
+EDITS, DELETES, ROLES = "edits", "deletes", "roles"
+MOD_LOG_EVENTS = (
+    ModLogEvent(JOINS, "Joins", "📥"),
+    ModLogEvent(LEAVES, "Leaves", "📤"),
+    ModLogEvent(BANS, "Bans and unbans", "🔨"),
+    ModLogEvent(MUTES, "Mutes and unmutes", "🔇"),
+    ModLogEvent(EDITS, "Edited messages", "✏️"),
+    ModLogEvent(DELETES, "Deleted messages", "🗑️"),
+    ModLogEvent(ROLES, "Role changes", "🎭"),
+)
+ALL_EVENTS = frozenset(e.key for e in MOD_LOG_EVENTS)
+
+
+def parse_events(saved: str | None) -> frozenset[str]:
+    """The events a server logs, from its saved text. Never set (None): all
+    of them. Names no longer known are dropped."""
+    if saved is None:
+        return ALL_EVENTS
+    return frozenset(saved.split(",")) & ALL_EVENTS
+
+
+def format_events(chosen) -> str | None:
+    """The text to save for a choice of events: None when it's all of them, so
+    a server that never chose keeps getting every event."""
+    chosen = frozenset(chosen) & ALL_EVENTS
+    if chosen == ALL_EVENTS:
+        return None
+    return ",".join(e.key for e in MOD_LOG_EVENTS if e.key in chosen)
+
+
+def events_summary(chosen: frozenset[str]) -> str:
+    """One line on what the mod log posts, for the panel."""
+    if chosen == ALL_EVENTS:
+        return "All events"
+    if not chosen:
+        return "No events: nothing is posted"
+    return ", ".join(e.name for e in MOD_LOG_EVENTS if e.key in chosen)
 
 
 def visible_types(owner: bool) -> tuple[ChannelType, ...]:

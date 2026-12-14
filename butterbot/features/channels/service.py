@@ -1,12 +1,14 @@
 """Posting to the channels servers have chosen: broadcasts and the mod log."""
 
-from collections.abc import Callable
+import inspect
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 import discord
 
 from butterbot.core.logger import setup_logger
-from butterbot.core.lookup import find_channel
+from butterbot.core.lookup import LOOKUP_ERRORS, UNKNOWN_CHANNEL, find_postable
+from butterbot.features.channels import rules
 from butterbot.features.channels.repository import GuildSettingsRepository
 
 logger = setup_logger("Channels")
@@ -24,6 +26,10 @@ class BroadcastStats:
 class ChannelService:
     def __init__(self, repo: GuildSettingsRepository) -> None:
         self.repo = repo
+        # Mod log channels Discord said were deleted (ids are never reused),
+        # so a server whose mod log is gone doesn't cost a call per event.
+        # Connecting a mod log again on the panel takes its id out.
+        self.gone: set[int] = set()
 
     async def broadcast(
         self,
@@ -43,9 +49,7 @@ class ChannelService:
                 stats.no_channel += 1
                 continue
             try:
-                channel = await find_channel(bot, channel_id)
-                if isinstance(channel, discord.Thread) and channel.archived:
-                    await channel.edit(archived=False)
+                channel = await find_postable(bot, channel_id)
                 own = view() if callable(view) else view
                 message = await channel.send(embed=embed, view=own)
                 if own is not None and hasattr(own, "message"):
@@ -57,7 +61,7 @@ class ChannelService:
             except discord.Forbidden:
                 logger.warning(f"No permission for {key} in {guild.id}")
                 stats.forbidden += 1
-            except discord.HTTPException as e:
+            except LOOKUP_ERRORS as e:
                 logger.error(f"Couldn't post {key} in {guild.id}: {e}")
                 stats.failed += 1
         logger.info(f"Broadcast {key}: {stats}")
@@ -72,22 +76,41 @@ class ChannelService:
         found, missing = [], []
         for channel_id in await self.repo.everywhere(key, fallback):
             try:
-                found.append(await find_channel(bot, channel_id))
-            except discord.HTTPException:
+                found.append(await find_postable(bot, channel_id))
+            except LOOKUP_ERRORS:
                 missing.append(channel_id)
         return found, missing
 
-    async def mod_log(self, guild: discord.Guild | None, embed: discord.Embed) -> bool:
-        """Post to the server's mod log channel, if it has one."""
+    async def mod_log(
+        self,
+        guild: discord.Guild | None,
+        event: str,
+        build: Callable[[], discord.Embed | Awaitable[discord.Embed]],
+    ) -> bool:
+        """Post `build()`'s embed to the server's mod log, if it has one that
+        posts `event` (a rules event key). `build` runs only then, so slow work
+        in it (reading the audit log) is skipped for events that are off."""
         if guild is None:
             return False
-        channel_id = await self.repo.get(guild.id, "mod_log_channel_id")
-        channel = guild.get_channel(channel_id) if channel_id else None
-        if channel is None:
+        channel_id, saved = await self.repo.mod_log(guild.id)
+        if channel_id is None or channel_id in self.gone:
             return False
+        if event not in rules.parse_events(saved):
+            return False
+        embed = build()
+        if inspect.isawaitable(embed):
+            embed = await embed
         try:
+            channel = await find_postable(guild, channel_id)
             await channel.send(embed=embed)
             return True
-        except discord.HTTPException as e:
+        except discord.NotFound as e:
+            if e.code == UNKNOWN_CHANNEL:  # deleted, not just hidden for now
+                logger.warning(f"The mod log channel in {guild.id} was deleted")
+                self.gone.add(channel_id)
+            else:
+                logger.warning(f"Couldn't post to the mod log in {guild.id}: {e}")
+            return False
+        except LOOKUP_ERRORS as e:
             logger.warning(f"Couldn't post to the mod log in {guild.id}: {e}")
             return False

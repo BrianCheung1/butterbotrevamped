@@ -5,10 +5,11 @@ from types import SimpleNamespace
 import discord
 import pytest
 
+from butterbot.features.channels import rules
 from butterbot.features.channels.repository import GuildSettingsRepository
 from butterbot.features.channels.rules import UnknownChannelType
 from butterbot.features.channels.service import ChannelService
-from tests.fakes import FakeChannel
+from tests.fakes import FakeChannel, http_error
 
 
 @pytest.fixture
@@ -62,15 +63,109 @@ async def test_broadcast_skips_servers_without_a_channel(repo):
     assert good.sent == [{"embed": "embed", "view": None}]
 
 
+def not_found(code: int) -> discord.NotFound:
+    """A 404 as Discord sends it, with its error code."""
+    response = SimpleNamespace(status=404, reason="Not Found")
+    return discord.NotFound(response, {"code": code, "message": "Not found"})
+
+
+def mod_log_server(*channels, fetchable=(), code=10003):
+    """A server whose cache holds `channels`; Discord also has `fetchable`
+    (archived threads), and nothing else. `fetches` counts calls to Discord."""
+    cached = {c.id: c for c in channels}
+    extra = {c.id: c for c in fetchable}
+
+    async def fetch_channel(channel_id):
+        server.fetches += 1
+        if channel_id in extra:
+            return extra[channel_id]
+        raise not_found(code)
+
+    server = SimpleNamespace(
+        id=1, get_channel_or_thread=cached.get, fetch_channel=fetch_channel, fetches=0
+    )
+    return server
+
+
 async def test_mod_log_needs_a_channel(repo):
-    channel = FakeChannel()
-    guild = SimpleNamespace(id=1, get_channel={7: channel}.get)
+    channel = FakeChannel(7)
+    guild = mod_log_server(channel)
     service = ChannelService(repo)
-    assert await service.mod_log(guild, "e") is False
-    assert await service.mod_log(None, "e") is False
+    assert await service.mod_log(guild, rules.EDITS, lambda: "e") is False
+    assert await service.mod_log(None, rules.EDITS, lambda: "e") is False
     await repo.set(1, "mod_log_channel_id", 7)
-    assert await service.mod_log(guild, "e") is True
+    assert await service.mod_log(guild, rules.EDITS, lambda: "e") is True
     assert channel.sent == [{"embed": "e"}]
+
+
+async def test_mod_log_posts_only_the_chosen_events(repo):
+    channel = FakeChannel(7)
+    guild = mod_log_server(channel)
+    service = ChannelService(repo)
+    await repo.set(1, "mod_log_channel_id", 7)
+    await repo.set_mod_log_events(1, rules.format_events({rules.EDITS}))
+    assert await repo.mod_log(1) == (7, "edits")
+
+    built = []
+
+    async def join():  # slow work, such as the audit log, only runs when wanted
+        built.append("join")
+        return "join"
+
+    assert await service.mod_log(guild, rules.JOINS, join) is False
+    assert built == []
+    assert await service.mod_log(guild, rules.EDITS, lambda: "edit") is True
+    assert channel.sent == [{"embed": "edit"}]
+
+
+async def test_mod_log_reopens_an_archived_thread(repo, monkeypatch):
+    class Thread(FakeChannel):
+        archived = True
+
+        async def edit(self, **kwargs):
+            edits.append(kwargs)
+
+    monkeypatch.setattr(discord, "Thread", Thread)
+    thread, edits = Thread(8), []
+    service = ChannelService(repo)
+    await repo.set(1, "mod_log_channel_id", 8)
+    server = mod_log_server(fetchable=[thread])
+    assert await service.mod_log(server, rules.BANS, lambda: "e")
+    assert edits == [{"archived": False}]
+    assert thread.sent == [{"embed": "e"}]
+
+
+async def test_a_deleted_mod_log_asks_discord_only_once(repo):
+    service = ChannelService(repo)
+    await repo.set(1, "mod_log_channel_id", 8)
+    server = mod_log_server()
+    for _ in range(3):
+        assert await service.mod_log(server, rules.EDITS, lambda: "e") is False
+    assert server.fetches == 1
+
+    await repo.set(1, "mod_log_channel_id", 9)  # connected again elsewhere
+    await service.mod_log(server, rules.EDITS, lambda: "e")
+    assert server.fetches == 2
+
+
+async def test_a_404_that_isnt_a_deleted_channel_keeps_trying(repo):
+    service = ChannelService(repo)
+    await repo.set(1, "mod_log_channel_id", 8)
+    server = mod_log_server(code=50001)  # e.g. a private thread it can't see
+    for _ in range(2):
+        assert await service.mod_log(server, rules.EDITS, lambda: "e") is False
+    assert server.fetches == 2 and service.gone == set()
+
+
+def test_events_saved_as_text_and_all_by_default():
+    assert rules.parse_events(None) == rules.ALL_EVENTS
+    assert rules.format_events(rules.ALL_EVENTS) is None
+    assert rules.format_events({rules.DELETES, rules.EDITS}) == "edits,deletes"
+    assert rules.parse_events("edits,deletes,gone") == {rules.EDITS, rules.DELETES}
+    assert rules.parse_events(rules.format_events(set())) == frozenset()
+    assert rules.events_summary(rules.ALL_EVENTS) == "All events"
+    assert rules.events_summary(frozenset({rules.EDITS})) == "Edited messages"
+    assert "nothing is posted" in rules.events_summary(frozenset())
 
 
 async def test_channels_for_returns_the_ones_discord_cant_give(db):
@@ -80,7 +175,7 @@ async def test_channels_for_returns_the_ones_discord_cant_give(db):
     found = FakeChannel(50)
 
     async def fetch_channel(channel_id):
-        raise discord.NotFound(SimpleNamespace(status=404, reason="gone"), "gone")
+        raise http_error("gone", 404, discord.NotFound)
 
     bot = SimpleNamespace(get_channel={50: found}.get, fetch_channel=fetch_channel)
     channels, missing = await ChannelService(repo).channels_for(

@@ -16,6 +16,8 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Done
 
+- [x] #92 Choose which mod log events each server gets; mod log works in threads (1.35.0)
+- [x] #91 Role logs say who did it and show the role as a mention (1.34.1)
 - [x] #90 Tests for the blackjack buttons and `/blackjack`; cog coverage 82% to 93%, views 86% to 96% (internal)
 - [x] #89 Tests close their backup connections; a leaked connection fails the run; `movies.notes` dropped (internal)
 - [x] Local `.venv` rebuilt on Python 3.13 with a `uv`-managed Python (local only, no PR)

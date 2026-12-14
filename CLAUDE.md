@@ -38,6 +38,9 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
     one, a short sentence on what it does); a job shows progress with `scheduling.note(loop,
     text)`, and background work with no loop with `scheduling.activity(name, text)`
   - `Notice` for a panel's one-line result
+  - `lookup.find_postable(bot or guild, channel_id)` to get a saved channel before posting
+    in it: it finds threads (`guild.get_channel` doesn't) and reopens archived ones;
+    `find_channel` to only look one up
   - `replies.refuse(interaction, message)` for every error a player sees: private, even
     after a public `defer()` (a plain follow-up would be public too). `send_private` does
     the same for any other embed

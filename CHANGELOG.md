@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.35.0 - 2026-12-14
+
+Choose which events the mod log posts, and the mod log works in threads.
+
+### New
+- **⚙️ Mod log events** on the `/notifications` panel: choose which events the mod log posts (joins, leaves, bans and unbans, mutes and unmutes, edited messages, deleted messages, role changes). A server that never chooses keeps getting all of them, and the panel's **Mod log** line shows what it posts.
+
+### Fixed
+- A mod log or daily leaderboard connected to a thread now posts there, and reopens the thread if it was archived.
+- The `/notifications` panel no longer says a channel was deleted when it's an archived thread.
+
 ## 1.34.1 - 2026-12-14
 
 Role logs say who made the change and show the role's current name.

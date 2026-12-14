@@ -79,8 +79,8 @@ def cog(db, monkeypatch):
     cog = Logs(bot)
     cog.posted = []
 
-    async def mod_log(guild, embed):
-        cog.posted.append(embed)
+    async def mod_log(guild, event, build):
+        cog.posted.append(await build())
         return True
 
     monkeypatch.setattr(bot.channels, "mod_log", mod_log)

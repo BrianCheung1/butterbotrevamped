@@ -167,19 +167,17 @@ def test_services_are_built_in_one_place():
 
 
 def test_channels_are_found_through_lookup():
-    """core.lookup.find_channel tries the cache, then Discord, and raises the same way
-    everywhere. guild.get_channel (one server's cache) is fine."""
+    """core.lookup.find_channel (from the bot or one server) tries the cache, then
+    Discord, and raises the same way everywhere. guild.get_channel misses threads,
+    so a saved channel that's a thread would get nothing: use lookup (or
+    guild.get_channel_or_thread for a cache-only check)."""
     lookup = CORE / "lookup.py"
     found = []
     for path, tree in _files():
         if path == lookup:
             continue
         found += [_where(path, n) for n in _calls(tree, "fetch_channel")]
-        found += [
-            _where(path, n)
-            for n in _calls(tree, "get_channel")
-            if ast.unparse(n.func.value).endswith("bot")
-        ]
+        found += [_where(path, n) for n in _calls(tree, "get_channel")]
     assert found == []
 
 

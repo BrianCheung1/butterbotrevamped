@@ -1,5 +1,6 @@
 """The mod log listeners: what each Discord event posts, and what's skipped."""
 
+import inspect
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -7,6 +8,7 @@ import discord
 import pytest
 
 from butterbot.core.clock import utcnow
+from butterbot.features.channels import rules as events
 from butterbot.features.logs import cog as logs_cog
 from butterbot.features.logs.cog import Logs
 from tests.fakes import FakeBot, FakeUser
@@ -68,8 +70,16 @@ def logs(db, monkeypatch):
     cog = Logs(FakeBot(db))
     cog.posted = []
 
-    async def mod_log(guild, embed):
-        cog.posted.append(embed)
+    cog.events = []  # the event of each post
+    cog.wanted = None  # the events the server logs; None: all
+
+    async def mod_log(guild, event, build):  # as ChannelService.mod_log
+        if cog.wanted is not None and event not in cog.wanted:
+            return False
+        embed = build()
+        cog.posted.append(await embed if inspect.isawaitable(embed) else embed)
+        cog.events.append(event)
+        return True
 
     monkeypatch.setattr(cog.channels, "mod_log", mod_log)
     return cog
@@ -112,7 +122,7 @@ async def test_an_edit_that_only_changed_an_embed_isnt_logged(logs):
 
 
 async def test_a_mod_log_failure_never_breaks_the_listener(logs, monkeypatch):
-    async def broken(guild, embed):
+    async def broken(guild, event, build):
         raise RuntimeError("channel gone")
 
     monkeypatch.setattr(logs.channels, "mod_log", broken)
@@ -186,6 +196,34 @@ async def test_a_role_log_without_a_matching_audit_entry_says_who_is_unknown(
 ):
     await logs.on_guild_role_create(role(guild=server))
     assert fields(logs.posted[0])["By"].startswith("Unknown")
+
+
+async def test_each_post_says_which_event_it_is(logs):
+    await logs.on_member_join(member())
+    await logs.on_member_remove(member())
+    await logs.on_member_ban(SERVER, member())
+    await logs.on_member_unban(SERVER, member())
+    await logs.on_message_edit(message("a"), message("b"))
+    await logs.on_message_delete(message())
+    await logs.on_guild_role_create(role())
+    assert logs.events == [
+        events.JOINS, events.LEAVES, events.BANS, events.BANS,
+        events.EDITS, events.DELETES, events.ROLES,
+    ]  # fmt: skip
+
+
+async def test_events_a_server_turned_off_skip_the_audit_log(logs):
+    class NoAuditLog(Server):
+        async def audit_logs(self, limit, action):
+            raise AssertionError("read the audit log for an event that's off")
+            yield
+
+    server = NoAuditLog(id=1)
+    logs.wanted = {events.EDITS}
+    await logs.on_guild_role_create(role(guild=server))
+    await logs.on_guild_role_delete(role(guild=server))
+    await logs.on_guild_role_update(role(guild=server), role("New", guild=server))
+    assert logs.posted == []
 
 
 async def test_old_saved_messages_are_forgotten_daily(logs):
