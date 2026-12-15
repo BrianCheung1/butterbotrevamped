@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import discord
 import pytest
 
-from butterbot.features.tft import names, rules, views
+from butterbot.features.tft import breakdowns, names, rules, views
 from butterbot.features.tft.api import (
     LATER,
     NOW,
@@ -295,8 +295,7 @@ async def test_overview_shows_placements_and_the_best_comp(service):
     assert embed.description.startswith("**Gold II** │ 45 LP │ 42 ranked games")
     assert fields["🏆 Placements"] == "Avg **4.0** │ Top 4 **60%** │ Wins **1**"
     chart = fields["📊 Every place"].split("\n")
-    assert chart[0] == chart[-1] == "```"
-    assert chart[1] == "1st ████████████ 1" and chart[4] == "4th ·            0"
+    assert chart[0] == "`1st` ⬜ **1**" and chart[3] == "`4th` ⬛ **0**"
     assert fields["📅 Last 5 (newest first)"] == (
         "🥇 1st · 🥉 3rd · 🟥 6th · 🥈 2nd · 🟥 8th"
     )
@@ -355,7 +354,7 @@ async def test_comps_and_units_tabs(service):
     assert fields["📅 Games (newest first)"].startswith(
         "🥇 **1st** │ 6 Bruiser • 2 Sniper │ Level 8 │ <t:"
     )
-    assert "1st ████████████ 1" in fields["📊 Every place"]
+    assert "`1st` ⬜ **1**" in fields["📊 Every place"]
 
     back = FakeInteraction()
     await press(view, "Comps", back)
@@ -489,3 +488,15 @@ async def test_the_refresh_keeps_a_newer_rank_from_a_lookup(db):
     await repo.save_ranks([(("me", "na1"), "Silver I", 0)], "2000-01-01 00:00:00")
     [saved] = await repo.players()
     assert saved["rank"] == "Gold I"
+
+
+def test_the_place_chart_has_a_box_per_game_up_to_ten():
+    small = breakdowns.spread_chart(rules.Totals((1, 1, 1, 2, 8, 8))).split("\n")
+    assert small[0] == "`1st` ⬜⬜⬜ **3**"
+    assert small[1] == "`2nd` ⬜⬛⬛ **1**"
+    assert small[2] == "`3rd` ⬛⬛⬛ **0**"
+    big = breakdowns.spread_chart(rules.Totals((1,) * 25 + (2,) * 5 + (8,)))
+    rows = big.split("\n")
+    assert rows[0] == "`1st` " + "⬜" * 10 + " **25**"
+    assert rows[1] == "`2nd` " + "⬜" * 2 + "⬛" * 8 + " **5**"
+    assert rows[7] == "`8th` ⬜" + "⬛" * 9 + " **1**"  # one game still shows

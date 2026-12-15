@@ -13,7 +13,7 @@ COMPS_PICKED = 25  # Discord's limit for a menu
 UNITS_SHOWN = 15
 GAMES_SHOWN = 10  # a comp's games on its page
 SEP = " │ "  # between stats; "•" stays between trait names
-BAR_WIDTH = 12  # the longest bar in the "Every place" chart
+BOX_WIDTH = 10  # most boxes on a row of the "Every place" chart
 RECENT_PER_LINE = 5
 SUFFIX = {1: "st", 2: "nd", 3: "rd"}
 
@@ -49,15 +49,25 @@ def summary(t: rules.Totals, count: bool = True, bold: bool = True) -> str:
     return SEP.join(([games(t.games)] if count else []) + parts)
 
 
+def boxes(count: int, most: int) -> int:
+    """How many ⬜ a place gets: one per game, scaled down to BOX_WIDTH when the
+    most common place has more games (a place with any games keeps at least one)."""
+    if most <= BOX_WIDTH:
+        return count
+    return max(1, round(count / most * BOX_WIDTH)) if count else 0
+
+
 def spread_chart(t: rules.Totals) -> str:
-    """Every place as a bar chart in a code block, 1st to 8th."""
+    """Every place, 1st to 8th, as a row of boxes: ⬜ a game, ⬛ the rest of the
+    row, then the count."""
     counts = t.spread()
-    most = max(counts) or 1
+    width = min(max(counts), BOX_WIDTH)
     rows = []
     for place, count in enumerate(counts, start=1):
-        bar = "█" * round(count / most * BAR_WIDTH) if count else "·"
-        rows.append(f"{ordinal(place):>3} {bar:<{BAR_WIDTH}} {count}")
-    return "```\n" + "\n".join(rows) + "\n```"
+        filled = boxes(count, max(counts))
+        row = "⬜" * filled + "⬛" * (width - filled)
+        rows.append(f"`{ordinal(place)}` {row} **{count}**")
+    return "\n".join(rows)
 
 
 def recent(places: tuple[int, ...]) -> str:
