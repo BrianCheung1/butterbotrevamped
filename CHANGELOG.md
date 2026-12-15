@@ -18,7 +18,8 @@ the rebuilt bot.
 `/shop` and `/notifications` put a button beside each row.
 
 ### Changed
-- `/shop`: every item has its own Buy button beside it (greyed out when it's owned, locked or too expensive), instead of a Buy menu.
+- `/shop` opens on an overview of its categories, each showing how many items you can buy, own or have yet to unlock. Open one to buy.
+- Every shop item has its own Buy button beside it (greyed out when it's owned, locked or too expensive), instead of a Buy menu.
 - `/notifications`: each notification is a row with its status and a Set up / Change / Fix button beside it.
 
 ## 1.42.0 - 2026-12-15

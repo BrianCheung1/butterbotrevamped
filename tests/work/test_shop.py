@@ -72,10 +72,12 @@ def test_the_shop_lists_the_category_with_statuses():
 
 
 async def test_each_item_has_a_button_and_only_affordable_ones_work():
-    view = ShopView(None, discord.Object(1), state(owned=frozenset({"pickaxe_iron"})))
+    view = ShopView(
+        None, discord.Object(1), state(owned=frozenset({"pickaxe_iron"})), "pickaxe"
+    )
     view.redraw()
     [menu] = [i for i in items(view) if isinstance(i, discord.ui.Select)]
-    assert [o.value for o in menu.options] == list(rules.SHOP_CATEGORIES)
+    assert [o.value for o in menu.options] == ["overview", *rules.SHOP_CATEGORIES]
     labels = {key: (b.label, b.disabled) for key, b in view.buttons.items()}
     assert labels["pickaxe_wooden"] == ("Buy", False)
     assert labels["pickaxe_iron"] == ("Owned", True)

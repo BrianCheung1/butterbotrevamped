@@ -78,6 +78,32 @@ def item_line(key: str, data: dict, state: ShopState) -> str:
     return f"**{data['name']}** • {data['description']}\n{status_text(key, state)}"
 
 
+OVERVIEW = "overview"  # the shop's first page: every category at a glance
+
+
+def category_summary(category: str, state: ShopState) -> str:
+    """What a category holds for this player: how many they can buy, own, or
+    have yet to unlock."""
+    counts = {}
+    for key, _ in rules.items_in(category):
+        status = rules.item_status(key, state)
+        if status is ItemStatus.EQUIPPED:
+            status = ItemStatus.OWNED
+        counts[status] = counts.get(status, 0) + 1
+    parts = [
+        f"{counts[status]} {word}"
+        for status, word in (
+            (ItemStatus.BUY, "to buy"),
+            (ItemStatus.TOO_POOR, "too expensive"),
+            (ItemStatus.OWNED, "owned"),
+            (ItemStatus.LOCKED, "locked"),
+            (ItemStatus.MAXED, "maxed"),
+        )
+        if counts.get(status)
+    ]
+    return " • ".join(parts)
+
+
 def footer(state: ShopState, user: discord.abc.User | None) -> str:
     levels = " • ".join(
         f"{_skill(stat)} {level}" for stat, level in state.levels.items()
@@ -119,7 +145,7 @@ class ShopView(OwnedLayout):
         service: WorkService,
         user: discord.abc.User,
         state: ShopState,
-        category: str = "pickaxe",
+        category: str = OVERVIEW,
         busy: Callable[[int], str | None] | None = None,
     ) -> None:
         super().__init__(
@@ -136,6 +162,9 @@ class ShopView(OwnedLayout):
     # ---------------- Layout ----------------
 
     def draw(self) -> None:
+        if self.category == OVERVIEW:
+            self._draw_overview()
+            return
         emoji, title, summary = rules.SHOP_CATEGORIES[self.category]
         top = [layout.heading(f"{Icon.SHOP} Shop • {emoji} {title}")]
         if self.pending:
@@ -166,6 +195,35 @@ class ShopView(OwnedLayout):
             )
         )
 
+    def _draw_overview(self) -> None:
+        self.buttons = {}
+        rows = [
+            layout.section(
+                f"{emoji} **{title}** — {summary}\n"
+                f"-# {category_summary(key, self.state)}",
+                layout.button("Open", partial(self._open_category, key)),
+            )
+            for key, (emoji, title, summary) in rules.SHOP_CATEGORIES.items()
+        ]
+        self.add_item(
+            layout.card(
+                layout.heading(f"{Icon.SHOP} Shop"),
+                layout.text("Tools pay more, a bigger bank earns more interest, "
+                            "and titles show off. Open a category to buy."),
+                layout.divider(),
+                *rows,
+                layout.divider(),
+                layout.small(footer(self.state, self.user)),
+                self._category_row(),
+            )
+        )  # fmt: skip
+
+    async def _open_category(
+        self, category: str, interaction: discord.Interaction
+    ) -> None:
+        self.category = category
+        await self.show(interaction)
+
     def _item_button(self, key: str) -> discord.ui.Button:
         status = rules.item_status(key, self.state)
         if status is not ItemStatus.BUY:
@@ -178,13 +236,22 @@ class ShopView(OwnedLayout):
             placeholder="Choose a category",
             options=[
                 discord.SelectOption(
-                    label=title,
-                    value=key,
-                    emoji=emoji,
-                    description=summary,
-                    default=key == self.category,
-                )
-                for key, (emoji, title, summary) in rules.SHOP_CATEGORIES.items()
+                    label="Overview",
+                    value=OVERVIEW,
+                    emoji=Icon.SHOP,
+                    description="Every category at a glance",
+                    default=self.category == OVERVIEW,
+                ),
+                *(
+                    discord.SelectOption(
+                        label=title,
+                        value=key,
+                        emoji=emoji,
+                        description=summary,
+                        default=key == self.category,
+                    )
+                    for key, (emoji, title, summary) in rules.SHOP_CATEGORIES.items()
+                ),
             ],
         )
         categories.callback = self._pick_category

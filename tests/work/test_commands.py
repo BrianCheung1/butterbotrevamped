@@ -151,9 +151,25 @@ async def open_shop(cog, bot, db, page: str = "pickaxe"):
     await bot.economy.repo.set_wallet(1, 400_000)
     await cog.shop.callback(cog, i := FakeInteraction(), None)
     shop = i.followups[0]["view"]
-    if page != "pickaxe":
-        await pick(shop, page, FakeInteraction())
+    assert shop.category == "overview"  # the shop opens on every category
+    await pick(shop, page, FakeInteraction())
     return shop
+
+
+async def test_the_shop_opens_on_an_overview_of_its_categories(cog, bot, db):
+    await set_stat(db, 1, "mining_level", 10)
+    await bot.economy.repo.set_wallet(1, 400_000)
+    await cog.shop.callback(cog, i := FakeInteraction(), None)
+    shop = i.followups[0]["view"]
+    text = layout_text(shop)
+    assert text.startswith("## 🛒 Shop\n")
+    assert "**Pickaxes**" in text and "**Titles**" in text
+    assert "-# 1 to buy • 6 locked" in text  # pickaxes at mining level 10
+    await press(shop, "Open", o := FakeInteraction())  # the first: pickaxes
+    assert o.edits[0]["view"] is shop and shop.category == "pickaxe"
+    assert "pickaxe_wooden" in shop.buttons
+    await pick(shop, "overview", FakeInteraction())
+    assert shop.buttons == {} and "**Titles**" in layout_text(shop)
 
 
 async def test_a_cheap_tool_buys_at_once_and_offers_equip(cog, bot, db):
