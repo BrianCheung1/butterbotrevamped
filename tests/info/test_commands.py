@@ -38,7 +38,9 @@ async def test_help_opens_on_the_overview_and_shows_a_category(info):
     await pick(view, "server", p := FakeInteraction())
     [edit] = p.edits
     assert edit["embed"] is None and edit["view"] is view
-    assert "/mute" in layout_text(view) and "Getting started" not in layout_text(view)
+    assert "/mute" in layout_text(
+        view
+    ) and "Everything Butterbot can do" not in layout_text(view)
     menu = next(c for c in items(view) if isinstance(c, discord.ui.Select))
     assert [o.value for o in menu.options if o.default] == ["server"]
 

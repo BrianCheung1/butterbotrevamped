@@ -91,8 +91,8 @@ def label(key: str) -> tuple[str, str, str]:
     return CATEGORIES.get(key, ("📁", key.title(), "Other commands"))
 
 
-GETTING_STARTED = (
-    "**🚀 Getting started**\n"
+GETTING_STARTED = (  # shown at the top of the Economy section
+    "**🚀 New here? Start with this**\n"
     "1. Claim **/daily** every day: the reward grows with your streak.\n"
     "2. Earn with **/mine** and **/fish**, and buy better tools in **/shop**.\n"
     "3. Keep money safe in **/bank**: it earns interest and can't be stolen.\n"
@@ -123,7 +123,10 @@ def overview_items(groups: dict[str, list], version: str | None = None) -> list:
     about = f"Butterbot v{version} • " if version else ""
     return [
         layout.heading("📖 Butterbot Help"),
-        layout.text(GETTING_STARTED),
+        layout.text(
+            "Everything Butterbot can do, by category. Pick one from the "
+            "menu to see its commands. New here? Start with 💰 **Economy**."
+        ),
         layout.divider(),
         layout.text("\n".join(lines)),
         layout.small(
@@ -154,6 +157,8 @@ def section_items(key: str, groups: dict[str, list]) -> list:
     icon, name, about = section_label(key)
     features = sections(groups)[key]
     items = [layout.heading(f"{icon} {name}"), layout.text(about)]
+    if key == "economy":
+        items += [layout.divider(), layout.text(GETTING_STARTED)]
     for feature in features:
         items += [layout.divider(), layout.text(feature_text(feature, groups[feature]))]
     footer = "<required> [optional]"

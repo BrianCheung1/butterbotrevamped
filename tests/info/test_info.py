@@ -59,6 +59,8 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
         assert MOD_NOTE in server
         economy = text(section_items("economy", groups))
         assert "/slots" in economy and "/lottery" in economy and "/mine" in economy
+        assert "New here? Start with this" in economy
+        assert "New here? Start with this" not in server
         assert "Mods only" not in economy
 
         overview = text(overview_items(groups, "1.17.0")).split("\n")
@@ -66,6 +68,7 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
         assert overview[at + 1].startswith("-# Movies · Emotes · Moderation · ")
         assert overview[at + 1].endswith("• 🛡️ 3 for mods")
         assert "-# Butterbot v1.17.0 • " in overview[-1]
+        assert "Start with 💰 **Economy**" in overview[1]
 
         view = HelpLayout(1, groups, "1.17.0")  # every page fits Discord's limits
         for key in ["overview", *found]:

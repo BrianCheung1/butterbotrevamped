@@ -18,7 +18,7 @@ the rebuilt bot.
 `/help` has a new look.
 
 ### Changed
-- `/help` is one card: getting started, then five categories (Economy, Stats, Gaming, Server, Bot). Pick one from the menu inside the card to see its commands, grouped by feature.
+- `/help` is one card with five categories (Economy, Stats, Gaming, Server, Bot). Pick one from the menu inside the card to see its commands, grouped by feature. The getting-started steps are at the top of Economy.
 - TFT commands now show in `/help`.
 
 ## 1.41.0 - 2026-12-15
