@@ -7,9 +7,9 @@ import discord
 
 from butterbot.core.clock import from_db_time
 from butterbot.core.embeds import Color, Icon, clip, make, relative
-from butterbot.core.pagination import PaginatedView, page_buttons
+from butterbot.core.pagination import PaginatedView, lasting_view, page_buttons
 from butterbot.core.replies import refuse
-from butterbot.core.views import OwnedView
+from butterbot.core.views import OwnedView, tab_button
 from butterbot.features.tft import breakdowns, rules
 from butterbot.features.tft.breakdowns import (
     SEP,
@@ -199,24 +199,16 @@ class TftStatsView(OwnedView):
         return overview_embed(self.report, self.comps)
 
     def _tab_button(self, label: str, emoji: str, tab: str) -> discord.ui.Button:
-        button = discord.ui.Button(
-            label=label,
-            emoji=emoji,
-            style=discord.ButtonStyle.primary
-            if self.tab == tab
-            else discord.ButtonStyle.secondary,
-            disabled=self.tab == tab and not self.picked,  # a game: back to the list
-            row=0,
-        )
-
         async def show(interaction: discord.Interaction) -> None:
             if tab != self.tab:
                 self.tab, self.page = tab, 0
             self.picked = self.board = None
             await self._redraw(interaction)
 
-        button.callback = show
-        return button
+        # On a game or a comp, its tab button goes back to the list.
+        return tab_button(
+            label, emoji, self.tab == tab, show, row=0, reopen=bool(self.picked)
+        )
 
     def _build(self) -> None:
         self.clear_items()
@@ -318,11 +310,45 @@ class TftStatsView(OwnedView):
 BOARD_PER_PAGE = 10
 
 
-class LeaderboardView(PaginatedView):
-    """The TFT leaderboard in pages of 10. With no interaction (the daily post)
-    anyone can turn pages."""
+BOARD_KEY = "tft_board"  # its lasting pages (the daily post)
 
-    def __init__(self, players: list[dict], interaction=None, timeout: float = 300):
+
+def leaderboard_pages(players: list[dict]) -> int:
+    return max(1, -(-len(players) // BOARD_PER_PAGE))
+
+
+def leaderboard_embed(players: list[dict], page: int) -> discord.Embed:
+    start = page * BOARD_PER_PAGE
+    lines = []
+    for i, p in enumerate(players[start : start + BOARD_PER_PAGE], start + 1):
+        medal = Icon.MEDALS[i - 1] if i <= len(Icon.MEDALS) else f"`{i:>2}.`"
+        line = f"{medal} **{player(p['name'], p['tag'])}** • {p['rank']} • {p['lp']} LP"
+        if when := from_db_time(p.get("updated_at")):
+            line += f" • {relative(when)}"
+        lines.append(line)
+    return make(
+        f"{ICON} TFT Leaderboard",
+        description="\n".join(lines)
+        or "No ranked players yet. Use `/tft stats` to add one.",
+        color=Color.INFO,
+        footer=f"Page {page + 1}/{leaderboard_pages(players)} • {len(players)} players "
+        "• Ranked • ranks refresh every 6 hours",
+    )
+
+
+def lasting_board(
+    players: list[dict], page: int = 0
+) -> tuple[discord.Embed, discord.ui.View]:
+    """The daily post's page: buttons anyone can use, for good."""
+    pages = leaderboard_pages(players)
+    page = min(page, pages - 1)
+    return leaderboard_embed(players, page), lasting_view(BOARD_KEY, "", page, pages)
+
+
+class LeaderboardView(PaginatedView):
+    """/tft leaderboard in pages of 10, for the person who asked."""
+
+    def __init__(self, players: list[dict], interaction, timeout: float = 300):
         super().__init__(
             players,
             interaction,
@@ -332,19 +358,4 @@ class LeaderboardView(PaginatedView):
         )
 
     def generate_embed(self) -> discord.Embed:
-        start = self.page * BOARD_PER_PAGE
-        lines = []
-        for i, p in enumerate(self.data[start : start + BOARD_PER_PAGE], start + 1):
-            medal = Icon.MEDALS[i - 1] if i <= len(Icon.MEDALS) else f"`{i:>2}.`"
-            line = f"{medal} **{player(p['name'], p['tag'])}** • {p['rank']} • {p['lp']} LP"
-            if when := from_db_time(p.get("updated_at")):
-                line += f" • {relative(when)}"
-            lines.append(line)
-        return make(
-            f"{ICON} TFT Leaderboard",
-            description="\n".join(lines)
-            or "No ranked players yet. Use `/tft stats` to add one.",
-            color=Color.INFO,
-            footer=f"Page {self.page + 1}/{self.max_page + 1} • {len(self.data)} players "
-            "• Ranked • ranks refresh every 6 hours",
-        )
+        return leaderboard_embed(self.data, self.page)

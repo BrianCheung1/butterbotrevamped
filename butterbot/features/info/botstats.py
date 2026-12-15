@@ -15,7 +15,7 @@ import discord
 from butterbot.core import embeds, git, scheduling
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Icon, compact, money
-from butterbot.core.views import OwnedView
+from butterbot.core.views import OwnedView, tab_button
 from butterbot.features.info.repository import DataStats, UsageTotals
 
 PROCESS_STARTED = time.monotonic()
@@ -344,15 +344,7 @@ class BotStatsView(OwnedView):
     def _build(self) -> None:
         self.clear_items()
         for key, (label, emoji) in TABS.items():
-            button = discord.ui.Button(
-                label=label,
-                emoji=emoji,
-                style=discord.ButtonStyle.primary
-                if key == self.tab
-                else discord.ButtonStyle.secondary,
-            )
-            button.callback = self._open(key)
-            self.add_item(button)
+            self.add_item(tab_button(label, emoji, key == self.tab, self._open(key)))
 
     def _open(self, key: str):
         async def open_tab(interaction: discord.Interaction) -> None:

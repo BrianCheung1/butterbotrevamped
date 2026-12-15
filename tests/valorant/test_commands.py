@@ -239,9 +239,18 @@ async def test_the_daily_leaderboard_is_broadcast(cog, monkeypatch):
 
     async def broadcast(bot, key, embed, view=None, event=None):
         assert event == "valorant"  # a server can turn this board off
-        sent.append((key, embed, view()))
+        sent.append((key, embed, view))
 
     monkeypatch.setattr(cog.bot.channels, "broadcast", broadcast)
     await cog.daily_leaderboard.coro(cog)
     [(key, embed, view)] = sent
-    assert key == cog_module.LEADERBOARD_CHANNEL and view.timeout == 86400
+    assert key == cog_module.LEADERBOARD_CHANNEL and view.timeout is None
+
+
+async def test_the_daily_posts_pages_are_drawn_from_the_board_now(cog):
+    cog.service = Service()
+    await cog.cog_load()  # registers the post's lasting buttons
+    assert cog.bot.dynamic_items
+    embed, view = await cog._board_page(None, "", 7)  # past the end: the last page
+    assert embed.title.endswith("Valorant Leaderboard")
+    assert embed.footer.text.startswith("Page 1/1") and view.timeout is None

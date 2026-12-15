@@ -2,12 +2,16 @@
 in generate_embed(), or pass pre-built embeds.
 
 page_buttons() gives just a Previous/Next pair, for a view that rebuilds its own
-items (tabs, a picker) and has pages on one part of it."""
+items (tabs, a picker) and has pages on one part of it.
+
+lasting() pages are for posts meant to stay usable (the daily leaderboards):
+their buttons never time out and survive restarts."""
 
 from collections.abc import Awaitable, Callable
 
 import discord
 
+from butterbot.core.replies import refuse
 from butterbot.core.views import OwnedView
 
 # First/Last only appear when there are at least this many pages.
@@ -132,3 +136,102 @@ class PaginatedView(OwnedView):
     @discord.ui.button(emoji="⏭️", style=discord.ButtonStyle.gray, row=4)
     async def last_button(self, interaction: discord.Interaction, button):
         await self._go(interaction, self.max_page)
+
+
+# ---------------- Lasting pages ----------------
+#
+# Buttons on posts meant to last (the daily leaderboards) keep working after the
+# view would time out and after a restart: each button's custom_id says which
+# board (`key`), which part of it (`arg`) and which page it opens, and a click
+# draws that page fresh from the board's renderer.
+
+Render = Callable[
+    [discord.Interaction, str, int], Awaitable[tuple[discord.Embed, discord.ui.View]]
+]
+_renderers: dict[str, Render] = {}
+GONE = "This board can't be opened any more. Run the command for the latest."
+
+
+def lasting(bot, key: str, render: Render) -> None:
+    """Make the pages called `key` work for good. Call it in the cog's
+    cog_load; render(interaction, arg, page) draws a page, clamping a page
+    past the end (the board may have shrunk since the post)."""
+    _renderers[key] = render
+    bot.add_dynamic_items(LastingPage, LastingChoice)
+
+
+async def show_lasting(
+    interaction: discord.Interaction, key: str, arg: str, page: int
+) -> None:
+    render = _renderers.get(key)
+    if render is None:
+        await refuse(interaction, GONE)
+        return
+    embed, view = await render(interaction, arg, page)
+    await interaction.response.edit_message(embed=embed, view=view)
+
+
+class LastingPage(
+    discord.ui.DynamicItem[discord.ui.Button],
+    template=r"lp:(?P<key>\w+):(?P<arg>\w*):(?P<page>\d+):(?P<way>[pn])",
+):
+    """Previous or Next on a lasting board. The direction is in the id too,
+    so the two buttons never share one."""
+
+    def __init__(self, key: str, arg: str, page: int, way: str, disabled=False):
+        label, emoji = ("Previous", "◀️") if way == "p" else ("Next", "▶️")
+        super().__init__(
+            discord.ui.Button(
+                label=label,
+                emoji=emoji,
+                style=discord.ButtonStyle.gray,
+                custom_id=f"lp:{key}:{arg}:{page}:{way}",
+                disabled=disabled,
+            )
+        )
+        self.key, self.arg, self.page = key, arg, page
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(match["key"], match["arg"], int(match["page"]), match["way"])
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await show_lasting(interaction, self.key, self.arg, self.page)
+
+
+class LastingChoice(
+    discord.ui.DynamicItem[discord.ui.Select], template=r"lc:(?P<key>\w+)"
+):
+    """A menu on a lasting board; the chosen value is the `arg` it opens."""
+
+    def __init__(self, key: str, options: list[discord.SelectOption], placeholder=None):
+        super().__init__(
+            discord.ui.Select(
+                custom_id=f"lc:{key}", options=options, placeholder=placeholder
+            )
+        )
+        self.key = key
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(match["key"], item.options, item.placeholder)
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await show_lasting(interaction, self.key, interaction.data["values"][0], 0)
+
+
+def lasting_view(
+    key: str, arg: str, page: int, pages: int, *items: discord.ui.Item
+) -> discord.ui.View:
+    """A board's buttons: `items` (e.g. a LastingChoice) then Previous/Next
+    when there's more than one page. Only lasting items, so discord.py keeps
+    nothing per message."""
+    view = discord.ui.View(timeout=None)
+    for item in items:
+        view.add_item(item)
+    if pages > 1:
+        view.add_item(LastingPage(key, arg, max(page - 1, 0), "p", page <= 0))
+        view.add_item(
+            LastingPage(key, arg, min(page + 1, pages - 1), "n", page >= pages - 1)
+        )
+    return view

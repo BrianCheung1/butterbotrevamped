@@ -101,7 +101,9 @@ async def test_the_daily_post_goes_to_each_server_that_set_a_channel(bot):
     await boards.daily_post.coro(boards)
     [post] = posted.sent  # after a server whose channel refused it
     assert broken.sent == []
-    assert post["embed"].title == "🏆 Leaderboards" and post["view"].timeout == 86400
+    assert post["embed"].title == "🏆 Leaderboards" and post["view"].timeout is None
+    [menu] = post["view"].children  # the overview has one page: just the menu
+    assert menu.custom_id == "lc:server_board"
 
 
 async def test_the_daily_post_skips_a_server_that_turned_it_off(bot):
@@ -115,3 +117,37 @@ async def test_the_daily_post_skips_a_server_that_turned_it_off(bot):
     boards = Leaderboard(bot)
     await boards.daily_post.coro(boards)
     assert channel.sent == []
+
+
+async def test_the_daily_posts_menu_and_pages_keep_working_after_a_restart(bot):
+    users = [FakeUser(10 + n, f"P{n}") for n in range(12)]
+    for n, user in enumerate(users):
+        await bot.economy.repo.set_wallet(user.id, 1_000 * (n + 1))
+    guild = FakeGuild(*users, guild_id=1)
+    boards = Leaderboard(bot)
+    await boards.cog_load()  # registers the board's lasting buttons, as at startup
+    _, view = await boards._lasting_page(guild, "overview", 0)
+    [menu] = view.children
+
+    # Anyone picks a board from the post's menu: it opens on page 1.
+    i = FakeInteraction(FakeUser(99), values=["balance"])
+    i.guild = guild
+    await menu.callback(i)
+    shown = i.edits[-1]
+    assert shown["embed"].description.splitlines()[2].startswith("🥇 P11")
+    assert [o.value for o in shown["view"].children[0].item.options if o.default] == [
+        "balance"
+    ]
+    menu, previous, following = shown["view"].children
+    assert previous.item.disabled and not following.item.disabled
+
+    i = FakeInteraction(FakeUser(98))
+    i.guild = guild
+    await following.callback(i)
+    assert "Page 2/2" in i.edits[-1]["embed"].footer.text
+
+    # A page past the end (the board shrank) shows the last one.
+    embed, _ = await boards._lasting_page(guild, "balance", 9)
+    assert "Page 2/2" in embed.footer.text
+    embed, _ = await boards._lasting_page(guild, "made_up", 0)
+    assert embed.title == "🏆 Leaderboards"

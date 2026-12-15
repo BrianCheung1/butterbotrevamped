@@ -8,8 +8,8 @@ import discord
 from butterbot.core import embeds
 from butterbot.core.clock import from_db_time, utcnow
 from butterbot.core.embeds import Icon, money, money_short, signed
-from butterbot.core.pagination import PaginatedView
-from butterbot.core.views import OwnedView
+from butterbot.core.pagination import LastingChoice, PaginatedView, lasting_view
+from butterbot.core.views import OwnedView, tab_button
 from butterbot.features.economy import titles
 from butterbot.features.economy.rules import INTEREST_RATE
 from butterbot.features.gambling.rules import daily_nets
@@ -167,6 +167,31 @@ def rank_of(rows: list[dict], user_id: int | None) -> int | None:
     return next((i for i, r in enumerate(rows, 1) if r["user_id"] == user_id), None)
 
 
+PICK = "Choose a leaderboard"
+BOARD_KEY = "server_board"  # the daily post's lasting pages
+
+
+def board_options(kind: str) -> list[discord.SelectOption]:
+    """The board menu, with `kind` chosen."""
+    choices = [(OVERVIEW, ("Overview", "📋", "Every board's leader"))]
+    return [
+        discord.SelectOption(
+            label=label, value=key, emoji=emoji, description=about[:100],
+            default=key == kind,
+        )
+        for key, (label, emoji, about) in choices + list(BOARD_CHOICES.items())
+    ]  # fmt: skip
+
+
+def lasting_board(board: "LeaderboardView") -> tuple[discord.Embed, discord.ui.View]:
+    """The daily post's page for a board view nobody owns: its menu and
+    pages work for anyone, for good."""
+    menu = LastingChoice(BOARD_KEY, board_options(board.kind), PICK)
+    pages = 1 if board.kind == OVERVIEW else board.max_page + 1
+    view = lasting_view(BOARD_KEY, board.kind, board.page, pages, menu)
+    return board.generate_embed(), view
+
+
 class LeaderboardView(PaginatedView):
     """An overview of every board, or one board at a time, with a menu to switch.
 
@@ -195,31 +220,15 @@ class LeaderboardView(PaginatedView):
         self.guild = guild
         self.load = load
         self.viewer_id = interaction.user.id if interaction else None
-        options = [
-            discord.SelectOption(
-                label="Overview", value=OVERVIEW, emoji="📋",
-                description="Every board's leader",
-            )
-        ] + [
-            discord.SelectOption(
-                label=label, value=key, emoji=emoji, description=about[:100]
-            )
-            for key, (label, emoji, about) in BOARD_CHOICES.items()
-        ]  # fmt: skip
-        select = discord.ui.Select(placeholder="Choose a leaderboard", options=options)
+        select = discord.ui.Select(placeholder=PICK, options=board_options(kind))
         select.row = 0
         select.callback = self._switch
         self.board_select = select
         self.add_item(select)
-        self._mark()
 
     @property
     def rows(self) -> list[dict]:
         return self.data
-
-    def _mark(self) -> None:
-        for option in self.board_select.options:
-            option.default = option.value == self.kind
 
     def _name(self, user_id: int) -> str:
         member = self.guild.get_member(user_id) if self.guild else None
@@ -272,7 +281,7 @@ class LeaderboardView(PaginatedView):
 
     async def _switch(self, interaction: discord.Interaction) -> None:
         self.kind = interaction.data["values"][0]
-        self._mark()
+        self.board_select.options = board_options(self.kind)
         if self.kind == OVERVIEW:
             self.boards = await load_all(self.load)
             self.set_data([])
@@ -501,24 +510,19 @@ class StatsView(OwnedView):
         )
         self.owner_id, self.show, self.build = owner_id, show, build
         self.message: discord.Message | None = None
-        self.tabs: dict[str, discord.ui.Button] = {}
-        for key, (label, emoji) in STATS_TABS.items():
-            button = discord.ui.Button(
-                label=label, emoji=emoji, style=discord.ButtonStyle.primary
-            )
-            button.callback = self._flipper(key)
-            self.tabs[key] = button
-            self.add_item(button)
-        self._sync()
+        self._build()
 
-    def _sync(self) -> None:
-        for key, button in self.tabs.items():
-            button.disabled = key == self.show
+    def _build(self) -> None:
+        self.clear_items()
+        for key, (label, emoji) in STATS_TABS.items():
+            self.add_item(
+                tab_button(label, emoji, key == self.show, self._flipper(key))
+            )
 
     def _flipper(self, key: str):
         async def flip(interaction: discord.Interaction) -> None:
             self.show = key
-            self._sync()
+            self._build()
             await interaction.response.edit_message(
                 embed=await self.build(key), view=self
             )

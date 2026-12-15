@@ -3,7 +3,15 @@
 import discord
 
 from butterbot.core.embeds import info
-from butterbot.core.pagination import PaginatedView, page_buttons
+from butterbot.core.pagination import (
+    LastingChoice,
+    LastingPage,
+    PaginatedView,
+    lasting,
+    lasting_view,
+    page_buttons,
+)
+from tests.fakes import FakeBot, FakeInteraction
 
 
 class Numbers(PaginatedView):
@@ -50,3 +58,60 @@ async def test_page_buttons_turn_and_stop_at_the_ends():
     assert not prev.disabled and nxt.disabled
     await prev.callback(None)
     assert turned == [1, 1]
+
+
+# ---------------- Lasting pages ----------------
+
+
+def lasting_ids(view) -> list[tuple[str, bool]]:
+    return [(c.custom_id, c.item.disabled) for c in view.children]
+
+
+def test_a_lasting_view_has_previous_and_next_only_with_more_pages():
+    assert lasting_view("b", "x", 0, 1).children == []
+    assert lasting_ids(lasting_view("b", "x", 0, 3)) == [
+        ("lp:b:x:0:p", True),
+        ("lp:b:x:1:n", False),
+    ]
+    assert lasting_ids(lasting_view("b", "x", 2, 3)) == [
+        ("lp:b:x:1:p", False),
+        ("lp:b:x:2:n", True),  # never the same id as Previous
+    ]
+    assert lasting_view("b", "x", 0, 3).timeout is None
+
+
+async def test_a_lasting_button_is_rebuilt_from_its_id():
+    button = LastingPage("b", "x", 4, "n")
+    match = LastingPage.__discord_ui_compiled_template__.fullmatch(button.custom_id)
+    again = await LastingPage.from_custom_id(None, button.item, match)
+    assert (again.key, again.arg, again.page) == ("b", "x", 4)
+    assert again.item.label == "Next"
+
+
+async def test_a_click_draws_the_page_from_the_renderer():
+    drawn = []
+
+    async def render(interaction, arg, page):
+        drawn.append((arg, page))
+        return info(f"{arg} page {page + 1}"), lasting_view("demo", arg, page, 3)
+
+    bot = FakeBot.__new__(FakeBot)
+    bot.dynamic_items = set()
+    lasting(bot, "demo", render)
+    assert bot.dynamic_items == {LastingPage, LastingChoice}
+
+    await LastingPage("demo", "gold", 2, "n").callback(i := FakeInteraction())
+    assert drawn == [("gold", 2)]
+    assert i.edits[-1]["embed"].title == "gold page 3"
+
+    menu = LastingChoice("demo", [discord.SelectOption(label="Silver", value="silver")])
+    i = FakeInteraction()
+    i.data["values"] = ["silver"]
+    await menu.callback(i)
+    assert drawn[-1] == ("silver", 0)  # a new choice opens its first page
+
+
+async def test_an_unknown_board_is_refused_privately():
+    await LastingPage("gone", "", 1, "n").callback(i := FakeInteraction())
+    [refusal] = i.sent
+    assert refusal["ephemeral"] and "Run the command" in refusal["embed"].description

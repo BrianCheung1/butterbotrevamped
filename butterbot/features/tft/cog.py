@@ -9,6 +9,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from butterbot.core.logger import setup_logger
+from butterbot.core.pagination import lasting
 from butterbot.core.replies import refuse
 from butterbot.core.scheduling import is_live, keep_running, note, start_jobs
 from butterbot.features.channels import rules as channel_rules
@@ -66,6 +67,7 @@ class Tft(commands.Cog):
         self.service = TftService(self.api, self.repo)
 
     async def cog_load(self) -> None:
+        lasting(self.bot, views.BOARD_KEY, self._board_page)
         if not self.api.configured:
             logger.warning("RIOT_KEY is not set; TFT commands will say so.")
         if is_live(self.bot):
@@ -175,13 +177,18 @@ class Tft(commands.Cog):
         board = await self.service.leaderboard()
         if not board:
             return
+        embed, view = views.lasting_board(board)
         await self.bot.channels.broadcast(
             self.bot,
             channel_rules.LEADERBOARDS,
-            views.LeaderboardView(board).generate_embed(),
-            view=lambda: views.LeaderboardView(board, timeout=86400),
+            embed,
+            view=view,  # lasting items only: one view can go on every post
             event=channel_rules.TFT_BOARD,
         )
+
+    async def _board_page(self, interaction, arg: str, page: int):
+        """A page of the daily post, drawn from the leaderboard as it is now."""
+        return views.lasting_board(await self.service.leaderboard(), page)
 
     @tasks.loop(time=NAMES_AT)
     @keep_running

@@ -1,5 +1,7 @@
 """Stats embeds and leaderboards."""
 
+import discord
+
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.stats.views import game_stats_embed, work_stats_embed
@@ -124,8 +126,12 @@ async def test_stats_view_disables_the_page_on_screen():
         return None
 
     view = StatsView(1, "work", build)
-    assert [k for k, b in view.tabs.items() if b.disabled] == ["work"]
-    assert list(view.tabs) == ["game", "records", "heist", "lottery", "work"]
+    labels = [b.label for b in view.children]
+    assert labels == ["Games", "Records", "Heists & steals", "Lottery", "Work"]
+    [shown] = [b for b in view.children if b.disabled]
+    assert shown.label == "Work" and shown.style is discord.ButtonStyle.primary
+    others = {b.style for b in view.children if not b.disabled}
+    assert others == {discord.ButtonStyle.secondary}
 
 
 async def test_records_page_and_new_leaderboards(db):

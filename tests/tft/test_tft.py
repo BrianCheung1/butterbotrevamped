@@ -454,12 +454,11 @@ async def test_the_leaderboard_view_pages_and_medals(db):
          "updated_at": "2026-12-01 20:00:00"}
         for i in range(12)
     ]  # fmt: skip
-    view = views.LeaderboardView(players)
-    embed = view.generate_embed()
+    embed = views.leaderboard_embed(players, 0)
     assert embed.description.startswith("🥇 **P0#NA1** • Gold I • 99 LP • <t:")
     assert "`10.` **P9#NA1**" in embed.description
     assert embed.footer.text.startswith("Page 1/2 • 12 players")
-    assert "No ranked players" in views.LeaderboardView([]).generate_embed().description
+    assert "No ranked players" in views.leaderboard_embed([], 0).description
 
 
 async def test_a_wrong_region_keeps_the_saved_rank_and_region(db):

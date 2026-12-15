@@ -8,9 +8,6 @@ Check a slice against the code before starting it; this file can go stale.
 
 Components V2 and modals (decision 0005), in this order:
 
-- [ ] **Never-expiring leaderboard buttons** (`DynamicItem`, so the daily posts' pages keep
-  working after 5 minutes and restarts) and one tab style (active tab primary) on `/stats`,
-  `/player`, `/valorant stats` and `/tft stats`.
 - [ ] **V2 groundwork (internal + `/help`):** `core/layout.py` builder in the bot's style,
   an owned `LayoutView` base, a test helper that reads a layout's text, CLAUDE.md rule and
   architecture check; `/help` converted as the pilot. First check on the dev server whether
@@ -29,6 +26,7 @@ Components V2 and modals (decision 0005), in this order:
 
 ## Done
 
+- [x] #99 Daily leaderboard buttons last for good (`DynamicItem`); one tab style (1.41.0)
 - [x] #98 Forms show what you can afford; Change bet under every game result (1.40.0)
 - [x] #97 TFT place chart with a box per game (1.39.1)
 - [x] #96 `/tft leaderboard`, a 6-hour rank refresh and a nightly post (1.39.0)
