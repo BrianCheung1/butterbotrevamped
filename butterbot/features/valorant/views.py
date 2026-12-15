@@ -1,10 +1,16 @@
-"""Valorant embeds: stats, scoreboard, MMR history, leaderboard, removals."""
+"""Valorant screens: stats, scoreboard, the /valorant mmr screen (V2),
+leaderboard, removals."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta
+from functools import partial
+from io import BytesIO
 
 import discord
 
-from butterbot.core import embeds
+from butterbot.core import embeds, layout
+from butterbot.core.clock import utcnow
 from butterbot.core.embeds import (
     Color,
     Icon,
@@ -13,11 +19,15 @@ from butterbot.core.embeds import (
     progress_bar,
     relative,
 )
+from butterbot.core.layout import OwnedLayout
+from butterbot.core.logger import setup_logger
 from butterbot.core.pagination import PaginatedView, page_buttons
 from butterbot.core.replies import refuse
 from butterbot.core.views import OwnedView, tab_button
-from butterbot.features.valorant import breakdowns, rules
+from butterbot.features.valorant import breakdowns, chart, rules
 from butterbot.features.valorant.service import MMRReport, StatsReport
+
+logger = setup_logger("Valorant")
 
 RED = discord.Color.from_rgb(220, 20, 60)
 BLUE = discord.Color.from_rgb(65, 105, 225)
@@ -764,20 +774,8 @@ def _rr_rows(matches: list[dict]) -> list[str]:
     return ["  ".join(entries[i : i + 5]) for i in range(0, len(entries), 5)]
 
 
-def _chunks(rows: list[str], limit: int = FIELD_LIMIT) -> list[str]:
-    chunks, current, size = [], [], 0
-    for row in rows:
-        if current and size + len(row) + 1 > limit:
-            chunks.append("\n".join(current))
-            current, size = [], 0
-        current.append(row)
-        size += len(row) + 1
-    if current:
-        chunks.append("\n".join(current))
-    return chunks
-
-
-CHART_FILE = "rr.png"  # the chart.rr_chart image the cog attaches
+CHART_FILE = "rr.png"  # the chart.rr_chart image the screen shows
+MAX_RR_ENTRIES = 60  # RR per match: the newest this many
 
 
 def _per_result(s: rules.MMRSummary) -> str:
@@ -789,75 +787,167 @@ def _per_result(s: rules.MMRSummary) -> str:
     return ("Average " + " • ".join(parts)) if parts else ""
 
 
-def mmr_pages(report: MMRReport) -> list[discord.Embed]:
-    rank, s = report.rank, report.summary
-    who = player(report.name, report.tag)
-    label = rules.period_label(report.period)
-    hours = rules.period_hours(report.period) or 24
-    if s is None:
-        embed = make(
-            f"🎯 {who}",
-            description=f"{_rank_line(rank)}\n\nNo ranked matches ({label.lower()}). "
-            "Pick a longer `time` to see older games.",
-            color=Color.INFO,
+async def chart_png(summary: rules.MMRSummary | None) -> bytes | None:
+    """The RR chart, or None (no games, or it failed: the rank still matters
+    more than the picture)."""
+    if summary is None:
+        return None
+    try:
+        return await asyncio.to_thread(chart.rr_chart, summary)
+    except Exception:
+        logger.exception("[VALORANT] RR chart failed")
+        return None
+
+
+def _freshness(updated: datetime | None) -> str:
+    """When the rank was read: answers are cached for a few minutes, so only
+    a Refresh can say "just now"."""
+    if updated is None:
+        return "May be a few minutes old: press Refresh for the latest"
+    return f"Updated {relative(updated)}"
+
+
+def mmr_items(
+    report: MMRReport,
+    period: str,
+    summary: rules.MMRSummary | None,
+    updated: datetime | None,
+    chart_shown: bool,
+) -> list:
+    """The /valorant mmr card's contents, above its menu and buttons."""
+    rank = report.rank
+    label = rules.period_label(period)
+    head = f"## 🎯 {player(report.name, report.tag)} • {label}\n{_rank_line(rank)}"
+    icon = rules.rank_icon(rank.tier) if rank else None
+    found = [
+        layout.section(head, discord.ui.Thumbnail(icon)) if icon else layout.text(head)
+    ]
+    link = f"[Tracker.gg]({rules.tracker_link(report.name, report.tag)})"
+    if summary is None:
+        found.append(
+            layout.text(
+                f"No ranked matches ({label.lower()}). Pick a longer time below "
+                "to see older games."
+            )
         )
-        return [_decorate(embed, report.name, report.tag, rank)]
-
-    color = (
-        Color.SUCCESS
-        if s.rr_change > 0
-        else Color.FAILURE
-        if s.rr_change < 0
-        else Color.INFO
-    )
+        return [*found, layout.small(f"{_freshness(updated)} • {link}")]
+    s = summary
+    hours = rules.period_hours(period) or 24
     moment = embeds.clock if hours <= 24 else embeds.full
-    first = make(f"🎯 {who} • {label}", description=_rank_line(rank), color=color)
-    first.add_field(name="RR change", value=f"**{s.rr_change:+d} RR**")
-    first.add_field(name="Record", value=f"{s.wins}W - {s.losses}L - {s.draws}D")
-    first.add_field(name="Win rate", value=f"{s.win_rate * 100:.0f}%")
-    first.add_field(
-        name="📈 RR over the period",
-        value=f"{s.start_rank} {s.start_elo % 100} RR → {rank.name} {rank.rr} RR\n"
-        + _per_result(s),
-        inline=False,
-    )
-    first.add_field(name="First match", value=moment(s.first_at))
-    first.add_field(name="Latest match", value=moment(s.last_at))
-    first.add_field(name="Matches", value=str(len(s.matches)))
-    pages = [_decorate(first, report.name, report.tag, rank)]
+    found += [
+        layout.text(
+            f"**{s.rr_change:+d} RR** • {s.wins}W - {s.losses}L - {s.draws}D • "
+            f"{s.win_rate * 100:.0f}% win rate • {len(s.matches)} matches\n"
+            f"📈 {s.start_rank} {s.start_elo % 100} RR → {rank.name} {rank.rr} RR\n"
+            f"{_per_result(s)}"
+        ),
+        layout.small(f"First match {moment(s.first_at)} • Latest {moment(s.last_at)}"),
+    ]
+    if chart_shown:
+        found.append(
+            discord.ui.MediaGallery(
+                discord.MediaGalleryItem(f"attachment://{CHART_FILE}")
+            )
+        )
+    shown = s.matches[:MAX_RR_ENTRIES]
+    rows = "\n".join(_rr_rows(shown))
+    older = len(s.matches) - len(shown)
+    if older:
+        rows += f"\n-# …and {older} older"
+    found.append(layout.text(f"**RR per match** (latest → oldest)\n{rows}"))
+    notes = [_freshness(updated), link]
+    if any(m.get("refunded_rr") for m in shown):
+        notes.insert(1, "↩️ = RR refunded")
+    return [*found, layout.small(" • ".join(notes))]
 
-    refunds = any(m.get("refunded_rr") for m in s.matches)
-    chunks = _chunks(_rr_rows(s.matches))
-    for chunk in chunks:
-        pages.append(
-            make(
-                f"🎯 {who} • RR per match",
-                description=f"**Latest → oldest**\n{chunk}",
+
+class MMRScreen(OwnedLayout):
+    """/valorant mmr: rank, RR over a period with its chart, and RR per match.
+    The period menu re-reads the history already loaded (no API call); Refresh
+    looks the player up again through `refresh(screen, interaction)`."""
+
+    def __init__(
+        self,
+        report: MMRReport,
+        owner_id: int,
+        region: str | None,
+        refresh: Callable[["MMRScreen", discord.Interaction], Awaitable[None]],
+    ) -> None:
+        super().__init__(owner_id, hint="Run `/valorant mmr` to look someone up.")
+        self.report, self.region, self.refresh = report, region, refresh
+        self.period = report.period
+        self.updated: datetime | None = None  # set by a Refresh (fresh data)
+        self.chart_shown = False
+        self._drawing = asyncio.Lock()  # a time pick and a Refresh take turns
+        self._summaries: dict[str, rules.MMRSummary | None] = {}  # by period
+        self._charts: dict[str, bytes | None] = {}  # PNGs by period
+
+    @property
+    def key(self) -> tuple[str, str, str]:
+        """Who this screen shows, for the shared Refresh cooldown."""
+        return ("mmr", self.report.name.lower(), self.report.tag.lower())
+
+    def summary(self) -> rules.MMRSummary | None:
+        """The period's RR movement, from the history already loaded."""
+        if self.period not in self._summaries:
+            found = self.report.summary
+            if self.report.history is not None and self.period != self.report.period:
+                hours = rules.period_hours(self.period) or 24
+                since = utcnow() - timedelta(hours=hours)
+                found = rules.summarize_mmr(self.report.history, since)
+            self._summaries[self.period] = found
+        return self._summaries[self.period]
+
+    async def chart(self) -> discord.File | None:
+        """The period's chart (drawn once per period); remembers whether it's shown."""
+        if self.period not in self._charts:
+            self._charts[self.period] = await chart_png(self.summary())
+        png = self._charts[self.period]
+        self.chart_shown = png is not None
+        return discord.File(BytesIO(png), filename=CHART_FILE) if png else None
+
+    async def reload(self, interaction: discord.Interaction, report: MMRReport) -> None:
+        """Show a fresh lookup (Refresh) on the message, keeping the period."""
+        async with self._drawing:
+            self.report, self.updated = report, utcnow()
+            self._summaries, self._charts = {}, {}
+            await self._redraw_with_chart(interaction)
+
+    async def _redraw_with_chart(self, interaction: discord.Interaction) -> None:
+        """The chart and the card that shows it go out in one edit."""
+        file = await self.chart()
+        await self.show(interaction, attachments=[file] if file else [])
+
+    def draw(self) -> None:
+        summary = self.summary()
+        color = Color.INFO
+        if summary is not None and summary.rr_change:
+            color = Color.SUCCESS if summary.rr_change > 0 else Color.FAILURE
+        periods = discord.ui.Select(
+            placeholder="How far back to look",
+            options=[
+                discord.SelectOption(label=label, value=key, default=key == self.period)
+                for key, (label, _) in rules.MMR_PERIODS.items()
+            ],
+        )
+        periods.callback = self._pick_period
+        refresh = layout.button("Refresh", partial(self.refresh, self), emoji="🔄")
+        self.add_item(
+            layout.card(
+                *mmr_items(
+                    self.report, self.period, summary, self.updated, self.chart_shown
+                ),
+                layout.row(periods),
+                layout.row(refresh),
                 color=color,
             )
         )
-    for i, page in enumerate(pages):
-        # On every page: an attachment no embed shows appears as a loose file.
-        page.set_image(url=f"attachment://{CHART_FILE}")
-        text = f"Page {i + 1}/{len(pages)}"
-        if i == 0:
-            text += " • RR per match on the next page"
-        elif refunds:
-            text += " • ↩️ = RR refunded"
-        page.set_footer(text=text)
-    return pages
 
-
-class Pages(PaginatedView):
-    """Pre-built pages; only the person who ran the command can turn them."""
-
-    def __init__(self, pages: list[discord.Embed], interaction, timeout: float = 180):
-        super().__init__(
-            data=[None] * len(pages),
-            interaction=interaction,
-            pre_built_embeds=pages,
-            timeout=timeout,
-        )
+    async def _pick_period(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()  # drawing the chart takes a moment
+        async with self._drawing:
+            self.period = interaction.data["values"][0]
+            await self._redraw_with_chart(interaction)
 
 
 # ---------------- /valorant leaderboard ----------------

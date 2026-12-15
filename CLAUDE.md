@@ -61,7 +61,9 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
   `row(...)` items, buttons made with `layout.button(label, callback)`; `open(interaction)` sends it (also after a defer), `show(interaction)`
   redraws it on a click (clearing any old embed, so an embed message can switch to it).
   Never subclass `LayoutView` directly. Tests read a screen with `layout_text(view)`;
-  `press` and `pick` reach buttons and menus inside cards.
+  `press` and `pick` reach buttons and menus inside cards. A Refresh button that calls a
+  rate-limited API starts with `layout.begin_refresh(interaction, cooldown, key, what)`:
+  one `core.cooldown.Cooldown` per thing looked up, shared by everyone.
 - Forms (modals): each input goes in a `discord.ui.Label` whose description says what the
   player can enter right now (their wallet, tickets left today); `TextDisplay` for context
   above them. A money amount uses `economy.views.AmountModal`. Give every modal

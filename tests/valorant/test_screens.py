@@ -8,6 +8,7 @@ import pytest
 from butterbot.features.valorant import rules, views
 from butterbot.features.valorant.api import RateLimited
 from butterbot.features.valorant.service import MMRReport, NoMatches, ValorantService
+from tests.fakes import layout_text
 from tests.valorant.test_rules import NOW, iso, stored_match
 
 
@@ -234,24 +235,26 @@ def mmr_report(changes, refund=False, period="week"):
     return MMRReport("BoB", "NA1", period, rules.parse_rank(MMR), summary, history)
 
 
-def test_mmr_pages_trend_and_legend():
-    pages = views.mmr_pages(mmr_report([20, -10, 15]))
-    first = pages[0]
-    assert "Last 7 days" in first.title
-    rr = next(f for f in first.fields if f.name == "📈 RR over the period")
-    assert "per win **+18 RR** • per loss **-10 RR**" in rr.value
-    assert all(p.image.url == "attachment://rr.png" for p in pages)
-    assert ":f>" in next(f for f in first.fields if f.name == "First match").value
-    assert len(pages) == 2 and "refunded" not in pages[1].footer.text
-    with_refund = views.mmr_pages(mmr_report([20, -10], refund=True))
-    assert "refunded" in with_refund[1].footer.text
+def mmr_text(report, chart=True) -> str:
+    return layout_text(
+        views.mmr_items(report, report.period, report.summary, NOW, chart)
+    )
 
 
-def test_mmr_page_with_no_matches():
+def test_mmr_card_trend_and_legend():
+    text = mmr_text(mmr_report([20, -10, 15]))
+    assert "• Last 7 days" in text
+    assert "per win **+18 RR** • per loss **-10 RR**" in text
+    assert ":f>" in text  # first and latest match as full dates
+    assert "**RR per match** (latest → oldest)\n✅ +20  ❌ -10  ✅ +15" in text
+    assert "refunded" not in text and "Updated <t:" in text
+    assert "refunded" in mmr_text(mmr_report([20, -10], refund=True))
+
+
+def test_mmr_card_with_no_matches():
     report = mmr_report([])
     report.summary = None
-    (page,) = views.mmr_pages(report)
-    assert "No ranked matches" in page.description
+    assert "No ranked matches" in mmr_text(report)
 
 
 async def test_leaderboard_rows_show_when_they_were_updated():

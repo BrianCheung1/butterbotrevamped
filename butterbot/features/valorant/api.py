@@ -169,10 +169,12 @@ class HenrikClient:
             )
         return self._session
 
-    async def _get(self, path: str, key: str, ttl: int) -> dict:
+    async def _get(self, path: str, key: str, ttl: int, fresh: bool = False) -> dict:
+        """`fresh` (a Refresh button) asks the API even if the cache has an
+        answer; the cached copy stays as the fallback if the API is down."""
         if not self.configured:
             raise ValorantNotConfigured("VAL_KEY is not set")
-        cached = self.cache.get(key)
+        cached = None if fresh else self.cache.get(key)
         if cached is not None:
             return cached
         # Two commands asking for the same thing share one request.
@@ -276,30 +278,48 @@ class HenrikClient:
     # Cache keys stay by name and tag, so forget() can drop a player's entries.
 
     async def mmr(
-        self, name: str, tag: str, region: str, puuid: str | None = None
+        self,
+        name: str,
+        tag: str,
+        region: str,
+        puuid: str | None = None,
+        fresh: bool = False,
     ) -> dict:
         return await self._get(
             _player_path("v3", "mmr", region, name, tag, puuid),
             _key("mmr", region, name, tag),
             TTL["mmr"],
+            fresh,
         )
 
     async def mmr_history(
-        self, name: str, tag: str, region: str, puuid: str | None = None
+        self,
+        name: str,
+        tag: str,
+        region: str,
+        puuid: str | None = None,
+        fresh: bool = False,
     ) -> dict:
         return await self._get(
             _player_path("v2", "mmr-history", region, name, tag, puuid),
             _key("mmr_history", region, name, tag),
             TTL["mmr_history"],
+            fresh,
         )
 
     async def stored_mmr(
-        self, name: str, tag: str, region: str, puuid: str | None = None
+        self,
+        name: str,
+        tag: str,
+        region: str,
+        puuid: str | None = None,
+        fresh: bool = False,
     ) -> dict:
         return await self._get(
             _player_path("v2", "stored-mmr-history", region, name, tag, puuid),
             _key("stored_mmr", region, name, tag),
             TTL["stored_mmr"],
+            fresh,
         )
 
     async def matches(

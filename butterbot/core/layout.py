@@ -12,7 +12,9 @@ message, so a screen that started as an embed can switch to a layout.
 
 import discord
 
+from butterbot.core.cooldown import Cooldown, wait_text
 from butterbot.core.embeds import Color
+from butterbot.core.replies import refuse
 from butterbot.core.views import Owned
 
 MAX_TEXT = 4000  # Discord's limit for all text on one V2 message
@@ -82,15 +84,15 @@ class OwnedLayout(Owned, discord.ui.LayoutView):
         if self.content_length() > MAX_TEXT:
             raise ValueError(f"{type(self).__name__} has too much text for Discord")
 
-    async def show(self, interaction: discord.Interaction) -> None:
+    async def show(self, interaction: discord.Interaction, **edit) -> None:
         """Redraw onto the message this interaction came from (a click, answered
-        or deferred), clearing any old embed. Attachments stay: a layout can
-        show them (e.g. a chart in a media gallery)."""
+        or deferred), clearing any old embed. Attachments stay unless `edit`
+        replaces them (e.g. attachments=[a new chart file])."""
         self.redraw()
         # The newest click's token lasts longest: close() edits through it
         # when there's no message (a private screen, or one switched in).
         self.origin = interaction
-        clear = {"content": None, "embed": None}
+        clear = {"content": None, "embed": None, **edit}
         if interaction.response.is_done():
             await interaction.edit_original_response(view=self, **clear)
         else:
@@ -109,3 +111,21 @@ class OwnedLayout(Owned, discord.ui.LayoutView):
         # A private message is only editable through an interaction's token,
         # which expires: close() then uses the newest click (see show).
         self.message = None if send.get("ephemeral") else message
+
+
+async def begin_refresh(
+    interaction: discord.Interaction, cooldown: Cooldown, key, what: str
+) -> bool:
+    """A Refresh button's first step: refuse if `key` was looked up less than
+    the cooldown ago (shared by everyone: the API's limit is), otherwise start
+    the cooldown and defer. True: go on and fetch; if the fetch fails, call
+    cooldown.clear(key) so it can be tried again (unless the API said wait)."""
+    if left := cooldown.left(key):
+        await refuse(
+            interaction,
+            f"{what} was looked up moments ago. Refresh again in {wait_text(left)}.",
+        )
+        return False
+    cooldown.start(key)
+    await interaction.response.defer()
+    return True
