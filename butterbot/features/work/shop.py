@@ -130,6 +130,7 @@ class ShopView(OwnedLayout):
         # Returns why the player can't buy right now (e.g. mid-blackjack), or None.
         self.busy = busy or (lambda _user_id: None)
         self.pending: str | None = None  # an item waiting for Confirm
+        self.buying = False  # a purchase in progress: a double click buys once
         self.buttons: dict[str, discord.ui.Button] = {}  # each item's, by key
 
     # ---------------- Layout ----------------
@@ -219,8 +220,12 @@ class ShopView(OwnedLayout):
         await self.show(interaction)
 
     async def _buy(self, interaction: discord.Interaction, key: str) -> None:
-        reason = self.busy(self.user.id)
+        if self.buying:
+            await refuse(interaction, "Still buying your last item: one at a time.")
+            return
+        self.buying = True
         try:
+            reason = self.busy(self.user.id)
             if reason:
                 raise EconomyError(reason)
             bought = await self.service.buy(self.user.id, key)
@@ -228,6 +233,8 @@ class ShopView(OwnedLayout):
             await self.show(interaction)
             await refuse(interaction, e.message)
             return
+        finally:
+            self.buying = False
         logger.info(f"[SHOP] {self.user.id} bought {key} for {bought.price}")
         self.state = await self.service.shop_state(self.user.id)
         await self.show(interaction)

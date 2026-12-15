@@ -87,8 +87,9 @@ class OwnedLayout(Owned, discord.ui.LayoutView):
         or deferred), clearing any old embed. Attachments stay: a layout can
         show them (e.g. a chart in a media gallery)."""
         self.redraw()
-        if self.message is None and self.origin is None:
-            self.origin = interaction  # an embed message switched to this screen
+        # The newest click's token lasts longest: close() edits through it
+        # when there's no message (a private screen, or one switched in).
+        self.origin = interaction
         clear = {"content": None, "embed": None}
         if interaction.response.is_done():
             await interaction.edit_original_response(view=self, **clear)
@@ -101,7 +102,10 @@ class OwnedLayout(Owned, discord.ui.LayoutView):
         self.redraw()
         self.origin = interaction
         if interaction.response.is_done():
-            self.message = await interaction.followup.send(view=self, wait=True, **send)
+            message = await interaction.followup.send(view=self, wait=True, **send)
         else:
             await interaction.response.send_message(view=self, **send)
-            self.message = await interaction.original_response()
+            message = await interaction.original_response()
+        # A private message is only editable through an interaction's token,
+        # which expires: close() then uses the newest click (see show).
+        self.message = None if send.get("ephemeral") else message

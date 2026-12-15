@@ -210,3 +210,25 @@ async def test_equip_picker_equips_what_you_pick(cog, bot, db):
     await pick(menu["view"], "pickaxe_wooden", p := FakeInteraction())
     assert p.edits and p.edits[0]["view"] is None
     assert (await bot.work.repo.equipped(1))["pickaxe"] == "pickaxe_wooden"
+
+
+async def test_a_double_click_buys_once(cog, bot, db):
+    import asyncio
+
+    shop = await open_shop(cog, bot, db, "bank")
+    await bot.economy.repo.set_wallet(1, 10_000_000)
+    original = shop.service.buy
+
+    async def slow_buy(*args):
+        await asyncio.sleep(0.01)  # both clicks arrive while the first buys
+        return await original(*args)
+
+    shop.service.buy = slow_buy
+    shop.pending = None
+    first, second = FakeInteraction(), FakeInteraction()
+    await asyncio.gather(
+        shop._buy(first, "bank_upgrade"), shop._buy(second, "bank_upgrade")
+    )
+    assert (await bot.economy.bank(1)).level == 2  # one upgrade, not two
+    assert "one at a time" in second.sent[0]["embed"].description
+    await assert_books_balance(bot, 1)
