@@ -217,11 +217,12 @@ def items(view) -> list:
     return list(view.walk_children())
 
 
-def layout_text(view) -> str:
-    """All the text a V2 screen (core.layout) shows, in order."""
-    return "\n".join(
-        i.content for i in items(view) if isinstance(i, discord.ui.TextDisplay)
-    )
+def layout_text(view_or_items) -> str:
+    """All the text a V2 screen (core.layout) or a list of its items shows."""
+    found = view_or_items
+    if hasattr(view_or_items, "walk_children"):
+        found = items(view_or_items)
+    return "\n".join(i.content for i in found if isinstance(i, discord.ui.TextDisplay))
 
 
 async def press(view, label: str, interaction: "FakeInteraction") -> None:

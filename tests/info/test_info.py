@@ -28,10 +28,7 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
         overview_items,
         restriction,
     )
-    from tests.fakes import layout_text
-
-    def text(items):
-        return "\n".join(i.content for i in items if hasattr(i, "content"))
+    from tests.fakes import layout_text as text
 
     bot = MyBot(db_path=str(tmp_path / "t.db"))
     try:
@@ -62,7 +59,7 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
         for key in ["overview", *groups]:
             view.key = key
             view.redraw()
-            assert layout_text(view)
+            assert text(view)
     finally:
         for name in list(bot.extensions):
             await bot.unload_extension(name)

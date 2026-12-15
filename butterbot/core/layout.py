@@ -13,10 +13,9 @@ message, so a screen that started as an embed can switch to a layout.
 import discord
 
 from butterbot.core.embeds import Color
-from butterbot.core.replies import refuse
+from butterbot.core.views import Owned
 
 MAX_TEXT = 4000  # Discord's limit for all text on one V2 message
-MAX_ITEMS = 40  # ...and for its components, nested ones included
 
 
 def heading(text: str) -> discord.ui.TextDisplay:
@@ -45,10 +44,10 @@ def row(*items: discord.ui.Item) -> discord.ui.ActionRow:
     return discord.ui.ActionRow(*items)
 
 
-class OwnedLayout(discord.ui.LayoutView):
-    """A V2 screen that belongs to one person: anyone else is told so, and its
-    buttons grey out when it times out. Build it with `draw()` (called again
-    by `redraw` after a change)."""
+class OwnedLayout(Owned, discord.ui.LayoutView):
+    """A V2 screen that belongs to one person, like OwnedView: anyone else is
+    told so, and its buttons grey out when it times out. Build it in `draw()`
+    (called again by `redraw` after a change)."""
 
     def __init__(
         self,
@@ -56,46 +55,37 @@ class OwnedLayout(discord.ui.LayoutView):
         *,
         hint: str = "",
         timeout: float | None = 300,
+        origin: discord.Interaction | None = None,
     ) -> None:
         super().__init__(timeout=timeout)
-        self.owner_id = owner_id  # None: anyone can use it
-        self.hint = hint
-        self.message: discord.Message | None = None
+        self.own(owner_id, hint, origin)
 
     def draw(self) -> None:
         """Add this screen's items; overridden by each screen."""
 
     def redraw(self) -> None:
         self.clear_items()
-        self.draw()
+        self.draw()  # add_item already refuses a 41st component
         if self.content_length() > MAX_TEXT:
             raise ValueError(f"{type(self).__name__} has too much text for Discord")
 
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if self.owner_id is None or interaction.user.id == self.owner_id:
-            return True
-        await refuse(interaction, f"These buttons aren't yours. {self.hint}".strip())
-        return False
-
-    async def on_timeout(self) -> None:
-        for item in self.walk_children():
-            if hasattr(item, "disabled") and not getattr(item, "url", None):
-                item.disabled = True
-        try:
-            if self.message is not None:
-                await self.message.edit(view=self)
-        except discord.HTTPException:
-            pass  # deleted, or too old to edit
-
     async def show(self, interaction: discord.Interaction) -> None:
-        """Redraw onto the message this interaction came from (a click)."""
+        """Redraw onto the message this interaction came from (a click, answered
+        or deferred), clearing any old embed."""
         self.redraw()
-        await interaction.response.edit_message(
-            content=None, embed=None, attachments=[], view=self
-        )
+        clear = {"content": None, "embed": None, "attachments": []}
+        if interaction.response.is_done():
+            await interaction.edit_original_response(view=self, **clear)
+        else:
+            await interaction.response.edit_message(view=self, **clear)
 
-    async def open(self, interaction: discord.Interaction) -> None:
-        """Send as the reply to a command (not yet answered)."""
+    async def open(self, interaction: discord.Interaction, **send) -> None:
+        """Send as the reply to a command, also after a defer; extra keyword
+        arguments go to the send, e.g. ephemeral=True."""
         self.redraw()
-        await interaction.response.send_message(view=self)
-        self.message = await interaction.original_response()
+        self.origin = interaction
+        if interaction.response.is_done():
+            self.message = await interaction.followup.send(view=self, wait=True, **send)
+        else:
+            await interaction.response.send_message(view=self, **send)
+            self.message = await interaction.original_response()

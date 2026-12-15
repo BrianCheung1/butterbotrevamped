@@ -64,3 +64,18 @@ async def test_timeout_greys_buttons_but_not_links():
 def test_too_much_text_is_caught_before_discord_refuses_it():
     with pytest.raises(ValueError, match="too much text"):
         Demo("x" * MAX_TEXT).redraw()
+
+
+async def test_after_a_defer_it_sends_and_redraws_through_the_followup():
+    view = Demo()
+    command = FakeInteraction()
+    await command.response.defer()
+    await view.open(command, ephemeral=True)
+    [sent] = command.followups
+    assert sent["view"] is view and sent["ephemeral"] and view.message is not None
+
+    click = FakeInteraction()
+    await click.response.defer()
+    await view.show(click)
+    [edit] = click.original_edits
+    assert edit["embed"] is None and edit["view"] is view
