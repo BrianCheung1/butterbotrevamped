@@ -1,6 +1,7 @@
 """The /shop screen (V2): each item with its status and a Buy button beside it."""
 
 from collections.abc import Callable
+from functools import partial
 
 import discord
 
@@ -52,19 +53,19 @@ def status_text(key: str, state: ShopState) -> str:
 def bank_upgrade_text(level: int) -> str:
     """The bank now, the next level, and what the upgrade earns back."""
     now = economy_rules.bank_cap(level)
-    text = f"Your bank is level **{level}**: {money(now)} of space.\n"
+    text = f"Your bank is level **{level}**: {money(now)} of space."
     if level >= economy_rules.MAX_BANK_LEVEL:
         return text
     after = economy_rules.bank_cap(level + 1)
     extra = economy_rules.interest(after) - economy_rules.interest(now)
     return text + (
-        f"Level {level + 1}: **{money(after)}** of space. When full it earns "
+        f"\nLevel {level + 1}: **{money(after)}** of space. When full it earns "
         f"**{money(extra)}** more interest a day, so the upgrade pays for itself "
-        f"in **{economy_rules.upgrade_payback_days()} days**.\n"
+        f"in **{economy_rules.upgrade_payback_days()} days**."
     )
 
 
-LOCKED_LABEL = {
+BUTTON_LABEL = {  # an item you can't buy right now
     ItemStatus.EQUIPPED: "Equipped",
     ItemStatus.OWNED: "Owned",
     ItemStatus.LOCKED: "Locked",
@@ -144,16 +145,13 @@ class ShopView(OwnedLayout):
             )
         about = summary
         if self.category == "bank":
-            about += "\n" + bank_upgrade_text(self.state.bank_level).strip()
-        self.buttons = {}
+            about += "\n" + bank_upgrade_text(self.state.bank_level)
+        self.buttons = {}  # each item's button, by key
         rows = []
         for key, data in rules.items_in(self.category):
-            button = self._item_button(key)
-            self.buttons[key] = button
+            self.buttons[key] = self._item_button(key)
             rows.append(
-                discord.ui.Section(
-                    layout.text(item_line(key, data, self.state)), accessory=button
-                )
+                layout.section(item_line(key, data, self.state), self.buttons[key])
             )
         self.add_item(
             layout.card(
@@ -169,16 +167,10 @@ class ShopView(OwnedLayout):
 
     def _item_button(self, key: str) -> discord.ui.Button:
         status = rules.item_status(key, self.state)
-        if status is ItemStatus.BUY:
-            button = discord.ui.Button(label="Buy", style=discord.ButtonStyle.success)
-            button.disabled = self.pending is not None
-            button.callback = self._buyer(key)
-            return button
-        return discord.ui.Button(
-            label=LOCKED_LABEL[status],
-            style=discord.ButtonStyle.secondary,
-            disabled=True,
-        )
+        if status is not ItemStatus.BUY:
+            return layout.button(BUTTON_LABEL[status])
+        buy = None if self.pending else partial(self._pick_item, key)
+        return layout.button("Buy", buy, style=discord.ButtonStyle.success)
 
     def _category_row(self) -> discord.ui.ActionRow:
         categories = discord.ui.Select(
@@ -198,13 +190,12 @@ class ShopView(OwnedLayout):
         return layout.row(categories)
 
     def _confirm_row(self) -> discord.ui.ActionRow:
-        confirm = discord.ui.Button(
-            label="Confirm", emoji="✅", style=discord.ButtonStyle.success
+        return layout.row(
+            layout.button(
+                "Confirm", self._confirm, emoji="✅", style=discord.ButtonStyle.success
+            ),
+            layout.button("Cancel", self._cancel),
         )
-        cancel = discord.ui.Button(label="Cancel", style=discord.ButtonStyle.secondary)
-        confirm.callback = self._confirm
-        cancel.callback = self._cancel
-        return layout.row(confirm, cancel)
 
     # ---------------- Callbacks ----------------
 
@@ -212,15 +203,12 @@ class ShopView(OwnedLayout):
         self.category = interaction.data["values"][0]
         await self.show(interaction)
 
-    def _buyer(self, key: str):
-        async def buy(interaction: discord.Interaction) -> None:
-            if rules.price_of(key, self.state) > rules.CONFIRM_ABOVE:
-                self.pending = key
-                await self.show(interaction)
-                return
-            await self._buy(interaction, key)
-
-        return buy
+    async def _pick_item(self, key: str, interaction: discord.Interaction) -> None:
+        if rules.price_of(key, self.state) > rules.CONFIRM_ABOVE:
+            self.pending = key
+            await self.show(interaction)
+            return
+        await self._buy(interaction, key)
 
     async def _confirm(self, interaction: discord.Interaction) -> None:
         key, self.pending = self.pending, None

@@ -4,6 +4,7 @@ log and leaderboards) choose its events."""
 
 import asyncio
 from dataclasses import dataclass, field
+from functools import partial
 
 import discord
 
@@ -166,15 +167,17 @@ def _notice(notice: Notice | None) -> list:
 
 def overview_items(panel: Panel, notice: Notice | None = None, open_page=None) -> list:
     """Page one: a row per notification with its status and a button beside it.
-    `open_page(kind)` makes each button's callback (None: no callbacks, for tests)."""
+    Each button runs `open_page(kind, interaction)` (None: greyed, for tests)."""
     rows = []
     for kind in panel.kinds:
         state = panel.state(kind)
-        button = discord.ui.Button(label=LABEL[state], style=STYLE[state])
-        if open_page is not None:
-            button.callback = open_page(kind)
+        button = layout.button(
+            LABEL[state],
+            partial(open_page, kind) if open_page else None,
+            style=STYLE[state],
+        )
         line = f"{kind.emoji} **{kind.name}** {status(panel, kind, short=True)}"
-        rows.append(discord.ui.Section(layout.text(line), accessory=button))
+        rows.append(layout.section(line, button))
     return [
         layout.heading("📋 Notifications"),
         *_notice(notice),
@@ -219,7 +222,7 @@ class NotificationsPanel(OwnedLayout):
     def draw(self) -> None:
         color = self.notice.color if self.notice else embeds.Color.INFO
         if self.kind is None:
-            items = overview_items(self.panel, self.notice, self._opener)
+            items = overview_items(self.panel, self.notice, self._open_page)
             self.add_item(layout.card(*items, color=color))
             return
         self.add_item(
@@ -233,26 +236,19 @@ class NotificationsPanel(OwnedLayout):
     def _controls(self) -> list:
         panel, kind = self.panel, self.kind
         channel_id = panel.settings[kind.key]
+        green, red = discord.ButtonStyle.success, discord.ButtonStyle.danger
         buttons = []
         if channel_id != panel.here.id:
-            label = "Connect here" if channel_id is None else "Move here"
+            connect = "Connect here" if channel_id is None else "Move here"
             buttons.append(
-                self._button(
-                    label, "📌", discord.ButtonStyle.success, self._connect_here
-                )
+                layout.button(connect, self._connect_here, emoji="📌", style=green)
             )
         if channel_id is not None:
             buttons.append(
-                self._button(
-                    "Disconnect", "✖️", discord.ButtonStyle.danger, self._disconnect
-                )
+                layout.button("Disconnect", self._disconnect, emoji="✖️", style=red)
             )
-        buttons.append(
-            self._button("Example", "👀", discord.ButtonStyle.secondary, self._example)
-        )
-        buttons.append(
-            self._button("Back", "⬅️", discord.ButtonStyle.secondary, self._back)
-        )
+        buttons.append(layout.button("Example", self._example, emoji="👀"))
+        buttons.append(layout.button("Back", self._back, emoji="⬅️"))
         self.channel_menu = discord.ui.ChannelSelect(
             placeholder="Post in another channel…", channel_types=POSTABLE
         )
@@ -279,12 +275,6 @@ class NotificationsPanel(OwnedLayout):
             rows.append(layout.row(self.events_menu))
         return rows
 
-    @staticmethod
-    def _button(label, emoji, style, callback) -> discord.ui.Button:
-        button = discord.ui.Button(label=label, emoji=emoji, style=style)
-        button.callback = callback
-        return button
-
     async def _refresh(
         self, interaction: discord.Interaction, notice: Notice | None = None
     ) -> None:
@@ -295,12 +285,11 @@ class NotificationsPanel(OwnedLayout):
         finally:
             self.notice = None  # once only
 
-    def _opener(self, kind: ChannelType):
-        async def open_page(interaction: discord.Interaction) -> None:
-            self.kind = kind
-            await self._refresh(interaction)
-
-        return open_page
+    async def _open_page(
+        self, kind: ChannelType, interaction: discord.Interaction
+    ) -> None:
+        self.kind = kind
+        await self._refresh(interaction)
 
     async def _move(self, channel) -> Notice:
         """Post this notification in `channel`, or say why not."""
