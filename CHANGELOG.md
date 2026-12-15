@@ -13,6 +13,13 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.39.1 - 2026-12-14
+
+The TFT place chart is easier to count.
+
+### Fixed
+- **Every place** on `/tft stats` (and on a comp's page) shows a box for each game: ⬜ for the games at that place, ⬛ for the rest of the row, then the count. With more than 10 games at one place, the boxes are scaled to fit.
+
 ## 1.39.0 - 2026-12-14
 
 A TFT leaderboard.
