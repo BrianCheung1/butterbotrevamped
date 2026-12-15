@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.43.0 - 2026-12-15
+
+`/shop` and `/notifications` put a button beside each row.
+
+### Changed
+- `/shop` opens on an overview of its categories, each showing how many items you can buy, own or have yet to unlock. Open one to buy.
+- Every shop item has its own Buy button beside it (greyed out when it's owned, locked or too expensive), instead of a Buy menu.
+- `/notifications`: each notification is a row with its status and a Set up / Change / Fix button beside it.
+
 ## 1.42.0 - 2026-12-15
 
 `/help` has a new look.

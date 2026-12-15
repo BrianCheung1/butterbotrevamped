@@ -1,11 +1,13 @@
-"""The /shop screen: a category dropdown, each item's status, and buying in place."""
+"""The /shop screen (V2): each item with its status and a Buy button beside it."""
 
 from collections.abc import Callable
+from functools import partial
 
 import discord
 
-from butterbot.core import embeds
+from butterbot.core import layout
 from butterbot.core.embeds import Icon, money
+from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
 from butterbot.core.views import OwnedView
@@ -51,47 +53,63 @@ def status_text(key: str, state: ShopState) -> str:
 def bank_upgrade_text(level: int) -> str:
     """The bank now, the next level, and what the upgrade earns back."""
     now = economy_rules.bank_cap(level)
-    text = f"Your bank is level **{level}**: {money(now)} of space.\n"
+    text = f"Your bank is level **{level}**: {money(now)} of space."
     if level >= economy_rules.MAX_BANK_LEVEL:
         return text
     after = economy_rules.bank_cap(level + 1)
     extra = economy_rules.interest(after) - economy_rules.interest(now)
     return text + (
-        f"Level {level + 1}: **{money(after)}** of space. When full it earns "
+        f"\nLevel {level + 1}: **{money(after)}** of space. When full it earns "
         f"**{money(extra)}** more interest a day, so the upgrade pays for itself "
-        f"in **{economy_rules.upgrade_payback_days()} days**.\n"
+        f"in **{economy_rules.upgrade_payback_days()} days**."
     )
 
 
-def shop_embed(
-    state: ShopState, category: str, user: discord.abc.User | None = None
-) -> discord.Embed:
-    emoji, title, summary = rules.SHOP_CATEGORIES[category]
-    lines = [f"{summary}\n"]
-    if category == "bank":
-        lines.append(bank_upgrade_text(state.bank_level))
-    for key, data in rules.items_in(category):
-        lines.append(
-            f"**{data['name']}** • {data['description']}\n{status_text(key, state)}"
+BUTTON_LABEL = {  # an item you can't buy right now
+    ItemStatus.EQUIPPED: "Equipped",
+    ItemStatus.OWNED: "Owned",
+    ItemStatus.LOCKED: "Locked",
+    ItemStatus.MAXED: "Maxed",
+    ItemStatus.TOO_POOR: "Buy",
+}
+
+
+def item_line(key: str, data: dict, state: ShopState) -> str:
+    return f"**{data['name']}** • {data['description']}\n{status_text(key, state)}"
+
+
+OVERVIEW = "overview"  # the shop's first page: every category at a glance
+
+
+def category_summary(category: str, state: ShopState) -> str:
+    """What a category holds for this player: how many they can buy, own, or
+    have yet to unlock."""
+    counts = {}
+    for key, _ in rules.items_in(category):
+        status = rules.item_status(key, state)
+        if status is ItemStatus.EQUIPPED:
+            status = ItemStatus.OWNED
+        counts[status] = counts.get(status, 0) + 1
+    parts = [
+        f"{counts[status]} {word}"
+        for status, word in (
+            (ItemStatus.BUY, "to buy"),
+            (ItemStatus.TOO_POOR, "too expensive"),
+            (ItemStatus.OWNED, "owned"),
+            (ItemStatus.LOCKED, "locked"),
+            (ItemStatus.MAXED, "maxed"),
         )
-    embed = embeds.info(
-        f"{Icon.SHOP} Shop • {emoji} {title}",
-        description="\n".join(lines),
-        user=user,
-    )
+        if counts.get(status)
+    ]
+    return " • ".join(parts)
+
+
+def footer(state: ShopState, user: discord.abc.User | None) -> str:
     levels = " • ".join(
         f"{_skill(stat)} {level}" for stat, level in state.levels.items()
     )
-    embed.set_footer(text=f"Wallet {money(state.wallet)} • {levels}")
-    return embed
-
-
-def buyable(state: ShopState, category: str) -> list[tuple[str, dict]]:
-    return [
-        (key, data)
-        for key, data in rules.items_in(category)
-        if rules.item_status(key, state) is ItemStatus.BUY
-    ]
+    who = f"{user.display_name} • " if getattr(user, "display_name", None) else ""
+    return f"{who}Wallet {money(state.wallet)} • {levels}"
 
 
 class EquipNowView(OwnedView):
@@ -118,15 +136,16 @@ class EquipNowView(OwnedView):
         self.stop()
 
 
-class ShopView(OwnedView):
-    remove_on_timeout = True
+class ShopView(OwnedLayout):
+    """/shop (a V2 screen): a category's items, each with a Buy button beside
+    it, and a menu to switch category. A big purchase waits for Confirm."""
 
     def __init__(
         self,
         service: WorkService,
         user: discord.abc.User,
         state: ShopState,
-        category: str = "pickaxe",
+        category: str = OVERVIEW,
         busy: Callable[[int], str | None] | None = None,
     ) -> None:
         super().__init__(
@@ -137,93 +156,125 @@ class ShopView(OwnedView):
         # Returns why the player can't buy right now (e.g. mid-blackjack), or None.
         self.busy = busy or (lambda _user_id: None)
         self.pending: str | None = None  # an item waiting for Confirm
-        self.message: discord.Message | None = None
-        self._build()
-
-    def embed(self) -> discord.Embed:
-        return shop_embed(self.state, self.category, self.user)
+        self.buying = False  # a purchase in progress: a double click buys once
+        self.buttons: dict[str, discord.ui.Button] = {}  # each item's, by key
 
     # ---------------- Layout ----------------
 
-    def _build(self) -> None:
-        self.clear_items()
-        if self.pending:
-            self._build_confirm()
+    def draw(self) -> None:
+        if self.category == OVERVIEW:
+            self._draw_overview()
             return
+        emoji, title, summary = rules.SHOP_CATEGORIES[self.category]
+        top = [layout.heading(f"{Icon.SHOP} Shop • {emoji} {title}")]
+        if self.pending:
+            name = rules.item(self.pending)["name"]
+            price = money(rules.price_of(self.pending, self.state))
+            top.append(
+                layout.text(f"🛒 **Buy {name} for {price}?** Press Confirm or Cancel.")
+            )
+        about = summary
+        if self.category == "bank":
+            about += "\n" + bank_upgrade_text(self.state.bank_level)
+        self.buttons = {}  # each item's button, by key
+        rows = []
+        for key, data in rules.items_in(self.category):
+            self.buttons[key] = self._item_button(key)
+            rows.append(
+                layout.section(item_line(key, data, self.state), self.buttons[key])
+            )
+        self.add_item(
+            layout.card(
+                *top,
+                layout.text(about),
+                layout.divider(),
+                *rows,
+                layout.divider(),
+                layout.small(footer(self.state, self.user)),
+                self._confirm_row() if self.pending else self._category_row(),
+            )
+        )
+
+    def _draw_overview(self) -> None:
+        self.buttons = {}
+        rows = [
+            layout.section(
+                f"{emoji} **{title}** — {summary}\n"
+                f"-# {category_summary(key, self.state)}",
+                layout.button("Open", partial(self._open_category, key)),
+            )
+            for key, (emoji, title, summary) in rules.SHOP_CATEGORIES.items()
+        ]
+        self.add_item(
+            layout.card(
+                layout.heading(f"{Icon.SHOP} Shop"),
+                layout.text("Tools pay more, a bigger bank earns more interest, "
+                            "and titles show off. Open a category to buy."),
+                layout.divider(),
+                *rows,
+                layout.divider(),
+                layout.small(footer(self.state, self.user)),
+                self._category_row(),
+            )
+        )  # fmt: skip
+
+    async def _open_category(
+        self, category: str, interaction: discord.Interaction
+    ) -> None:
+        self.category = category
+        await self.show(interaction)
+
+    def _item_button(self, key: str) -> discord.ui.Button:
+        status = rules.item_status(key, self.state)
+        if status is not ItemStatus.BUY:
+            return layout.button(BUTTON_LABEL[status])
+        buy = None if self.pending else partial(self._pick_item, key)
+        return layout.button("Buy", buy, style=discord.ButtonStyle.success)
+
+    def _category_row(self) -> discord.ui.ActionRow:
         categories = discord.ui.Select(
             placeholder="Choose a category",
             options=[
                 discord.SelectOption(
-                    label=title,
-                    value=key,
-                    emoji=emoji,
-                    description=summary,
-                    default=key == self.category,
-                )
-                for key, (emoji, title, summary) in rules.SHOP_CATEGORIES.items()
+                    label="Overview",
+                    value=OVERVIEW,
+                    emoji=Icon.SHOP,
+                    description="Every category at a glance",
+                    default=self.category == OVERVIEW,
+                ),
+                *(
+                    discord.SelectOption(
+                        label=title,
+                        value=key,
+                        emoji=emoji,
+                        description=summary,
+                        default=key == self.category,
+                    )
+                    for key, (emoji, title, summary) in rules.SHOP_CATEGORIES.items()
+                ),
             ],
-            row=0,
         )
         categories.callback = self._pick_category
-        self.add_item(categories)
+        return layout.row(categories)
 
-        items = buyable(self.state, self.category)
-        if items:
-            buy = discord.ui.Select(
-                placeholder="Buy an item…",
-                options=[
-                    discord.SelectOption(
-                        label=data["name"],
-                        value=key,
-                        description=f"{money(rules.price_of(key, self.state))} • "
-                        f"{data['description']}"[:100],
-                    )
-                    for key, data in items
-                ],
-                row=1,
-            )
-            buy.callback = self._pick_item
-        else:
-            buy = discord.ui.Select(
-                placeholder="Nothing here you can buy right now",
-                options=[discord.SelectOption(label="Nothing to buy", value="none")],
-                disabled=True,
-                row=1,
-            )
-        self.add_item(buy)
-
-    def _build_confirm(self) -> None:
-        confirm = discord.ui.Button(
-            label="Confirm", emoji="✅", style=discord.ButtonStyle.success
+    def _confirm_row(self) -> discord.ui.ActionRow:
+        return layout.row(
+            layout.button(
+                "Confirm", self._confirm, emoji="✅", style=discord.ButtonStyle.success
+            ),
+            layout.button("Cancel", self._cancel),
         )
-        cancel = discord.ui.Button(label="Cancel", style=discord.ButtonStyle.secondary)
-        confirm.callback = self._confirm
-        cancel.callback = self._cancel
-        self.add_item(confirm)
-        self.add_item(cancel)
 
     # ---------------- Callbacks ----------------
 
     async def _pick_category(self, interaction: discord.Interaction) -> None:
         self.category = interaction.data["values"][0]
-        self._build()
-        await interaction.response.edit_message(embed=self.embed(), view=self)
+        await self.show(interaction)
 
-    async def _pick_item(self, interaction: discord.Interaction) -> None:
-        key = interaction.data["values"][0]
+    async def _pick_item(self, key: str, interaction: discord.Interaction) -> None:
         if rules.price_of(key, self.state) > rules.CONFIRM_ABOVE:
             self.pending = key
-            self._build()
-            name = rules.item(key)["name"]
-            price = money(rules.price_of(key, self.state))
-            embed = self.embed()
-            embed.description = (
-                f"🛒 **Buy {name} for {price}?** Press Confirm or Cancel.\n\n"
-                + (embed.description or "")
-            )
-            await interaction.response.edit_message(
-                content=None, embed=embed, view=self
-            )
+            await self.show(interaction)
             return
         await self._buy(interaction, key)
 
@@ -233,34 +284,28 @@ class ShopView(OwnedView):
 
     async def _cancel(self, interaction: discord.Interaction) -> None:
         self.pending = None
-        self._build()
-        await interaction.response.edit_message(
-            content=None, embed=self.embed(), view=self
-        )
+        await self.show(interaction)
 
     async def _buy(self, interaction: discord.Interaction, key: str) -> None:
-        reason = self.busy(self.user.id)
+        if self.buying:
+            await refuse(interaction, "Still buying your last item: one at a time.")
+            return
+        self.buying = True
         try:
+            reason = self.busy(self.user.id)
             if reason:
                 raise EconomyError(reason)
             bought = await self.service.buy(self.user.id, key)
         except EconomyError as e:
-            self._build()
-            await interaction.response.edit_message(
-                content=None, embed=self.embed(), view=self
-            )
+            await self.show(interaction)
             await refuse(interaction, e.message)
             return
+        finally:
+            self.buying = False
         logger.info(f"[SHOP] {self.user.id} bought {key} for {bought.price}")
-        await self.refresh(interaction)
-        await self._announce(interaction, bought)
-
-    async def refresh(self, interaction: discord.Interaction) -> None:
         self.state = await self.service.shop_state(self.user.id)
-        self._build()
-        await interaction.response.edit_message(
-            content=None, embed=self.embed(), view=self
-        )
+        await self.show(interaction)
+        await self._announce(interaction, bought)
 
     async def _announce(
         self, interaction: discord.Interaction, bought: Purchase
@@ -273,9 +318,6 @@ class ShopView(OwnedView):
             )
         else:
             await interaction.followup.send(embed=embed)
-
-    async def on_timeout(self) -> None:
-        await self.close(content=None)
 
 
 class EquipPickerView(discord.ui.View):

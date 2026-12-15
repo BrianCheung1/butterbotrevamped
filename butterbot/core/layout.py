@@ -44,6 +44,19 @@ def row(*items: discord.ui.Item) -> discord.ui.ActionRow:
     return discord.ui.ActionRow(*items)
 
 
+def section(body: str, accessory: discord.ui.Item) -> discord.ui.Section:
+    """A line of text with a button (or picture) beside it."""
+    return discord.ui.Section(text(body), accessory=accessory)
+
+
+def button(label: str, callback=None, **kwargs) -> discord.ui.Button:
+    """A button that runs `callback(interaction)`; none for a greyed-out one."""
+    made = discord.ui.Button(label=label, disabled=callback is None, **kwargs)
+    if callback is not None:
+        made.callback = callback
+    return made
+
+
 class OwnedLayout(Owned, discord.ui.LayoutView):
     """A V2 screen that belongs to one person, like OwnedView: anyone else is
     told so, and its buttons grey out when it times out. Build it in `draw()`
@@ -74,8 +87,9 @@ class OwnedLayout(Owned, discord.ui.LayoutView):
         or deferred), clearing any old embed. Attachments stay: a layout can
         show them (e.g. a chart in a media gallery)."""
         self.redraw()
-        if self.message is None and self.origin is None:
-            self.origin = interaction  # an embed message switched to this screen
+        # The newest click's token lasts longest: close() edits through it
+        # when there's no message (a private screen, or one switched in).
+        self.origin = interaction
         clear = {"content": None, "embed": None}
         if interaction.response.is_done():
             await interaction.edit_original_response(view=self, **clear)
@@ -88,7 +102,10 @@ class OwnedLayout(Owned, discord.ui.LayoutView):
         self.redraw()
         self.origin = interaction
         if interaction.response.is_done():
-            self.message = await interaction.followup.send(view=self, wait=True, **send)
+            message = await interaction.followup.send(view=self, wait=True, **send)
         else:
             await interaction.response.send_message(view=self, **send)
-            self.message = await interaction.original_response()
+            message = await interaction.original_response()
+        # A private message is only editable through an interaction's token,
+        # which expires: close() then uses the newest click (see show).
+        self.message = None if send.get("ephemeral") else message

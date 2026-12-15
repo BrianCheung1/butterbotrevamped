@@ -187,17 +187,22 @@ def test_only_the_owner_sees_the_error_and_crash_log_options():
     assert owner_only <= {t.key for t in rules.visible_types(True)}
 
 
-async def test_the_owners_overview_wraps_onto_a_second_row():
-    from butterbot.features.channels.views import Overview, Panel
+async def test_only_the_owners_overview_has_the_error_log():
+    import discord
 
-    kinds = rules.visible_types(True)
+    from butterbot.features.channels.views import NotificationsPanel, Panel
+    from tests.fakes import items, layout_text
+
     settings = {t.key: None for t in rules.TYPES}
     here = SimpleNamespace(id=5, mention="<#5>")
     guild = SimpleNamespace(id=1, get_channel_or_thread=lambda _: None)
-    view = Overview(Panel(None, guild, here, settings, 1, kinds))
-    assert [b.row for b in view.children] == [0, 0, 0, 0, 0, 1, 1]
-    mods = Overview(Panel(None, guild, here, settings, 1))
-    assert {b.row for b in mods.children} == {0}
+    for owner in (True, False):
+        kinds = rules.visible_types(owner)
+        view = NotificationsPanel(Panel(None, guild, here, settings, 1, kinds))
+        view.redraw()
+        rows = [i for i in items(view) if isinstance(i, discord.ui.Section)]
+        assert len(rows) == len(kinds)
+        assert ("Error log" in layout_text(view)) is owner
 
 
 async def test_errors_are_posted_to_every_error_log_channel(db):

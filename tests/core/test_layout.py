@@ -80,10 +80,28 @@ async def test_after_a_defer_it_sends_and_redraws_through_the_followup():
     await command.response.defer()
     await view.open(command, ephemeral=True)
     [sent] = command.followups
-    assert sent["view"] is view and sent["ephemeral"] and view.message is not None
+    assert sent["view"] is view and sent["ephemeral"] and view.origin is command
 
     click = FakeInteraction()
     await click.response.defer()
     await view.show(click)
     [edit] = click.original_edits
     assert edit["embed"] is None and edit["view"] is view
+
+
+async def test_a_layout_greys_out_even_if_asked_to_take_its_buttons_off():
+    view = Demo()
+    view.remove_on_timeout = True  # an OwnedView habit; a layout is the message
+    await view.show(click := FakeInteraction())
+    await view.close()
+    assert click.original_edits[-1]["view"] is view
+
+
+async def test_a_private_screen_greys_out_through_the_newest_click():
+    view = Demo()
+    await view.open(command := FakeInteraction(), ephemeral=True)
+    assert view.message is None  # its webhook token would expire
+    await press(view, "Go", click := FakeInteraction())
+    await view.on_timeout()
+    assert click.original_edits[-1]["view"] is view
+    assert command.original_edits == []
