@@ -29,6 +29,7 @@ Components V2 and modals (decision 0005), in this order:
 
 ## Done
 
+- [x] #98 Forms show what you can afford; Change bet under every game result (1.40.0)
 - [x] #97 TFT place chart with a box per game (1.39.1)
 - [x] #96 `/tft leaderboard`, a 6-hour rank refresh and a nightly post (1.39.0)
 - [x] #95 `/tft stats` Comps and Units tabs, and a page per comp (1.38.0)
