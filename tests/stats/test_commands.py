@@ -133,7 +133,7 @@ async def test_the_daily_posts_menu_and_pages_keep_working_after_a_restart(bot):
     i = FakeInteraction(FakeUser(99), values=["balance"])
     i.guild = guild
     await menu.callback(i)
-    shown = i.edits[-1]
+    shown = i.original_edits[-1]
     assert shown["embed"].description.splitlines()[2].startswith("🥇 P11")
     assert [o.value for o in shown["view"].children[0].item.options if o.default] == [
         "balance"
@@ -144,7 +144,7 @@ async def test_the_daily_posts_menu_and_pages_keep_working_after_a_restart(bot):
     i = FakeInteraction(FakeUser(98))
     i.guild = guild
     await following.callback(i)
-    assert "Page 2/2" in i.edits[-1]["embed"].footer.text
+    assert "Page 2/2" in i.original_edits[-1]["embed"].footer.text
 
     # A page past the end (the board shrank) shows the last one.
     embed, _ = await boards._lasting_page(guild, "balance", 9)

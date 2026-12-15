@@ -105,7 +105,7 @@ async def test_a_click_draws_the_page_from_the_renderer():
 
     await LastingPage("demo", "gold", 2, "n").callback(i := FakeInteraction())
     assert drawn == [("gold", 2)]
-    assert i.edits[-1]["embed"].title == "gold page 3"
+    assert i.deferred and i.original_edits[-1]["embed"].title == "gold page 3"
 
     menu = LastingChoice("demo", [discord.SelectOption(label="Silver", value="silver")])
     i = FakeInteraction()
@@ -128,3 +128,14 @@ async def test_a_forgotten_board_is_refused():
     forget("old")
     await LastingPage("old", "", 1, "n").callback(i := FakeInteraction())
     assert i.sent[0]["ephemeral"]
+
+
+async def test_a_page_that_fails_to_draw_is_refused_privately():
+    async def render(interaction, arg, page):
+        raise RuntimeError("database is locked")
+
+    lasting(SimpleNamespace(add_dynamic_items=lambda *items: None), "flaky", render)
+    await LastingPage("flaky", "", 1, "n").callback(i := FakeInteraction())
+    [refusal] = i.followups
+    assert refusal["ephemeral"] and "Try again" in refusal["embed"].description
+    assert i.original_edits == []  # the post stays as it was

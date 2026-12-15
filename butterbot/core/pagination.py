@@ -11,8 +11,11 @@ from collections.abc import Awaitable, Callable
 
 import discord
 
+from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
 from butterbot.core.views import OwnedView
+
+logger = setup_logger("Pages")
 
 # First/Last only appear when there are at least this many pages.
 JUMP_BUTTONS_FROM = 3
@@ -156,6 +159,7 @@ Render = Callable[
 ]
 _renderers: dict[str, Render] = {}
 GONE = "This board can't be opened any more. Run the command for the latest."
+BROKEN = "Couldn't load that page. Try again in a moment, or run the command."
 
 
 def lasting(bot, key: str, render: Render) -> None:
@@ -179,8 +183,15 @@ async def show_lasting(
     if render is None:
         await refuse(interaction, GONE)
         return
-    embed, view = await render(interaction, arg, page)
-    await interaction.response.edit_message(embed=embed, view=view)
+    # Answer within Discord's 3 seconds, then draw: the page reads the database.
+    await interaction.response.defer()
+    try:
+        embed, view = await render(interaction, arg, page)
+    except Exception:
+        logger.exception(f"Couldn't draw {key} {arg!r} page {page}")
+        await refuse(interaction, BROKEN)
+        return
+    await interaction.edit_original_response(embed=embed, view=view)
 
 
 class LastingPage(
