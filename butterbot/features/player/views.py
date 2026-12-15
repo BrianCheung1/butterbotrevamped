@@ -1,7 +1,7 @@
 """/player screens: the tabs, the Fix forms, confirming and undoing.
 
 The panel is one private message. Its buttons change with what it shows: the
-tabs, a picker (items, bets), or a fix waiting to be confirmed.
+tabs, or a fix waiting to be confirmed.
 """
 
 from collections.abc import Awaitable, Callable
@@ -18,6 +18,7 @@ from butterbot.features.economy import ledger, titles
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.ledger import BANK, WALLET
 from butterbot.features.economy.repository import LedgerEntry
+from butterbot.features.economy.views import FORM_TIMEOUT
 from butterbot.features.player import rules
 from butterbot.features.player.repository import PlayerState
 from butterbot.features.player.service import (
@@ -202,40 +203,114 @@ def notify_embed(fix: Fix) -> discord.Embed:
 # ---------------- Forms ----------------
 
 
+Field = Callable[[], Awaitable[discord.ui.Label]]  # raises BadInput: nothing to pick
+
+
 class FixModal(discord.ui.Modal):
-    """A value (unless the fix needs none) and a reason."""
+    """The fix's own field (a typed value or a menu, if it has one), a reason,
+    and whether to DM the player."""
 
     def __init__(
         self,
         panel: "PlayerPanel",
         title: str,
         build: Callable[[str, str], Awaitable[Fix]],
-        value_label: str | None = None,
-        placeholder: str = "",
+        field: discord.ui.Label | None = None,
     ) -> None:
-        super().__init__(title=title)
+        super().__init__(title=title, timeout=FORM_TIMEOUT)
         self.panel, self.build = panel, build
-        self.value = None
-        if value_label:
-            self.value = discord.ui.TextInput(
-                label=value_label, placeholder=placeholder, max_length=30
-            )
-            self.add_item(self.value)
+        self.answer = field.component if field else None
+        if field:
+            self.add_item(field)
         self.reason = discord.ui.TextInput(
-            label="Reason (goes in the change log)",
-            style=discord.TextStyle.paragraph,
-            max_length=300,
+            style=discord.TextStyle.paragraph, max_length=300
         )
-        self.add_item(self.reason)
+        self.add_item(
+            discord.ui.Label(
+                text="Reason",
+                description="Goes in the change log (and the DM, if one is sent)",
+                component=self.reason,
+            )
+        )
+        self.notify = discord.ui.Checkbox()
+        self.add_item(
+            discord.ui.Label(
+                text="DM the player about it",
+                description="Unticked, they aren't told",
+                component=self.notify,
+            )
+        )
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
-        value = self.value.value if self.value is not None else ""
+        if isinstance(self.answer, discord.ui.Select):
+            value = self.answer.values[0]
+        else:
+            value = self.answer.value if self.answer else ""
         await self.panel.preview(
-            interaction, lambda: self.build(value, self.reason.value)
+            interaction,
+            lambda: self.build(value, self.reason.value),
+            notify=self.notify.value,
         )
 
 
-# ---------------- The panel ----------------
+def typed(label: str, hint: str) -> Field:
+    async def make() -> discord.ui.Label:
+        box = discord.ui.TextInput(placeholder=hint, max_length=30)
+        return discord.ui.Label(text=label, component=box)
+
+    return make
+
+
+def menu(
+    label: str,
+    about: str,
+    options: Callable[[PlayerState], list[discord.SelectOption]],
+    empty: str = "",
+) -> Callable[["PlayerPanel"], Field]:
+    """A menu built from the player's state when the form opens. With nothing
+    to offer it raises BadInput(empty), shown on the panel."""
+
+    def field(panel: "PlayerPanel") -> Field:
+        async def make() -> discord.ui.Label:
+            offered = options(await panel.service.state(panel.target.id))
+            if not offered:
+                raise rules.BadInput(empty)
+            picker = discord.ui.Select(options=offered)
+            return discord.ui.Label(text=label, description=about, component=picker)
+
+        return make
+
+    return field
+
+
+def item_options(state: PlayerState) -> list[discord.SelectOption]:
+    owned = set(state.tools) | {titles.PREFIX + t for t in state.titles}
+    return [
+        discord.SelectOption(
+            label=item_name(key)[:100],
+            value=key,
+            description="Owned: pick to take it away"
+            if key in owned
+            else "Not owned: pick to give it",
+            emoji="✅" if key in owned else "➕",
+        )
+        for key in fixable_items()[:25]
+    ]
+
+
+def bet_options(state: PlayerState) -> list[discord.SelectOption]:
+    return [
+        discord.SelectOption(
+            label=f"{money(bet.amount)} on {bet.game}"[:100], value=str(bet.id)
+        )
+        for bet in state.open_bets[:25]
+    ]
+
+
+ITEMS = menu("Item", "Give one they don't own, or take one away", item_options)
+BETS = menu(
+    "Bet", "Its money goes back to their wallet", bet_options, "They have no open bets."
+)
 
 
 class PlayerPanel(OwnedView):
@@ -259,16 +334,15 @@ class PlayerPanel(OwnedView):
         self.service, self.target = service, target
         self.pages, self.post_log = pages, post_log  # work and games come from /stats
         self.tab = "overview"
-        self.mode = "tabs"  # or "items", "bets", "confirm"
         self.notice: Notice | None = None
-        self.pending: Fix | None = None
+        self.pending: Fix | None = None  # a fix waiting for Confirm
         self.notify = False
         self.undo: tuple[Fix, Undo, datetime] | None = None
 
     # ---- drawing ----
 
     async def embeds(self) -> list[discord.Embed]:
-        if self.mode == "confirm" and self.pending:
+        if self.pending:
             return [fix_embed(self.pending, self.target, self.notify)]
         if self.tab == "overview":
             shown = [
@@ -316,19 +390,9 @@ class PlayerPanel(OwnedView):
         """Put on the buttons for what the panel shows now."""
         self.clear_items()
         primary, grey = discord.ButtonStyle.primary, discord.ButtonStyle.secondary
-        if self.mode == "confirm":
+        if self.pending:
             self._button("Confirm", "✅", discord.ButtonStyle.success, self._confirm, 0)
-            self._button(
-                "DM the player: on" if self.notify else "DM the player: off",
-                "📨",
-                grey,
-                self._toggle_notify,
-                0,
-            )
             self._button("Cancel", None, grey, self._cancel, 0)
-        elif self.mode in ("items", "bets"):
-            self.add_item(self._picker(await self.service.state(self.target.id)))
-            self._button("Back", None, grey, self._cancel, 1)
         else:
             for key, (label, emoji) in TABS.items():
                 self._button(label, emoji, primary, self._tab(key), 0, key == self.tab)
@@ -339,76 +403,32 @@ class PlayerPanel(OwnedView):
 
     def _fix_buttons(self) -> None:
         grey = discord.ButtonStyle.secondary
+        target, owner = self.target.id, self.owner_id
+        amount = typed("Amount", "+5k, -5k or 1m")
         forms = [
-            ("Wallet", "💰", "Adjust wallet", "Amount", "+5k, -5k or 1m",
-             lambda v, r: self.service.money(self.target.id, WALLET, v, self.owner_id, r)),
-            ("Bank", "🏦", "Adjust bank", "Amount", "+5k, -5k or 1m",
-             lambda v, r: self.service.money(self.target.id, BANK, v, self.owner_id, r)),
-            ("Bank level", "📈", "Set bank level", "Level", "1 to 30",
-             lambda v, r: self.service.bank_level(self.target.id, v, self.owner_id, r)),
-            ("Streak", "🔥", "Set daily streak", "Days", "e.g. 12",
-             lambda v, r: self.service.streak(self.target.id, v, self.owner_id, r)),
-            ("Mining level", "⛏️", "Set mining level", "Level", "e.g. 34",
-             lambda v, r: self.service.work_level(self.target.id, "mining", v, self.owner_id, r)),
-            ("Fishing level", "🎣", "Set fishing level", "Level", "e.g. 12",
-             lambda v, r: self.service.work_level(self.target.id, "fishing", v, self.owner_id, r)),
-            ("Cooldowns", "⏱️", "Clear steal cooldowns", None, "",
-             lambda v, r: self.service.clear_cooldowns(self.target.id, self.owner_id, r)),
+            ("Wallet", "💰", "Adjust wallet", amount,
+             lambda v, r: self.service.money(target, WALLET, v, owner, r)),
+            ("Bank", "🏦", "Adjust bank", amount,
+             lambda v, r: self.service.money(target, BANK, v, owner, r)),
+            ("Bank level", "📈", "Set bank level", typed("Level", "1 to 30"),
+             lambda v, r: self.service.bank_level(target, v, owner, r)),
+            ("Streak", "🔥", "Set daily streak", typed("Days", "e.g. 12"),
+             lambda v, r: self.service.streak(target, v, owner, r)),
+            ("Mining level", "⛏️", "Set mining level", typed("Level", "e.g. 34"),
+             lambda v, r: self.service.work_level(target, "mining", v, owner, r)),
+            ("Fishing level", "🎣", "Set fishing level", typed("Level", "e.g. 12"),
+             lambda v, r: self.service.work_level(target, "fishing", v, owner, r)),
+            ("Cooldowns", "⏱️", "Clear steal cooldowns", None,
+             lambda v, r: self.service.clear_cooldowns(target, owner, r)),
+            ("Items", "🧰", "Give or take an item", ITEMS(self),
+             lambda v, r: self.service.toggle_item(target, v, owner, r)),
+            ("Refund bet", "↩️", "Refund a stuck bet", BETS(self),
+             lambda v, r: self.service.refund_bet(target, int(v), owner, r)),
         ]  # fmt: skip
-        for i, (label, emoji, title, value_label, hint, build) in enumerate(forms):
+        for i, (label, emoji, title, field, build) in enumerate(forms):
             self._button(
-                label,
-                emoji,
-                grey,
-                self._form(title, build, value_label, hint),
-                1 + i // 4,
+                label, emoji, grey, self._form(title, build, field), 1 + i // 4
             )
-        self._button("Items", "🧰", grey, self._pick("items"), 2)
-        self._button("Refund bet", "↩️", grey, self._pick("bets"), 2)
-
-    def _picker(self, state) -> discord.ui.Select:
-        if self.mode == "items":
-            owned = set(state.tools) | {titles.PREFIX + t for t in state.titles}
-            options = [
-                discord.SelectOption(
-                    label=item_name(key)[:100],
-                    value=key,
-                    description="Owned: pick to take it away"
-                    if key in owned
-                    else "Not owned: pick to give it",
-                    emoji="✅" if key in owned else "➕",
-                )
-                for key in fixable_items()[:25]
-            ]
-            placeholder = "Give or take away a tool or title"
-        else:
-            options = [
-                discord.SelectOption(
-                    label=f"{money(bet.amount)} on {bet.game}"[:100], value=str(bet.id)
-                )
-                for bet in state.open_bets[:25]
-            ]
-            placeholder = "Pick the bet to give back"
-        select = discord.ui.Select(placeholder=placeholder, options=options, row=0)
-
-        async def picked(interaction: discord.Interaction) -> None:
-            choice = select.values[0]
-            if self.mode == "items":
-                build = lambda v, r: self.service.toggle_item(  # noqa: E731
-                    self.target.id, choice, self.owner_id, r
-                )
-                title = f"Give or take: {item_name(choice)}"[:45]
-            else:
-                build = lambda v, r: self.service.refund_bet(  # noqa: E731
-                    self.target.id, int(choice), self.owner_id, r
-                )
-                title = "Refund a stuck bet"
-            await interaction.response.send_modal(FixModal(self, title, build))
-
-        select.callback = picked
-        return select
-
-    # ---- buttons ----
 
     def _tab(self, key: str):
         async def show(interaction: discord.Interaction) -> None:
@@ -417,48 +437,39 @@ class PlayerPanel(OwnedView):
 
         return show
 
-    def _form(self, title, build, value_label, hint):
+    def _form(self, title: str, build, field: Field | None):
         async def open_form(interaction: discord.Interaction) -> None:
-            await interaction.response.send_modal(
-                FixModal(self, title, build, value_label, hint)
-            )
+            try:
+                made = await field() if field else None
+            except rules.BadInput as e:
+                self.notice = Notice.failure(str(e))
+                await self._draw(interaction)
+                return
+            await interaction.response.send_modal(FixModal(self, title, build, made))
 
         return open_form
 
-    def _pick(self, mode: str):
-        async def pick(interaction: discord.Interaction) -> None:
-            state = await self.service.state(self.target.id)
-            if mode == "bets" and not state.open_bets:
-                self.notice = Notice.failure("They have no open bets.")
-                await self._draw(interaction)
-                return
-            self.mode, self.notice = mode, None
-            await self._draw(interaction)
-
-        return pick
-
     async def preview(
-        self, interaction: discord.Interaction, build: Callable[[], Awaitable[Fix]]
+        self,
+        interaction: discord.Interaction,
+        build: Callable[[], Awaitable[Fix]],
+        notify: bool = False,
     ) -> None:
         try:
             self.pending = await build()
         except rules.BadInput as e:
-            self.mode, self.notice = "tabs", Notice.failure(str(e))
+            self.pending, self.notice = None, Notice.failure(str(e))
             await self._draw(interaction)
             return
-        self.mode, self.notify, self.notice = "confirm", False, None
-        await self._draw(interaction)
-
-    async def _toggle_notify(self, interaction: discord.Interaction) -> None:
-        self.notify = not self.notify
+        self.notify, self.notice = notify, None
         await self._draw(interaction)
 
     async def _cancel(self, interaction: discord.Interaction) -> None:
-        self.mode, self.pending, self.notice = "tabs", None, None
+        self.pending, self.notice = None, None
         await self._draw(interaction)
 
     async def _confirm(self, interaction: discord.Interaction) -> None:
-        fix, self.pending, self.mode = self.pending, None, "tabs"
+        fix, self.pending = self.pending, None
         try:
             undo = await fix.run()
         except (rules.BadInput, EconomyError) as e:

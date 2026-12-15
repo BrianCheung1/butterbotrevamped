@@ -3,6 +3,7 @@ the countdown settling (or, if the bot stops, refunding) every bet."""
 
 import asyncio
 
+import discord
 import pytest
 
 from butterbot.features.heist.cog import HeistCog
@@ -13,6 +14,7 @@ from tests.fakes import (
     FakeUser,
     assert_books_balance,
     fill,
+    labels,
     press,
 )
 
@@ -110,3 +112,14 @@ async def test_no_heist_during_blackjack(cog, bot):
     await cog.heist.callback(cog, i := FakeInteraction(CREW[0]))
     [refusal] = i.sent
     assert refusal["ephemeral"] and not cog.tasks
+
+
+async def test_the_bet_form_shows_the_crew_and_your_wallet(cog, monkeypatch):
+    view, _, _ = await start(cog, monkeypatch)
+    await join(view, CREW[0], "5k")
+    await press(view, "Join heist", i := FakeInteraction(CREW[1]))
+    [modal] = i.modals
+    [crew] = [c for c in modal.children if isinstance(c, discord.ui.TextDisplay)]
+    assert crew.content.startswith("👥 Crew **1** • 💰 Pot **$5,000** • 🎯 Escape")
+    [about] = labels(modal).values()
+    assert about.startswith("In your wallet: $50,000 • Bet ")

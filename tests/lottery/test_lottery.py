@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from butterbot.core.embeds import Color
+from butterbot.core.embeds import Color, money
 from butterbot.features.economy.errors import InsufficientFunds
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.lottery import rules
@@ -27,7 +27,7 @@ from butterbot.features.lottery.views import (
     last_draw_text,
     public_embed,
 )
-from tests.fakes import FakeInteraction
+from tests.fakes import FakeInteraction, FakeUser, fill, labels
 
 DAY = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
 USER = SimpleNamespace(
@@ -314,3 +314,21 @@ async def test_activity_is_kept_for_a_week_of_draws(setup):
     assert await service.prune_activity() == 1  # only the one from 10 days ago
     assert await service.prune_activity() == 0
     assert len(await service.repo.activity(rules.draw_date(DAY))) == 1
+
+
+async def test_the_buy_form_says_how_many_you_can_buy(make_lottery):
+    _, service, _ = await make_lottery()
+    await service.buy(1, 3)
+    status = await service.status(1)
+    panel = LotteryPanel(service, FakeUser(1), status)
+    await panel.buy_some.callback(opened := FakeInteraction())
+    [modal] = opened.modals
+    left = rules.MAX_TICKETS - 3
+    afford = status.wallet // rules.TICKET_PRICE
+    assert labels(modal) == {
+        "How many tickets?": f"You can buy {left} more today • You can afford "
+        f"{afford:,} • {money(rules.TICKET_PRICE)} each"
+    }
+    fill(modal, "count", "2")
+    await modal.on_submit(i := FakeInteraction())
+    assert "You've bought **5** ticket(s)" in i.edits[-1]["embed"].description

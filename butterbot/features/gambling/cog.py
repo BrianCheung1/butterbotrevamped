@@ -54,7 +54,7 @@ class Gambling(EconomyRefusals, commands.Cog):
         rnd = await self.service.play_roll(interaction.user.id, bet)
         view = PlayAgainView(
             interaction.user.id, "roll", amount, self._roll, self.service,
-            "Roll again", info=roll_rules_embed,
+            "Roll again", info=roll_rules_embed, bet=bet,
         )  # fmt: skip
         view.message = await interaction.edit_original_response(
             content=None, embed=roll_embed(rnd, interaction.user), view=view
@@ -64,7 +64,7 @@ class Gambling(EconomyRefusals, commands.Cog):
         rnd = await self.service.play_slots(interaction.user.id, bet)
         view = PlayAgainView(
             interaction.user.id, "slots", amount, self._slots, self.service,
-            "Spin again", info=slots_rules_embed,
+            "Spin again", info=slots_rules_embed, bet=bet,
         )  # fmt: skip
         view.message = await interaction.edit_original_response(
             content=None,
@@ -133,7 +133,7 @@ class Gambling(EconomyRefusals, commands.Cog):
         def again() -> PlayAgainView:
             return PlayAgainView(
                 user_id, "blackjack", amount, self._blackjack, self.service,
-                "Play again", info=blackjack_rules_embed,
+                "Play again", info=blackjack_rules_embed, bet=bet,
             )  # fmt: skip
 
         if table.game.done:  # opening blackjack

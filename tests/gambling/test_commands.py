@@ -11,6 +11,8 @@ from tests.fakes import (
     FakeInteraction,
     FakeUser,
     assert_books_balance,
+    fill,
+    labels,
     press,
     refused,
 )
@@ -69,7 +71,8 @@ async def test_play_again_without_the_money_is_refused_privately(cog, bot):
 async def test_someone_else_cant_play_again(cog):
     await cog.roll.callback(cog, first := FakeInteraction(), "1000")
     again = first.original_edits[0]["view"]
-    await press(again, "Roll again", i := FakeInteraction(FakeUser(2)))
+    i = FakeInteraction(FakeUser(2))
+    assert not await again.interaction_check(i)
     [refusal] = i.sent
     assert refusal["ephemeral"] and not i.original_edits
 
@@ -131,3 +134,47 @@ async def test_only_the_player_can_press_the_buttons(cog):
     view = await start_blackjack(cog)
     assert not await view.interaction_check(i := FakeInteraction(FakeUser(2)))
     assert i.sent[0]["ephemeral"]
+
+
+async def test_change_bet_plays_again_with_the_typed_amount(cog, bot):
+    await cog.roll.callback(cog, first := FakeInteraction(), "1000")
+    again = first.original_edits[0]["view"]
+    await press(again, "Change bet", opened := FakeInteraction())
+    [modal] = opened.modals
+    wallet = await bot.wallet(1)
+    assert labels(modal) == {
+        "New bet": f"In your wallet: ${wallet:,} • Last bet: $1,000"
+    }
+    fill(modal, "amount", "2500")
+    await modal.on_submit(i := FakeInteraction())
+    assert i.deferred and isinstance(i.original_edits[0]["view"], PlayAgainView)
+    assert abs(await bot.wallet(1) - wallet) in (0, 2500)  # the new bet was played
+    await assert_books_balance(bot, 1)
+
+
+async def test_change_bet_too_big_is_refused_privately(cog, bot):
+    await cog.slots.callback(cog, first := FakeInteraction(), "1000")
+    again = first.original_edits[0]["view"]
+    await press(again, "Change bet", opened := FakeInteraction())
+    [modal] = opened.modals
+    fill(modal, "amount", "999999999")
+    await modal.on_submit(i := FakeInteraction())
+    [refusal] = i.followups
+    assert refusal["ephemeral"]
+    assert i.original_edits == [{"view": None}]  # the last result stays
+    await assert_books_balance(bot, 1)
+
+
+async def test_a_change_bet_form_sent_after_playing_again_is_refused(cog, bot):
+    await cog.roll.callback(cog, first := FakeInteraction(), "1000")
+    again = first.original_edits[0]["view"]
+    await press(again, "Change bet", opened := FakeInteraction())
+    [modal] = opened.modals
+    await press(again, "Roll again", FakeInteraction())  # the game moved on
+    wallet = await bot.wallet(1)
+    fill(modal, "amount", "2500")
+    await modal.on_submit(i := FakeInteraction())
+    [refusal] = i.sent
+    assert refusal["ephemeral"] and not i.original_edits
+    assert await bot.wallet(1) == wallet  # nothing played
+    await assert_books_balance(bot, 1)

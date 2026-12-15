@@ -12,10 +12,20 @@ from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.gambling.repository import GamblingRepository
 from butterbot.features.player.repository import PlayerRepository
 from butterbot.features.player.rules import BadInput, new_amount
-from butterbot.features.player.service import PlayerService, fixable_items, item_name
+from butterbot.features.player.service import PlayerService, fixable_items
 from butterbot.features.player.views import PlayerPanel, money_embed, overview_embed
 from butterbot.features.work import rules as work_rules
-from tests.fakes import FakeBot, FakeInteraction, FakeUser, fill, pick, press
+from tests.fakes import (
+    DmUser,
+    FakeBot,
+    FakeInteraction,
+    FakeUser,
+    choose,
+    fill,
+    labels,
+    press,
+    tick,
+)
 
 NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 OWNER = 99
@@ -190,7 +200,7 @@ async def test_the_panel_previews_confirms_logs_and_undoes(service, economy):
     opened = FakeInteraction(owner)
     await button(panel, "Wallet").callback(opened)
     modal = opened.modals[0]
-    modal.value._value, modal.reason._value = "+500", "Refund"
+    modal.answer._value, modal.reason._value = "+500", "Refund"
     shown = FakeInteraction(owner)
     await modal.on_submit(shown)
     assert shown.edits[-1]["embeds"][0].title == "🛠️ Adjust wallet?"
@@ -255,13 +265,13 @@ def _append(into: list):
     return post
 
 
-# ---------------- The Items and Refund bet pickers ----------------
+# ---------------- The Items and Refund bet forms ----------------
 
 
-async def open_fix(service, user_id=1):
+async def open_fix(service, user_id=1, target=None):
     panel = PlayerPanel(
         service,
-        FakeUser(user_id),
+        target or FakeUser(user_id),
         OWNER,
         {},
         _append([]),
@@ -272,87 +282,111 @@ async def open_fix(service, user_id=1):
     return panel
 
 
-async def pick_and_confirm(panel, value: str, reason: str) -> FakeInteraction:
-    """Pick `value` in the panel's menu, give a reason, and confirm the fix."""
+async def open_form(panel, label: str):
     opened = FakeInteraction(FakeUser(OWNER))
-    await pick(panel, value, opened)
+    await press(panel, label, opened)
     [modal] = opened.modals
-    assert modal.value is None  # a picked fix asks only for the reason
+    return modal
+
+
+async def submit_and_confirm(modal, panel, reason: str) -> FakeInteraction:
     fill(modal, "reason", reason)
     await modal.on_submit(FakeInteraction(FakeUser(OWNER)))
-    assert panel.mode == "confirm"
+    assert panel.pending is not None
     done = FakeInteraction(FakeUser(OWNER))
     await press(panel, "Confirm", done)
     return done
 
 
-def menu(panel) -> discord.ui.Select:
-    return next(c for c in panel.children if isinstance(c, discord.ui.Select))
-
-
 def test_every_fixable_item_fits_in_one_menu():
-    assert len(fixable_items()) <= 25  # Discord's limit; the picker shows 25
+    assert len(fixable_items()) <= 25  # Discord's limit; the menu shows 25
 
 
-async def test_items_picker_gives_and_takes_tools_and_titles(service, economy):
+async def test_items_form_gives_and_takes_tools_and_titles(service, economy):
     await economy.set_wallet(1, 0)
     await (await service.toggle_item(1, "title_mogul", OWNER, "Prize")).run()
     panel = await open_fix(service)
 
-    await press(panel, "Items", FakeInteraction(FakeUser(OWNER)))
-    options = {o.value: o for o in menu(panel).options}
+    modal = await open_form(panel, "Items")
+    assert modal.title == "Give or take an item"
+    assert isinstance(modal.answer, discord.ui.Select)  # picked, not typed
+    assert list(labels(modal)) == ["Item", "Reason", "DM the player about it"]
+    options = {o.value: o for o in modal.answer.options}
     assert list(options) == fixable_items()
     assert options["title_mogul"].description == "Owned: pick to take it away"
     assert options["pickaxe_gold"].description == "Not owned: pick to give it"
     assert str(options["pickaxe_gold"].emoji) == "➕"
 
-    opened = FakeInteraction(FakeUser(OWNER))
-    await pick(panel, "pickaxe_gold", opened)
-    assert opened.modals[0].title == f"Give or take: {item_name('pickaxe_gold')}"[:45]
-
-    await pick_and_confirm(panel, "pickaxe_gold", "Lost in a bug")
+    choose(modal, "answer", "pickaxe_gold")
+    await submit_and_confirm(modal, panel, "Lost in a bug")
     assert "pickaxe_gold" in (await service.state(1)).tools
-    assert panel.mode == "tabs" and panel.tab == "overview"
+    assert panel.pending is None and panel.tab == "overview"
 
     await press(panel, "Fix", FakeInteraction(FakeUser(OWNER)))
-    await press(panel, "Items", FakeInteraction(FakeUser(OWNER)))
-    await pick_and_confirm(panel, "title_mogul", "Given by mistake")
+    modal = await open_form(panel, "Items")
+    choose(modal, "answer", "title_mogul")
+    await submit_and_confirm(modal, panel, "Given by mistake")
     assert (await service.state(1)).titles == []
 
     await press(panel, "Undo", FakeInteraction(FakeUser(OWNER)))
     assert (await service.state(1)).titles == ["mogul"]
 
 
-async def test_back_leaves_the_picker_without_a_change(service, economy):
+async def test_cancel_leaves_a_fix_unmade(service, economy):
     await economy.set_wallet(1, 0)
     panel = await open_fix(service)
-    await press(panel, "Items", FakeInteraction(FakeUser(OWNER)))
-    await press(panel, "Back", FakeInteraction(FakeUser(OWNER)))
-    assert panel.mode == "tabs" and panel.pending is None
-    assert not any(isinstance(c, discord.ui.Select) for c in panel.children)
-    assert (await service.state(1)).titles == []
+    modal = await open_form(panel, "Items")
+    choose(modal, "answer", "pickaxe_gold")
+    fill(modal, "reason", "Testing")
+    await modal.on_submit(FakeInteraction(FakeUser(OWNER)))
+    await press(panel, "Cancel", FakeInteraction(FakeUser(OWNER)))
+    assert panel.pending is None
+    assert (await service.state(1)).tools == []
 
 
-async def test_refund_bet_picker(service, economy, db):
+async def test_refund_bet_form(service, economy, db):
     await economy.set_wallet(1, 1_000)
     panel = await open_fix(service)
 
     nothing = FakeInteraction(FakeUser(OWNER))
     await press(panel, "Refund bet", nothing)  # no open bets: stays on Fix
-    assert panel.mode == "tabs"
+    assert not nothing.modals and panel.pending is None
     assert "They have no open bets." in nothing.edits[-1]["embeds"][0].description
 
     bet_id, _ = await GamblingRepository(db, economy).place_bet(1, "blackjack", 400)
-    await press(panel, "Refund bet", FakeInteraction(FakeUser(OWNER)))
-    [option] = menu(panel).options
+    modal = await open_form(panel, "Refund bet")
+    assert modal.title == "Refund a stuck bet"
+    [option] = modal.answer.options
     assert (option.label, option.value) == ("$400 on blackjack", str(bet_id))
 
-    opened = FakeInteraction(FakeUser(OWNER))
-    await pick(panel, str(bet_id), opened)
-    assert opened.modals[0].title == "Refund a stuck bet"
-
-    done = await pick_and_confirm(panel, str(bet_id), "Bot restarted mid-game")
+    choose(modal, "answer", str(bet_id))
+    done = await submit_and_confirm(modal, panel, "Bot restarted mid-game")
     assert await economy.wallet(1) == 1_000
     assert (await service.state(1)).open_bets == []
     assert "Undo" not in [getattr(c, "label", None) for c in panel.children]
     assert "done." in done.edits[-1]["embeds"][0].description
+
+
+@pytest.mark.parametrize("ticked", [True, False])
+async def test_the_dm_box_decides_whether_the_player_is_told(service, economy, ticked):
+    await economy.set_wallet(1, 1_000)
+    target = DmUser(1)
+    panel = await open_fix(service, target=target)
+    modal = await open_form(panel, "Wallet")
+    fill(modal, "answer", "+500")
+    tick(modal, "notify", ticked)
+    fill(modal, "reason", "Refund")
+    shown = FakeInteraction(FakeUser(OWNER))
+    await modal.on_submit(shown)
+    footer = shown.edits[-1]["embeds"][0].footer.text
+    assert footer == (
+        "The player will get a DM about it" if ticked else "The player won't be told"
+    )
+    assert "DM the player: off" not in [
+        getattr(c, "label", None) for c in panel.children
+    ]
+
+    done = FakeInteraction(FakeUser(OWNER))
+    await press(panel, "Confirm", done)
+    assert len(target.dms) == (1 if ticked else 0)
+    assert ("They were sent a DM." in done.edits[-1]["embeds"][0].description) is ticked

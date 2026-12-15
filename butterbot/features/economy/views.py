@@ -1,6 +1,6 @@
 """Embeds for wallets, the bank, /give and /daily."""
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 
 import discord
@@ -222,17 +222,41 @@ def moved_notice(action: str, moved: Moved, asked: int, bank: BankAccount) -> st
     return f"📤 Withdrew **{money(moved.amount)}**."
 
 
-class AmountModal(discord.ui.Modal):
-    amount = discord.ui.TextInput(
-        label="Amount", placeholder="5000, 5k, 50% or all", max_length=20
-    )
+def movable_line(action: str, wallet: int, bank: BankAccount) -> str:
+    """What the Deposit or Withdraw form can move, under its amount box."""
+    if action == "withdraw":
+        return f"In your bank: {money(bank.balance)}"
+    line = f"In your wallet: {money(wallet)}"
+    if bank.cap:
+        line += f" • Bank space left: {money(max(bank.cap - bank.balance, 0))}"
+    return line
 
-    def __init__(self, panel: "BankPanel", action: str) -> None:
-        super().__init__(title="Deposit" if action == "deposit" else "Withdraw")
-        self.panel, self.action = panel, action
+
+FORM_TIMEOUT = 600  # a closed form never answers: let discord.py forget it
+
+
+class AmountModal(discord.ui.Modal):
+    """One money amount, typed like a command's (5k, 50%, all), for any form
+    that moves or bets money."""
+
+    def __init__(
+        self,
+        title: str,
+        description: str,
+        on_amount: Callable[[discord.Interaction, str], Awaitable[None]],
+        label: str = "Amount",
+    ) -> None:
+        super().__init__(title=title, timeout=FORM_TIMEOUT)
+        self.on_amount = on_amount
+        self.amount = discord.ui.TextInput(
+            placeholder="5000, 5k, 50% or all", max_length=20
+        )
+        self.add_item(
+            discord.ui.Label(text=label, description=description, component=self.amount)
+        )
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
-        await self.panel.move(interaction, self.action, self.amount.value)
+        await self.on_amount(interaction, self.amount.value.strip())
 
 
 class BankPanel(OwnedView):
@@ -260,6 +284,14 @@ class BankPanel(OwnedView):
         self.deposit_all.disabled = self.wallet <= 0 or full
         self.withdraw_button.disabled = self.bank.balance <= 0
         self.withdraw_all.disabled = self.bank.balance <= 0
+
+    def _form(self, action: str) -> AmountModal:
+        async def move(interaction: discord.Interaction, text: str) -> None:
+            await self.move(interaction, action, text)
+
+        return AmountModal(
+            action.capitalize(), movable_line(action, self.wallet, self.bank), move
+        )
 
     def embed(self, notice: str | None = None, change: int = 0) -> discord.Embed:
         return bank_embed(self.user, self.wallet, self.bank, notice, change=change)
@@ -302,11 +334,11 @@ class BankPanel(OwnedView):
 
     @discord.ui.button(label="Deposit", emoji="📥", style=discord.ButtonStyle.primary)
     async def deposit_button(self, interaction: discord.Interaction, button) -> None:
-        await interaction.response.send_modal(AmountModal(self, "deposit"))
+        await interaction.response.send_modal(self._form("deposit"))
 
     @discord.ui.button(label="Withdraw", emoji="📤", style=discord.ButtonStyle.primary)
     async def withdraw_button(self, interaction: discord.Interaction, button) -> None:
-        await interaction.response.send_modal(AmountModal(self, "withdraw"))
+        await interaction.response.send_modal(self._form("withdraw"))
 
     @discord.ui.button(label="Deposit all", style=discord.ButtonStyle.secondary)
     async def deposit_all(self, interaction: discord.Interaction, button) -> None:

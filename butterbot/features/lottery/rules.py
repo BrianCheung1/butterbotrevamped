@@ -78,3 +78,8 @@ def can_use_free(saved: int, used: int, wanted: int) -> int:
 def can_buy(owned: int, wanted: int) -> int:
     """How many of `wanted` tickets fit under the limit."""
     return max(0, min(wanted, MAX_TICKETS - owned))
+
+
+def room(paid: int, wallet: int) -> tuple[int, int]:
+    """(tickets left to buy today, tickets the wallet pays for)."""
+    return can_buy(paid, MAX_TICKETS), wallet // TICKET_PRICE

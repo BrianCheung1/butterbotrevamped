@@ -164,11 +164,9 @@ async def test_play_again_pressed_twice_starts_one_game(cog, bot, deal):
     await press(again, "Play again", first := FakeInteraction())
     assert isinstance(first.original_edits[-1]["view"], BlackjackView)
     await press(again, "Play again", second := FakeInteraction())
-    [refusal] = second.followups
-    assert refusal["ephemeral"] and "already in a Blackjack game" in (
-        refusal["embed"].description
-    )
-    assert second.original_edits == [{"view": None}]
+    [refusal] = second.sent
+    assert refusal["ephemeral"] and "That game is over" in refusal["embed"].description
+    assert second.original_edits == []  # the live table keeps its buttons
     # Won BET, then one new bet of BET is out (not two).
     assert await bot.wallet(1) == START
     await press(first.original_edits[-1]["view"], "Stand", FakeInteraction())

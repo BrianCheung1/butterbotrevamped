@@ -13,6 +13,18 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.40.0 - 2026-12-15
+
+Forms show what you can afford, and you can change your bet without retyping the command.
+
+### New
+- **Change bet** under every `/roll`, `/slots` and `/blackjack` result: type a new amount (`5k`, `50%`, `all`) and play again with it.
+
+### Changed
+- The `/bank` **Deposit** and **Withdraw** forms show your wallet, your bank and how much space your bank has left.
+- The **Join heist** form shows the crew, the pot and the escape chance so far, and your wallet.
+- The lottery **Buy…** form shows how many more tickets you can buy today and how many you can afford.
+
 ## 1.39.1 - 2026-12-14
 
 The TFT place chart is easier to count.

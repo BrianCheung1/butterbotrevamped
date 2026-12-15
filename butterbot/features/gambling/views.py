@@ -13,6 +13,7 @@ from butterbot.core.replies import refuse
 from butterbot.core.views import OwnedView
 from butterbot.features.economy.errors import EconomyError, InsufficientFunds
 from butterbot.features.economy.hints import refuse_economy_error
+from butterbot.features.economy.views import AmountModal
 from butterbot.features.gambling import rules
 from butterbot.features.gambling.repository import BetAlreadySettled
 from butterbot.features.gambling.rules import Progress
@@ -193,7 +194,8 @@ def blackjack_rules_embed() -> discord.Embed:
 
 
 class PlayAgainView(OwnedView):
-    """'Roll again' / 'Spin again' for the player who made the bet."""
+    """'Roll again' / 'Spin again' / 'Play again', and 'Change bet', for the
+    player who made the bet. 'How to play' works for anyone."""
 
     def __init__(
         self,
@@ -204,34 +206,58 @@ class PlayAgainView(OwnedView):
         service: GamblingService,
         label: str,
         info: Callable[[], discord.Embed] | None = None,
+        *,
+        bet: int,
     ) -> None:
-        super().__init__(None, timeout=300)
+        super().__init__(user_id, hint="Start your own game to play.", timeout=300)
         # The amount as typed: "50%" is half of the wallet again next time.
         self.user_id, self.game, self.amount = user_id, game, amount
-        self.play, self.service = play, service
+        self.play, self.service, self.bet = play, service, bet
         self.message: discord.Message | None = None
         self.play_again.label = label
-        if info is not None:
-            self.add_item(rules_button(info))
+        self.rules = rules_button(info) if info is not None else None
+        if self.rules is not None:
+            self.add_item(self.rules)
 
-    @discord.ui.button(label="Play again", style=discord.ButtonStyle.green)
-    async def play_again(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ):
-        if interaction.user.id != self.user_id:
-            await refuse(interaction, "This isn't your game. Start your own to play.")
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if self.rules is not None and (
+            (interaction.data or {}).get("custom_id") == self.rules.custom_id
+        ):
+            return True
+        return await super().interaction_check(interaction)
+
+    async def replay(self, interaction: discord.Interaction, amount: str | None):
+        """Play the same game again with `amount` as typed."""
+        if self.is_finished():  # a Change bet form sent after the game moved on
+            await refuse(interaction, "That game is over. Use the newest result.")
             return
         await interaction.response.defer()
         self.stop()
         try:
-            bet = await self.service.resolve_bet(self.user_id, self.amount, self.game)
-            await self.play(interaction, bet, self.amount)
+            bet = await self.service.resolve_bet(self.user_id, amount, self.game)
+            await self.play(interaction, bet, amount)
         except EconomyError as e:
             await refuse_economy_error(self.service.economy, interaction, e)
             try:  # keep the last result, without a button that no longer works
                 await interaction.edit_original_response(view=None)
             except discord.HTTPException:
                 pass
+
+    @discord.ui.button(label="Play again", style=discord.ButtonStyle.green)
+    async def play_again(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        await self.replay(interaction, self.amount)
+
+    @discord.ui.button(label="Change bet", emoji="✏️", style=discord.ButtonStyle.primary)
+    async def change_bet(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        wallet = await self.service.economy.wallet(self.user_id)
+        about = f"In your wallet: {money(wallet)} • Last bet: {money(self.bet)}"
+        await interaction.response.send_modal(
+            AmountModal("Change your bet", about, self.replay, label="New bet")
+        )
 
 
 # ---------------- Blackjack ----------------

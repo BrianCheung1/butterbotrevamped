@@ -22,6 +22,19 @@ class FakeUser:
         self.display_avatar = SimpleNamespace(url="https://example.com/a.png")
 
 
+class DmUser(FakeUser):
+    """A user whose DMs are kept in `dms`, or closed (`fail`)."""
+
+    def __init__(self, user_id: int, fail: bool = False) -> None:
+        super().__init__(user_id)
+        self.fail, self.dms = fail, []
+
+    async def send(self, **kwargs) -> None:
+        if self.fail:
+            raise http_error("Cannot send messages to this user")
+        self.dms.append(kwargs)
+
+
 class FakeMessage:
     def __init__(self, message_id: int = 1) -> None:
         self.id = message_id
@@ -225,6 +238,27 @@ async def pick(view, value: str, interaction: "FakeInteraction") -> None:
 def fill(modal, field: str, text: str) -> None:
     """Type `text` into a modal's text box, as the player would."""
     getattr(modal, field)._value = text  # discord.py keeps what was typed here
+
+
+def tick(modal, field: str, on: bool = True) -> None:
+    """Tick (or untick) a modal's checkbox."""
+    getattr(modal, field)._value = on
+
+
+def choose(modal, field: str, value: str) -> None:
+    """Choose `value` in a modal's menu; it must be one of the menu's options."""
+    menu = getattr(modal, field)
+    assert value in [o.value for o in menu.options], f"{value!r} isn't offered"
+    menu._values = [value]
+
+
+def labels(modal) -> dict[str, str | None]:
+    """Each of a modal's input headings, with the description under it."""
+    return {
+        item.text: item.description
+        for item in modal.children
+        if isinstance(item, discord.ui.Label)
+    }
 
 
 async def refused(cog, interaction: "FakeInteraction", call) -> dict:

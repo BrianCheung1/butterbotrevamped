@@ -350,3 +350,40 @@ def test_like_patterns_come_from_the_database_module():
         if isinstance(node, ast.Constant) and node.value == r"\%"
     ]
     assert not found, f"Use core.database.like instead: {found}"
+
+
+# ---------------- Forms ----------------
+
+
+def test_form_inputs_sit_in_a_label():
+    """A modal's text box goes in a discord.ui.Label, whose description says what
+    the player can enter (their wallet, what's left today); the old
+    TextInput(label=...) has no room for that."""
+    found = [
+        _where(path, node)
+        for path, tree in _files()
+        for node in _calls(tree, "TextInput")
+        if any(k.arg == "label" for k in node.keywords)
+    ]
+    assert found == []
+
+
+def test_forms_time_out():
+    """A form closed without submitting never answers; without a timeout
+    discord.py keeps it (and the panel it points at) for good."""
+    found = []
+    for path, tree in _files():
+        for cls in ast.walk(tree):
+            if not isinstance(cls, ast.ClassDef) or not any(
+                getattr(b, "attr", getattr(b, "id", None)) == "Modal" for b in cls.bases
+            ):
+                continue
+            calls = [
+                node
+                for node in ast.walk(cls)
+                if isinstance(node, ast.Call)
+                and getattr(node.func, "attr", None) == "__init__"
+            ]
+            if not any(k.arg == "timeout" for c in calls for k in c.keywords):
+                found.append(_where(path, cls))
+    assert found == []
