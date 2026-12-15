@@ -787,17 +787,16 @@ def _per_result(s: rules.MMRSummary) -> str:
     return ("Average " + " • ".join(parts)) if parts else ""
 
 
-async def chart_file(summary: rules.MMRSummary | None) -> discord.File | None:
-    """The RR chart as an attachment, or None (no games, or it failed: the
-    rank still matters more than the picture)."""
+async def chart_png(summary: rules.MMRSummary | None) -> bytes | None:
+    """The RR chart, or None (no games, or it failed: the rank still matters
+    more than the picture)."""
     if summary is None:
         return None
     try:
-        png = await asyncio.to_thread(chart.rr_chart, summary)
+        return await asyncio.to_thread(chart.rr_chart, summary)
     except Exception:
         logger.exception("[VALORANT] RR chart failed")
         return None
-    return discord.File(BytesIO(png), filename=CHART_FILE)
 
 
 def mmr_items(
@@ -872,20 +871,42 @@ class MMRScreen(OwnedLayout):
         self.period = report.period
         self.updated = now or utcnow()
         self.chart_shown = False
+        self._summaries: dict[str, rules.MMRSummary | None] = {}  # by period
+        self._charts: dict[str, bytes | None] = {}  # PNGs by period
 
-    def summary(self, now: datetime | None = None) -> rules.MMRSummary | None:
+    @property
+    def key(self) -> tuple[str, str, str]:
+        """Who this screen shows, for the shared Refresh cooldown."""
+        return ("mmr", self.report.name.lower(), self.report.tag.lower())
+
+    def summary(self) -> rules.MMRSummary | None:
         """The period's RR movement, from the history already loaded."""
-        if self.report.history is None or self.period == self.report.period:
-            return self.report.summary
-        hours = rules.period_hours(self.period) or 24
-        since = (now or utcnow()) - timedelta(hours=hours)
-        return rules.summarize_mmr(self.report.history, since)
+        if self.period not in self._summaries:
+            found = self.report.summary
+            if self.report.history is not None and self.period != self.report.period:
+                hours = rules.period_hours(self.period) or 24
+                since = utcnow() - timedelta(hours=hours)
+                found = rules.summarize_mmr(self.report.history, since)
+            self._summaries[self.period] = found
+        return self._summaries[self.period]
 
     async def chart(self) -> discord.File | None:
-        """A fresh chart for the current period; remembers whether it's shown."""
-        file = await chart_file(self.summary())
-        self.chart_shown = file is not None
-        return file
+        """The period's chart (drawn once per period); remembers whether it's shown."""
+        if self.period not in self._charts:
+            self._charts[self.period] = await chart_png(self.summary())
+        png = self._charts[self.period]
+        self.chart_shown = png is not None
+        return discord.File(BytesIO(png), filename=CHART_FILE) if png else None
+
+    async def reload(self, interaction: discord.Interaction, report: MMRReport) -> None:
+        """Show a fresh lookup (Refresh) on the message, keeping the period."""
+        self.report, self.updated = report, utcnow()
+        self._summaries, self._charts = {}, {}
+        await self._redraw_with_chart(interaction)
+
+    async def _redraw_with_chart(self, interaction: discord.Interaction) -> None:
+        file = await self.chart()
+        await self.show(interaction, attachments=[file] if file else [])
 
     def draw(self) -> None:
         summary = self.summary()
@@ -915,8 +936,7 @@ class MMRScreen(OwnedLayout):
     async def _pick_period(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()  # drawing the chart takes a moment
         self.period = interaction.data["values"][0]
-        file = await self.chart()
-        await self.show(interaction, attachments=[file] if file else [])
+        await self._redraw_with_chart(interaction)
 
 
 # ---------------- /valorant leaderboard ----------------

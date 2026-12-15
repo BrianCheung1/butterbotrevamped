@@ -12,7 +12,7 @@ from discord.ext import commands, tasks
 
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.clock import utcnow
-from butterbot.core.cooldown import wait_text
+from butterbot.core.layout import begin_refresh
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import find_channel
 from butterbot.core.pagination import forget, lasting, lasting_list
@@ -40,7 +40,11 @@ from butterbot.features.valorant.repository import (
     LoadingRepository,
     PlayerRepository,
 )
-from butterbot.features.valorant.service import NoMatches, ValorantService
+from butterbot.features.valorant.service import (
+    MMRReport,
+    NoMatches,
+    ValorantService,
+)
 
 DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
 LEADERBOARD_CHANNEL = channel_rules.LEADERBOARDS
@@ -365,23 +369,32 @@ class Valorant(commands.Cog):
         await interaction.response.defer()
         name, tag, region = _clean(name, tag, region)
         period = time.value if time else rules.DEFAULT_MMR_PERIOD
+        report = await self._mmr_or_refuse(interaction, name, tag, region, period)
+        if report is None:
+            return
+        screen = views.MMRScreen(report, interaction.user.id, region, self._refresh_mmr)
+        self.service.refreshes.start(screen.key)  # it's fresh now
+        file = await screen.chart()
+        await screen.open(interaction, **({"file": file} if file else {}))
+
+    async def _mmr_or_refuse(
+        self, interaction, name, tag, region, period, fresh: bool = False
+    ) -> MMRReport | None:
+        """The lookup, or None after telling the player privately why not."""
         try:
-            report = await self.service.mmr(name, tag, region, period)
+            report = await self.service.mmr(name, tag, region, period, fresh=fresh)
         except ValorantError as e:
             logger.info(f"[VALORANT] {name}#{tag} failed: {type(e).__name__}: {e}")
             await refuse(interaction, error_text(e, name, tag), error_title(e))
-            return
+            return None
         except ValueError as e:  # the API answered without a current rank
             logger.warning(f"Odd MMR data for {name}#{tag}: {e}")
             await refuse(
                 interaction, f"Couldn't read **{name}#{tag}**'s rank.", "No rank data"
             )
-            return
+            return None
         logger.info(f"[VALORANT] {name}#{tag}: {report.rank.name} {report.rank.rr} RR")
-        self.service.refreshes.start(("mmr", name.lower(), tag.lower()))
-        screen = views.MMRScreen(report, interaction.user.id, region, self._refresh_mmr)
-        file = await screen.chart()
-        await screen.open(interaction, **({"file": file} if file else {}))
+        return report
 
     async def _refresh_mmr(
         self, screen: views.MMRScreen, interaction: discord.Interaction
@@ -389,32 +402,16 @@ class Valorant(commands.Cog):
         """The screen's Refresh: look the player up again, at most every
         REFRESH_EVERY seconds whoever asks (the API key's minute is shared)."""
         name, tag = screen.report.name, screen.report.tag
-        key = ("mmr", name.lower(), tag.lower())
-        if left := self.service.refreshes.left(key):
-            await refuse(
-                interaction,
-                f"**{name}#{tag}** was looked up moments ago. "
-                f"Refresh again in {wait_text(left)}.",
-            )
+        cooldown = self.service.refreshes
+        if not await begin_refresh(
+            interaction, cooldown, screen.key, f"**{name}#{tag}**"
+        ):
             return
-        self.service.refreshes.start(key)
-        await interaction.response.defer()
-        try:
-            report = await self.service.mmr(
-                name, tag, screen.region, screen.period, fresh=True
-            )
-        except (ValorantError, ValueError) as e:
-            logger.info(f"[VALORANT] refresh {name}#{tag} failed: {e!r}")
-            text = (
-                error_text(e, name, tag)
-                if isinstance(e, ValorantError)
-                else (f"Couldn't read **{name}#{tag}**'s rank.")
-            )
-            await refuse(interaction, text)
-            return
-        screen.report, screen.updated = report, utcnow()
-        file = await screen.chart()
-        await screen.show(interaction, attachments=[file] if file else [])
+        report = await self._mmr_or_refuse(
+            interaction, name, tag, screen.region, screen.period, fresh=True
+        )
+        if report is not None:
+            await screen.reload(interaction, report)
 
     @group.command(
         name="leaderboard", description="See the server's Valorant leaderboard."
