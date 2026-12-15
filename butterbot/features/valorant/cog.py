@@ -370,29 +370,28 @@ class Valorant(commands.Cog):
         name, tag, region = _clean(name, tag, region)
         period = time.value if time else rules.DEFAULT_MMR_PERIOD
         report = await self._mmr_or_refuse(interaction, name, tag, region, period)
-        if report is None:
+        if isinstance(report, Exception):
             return
         screen = views.MMRScreen(report, interaction.user.id, region, self._refresh_mmr)
-        self.service.refreshes.start(screen.key)  # it's fresh now
         file = await screen.chart()
         await screen.open(interaction, **({"file": file} if file else {}))
 
     async def _mmr_or_refuse(
         self, interaction, name, tag, region, period, fresh: bool = False
-    ) -> MMRReport | None:
-        """The lookup, or None after telling the player privately why not."""
+    ) -> MMRReport | Exception:
+        """The lookup, or the error after telling the player privately."""
         try:
             report = await self.service.mmr(name, tag, region, period, fresh=fresh)
         except ValorantError as e:
             logger.info(f"[VALORANT] {name}#{tag} failed: {type(e).__name__}: {e}")
             await refuse(interaction, error_text(e, name, tag), error_title(e))
-            return None
+            return e
         except ValueError as e:  # the API answered without a current rank
             logger.warning(f"Odd MMR data for {name}#{tag}: {e}")
             await refuse(
                 interaction, f"Couldn't read **{name}#{tag}**'s rank.", "No rank data"
             )
-            return None
+            return e
         logger.info(f"[VALORANT] {name}#{tag}: {report.rank.name} {report.rank.rr} RR")
         return report
 
@@ -410,8 +409,11 @@ class Valorant(commands.Cog):
         report = await self._mmr_or_refuse(
             interaction, name, tag, screen.region, screen.period, fresh=True
         )
-        if report is not None:
-            await screen.reload(interaction, report)
+        if isinstance(report, Exception):
+            if not isinstance(report, RateLimited):  # the API asked us to wait
+                cooldown.clear(screen.key)  # nothing was looked up: try again
+            return
+        await screen.reload(interaction, report)
 
     @group.command(
         name="leaderboard", description="See the server's Valorant leaderboard."

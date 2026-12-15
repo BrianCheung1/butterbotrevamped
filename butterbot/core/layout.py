@@ -118,7 +118,8 @@ async def begin_refresh(
 ) -> bool:
     """A Refresh button's first step: refuse if `key` was looked up less than
     the cooldown ago (shared by everyone: the API's limit is), otherwise start
-    the cooldown and defer. True: go on and fetch."""
+    the cooldown and defer. True: go on and fetch; if the fetch fails, call
+    cooldown.clear(key) so it can be tried again (unless the API said wait)."""
     if left := cooldown.left(key):
         await refuse(
             interaction,

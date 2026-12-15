@@ -799,11 +799,19 @@ async def chart_png(summary: rules.MMRSummary | None) -> bytes | None:
         return None
 
 
+def _freshness(updated: datetime | None) -> str:
+    """When the rank was read: answers are cached for a few minutes, so only
+    a Refresh can say "just now"."""
+    if updated is None:
+        return "May be a few minutes old: press Refresh for the latest"
+    return f"Updated {relative(updated)}"
+
+
 def mmr_items(
     report: MMRReport,
     period: str,
     summary: rules.MMRSummary | None,
-    updated: datetime,
+    updated: datetime | None,
     chart_shown: bool,
 ) -> list:
     """The /valorant mmr card's contents, above its menu and buttons."""
@@ -822,7 +830,7 @@ def mmr_items(
                 "to see older games."
             )
         )
-        return [*found, layout.small(f"Updated {relative(updated)} • {link}")]
+        return [*found, layout.small(f"{_freshness(updated)} • {link}")]
     s = summary
     hours = rules.period_hours(period) or 24
     moment = embeds.clock if hours <= 24 else embeds.full
@@ -847,7 +855,7 @@ def mmr_items(
     if older:
         rows += f"\n-# …and {older} older"
     found.append(layout.text(f"**RR per match** (latest → oldest)\n{rows}"))
-    notes = [f"Updated {relative(updated)}", link]
+    notes = [_freshness(updated), link]
     if any(m.get("refunded_rr") for m in shown):
         notes.insert(1, "↩️ = RR refunded")
     return [*found, layout.small(" • ".join(notes))]
@@ -864,13 +872,13 @@ class MMRScreen(OwnedLayout):
         owner_id: int,
         region: str | None,
         refresh: Callable[["MMRScreen", discord.Interaction], Awaitable[None]],
-        now: datetime | None = None,
     ) -> None:
         super().__init__(owner_id, hint="Run `/valorant mmr` to look someone up.")
         self.report, self.region, self.refresh = report, region, refresh
         self.period = report.period
-        self.updated = now or utcnow()
+        self.updated: datetime | None = None  # set by a Refresh (fresh data)
         self.chart_shown = False
+        self._drawing = asyncio.Lock()  # a time pick and a Refresh take turns
         self._summaries: dict[str, rules.MMRSummary | None] = {}  # by period
         self._charts: dict[str, bytes | None] = {}  # PNGs by period
 
@@ -900,11 +908,13 @@ class MMRScreen(OwnedLayout):
 
     async def reload(self, interaction: discord.Interaction, report: MMRReport) -> None:
         """Show a fresh lookup (Refresh) on the message, keeping the period."""
-        self.report, self.updated = report, utcnow()
-        self._summaries, self._charts = {}, {}
-        await self._redraw_with_chart(interaction)
+        async with self._drawing:
+            self.report, self.updated = report, utcnow()
+            self._summaries, self._charts = {}, {}
+            await self._redraw_with_chart(interaction)
 
     async def _redraw_with_chart(self, interaction: discord.Interaction) -> None:
+        """The chart and the card that shows it go out in one edit."""
         file = await self.chart()
         await self.show(interaction, attachments=[file] if file else [])
 
@@ -935,8 +945,9 @@ class MMRScreen(OwnedLayout):
 
     async def _pick_period(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()  # drawing the chart takes a moment
-        self.period = interaction.data["values"][0]
-        await self._redraw_with_chart(interaction)
+        async with self._drawing:
+            self.period = interaction.data["values"][0]
+            await self._redraw_with_chart(interaction)
 
 
 # ---------------- /valorant leaderboard ----------------

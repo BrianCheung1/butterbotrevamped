@@ -23,6 +23,10 @@ class Cooldown:
             return 0.0
         return max(0.0, last + self.seconds - self.clock())
 
+    def clear(self, key: Hashable) -> None:
+        """The run failed: let it be tried again at once."""
+        self._last.pop(key, None)
+
     def start(self, key: Hashable) -> None:
         now = self.clock()
         # Forget long-finished cooldowns so the dict stays small.

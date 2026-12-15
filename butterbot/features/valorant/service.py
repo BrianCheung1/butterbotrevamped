@@ -691,15 +691,14 @@ class ValorantService:
         fresh: bool = False,
     ) -> MMRReport:
         """Looks the player up and saves them for the leaderboard; `fresh`
-        skips the cache (a Refresh button)."""
+        (a Refresh button) asks for the rank and RR history again instead of
+        using cached answers."""
         now = now or utcnow()
-        if fresh:
-            self.api.forget(name, tag)
         region, puuid = await self.locate(name, tag, region)
         current, recent, stored = await asyncio.gather(
-            self.api.mmr(name, tag, region, puuid),
-            self.api.mmr_history(name, tag, region, puuid),
-            self.api.stored_mmr(name, tag, region, puuid),
+            self.api.mmr(name, tag, region, puuid, fresh),
+            self.api.mmr_history(name, tag, region, puuid, fresh),
+            self.api.stored_mmr(name, tag, region, puuid, fresh),
         )
         rank = rules.parse_rank(current)
         await self.repo.save(name, tag, rank.name, rank.rr)

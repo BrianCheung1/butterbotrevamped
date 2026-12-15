@@ -198,12 +198,28 @@ async def test_mmr_refresh_looks_up_again_once_per_cooldown(cog):
     cog.service = Service(mmr=mmr_report([20, -10, 15]))
     await cog.mmr.callback(cog, i := FakeInteraction(), "bob", "na1", None, None)
     screen = i.followups[0]["view"]
-    await press(screen, "Refresh", early := FakeInteraction())
-    assert "Refresh again in 2m 0s" in early.sent[0]["embed"].description
-    cog.service.clock += 121  # two minutes later, for anyone
+    assert "press Refresh for the latest" in layout_text(screen)  # may be cached
     await press(screen, "Refresh", r := FakeInteraction())
     assert cog.service.asked[-1][-1] is True  # fresh: skips the cache
     assert r.deferred and r.original_edits[0]["view"] is screen
+    assert "Updated <t:" in layout_text(screen)
+    await press(screen, "Refresh", early := FakeInteraction())
+    assert "Refresh again in 2m 0s" in early.sent[0]["embed"].description
+    cog.service.clock += 121  # two minutes later, for anyone
+    await press(screen, "Refresh", FakeInteraction())
+    assert len([a for a in cog.service.asked if a[-1] is True]) == 2
+
+
+async def test_a_failed_refresh_can_be_tried_again_at_once(cog):
+    cog.service = Service(mmr=mmr_report([20]))
+    await cog.mmr.callback(cog, i := FakeInteraction(), "bob", "na1", None, None)
+    screen = i.followups[0]["view"]
+    cog.service._mmr = PlayerNotFound()
+    await press(screen, "Refresh", failed := FakeInteraction())
+    assert failed.followups[0]["ephemeral"]
+    cog.service._mmr = mmr_report([20])
+    await press(screen, "Refresh", again := FakeInteraction())
+    assert again.original_edits  # not "looked up moments ago"
 
 
 @pytest.mark.parametrize(

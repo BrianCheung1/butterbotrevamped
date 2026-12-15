@@ -70,6 +70,16 @@ async def test_ok_response_is_cached():
     assert session.requests[0][1] == {"Authorization": "k"}
 
 
+async def test_a_fresh_read_asks_again_but_keeps_the_old_answer_for_outages():
+    api, session = client({"/bob/1": FakeResponse(200, mmr_body(rr=40))})
+    await api.mmr("bob", "1", "na")
+    session.answers["/bob/1"] = FakeResponse(200, mmr_body(rr=55))
+    assert (await api.mmr("bob", "1", "na", fresh=True)) == mmr_body(rr=55)
+    assert len(session.requests) == 2
+    session.answers["/bob/1"] = TimeoutError()  # the API goes down
+    assert (await api.mmr("bob", "1", "na", fresh=True)) == mmr_body(rr=55)
+
+
 async def test_concurrent_requests_share_one_call():
     api, session = client({"/bob/1": FakeResponse(200, mmr_body())})
     await asyncio.gather(*(api.mmr("bob", "1", "na") for _ in range(5)))
