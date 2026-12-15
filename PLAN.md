@@ -8,8 +8,6 @@ Check a slice against the code before starting it; this file can go stale.
 
 Components V2 and modals (decision 0005), in this order:
 
-- [ ] **V2 `/notifications` and `/shop`:** a row per notification or item with its button
-  beside it.
 - [ ] **V2 Valorant and TFT:** the `/valorant mmr` chart inside the layout (once), team
   containers on scoreboards and the TFT board.
 - [ ] **V2 `/profile`, blackjack and the lottery panel.**
@@ -22,6 +20,7 @@ Components V2 and modals (decision 0005), in this order:
 
 ## Done
 
+- [x] #101 V2 `/notifications` and `/shop`: a button beside each row (1.43.0)
 - [x] #100 V2 groundwork (`core/layout.py`, `OwnedLayout`); `/help` is the first V2 screen (1.42.0)
 - [x] #99 Daily leaderboard buttons last for good (`DynamicItem`); one tab style (1.41.0)
 - [x] #98 Forms show what you can afford; Change bet under every game result (1.40.0)

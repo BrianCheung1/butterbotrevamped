@@ -87,3 +87,11 @@ async def test_after_a_defer_it_sends_and_redraws_through_the_followup():
     await view.show(click)
     [edit] = click.original_edits
     assert edit["embed"] is None and edit["view"] is view
+
+
+async def test_a_layout_greys_out_even_if_asked_to_take_its_buttons_off():
+    view = Demo()
+    view.remove_on_timeout = True  # an OwnedView habit; a layout is the message
+    await view.show(click := FakeInteraction())
+    await view.close()
+    assert click.original_edits[-1]["view"] is view

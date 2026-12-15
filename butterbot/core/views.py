@@ -46,7 +46,9 @@ class Owned:
         for child in self.walk_children():
             if hasattr(child, "disabled") and not getattr(child, "url", None):
                 child.disabled = True  # link buttons keep working
-        view = None if self.remove_on_timeout else self
+        # A layout is the whole message: it can only grey out, never come off.
+        remove = self.remove_on_timeout and isinstance(self, discord.ui.View)
+        view = None if remove else self
         try:
             if self.message is not None:
                 await self.message.edit(view=view, **edit)

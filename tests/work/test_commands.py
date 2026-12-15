@@ -11,6 +11,7 @@ from tests.fakes import (
     FakeBot,
     FakeInteraction,
     assert_books_balance,
+    layout_text,
     pick,
     press,
     refused,
@@ -157,8 +158,9 @@ async def open_shop(cog, bot, db, page: str = "pickaxe"):
 
 async def test_a_cheap_tool_buys_at_once_and_offers_equip(cog, bot, db):
     shop = await open_shop(cog, bot, db)
-    await pick(shop, "pickaxe_wooden", i := FakeInteraction())
-    assert i.edits  # the panel redraws with the new wallet
+    await shop.buttons["pickaxe_wooden"].callback(i := FakeInteraction())
+    assert i.edits[0]["view"] is shop  # the panel redraws with the new wallet
+    assert "Wallet $325,000" in layout_text(shop)
     [receipt] = i.followups
     assert not receipt.get("ephemeral")
     assert await bot.wallet(1) == 400_000 - 75_000
@@ -170,8 +172,10 @@ async def test_a_cheap_tool_buys_at_once_and_offers_equip(cog, bot, db):
 
 async def test_a_big_purchase_waits_for_confirm(cog, bot, db):
     shop = await open_shop(cog, bot, db, "bank")
-    await pick(shop, "bank_upgrade", FakeInteraction())
+    await shop.buttons["bank_upgrade"].callback(FakeInteraction())
     assert await bot.wallet(1) == 400_000  # nothing taken yet
+    assert "Buy Bank Upgrade for" in layout_text(shop)
+    assert shop.buttons["bank_upgrade"].disabled  # one purchase at a time
     await press(shop, "Confirm", FakeInteraction())
     assert (await bot.economy.bank(1)).level == 2
     await assert_books_balance(bot, 1)
@@ -179,15 +183,16 @@ async def test_a_big_purchase_waits_for_confirm(cog, bot, db):
 
 async def test_cancel_buys_nothing(cog, bot, db):
     shop = await open_shop(cog, bot, db, "bank")
-    await pick(shop, "bank_upgrade", FakeInteraction())
+    await shop.buttons["bank_upgrade"].callback(FakeInteraction())
     await press(shop, "Cancel", i := FakeInteraction())
     assert i.edits and await bot.wallet(1) == 400_000
-    await pick(shop, "bank_upgrade", FakeInteraction())  # the menu is back
+    assert not shop.buttons["bank_upgrade"].disabled  # can buy again
+    await pick(shop, "pickaxe", FakeInteraction())  # the category menu is back
 
 
 async def test_a_refusal_keeps_the_shop_open(cog, bot, db):
     shop = await open_shop(cog, bot, db, "bank")
-    await pick(shop, "bank_upgrade", FakeInteraction())
+    await shop.buttons["bank_upgrade"].callback(FakeInteraction())
     bot.active_blackjack_players.add(1)  # started a game while confirming
     await press(shop, "Confirm", i := FakeInteraction())
     assert i.edits  # the panel redrew
@@ -198,7 +203,7 @@ async def test_a_refusal_keeps_the_shop_open(cog, bot, db):
 
 async def test_equip_picker_equips_what_you_pick(cog, bot, db):
     shop = await open_shop(cog, bot, db)
-    await pick(shop, "pickaxe_wooden", FakeInteraction())
+    await shop.buttons["pickaxe_wooden"].callback(FakeInteraction())
     await cog.equip.callback(cog, i := FakeInteraction(), None)
     [menu] = i.sent
     assert menu["ephemeral"]

@@ -219,9 +219,11 @@ def items(view) -> list:
 
 def layout_text(view_or_items) -> str:
     """All the text a V2 screen (core.layout) or a list of its items shows."""
-    found = view_or_items
-    if hasattr(view_or_items, "walk_children"):
-        found = items(view_or_items)
+    found = []
+    for item in (
+        [view_or_items] if hasattr(view_or_items, "to_components") else view_or_items
+    ):
+        found += [item, *getattr(item, "walk_children", list)()]
     return "\n".join(i.content for i in found if isinstance(i, discord.ui.TextDisplay))
 
 

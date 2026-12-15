@@ -1,5 +1,5 @@
-"""The /notifications panel: an overview with one button per notification, and
-a page for each one to connect it, move it, see an example and (for the mod
+"""The /notifications panel (a V2 screen): an overview with a row and a button
+per notification, and a page for each one to connect it, move it, see an example and (for the mod
 log and leaderboards) choose its events."""
 
 import asyncio
@@ -7,11 +7,11 @@ from dataclasses import dataclass, field
 
 import discord
 
-from butterbot.core import embeds
+from butterbot.core import embeds, layout
+from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import find_channel
 from butterbot.core.notice import Notice
-from butterbot.core.views import OwnedView
 from butterbot.features.channels import rules
 from butterbot.features.channels.examples import example_embeds
 from butterbot.features.channels.rules import ChannelType, State
@@ -21,7 +21,6 @@ logger = setup_logger("Channels")
 
 HINT = "Run `/notifications` to open your own panel."
 TIMEOUT = 600
-BUTTONS_PER_ROW = 5  # the overview's notifications
 POSTABLE = [
     discord.ChannelType.text,
     discord.ChannelType.news,
@@ -158,97 +157,109 @@ def status(panel: Panel, kind: ChannelType, short: bool = False) -> str:
     return line
 
 
-def _embed(title: str, lines: list[str], notice: Notice | None, **kw):
-    if notice:
-        lines = [str(notice), "", *lines]
-    color = notice.color if notice else embeds.Color.INFO
-    return embeds.make(title, description="\n".join(lines), color=color, **kw)
+LABEL = {State.ON: "Change", State.OFF: "Set up", State.GONE: "Fix"}
 
 
-def overview_embed(panel: Panel, notice: Notice | None = None) -> discord.Embed:
-    lines = [
-        f"{kind.emoji} **{kind.name}** {status(panel, kind, short=True)}"
-        for kind in panel.kinds
+def _notice(notice: Notice | None) -> list:
+    return [layout.text(str(notice))] if notice else []
+
+
+def overview_items(panel: Panel, notice: Notice | None = None, open_page=None) -> list:
+    """Page one: a row per notification with its status and a button beside it.
+    `open_page(kind)` makes each button's callback (None: no callbacks, for tests)."""
+    rows = []
+    for kind in panel.kinds:
+        state = panel.state(kind)
+        button = discord.ui.Button(label=LABEL[state], style=STYLE[state])
+        if open_page is not None:
+            button.callback = open_page(kind)
+        line = f"{kind.emoji} **{kind.name}** {status(panel, kind, short=True)}"
+        rows.append(discord.ui.Section(layout.text(line), accessory=button))
+    return [
+        layout.heading("📋 Notifications"),
+        *_notice(notice),
+        layout.text("Choose what the bot posts, and where."),
+        layout.divider(),
+        *rows,
     ]
-    return _embed(
-        "📋 Notifications", lines, notice, footer="Pick a notification to set it up."
-    )
 
 
-def page_embed(
-    panel: Panel, kind: ChannelType, notice: Notice | None = None
-) -> discord.Embed:
-    embed = _embed(f"{kind.emoji} {kind.name}", [kind.description], notice)
-    embed.add_field(name="Status", value=status(panel, kind), inline=False)
+def page_items(panel: Panel, kind: ChannelType, notice: Notice | None = None) -> list:
+    """Page two's text: what it posts, where, and which events."""
+    found = [
+        layout.heading(f"{kind.emoji} {kind.name}"),
+        *_notice(notice),
+        layout.text(kind.description),
+        layout.divider(),
+        layout.text(f"**Status**\n{status(panel, kind)}"),
+    ]
     if kind.events:
-        embed.add_field(
-            name="Events",
-            value=f"{rules.events_summary(panel.chosen(kind), kind.events)}\n"
-            "-# Tick the events to post in the menu below.",
-            inline=False,
-        )
-    return embed
-
-
-class Overview(OwnedView):
-    """Page one: every notification's status, and a button to open each."""
-
-    def __init__(self, panel: Panel, origin: discord.Interaction | None = None):
-        super().__init__(panel.owner_id, hint=HINT, timeout=TIMEOUT, origin=origin)
-        self.panel = panel
-        for i, kind in enumerate(panel.kinds):
-            button = discord.ui.Button(
-                emoji=kind.emoji,
-                label=kind.name,
-                style=STYLE[panel.state(kind)],
-                row=i // BUTTONS_PER_ROW,
+        found.append(
+            layout.text(
+                f"**Events**\n{rules.events_summary(panel.chosen(kind), kind.events)}"
+                "\n-# Tick the events to post in the menu below."
             )
-            button.callback = self._opener(kind)
-            self.add_item(button)
-
-    def embed(self, notice: Notice | None = None) -> discord.Embed:
-        return overview_embed(self.panel, notice)
-
-    def _opener(self, kind: ChannelType):
-        async def open_page(interaction: discord.Interaction) -> None:
-            self.stop()
-            page = NotificationPage(self.panel, kind, interaction)
-            await interaction.response.edit_message(embed=page.embed(), view=page)
-
-        return open_page
+        )
+    return found
 
 
-class NotificationPage(OwnedView):
-    """Page two: one notification. Connect it here, pick another channel,
-    disconnect it, see an example, and choose its events. Every
-    change rebuilds the page, so its buttons match the new state."""
+class NotificationsPanel(OwnedLayout):
+    """The overview, or one notification's page (`kind`). On a page: connect it
+    here, pick another channel, disconnect it, see an example, and choose its
+    events. Every change redraws, so the buttons match the new state."""
 
-    def __init__(
-        self,
-        panel: Panel,
-        kind: ChannelType,
-        origin: discord.Interaction | None = None,
-    ) -> None:
-        super().__init__(panel.owner_id, hint=HINT, timeout=TIMEOUT, origin=origin)
-        self.panel, self.kind = panel, kind
+    def __init__(self, panel: Panel) -> None:
+        super().__init__(panel.owner_id, hint=HINT, timeout=TIMEOUT)
+        self.panel = panel
+        self.kind: ChannelType | None = None
+        self.notice: Notice | None = None
+        self.channel_menu: discord.ui.ChannelSelect | None = None
+        self.events_menu: discord.ui.Select | None = None
+
+    def draw(self) -> None:
+        color = self.notice.color if self.notice else embeds.Color.INFO
+        if self.kind is None:
+            items = overview_items(self.panel, self.notice, self._opener)
+            self.add_item(layout.card(*items, color=color))
+            return
+        self.add_item(
+            layout.card(
+                *page_items(self.panel, self.kind, self.notice),
+                *self._controls(),
+                color=color,
+            )
+        )
+
+    def _controls(self) -> list:
+        panel, kind = self.panel, self.kind
         channel_id = panel.settings[kind.key]
+        buttons = []
         if channel_id != panel.here.id:
             label = "Connect here" if channel_id is None else "Move here"
-            self._button(label, "📌", discord.ButtonStyle.success, self._connect_here)
-        if channel_id is not None:
-            self._button(
-                "Disconnect", "✖️", discord.ButtonStyle.danger, self._disconnect
+            buttons.append(
+                self._button(
+                    label, "📌", discord.ButtonStyle.success, self._connect_here
+                )
             )
-        self._button("Example", "👀", discord.ButtonStyle.secondary, self._example)
-        self._button("Back", "⬅️", discord.ButtonStyle.secondary, self._back)
-
+        if channel_id is not None:
+            buttons.append(
+                self._button(
+                    "Disconnect", "✖️", discord.ButtonStyle.danger, self._disconnect
+                )
+            )
+        buttons.append(
+            self._button("Example", "👀", discord.ButtonStyle.secondary, self._example)
+        )
+        buttons.append(
+            self._button("Back", "⬅️", discord.ButtonStyle.secondary, self._back)
+        )
         self.channel_menu = discord.ui.ChannelSelect(
-            placeholder="Post in another channel…", channel_types=POSTABLE, row=1
+            placeholder="Post in another channel…", channel_types=POSTABLE
         )
         self.channel_menu.callback = self._choose_channel
-        self.add_item(self.channel_menu)
+        rows = [layout.row(*buttons), layout.row(self.channel_menu)]
 
-        self.events_menu: discord.ui.Select | None = None
+        self.events_menu = None
         if kind.events:
             self.events_menu = discord.ui.Select(
                 placeholder="Choose the events to post…",
@@ -263,24 +274,33 @@ class NotificationPage(OwnedView):
                     )
                     for e in kind.events
                 ],
-                row=2,
             )
             self.events_menu.callback = self._choose_events
-            self.add_item(self.events_menu)
+            rows.append(layout.row(self.events_menu))
+        return rows
 
-    def _button(self, label, emoji, style, callback, row: int = 0) -> None:
-        button = discord.ui.Button(label=label, emoji=emoji, style=style, row=row)
+    @staticmethod
+    def _button(label, emoji, style, callback) -> discord.ui.Button:
+        button = discord.ui.Button(label=label, emoji=emoji, style=style)
         button.callback = callback
-        self.add_item(button)
+        return button
 
-    def embed(self, notice: Notice | None = None) -> discord.Embed:
-        return page_embed(self.panel, self.kind, notice)
+    async def _refresh(
+        self, interaction: discord.Interaction, notice: Notice | None = None
+    ) -> None:
+        """Show the current page again with a one-line result."""
+        self.notice = notice
+        try:
+            await self.show(interaction)
+        finally:
+            self.notice = None  # once only
 
-    async def _refresh(self, interaction: discord.Interaction, notice: Notice):
-        """Show this page again with fresh buttons and a one-line result."""
-        self.stop()
-        page = NotificationPage(self.panel, self.kind, interaction)
-        await interaction.response.edit_message(embed=page.embed(notice), view=page)
+    def _opener(self, kind: ChannelType):
+        async def open_page(interaction: discord.Interaction) -> None:
+            self.kind = kind
+            await self._refresh(interaction)
+
+        return open_page
 
     async def _move(self, channel) -> Notice:
         """Post this notification in `channel`, or say why not."""
@@ -341,6 +361,5 @@ class NotificationPage(OwnedView):
         await self._refresh(interaction, Notice.success("Saved."))
 
     async def _back(self, interaction: discord.Interaction) -> None:
-        self.stop()
-        overview = Overview(self.panel, interaction)
-        await interaction.response.edit_message(embed=overview.embed(), view=overview)
+        self.kind = None
+        await self._refresh(interaction)

@@ -110,9 +110,7 @@ class Work(EconomyRefusals, commands.Cog):
                     IN_BLACKJACK if uid in self.bot.active_blackjack_players else None
                 ),
             )
-            view.message = await interaction.followup.send(
-                embed=view.embed(), view=view, wait=True
-            )
+            await view.open(interaction)
             return
 
         bought = await self.service.buy(user_id, item.value)

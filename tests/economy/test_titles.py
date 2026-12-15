@@ -15,7 +15,7 @@ from butterbot.features.work import rules
 from butterbot.features.work.repository import WorkRepository
 from butterbot.features.work.rules import ItemStatus
 from butterbot.features.work.service import WorkService
-from butterbot.features.work.shop import shop_embed
+from butterbot.features.work.shop import status_text
 
 
 @pytest.fixture
@@ -59,7 +59,7 @@ async def test_shop_page_shows_owned_and_shown(shop):
     state = await service.shop_state(1)
     assert rules.item_status("title_hustler", state) is ItemStatus.EQUIPPED
     assert rules.item_status("title_big_shot", state) is ItemStatus.OWNED
-    text = shop_embed(state, "title").description
+    text = status_text("title_hustler", state) + status_text("title_big_shot", state)
     assert "✅ Shown next to your name" in text
     assert "🎒 Owned • show it with `/title`" in text
 

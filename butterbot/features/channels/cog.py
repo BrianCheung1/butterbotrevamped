@@ -7,7 +7,11 @@ from discord.ext import commands
 from butterbot.core.checks import is_owner, is_owner_or_mod_check
 from butterbot.features.channels import rules
 from butterbot.features.channels.service import ChannelService
-from butterbot.features.channels.views import Overview, Panel, fetch_uncached
+from butterbot.features.channels.views import (
+    NotificationsPanel,
+    Panel,
+    fetch_uncached,
+)
 
 
 class Channels(commands.Cog):
@@ -41,10 +45,7 @@ class Channels(commands.Cog):
             events=events,
             fetched=await fetch_uncached(guild, settings, self.service.gone),
         )
-        overview = Overview(panel, origin=interaction)
-        await interaction.followup.send(
-            embed=overview.embed(), view=overview, ephemeral=True
-        )
+        await NotificationsPanel(panel).open(interaction, ephemeral=True)
 
 
 async def setup(bot) -> None:

@@ -10,15 +10,14 @@ from butterbot.features.channels import rules
 from butterbot.features.channels.repository import GuildSettingsRepository
 from butterbot.features.channels.service import ChannelService
 from butterbot.features.channels.views import (
-    NotificationPage,
-    Overview,
+    NotificationsPanel,
     Panel,
     fetch_uncached,
-    overview_embed,
-    page_embed,
+    overview_items,
+    page_items,
     problem_with,
 )
-from tests.fakes import FakeInteraction, FakeUser, http_error, press
+from tests.fakes import FakeInteraction, FakeUser, http_error, items, layout_text, press
 
 ALL = discord.Permissions(view_channel=True, send_messages=True, embed_links=True)
 EVERYONE, ME = object(), object()
@@ -80,10 +79,10 @@ def settings_with(**set_):
     return {t.key: None for t in rules.TYPES} | set_
 
 
-def overview_lines(embed) -> dict[str, str]:
+def overview_lines(panel) -> dict[str, str]:
     """The overview's line for each notification, by its name."""
     lines = {}
-    for line in embed.description.splitlines():
+    for line in layout_text(overview_items(panel)).splitlines():
         for kind in rules.TYPES:
             prefix = f"{kind.emoji} **{kind.name}** "
             if line.startswith(prefix):
@@ -101,7 +100,7 @@ def test_the_overview_has_one_short_line_each():
         mod_log_channel_id=20,  # public: warned
     )
     panel = Panel(None, guild, here, settings, 7)
-    lines = overview_lines(overview_embed(panel))
+    lines = overview_lines(panel)
     assert lines == {
         "Patch notes": "🟢 here",
         "Daily leaderboards": "🟢 in <#20>",
@@ -110,37 +109,37 @@ def test_the_overview_has_one_short_line_each():
     }
     panel.events = {rules.MOD_LOG: frozenset({rules.EDITS, rules.BANS})}
     panel.settings["mod_log_channel_id"] = 10
-    assert overview_lines(overview_embed(panel))["Mod log"] == "🟢 here · 2 of 7 events"
+    assert overview_lines(panel)["Mod log"] == "🟢 here · 2 of 7 events"
     panel.settings = settings_with()
-    assert set(overview_lines(overview_embed(panel)).values()) == {"⚪ Off"}
+    assert set(overview_lines(panel).values()) == {"⚪ Off"}
 
 
 async def test_overview_buttons_are_coloured_by_state():
     here = FakeChannel(10)
     settings = settings_with(patchnotes_channel_id=10, interest_channel_id=99)
-    view = Overview(Panel(None, FakeGuild(here), here, settings, 7))
-    styles = {k: b.style for k, b in buttons(view).items()}
-    assert styles["Patch notes"] == discord.ButtonStyle.success
-    assert styles["Bank interest"] == discord.ButtonStyle.danger
-    assert styles["Mod log"] == discord.ButtonStyle.secondary
+    view = NotificationsPanel(Panel(None, FakeGuild(here), here, settings, 7))
+    view.redraw()
+    rows = {k: (b.label, b.style) for k, b in row_buttons(view).items()}
+    assert rows["Patch notes"] == ("Change", discord.ButtonStyle.success)
+    assert rows["Bank interest"] == ("Fix", discord.ButtonStyle.danger)
+    assert rows["Mod log"] == ("Set up", discord.ButtonStyle.secondary)
 
 
 def test_the_page_says_what_it_posts_and_where():
     here, other = FakeChannel(10), FakeChannel(20, public=True)
     panel = Panel(None, FakeGuild(here, other), here, settings_with(), 7)
     mod_log = rules.channel_type("mod_log_channel_id")
-    embed = page_embed(panel, mod_log)
-    assert embed.title == "🔨 Mod log"
-    assert mod_log.description in embed.description
-    fields = {f.name: f.value for f in embed.fields}
-    assert fields["Status"] == "⚪ Off"
-    assert fields["Events"].startswith("All events")
+    page = layout_text(page_items(panel, mod_log))
+    assert page.startswith("## 🔨 Mod log")
+    assert mod_log.description in page
+    assert "**Status**\n⚪ Off" in page
+    assert "**Events**\nAll events" in page
     panel.settings["mod_log_channel_id"] = 20
-    status = page_embed(panel, mod_log).fields[0].value
-    assert status.startswith("🟢 Posting in <#20>")
-    assert "⚠️ Everyone can see this channel" in status
+    page = layout_text(page_items(panel, mod_log))
+    assert "**Status**\n🟢 Posting in <#20>" in page
+    assert "⚠️ Everyone can see this channel" in page
     interest = rules.channel_type("interest_channel_id")
-    assert [f.name for f in page_embed(panel, interest).fields] == ["Status"]
+    assert "**Events**" not in layout_text(page_items(panel, interest))
 
 
 @pytest.fixture
@@ -153,21 +152,34 @@ async def setup(db):
     return repo, panel
 
 
+def row_buttons(view) -> dict[str, discord.ui.Button]:
+    """The overview's button beside each notification, by its name."""
+    found = {}
+    for section in items(view):
+        if isinstance(section, discord.ui.Section):
+            text = layout_text(section.children)
+            for kind in rules.TYPES:
+                if f"**{kind.name}**" in text:
+                    found[kind.name] = section.accessory
+    return found
+
+
 async def open_page(panel, name):
-    """Press a notification's button on the overview; returns its page."""
-    await press(Overview(panel), name, i := FakeInteraction(FakeUser(7)))
-    page = i.edits[0]["view"]
-    assert isinstance(page, NotificationPage)
-    return page
+    """Press a notification's button on the overview; returns the panel."""
+    view = NotificationsPanel(panel)
+    view.redraw()
+    await row_buttons(view)[name].callback(i := FakeInteraction(FakeUser(7)))
+    assert i.edits[0]["view"] is view and view.kind.name == name
+    return view
 
 
-def buttons(view) -> dict[str, discord.ui.Button]:
-    """The view's buttons by label."""
-    return {c.label: c for c in view.children if isinstance(c, discord.ui.Button)}
+def notice(interaction) -> str:
+    """The one-line result a click drew under the heading."""
+    return layout_text(interaction.edits[0]["view"]).splitlines()[1]
 
 
 def labels(view):
-    return [c.label for c in view.children if isinstance(c, discord.ui.Button)]
+    return [c.label for c in items(view) if isinstance(c, discord.ui.Button)]
 
 
 async def test_connect_here_then_disconnect(setup):
@@ -176,14 +188,14 @@ async def test_connect_here_then_disconnect(setup):
     assert labels(page)[:3] == ["Connect here", "Example", "Back"]
     await press(page, "Connect here", i := FakeInteraction(FakeUser(7)))
     assert await repo.get(1, "patchnotes_channel_id") == 10
-    assert i.edits[0]["embed"].description.startswith("✅ Connected here")
+    assert notice(i).startswith("✅ Connected here")
     assert i.followups == [] and panel.here.sent == []  # nothing posted anywhere
     page = i.edits[0]["view"]
     assert labels(page)[:3] == ["Disconnect", "Example", "Back"]
 
     await press(page, "Disconnect", i := FakeInteraction(FakeUser(7)))
     assert await repo.get(1, "patchnotes_channel_id") is None
-    assert "Disconnected" in i.edits[0]["embed"].description
+    assert "Disconnected" in notice(i)
 
 
 async def test_move_here_says_where_it_came_from(setup):
@@ -194,7 +206,7 @@ async def test_move_here_says_where_it_came_from(setup):
     assert labels(page)[:2] == ["Move here", "Disconnect"]
     await press(page, "Move here", i := FakeInteraction(FakeUser(7)))
     assert await repo.get(1, "interest_channel_id") == 10
-    assert "moved from <#20>" in i.edits[0]["embed"].description
+    assert "moved from <#20>" in notice(i)
 
 
 async def test_the_channel_picker_connects_another_channel(setup, monkeypatch):
@@ -204,7 +216,7 @@ async def test_the_channel_picker_connects_another_channel(setup, monkeypatch):
     monkeypatch.setattr(type(page.channel_menu), "values", property(lambda s: [pick]))
     await page.channel_menu.callback(i := FakeInteraction(FakeUser(7)))
     assert await repo.get(1, "mod_log_channel_id") == 20
-    assert i.edits[0]["embed"].description.startswith("✅ Connected in <#20>")
+    assert notice(i).startswith("✅ Connected in <#20>")
 
 
 async def test_the_picker_refuses_a_channel_the_bot_cant_post_in(setup, monkeypatch):
@@ -216,10 +228,10 @@ async def test_the_picker_refuses_a_channel_the_bot_cant_post_in(setup, monkeypa
             type(page.channel_menu), "values", property(lambda s, pick=pick: [pick])
         )
         await page.channel_menu.callback(i := FakeInteraction(FakeUser(7)))
-        notice = i.edits[0]["embed"].description
-        assert notice.startswith("❌")
+        said = notice(i)
+        assert said.startswith("❌")
     assert await repo.get(1, "patchnotes_channel_id") is None
-    assert "can't see <#99>" in notice
+    assert "can't see <#99>" in said
 
 
 async def test_the_example_button_shows_an_example_privately(setup, monkeypatch):
@@ -266,7 +278,7 @@ async def test_an_archived_thread_isnt_called_deleted():
     fetched = await fetch_uncached(guild, settings)
     assert fetched == {40: thread}
     panel = Panel(None, guild, here, settings, 7, fetched=fetched)
-    lines = overview_lines(overview_embed(panel))
+    lines = overview_lines(panel)
     assert lines["Patch notes"] == "🟢 in <#40>"
     assert lines["Bank interest"] == "❌ Channel deleted"
     # A channel the bot already knows was deleted isn't asked about again.
@@ -299,7 +311,7 @@ def test_a_notification_is_on_off_or_gone():
 async def test_the_events_menu_saves_the_ticked_events(setup):
     repo, panel = setup
     page = await open_page(panel, "Mod log")
-    assert page.events_menu.row == 2 and page.events_menu.min_values == 0
+    assert page.events_menu.min_values == 0
     assert all(o.default for o in page.events_menu.options)  # everything, to start
 
     async def choose(page, *picked):
@@ -311,9 +323,8 @@ async def test_the_events_menu_saves_the_ticked_events(setup):
     i = await choose(page, "edits", "deletes")
     assert await repo.mod_log(1) == (None, "edits,deletes")
     assert panel.events[rules.MOD_LOG] == {"edits", "deletes"}
-    embed = i.edits[0]["embed"]
-    assert embed.description.startswith("✅ Saved.")
-    assert "Edited messages, Deleted messages" in embed.fields[1].value
+    assert notice(i).startswith("✅ Saved.")
+    assert "Edited messages, Deleted messages" in layout_text(page)
     page = i.edits[0]["view"]
     ticked = [o.value for o in page.events_menu.options if o.default]
     assert ticked == ["edits", "deletes"]
@@ -339,7 +350,7 @@ async def test_leaderboards_have_their_own_events_menu(setup):
     await page.events_menu.callback(i)
     assert await repo.events(1, rules.LEADERBOARDS) == "server,lottery"
     assert await repo.mod_log(1) == (None, None)  # the mod log's are untouched
-    assert "Server leaderboards, Lottery draw" in i.edits[0]["embed"].fields[1].value
+    assert "Server leaderboards, Lottery draw" in layout_text(page)
 
 
 async def test_back_returns_to_a_fresh_overview(setup):
@@ -348,12 +359,10 @@ async def test_back_returns_to_a_fresh_overview(setup):
     await press(page, "Connect here", i := FakeInteraction(FakeUser(7)))
     page = i.edits[0]["view"]
     await press(page, "Back", i := FakeInteraction(FakeUser(7)))
-    back = i.edits[0]["view"]
-    assert isinstance(back, Overview) and not back.is_finished()
-    assert page.is_finished()
-    assert buttons(back)["Patch notes"].style == discord.ButtonStyle.success
-    assert back.origin is i  # greys itself out on the right message
-    assert i.edits[0]["embed"].title.endswith("Notifications")
+    assert i.edits[0]["view"] is page and page.kind is None
+    assert row_buttons(page)["Patch notes"].style == discord.ButtonStyle.success
+    assert layout_text(page).startswith("## 📋 Notifications")
+    assert i.edits[0]["embed"] is None  # one V2 message throughout
 
 
 async def test_the_command_answers_first_then_sends_the_overview(db):
@@ -372,8 +381,9 @@ async def test_the_command_answers_first_then_sends_the_overview(db):
     await cog.notifications.callback(cog, i)
     [reply] = i.followups
     view = reply["view"]
-    assert reply["ephemeral"] and isinstance(view, Overview)
+    assert reply["ephemeral"] and isinstance(view, NotificationsPanel)
+    assert "embed" not in reply
     assert view.panel.events[rules.MOD_LOG] == {"edits"}
-    assert "Error log" not in buttons(view)  # owner only
-    assert view.origin is i
-    assert overview_lines(reply["embed"])["Patch notes"] == "❌ Channel deleted"
+    assert "Error log" not in row_buttons(view)  # owner only
+    assert view.origin is i  # greys itself out on the right message
+    assert overview_lines(view.panel)["Patch notes"] == "❌ Channel deleted"

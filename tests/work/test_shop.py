@@ -5,7 +5,8 @@ import pytest
 
 from butterbot.features.work import rules
 from butterbot.features.work.rules import ItemStatus, ShopState
-from butterbot.features.work.shop import EquipPickerView, ShopView, shop_embed
+from butterbot.features.work.shop import EquipPickerView, ShopView
+from tests.fakes import items, layout_text
 
 
 def state(**changes) -> ShopState:
@@ -42,11 +43,11 @@ def test_item_status(key, changes, status):
 
 
 def test_bank_page_says_what_an_upgrade_earns_back():
-    embed = shop_embed(state(bank_level=2), "bank")
-    assert "level **2**: $2,000,000 of space" in embed.description
-    assert "Level 3: **$4,000,000**" in embed.description
-    assert "**$10,000** more interest a day" in embed.description
-    assert "**50 days**" in embed.description
+    text = shop_text(state(bank_level=2), "bank")
+    assert "level **2**: $2,000,000 of space" in text
+    assert "Level 3: **$4,000,000**" in text
+    assert "**$10,000** more interest a day" in text
+    assert "**50 days**" in text
 
 
 def test_every_item_is_in_a_category():
@@ -56,24 +57,32 @@ def test_every_item_is_in_a_category():
     assert keys == {key for key, _ in rules.all_items()}
 
 
-def test_shop_embed_lists_the_category_with_statuses():
-    embed = shop_embed(state(), "pickaxe")
-    assert "Pickaxes" in embed.title
-    assert "Wooden Pickaxe" in embed.description
-    assert "🔒 Mining level 20" in embed.description
-    assert "$100,000" in embed.footer.text
+def shop_text(s: ShopState, category: str) -> str:
+    view = ShopView(None, discord.Object(1), s, category)
+    view.redraw()
+    return layout_text(view)
 
 
-async def test_shop_view_offers_only_what_you_can_buy():
-    view = ShopView(None, discord.Object(1), state(), "pickaxe")
-    categories, buy = view.children
-    assert [o.value for o in categories.options] == list(rules.SHOP_CATEGORIES)
-    assert [o.value for o in buy.options] == ["pickaxe_wooden"]
+def test_the_shop_lists_the_category_with_statuses():
+    text = shop_text(state(), "pickaxe")
+    assert text.startswith("## 🛒 Shop • ⛏️ Pickaxes")
+    assert "Wooden Pickaxe" in text
+    assert "🔒 Mining level 20" in text
+    assert "-# Wallet $100,000" in text
 
 
-async def test_shop_view_with_nothing_to_buy_disables_the_buy_menu():
-    view = ShopView(None, discord.Object(1), state(wallet=0), "pickaxe")
-    assert view.children[1].disabled
+async def test_each_item_has_a_button_and_only_affordable_ones_work():
+    view = ShopView(None, discord.Object(1), state(owned=frozenset({"pickaxe_iron"})))
+    view.redraw()
+    [menu] = [i for i in items(view) if isinstance(i, discord.ui.Select)]
+    assert [o.value for o in menu.options] == list(rules.SHOP_CATEGORIES)
+    labels = {key: (b.label, b.disabled) for key, b in view.buttons.items()}
+    assert labels["pickaxe_wooden"] == ("Buy", False)
+    assert labels["pickaxe_iron"] == ("Owned", True)
+    assert labels["pickaxe_stone"] == ("Locked", True)
+    poor = ShopView(None, discord.Object(1), state(wallet=0), "pickaxe")
+    poor.redraw()
+    assert poor.buttons["pickaxe_wooden"].disabled
 
 
 async def test_equip_picker_marks_tools_you_cant_use_yet():
