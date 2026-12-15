@@ -151,3 +151,16 @@ async def test_the_daily_posts_menu_and_pages_keep_working_after_a_restart(bot):
     assert "Page 2/2" in embed.footer.text
     embed, _ = await boards._lasting_page(guild, "made_up", 0)
     assert embed.title == "🏆 Leaderboards"
+
+
+async def test_the_notifications_example_shows_todays_boards(bot):
+    from butterbot.features.channels.examples import example_embeds
+
+    await rich(bot, u1=500)
+    boards = Leaderboard(bot)
+    bot.get_cog = lambda name: boards if name == "Leaderboard" else None
+    found = await example_embeds(
+        "leaderboard_announcements_channel_id", bot, FakeGuild(ALICE, BOB)
+    )
+    assert "Leaderboards" in found[0].title
+    assert "Alice" in found[0].fields[0].value  # today's richest wallet

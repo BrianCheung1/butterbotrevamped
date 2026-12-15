@@ -13,7 +13,7 @@ from butterbot.core.embeds import (
     progress_bar,
     relative,
 )
-from butterbot.core.pagination import PaginatedView, lasting_view, page_buttons
+from butterbot.core.pagination import PaginatedView, page_buttons
 from butterbot.core.replies import refuse
 from butterbot.core.views import OwnedView, tab_button
 from butterbot.features.valorant import breakdowns, rules
@@ -871,11 +871,7 @@ def _updated(row: dict) -> str:
 BOARD_KEY = "valorant_board"  # its lasting pages (the daily post)
 
 
-def leaderboard_pages(players: list[dict]) -> int:
-    return max(1, -(-len(players) // PER_PAGE))
-
-
-def leaderboard_embed(players: list[dict], page: int) -> discord.Embed:
+def leaderboard_embed(players: list[dict], page: int, pages: int) -> discord.Embed:
     start = page * PER_PAGE
     lines = []
     for i, p in enumerate(players[start : start + PER_PAGE], start=start + 1):
@@ -889,34 +885,24 @@ def leaderboard_embed(players: list[dict], page: int) -> discord.Embed:
         description="\n".join(lines)
         or "No ranked players yet. Use `/valorant mmr` to add one.",
         color=Color.INFO,
-        footer=f"Page {page + 1}/{leaderboard_pages(players)} • "
+        footer=f"Page {page + 1}/{pages} • "
         f"{len(players)} players • Ranks refresh every 6 hours",
     )
-
-
-def lasting_board(
-    players: list[dict], page: int = 0
-) -> tuple[discord.Embed, discord.ui.View]:
-    """The daily post's page: buttons anyone can use, for good."""
-    pages = leaderboard_pages(players)
-    page = min(page, pages - 1)
-    return leaderboard_embed(players, page), lasting_view(BOARD_KEY, "", page, pages)
 
 
 class LeaderboardView(PaginatedView):
     """/valorant leaderboard in pages of 10, for the person who asked."""
 
-    def __init__(self, players: list[dict], interaction, timeout: float = 300):
+    def __init__(self, players: list[dict], interaction) -> None:
         super().__init__(
             players,
             interaction,
             entries_per_page=PER_PAGE,
-            timeout=timeout,
             owner_hint="Run `/valorant leaderboard` to get your own.",
         )
 
     def generate_embed(self) -> discord.Embed:
-        return leaderboard_embed(self.data, self.page)
+        return leaderboard_embed(self.data, self.page, self.max_page + 1)
 
 
 def placement_embed(entry: dict, position: int, total: int) -> discord.Embed:

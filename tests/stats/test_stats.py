@@ -75,8 +75,6 @@ class FakeGuild:
 
 
 async def test_leaderboard_overview_then_a_board_and_back():
-    from types import SimpleNamespace
-
     from butterbot.features.stats.views import (
         BOARD_CHOICES,
         OVERVIEW,
@@ -92,11 +90,8 @@ async def test_leaderboard_overview_then_a_board_and_back():
     async def load(kind):
         return boards.get(kind, [])
 
-    me = SimpleNamespace(user=SimpleNamespace(id=7))
-    view = LeaderboardView(
-        await load_all(load), OVERVIEW, FakeGuild(), load, interaction=None
-    )
-    view.viewer_id = me.user.id
+    me = FakeInteraction(FakeUser(7))
+    view = LeaderboardView(await load_all(load), OVERVIEW, FakeGuild(), load, me)
     options = [o.value for o in view.board_select.options]
     assert options == [OVERVIEW, *BOARD_CHOICES]
 

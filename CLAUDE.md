@@ -33,9 +33,11 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
   - `OwnedView` for buttons and menus that belong to one person; `PaginatedView` for pages
     (`page_buttons()` when the view rebuilds its own items); `tab_button` for every tab
     (open tab blue and not pressable, the rest grey)
-  - `pagination.lasting(bot, key, render)` in `cog_load` for a post meant to stay usable
-    (the daily leaderboards): its `lasting_view` / `LastingChoice` buttons never time out
-    and survive restarts, and each click draws the page fresh
+  - `pagination.lasting(bot, key, render)` in `cog_load` (and `forget(key)` in
+    `cog_unload`) for a post meant to stay usable (the daily leaderboards): its
+    `lasting_view` / `LastingChoice` buttons never time out and survive restarts, and each
+    click draws the page fresh; `lasting_list` renders a plain list board. A view given to
+    `channels.broadcast` goes on every post, so it holds lasting items only
   - `@keep_running` under every `@tasks.loop`, started with `start_jobs(self.bot, ...)` in
     `cog_load` (it skips them in tests, where they'd wait forever for a login). Both
     feed the `/bot-stats` Jobs tab, which shows each job's docstring (every job needs

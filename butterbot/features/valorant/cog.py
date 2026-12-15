@@ -15,7 +15,7 @@ from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import find_channel
-from butterbot.core.pagination import lasting
+from butterbot.core.pagination import forget, lasting, lasting_list
 from butterbot.core.replies import refuse
 from butterbot.core.scheduling import (
     activity,
@@ -129,6 +129,7 @@ class Valorant(commands.Cog):
         self._track(self._resume_loading())
 
     async def cog_unload(self) -> None:
+        forget(views.BOARD_KEY)
         for task in self._loading:
             task.cancel()
         self.daily_leaderboard.cancel()
@@ -476,7 +477,7 @@ class Valorant(commands.Cog):
     @keep_running
     async def daily_leaderboard(self) -> None:
         """Posts the Valorant leaderboard every day."""
-        embed, view = views.lasting_board(await self.service.leaderboard())
+        embed, view = await self._board_page(None, "", 0)
         await self.bot.channels.broadcast(
             self.bot,
             LEADERBOARD_CHANNEL,
@@ -487,7 +488,10 @@ class Valorant(commands.Cog):
 
     async def _board_page(self, interaction, arg: str, page: int):
         """A page of the daily post, drawn from the leaderboard as it is now."""
-        return views.lasting_board(await self.service.leaderboard(), page)
+        board = await self.service.leaderboard()
+        return lasting_list(
+            views.BOARD_KEY, board, views.PER_PAGE, views.leaderboard_embed, page
+        )
 
     @tasks.loop(hours=6)
     @keep_running

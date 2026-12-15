@@ -7,7 +7,7 @@ import discord
 
 from butterbot.core.clock import from_db_time
 from butterbot.core.embeds import Color, Icon, clip, make, relative
-from butterbot.core.pagination import PaginatedView, lasting_view, page_buttons
+from butterbot.core.pagination import PaginatedView, page_buttons
 from butterbot.core.replies import refuse
 from butterbot.core.views import OwnedView, tab_button
 from butterbot.features.tft import breakdowns, rules
@@ -313,11 +313,7 @@ BOARD_PER_PAGE = 10
 BOARD_KEY = "tft_board"  # its lasting pages (the daily post)
 
 
-def leaderboard_pages(players: list[dict]) -> int:
-    return max(1, -(-len(players) // BOARD_PER_PAGE))
-
-
-def leaderboard_embed(players: list[dict], page: int) -> discord.Embed:
+def leaderboard_embed(players: list[dict], page: int, pages: int) -> discord.Embed:
     start = page * BOARD_PER_PAGE
     lines = []
     for i, p in enumerate(players[start : start + BOARD_PER_PAGE], start + 1):
@@ -331,31 +327,21 @@ def leaderboard_embed(players: list[dict], page: int) -> discord.Embed:
         description="\n".join(lines)
         or "No ranked players yet. Use `/tft stats` to add one.",
         color=Color.INFO,
-        footer=f"Page {page + 1}/{leaderboard_pages(players)} • {len(players)} players "
+        footer=f"Page {page + 1}/{pages} • {len(players)} players "
         "• Ranked • ranks refresh every 6 hours",
     )
-
-
-def lasting_board(
-    players: list[dict], page: int = 0
-) -> tuple[discord.Embed, discord.ui.View]:
-    """The daily post's page: buttons anyone can use, for good."""
-    pages = leaderboard_pages(players)
-    page = min(page, pages - 1)
-    return leaderboard_embed(players, page), lasting_view(BOARD_KEY, "", page, pages)
 
 
 class LeaderboardView(PaginatedView):
     """/tft leaderboard in pages of 10, for the person who asked."""
 
-    def __init__(self, players: list[dict], interaction, timeout: float = 300):
+    def __init__(self, players: list[dict], interaction) -> None:
         super().__init__(
             players,
             interaction,
             entries_per_page=BOARD_PER_PAGE,
-            timeout=timeout,
             owner_hint="Run `/tft leaderboard` to get your own.",
         )
 
     def generate_embed(self) -> discord.Embed:
-        return leaderboard_embed(self.data, self.page)
+        return leaderboard_embed(self.data, self.page, self.max_page + 1)

@@ -8,7 +8,7 @@ from discord.ext import commands, tasks
 
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import LOOKUP_ERRORS, find_postable
-from butterbot.core.pagination import lasting
+from butterbot.core.pagination import forget, lasting
 from butterbot.core.replies import refuse
 from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.channels import rules as channel_rules
@@ -142,24 +142,21 @@ class Leaderboard(commands.Cog):
         self.repo: StatsRepository = bot.stats
 
     async def cog_load(self) -> None:
-        lasting(
-            self.bot,
-            BOARD_KEY,
-            lambda interaction, kind, page: self._lasting_page(
-                interaction.guild, kind, page
-            ),
-        )
+        lasting(self.bot, BOARD_KEY, self._render)
         start_jobs(self.bot, self.daily_post)
+
+    async def _render(self, interaction: discord.Interaction, kind: str, page: int):
+        return await self._lasting_page(interaction.guild, kind, page)
 
     async def _lasting_page(self, guild, kind: str, page: int):
         """A page of the daily post, drawn from the boards as they are now."""
         if kind not in BOARD_CHOICES:
             kind = OVERVIEW
-        board = await self._board(kind, guild)
-        board.page = min(page, board.max_page)
-        return lasting_board(board)
+        boards, _ = await self._load(kind, guild)
+        return lasting_board(kind, boards, guild, page)
 
     def cog_unload(self) -> None:
+        forget(BOARD_KEY)
         self.daily_post.cancel()
 
     @app_commands.command(name="leaderboard", description="See the leaderboards.")
@@ -183,24 +180,22 @@ class Leaderboard(commands.Cog):
     ) -> None:
         await interaction.response.defer()
         kind = board.value if board else OVERVIEW
-        view = await self._board(kind, interaction.guild, interaction)
+        boards, load = await self._load(kind, interaction.guild)
+        view = LeaderboardView(boards, kind, interaction.guild, load, interaction)
         view.message = await interaction.followup.send(
             embed=view.generate_embed(), view=view, wait=True
         )
 
-    async def _board(
-        self,
-        kind: str,
-        guild: discord.Guild | None,
-        interaction: discord.Interaction | None = None,
-    ) -> LeaderboardView:
+    async def _load(self, kind: str, guild: discord.Guild | None):
+        """(the boards `kind` shows, by key; a loader for more of this
+        server's boards)."""
         members = human_ids(guild)
 
         async def load(board: str) -> list[dict]:
             return await self.repo.leaderboard(board, members)
 
         boards = await load_all(load) if kind == OVERVIEW else {kind: await load(kind)}
-        return LeaderboardView(boards, kind, guild, load, interaction)
+        return boards, load
 
     @tasks.loop(time=datetime.time(0, 0, tzinfo=datetime.UTC))
     @keep_running

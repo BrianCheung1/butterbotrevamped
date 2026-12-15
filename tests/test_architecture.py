@@ -387,3 +387,20 @@ def test_forms_time_out():
             if not any(k.arg == "timeout" for c in calls for k in c.keywords):
                 found.append(_where(path, cls))
     assert found == []
+
+
+def test_tabs_use_tab_button():
+    """Every tab looks the same: core.views.tab_button picks the style, so no
+    panel chooses primary-or-secondary itself."""
+
+    def is_style(node) -> bool:
+        return isinstance(node, ast.Attribute) and "ButtonStyle" in ast.unparse(node)
+
+    found = [
+        _where(path, node)
+        for path, tree in _files()
+        if path != CORE / "views.py"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.IfExp) and is_style(node.body) and is_style(node.orelse)
+    ]
+    assert found == []

@@ -16,6 +16,12 @@ from butterbot.core.views import OwnedView
 
 # First/Last only appear when there are at least this many pages.
 JUMP_BUTTONS_FROM = 3
+STEPS = (("Previous", "◀️", -1), ("Next", "▶️", 1))  # every pager's two buttons
+
+
+def page_count(rows: int, per_page: int) -> int:
+    """Pages for this many rows; an empty list still has one (empty) page."""
+    return max(1, -(-rows // per_page))
 
 
 def page_buttons(
@@ -28,7 +34,7 @@ def page_buttons(
     """Previous and Next buttons for `page` of `pages` (0-based), disabled at the
     ends. A click calls go(interaction, new_page); go redraws the view."""
     buttons = []
-    for label, emoji, step in (("Previous", "◀️", -1), ("Next", "▶️", 1)):
+    for label, emoji, step in STEPS:
         target = page + step
         button = discord.ui.Button(
             label=label,
@@ -74,7 +80,7 @@ class PaginatedView(OwnedView):
         if pre_built_embeds:
             self.max_page = len(pre_built_embeds) - 1
         else:
-            self.max_page = max(0, (len(data) - 1) // entries_per_page)
+            self.max_page = page_count(len(data), entries_per_page) - 1
         self._layout()
         self._sync_buttons()
 
@@ -90,7 +96,7 @@ class PaginatedView(OwnedView):
         """Swap in new rows (e.g. another leaderboard) and go back to page 1."""
         self.data = data
         self.page = 0
-        self.max_page = max(0, (len(data) - 1) // self.entries_per_page)
+        self.max_page = page_count(len(data), self.entries_per_page) - 1
         self._layout()
         self._sync_buttons()
 
@@ -154,10 +160,16 @@ GONE = "This board can't be opened any more. Run the command for the latest."
 
 def lasting(bot, key: str, render: Render) -> None:
     """Make the pages called `key` work for good. Call it in the cog's
-    cog_load; render(interaction, arg, page) draws a page, clamping a page
-    past the end (the board may have shrunk since the post)."""
+    cog_load (and forget(key) in cog_unload); render(interaction, arg, page)
+    draws a page, e.g. with lasting_list. The page asked for may be past the
+    end: the board may have shrunk since the post."""
     _renderers[key] = render
     bot.add_dynamic_items(LastingPage, LastingChoice)
+
+
+def forget(key: str) -> None:
+    """A cog unloading: its old posts' buttons say so instead of running it."""
+    _renderers.pop(key, None)
 
 
 async def show_lasting(
@@ -179,7 +191,7 @@ class LastingPage(
     so the two buttons never share one."""
 
     def __init__(self, key: str, arg: str, page: int, way: str, disabled=False):
-        label, emoji = ("Previous", "◀️") if way == "p" else ("Next", "▶️")
+        label, emoji, _ = STEPS[way == "n"]
         super().__init__(
             discord.ui.Button(
                 label=label,
@@ -225,7 +237,7 @@ def lasting_view(
 ) -> discord.ui.View:
     """A board's buttons: `items` (e.g. a LastingChoice) then Previous/Next
     when there's more than one page. Only lasting items, so discord.py keeps
-    nothing per message."""
+    nothing per message. `page` must be in range (see clamp)."""
     view = discord.ui.View(timeout=None)
     for item in items:
         view.add_item(item)
@@ -235,3 +247,21 @@ def lasting_view(
             LastingPage(key, arg, min(page + 1, pages - 1), "n", page >= pages - 1)
         )
     return view
+
+
+def clamp(page: int, pages: int) -> int:
+    return min(max(page, 0), pages - 1)
+
+
+def lasting_list(
+    key: str,
+    rows: list,
+    per_page: int,
+    page_embed: Callable[[list, int, int], discord.Embed],
+    page: int,
+) -> tuple[discord.Embed, discord.ui.View]:
+    """One page of a plain list board: page_embed(rows, page, pages), and its
+    lasting Previous/Next. A page past the end shows the last one."""
+    pages = page_count(len(rows), per_page)
+    page = clamp(page, pages)
+    return page_embed(rows, page, pages), lasting_view(key, "", page, pages)

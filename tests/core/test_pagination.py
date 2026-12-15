@@ -1,5 +1,7 @@
 """The shared pager's buttons."""
 
+from types import SimpleNamespace
+
 import discord
 
 from butterbot.core.embeds import info
@@ -7,11 +9,12 @@ from butterbot.core.pagination import (
     LastingChoice,
     LastingPage,
     PaginatedView,
+    forget,
     lasting,
     lasting_view,
     page_buttons,
 )
-from tests.fakes import FakeBot, FakeInteraction
+from tests.fakes import FakeInteraction
 
 
 class Numbers(PaginatedView):
@@ -95,10 +98,10 @@ async def test_a_click_draws_the_page_from_the_renderer():
         drawn.append((arg, page))
         return info(f"{arg} page {page + 1}"), lasting_view("demo", arg, page, 3)
 
-    bot = FakeBot.__new__(FakeBot)
-    bot.dynamic_items = set()
+    registered = set()
+    bot = SimpleNamespace(add_dynamic_items=lambda *items: registered.update(items))
     lasting(bot, "demo", render)
-    assert bot.dynamic_items == {LastingPage, LastingChoice}
+    assert registered == {LastingPage, LastingChoice}
 
     await LastingPage("demo", "gold", 2, "n").callback(i := FakeInteraction())
     assert drawn == [("gold", 2)]
@@ -115,3 +118,13 @@ async def test_an_unknown_board_is_refused_privately():
     await LastingPage("gone", "", 1, "n").callback(i := FakeInteraction())
     [refusal] = i.sent
     assert refusal["ephemeral"] and "Run the command" in refusal["embed"].description
+
+
+async def test_a_forgotten_board_is_refused():
+    async def render(interaction, arg, page):
+        raise AssertionError("an unloaded cog must not draw")
+
+    lasting(SimpleNamespace(add_dynamic_items=lambda *items: None), "old", render)
+    forget("old")
+    await LastingPage("old", "", 1, "n").callback(i := FakeInteraction())
+    assert i.sent[0]["ephemeral"]
