@@ -53,6 +53,14 @@ async def test_only_the_owner_can_use_it():
     assert i.sent[0]["ephemeral"]
 
 
+async def test_a_screen_switched_in_by_a_click_greys_out_on_timeout():
+    view = Demo()
+    await view.show(click := FakeInteraction())  # e.g. an embed panel's button
+    await view.on_timeout()
+    assert click.original_edits[-1]["view"] is view
+    assert "attachments" not in click.edits[0]  # a chart on the message stays
+
+
 async def test_timeout_greys_buttons_but_not_links():
     view = Demo()
     view.redraw()

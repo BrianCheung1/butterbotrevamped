@@ -71,9 +71,12 @@ class OwnedLayout(Owned, discord.ui.LayoutView):
 
     async def show(self, interaction: discord.Interaction) -> None:
         """Redraw onto the message this interaction came from (a click, answered
-        or deferred), clearing any old embed."""
+        or deferred), clearing any old embed. Attachments stay: a layout can
+        show them (e.g. a chart in a media gallery)."""
         self.redraw()
-        clear = {"content": None, "embed": None, "attachments": []}
+        if self.message is None and self.origin is None:
+            self.origin = interaction  # an embed message switched to this screen
+        clear = {"content": None, "embed": None}
         if interaction.response.is_done():
             await interaction.edit_original_response(view=self, **clear)
         else:
