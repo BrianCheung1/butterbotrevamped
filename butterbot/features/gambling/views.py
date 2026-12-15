@@ -228,6 +228,9 @@ class PlayAgainView(OwnedView):
 
     async def replay(self, interaction: discord.Interaction, amount: str | None):
         """Play the same game again with `amount` as typed."""
+        if self.is_finished():  # a Change bet form sent after the game moved on
+            await refuse(interaction, "That game is over. Use the newest result.")
+            return
         await interaction.response.defer()
         self.stop()
         try:

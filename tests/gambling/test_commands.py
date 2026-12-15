@@ -163,3 +163,18 @@ async def test_change_bet_too_big_is_refused_privately(cog, bot):
     assert refusal["ephemeral"]
     assert i.original_edits == [{"view": None}]  # the last result stays
     await assert_books_balance(bot, 1)
+
+
+async def test_a_change_bet_form_sent_after_playing_again_is_refused(cog, bot):
+    await cog.roll.callback(cog, first := FakeInteraction(), "1000")
+    again = first.original_edits[0]["view"]
+    await press(again, "Change bet", opened := FakeInteraction())
+    [modal] = opened.modals
+    await press(again, "Roll again", FakeInteraction())  # the game moved on
+    wallet = await bot.wallet(1)
+    fill(modal, "amount", "2500")
+    await modal.on_submit(i := FakeInteraction())
+    [refusal] = i.sent
+    assert refusal["ephemeral"] and not i.original_edits
+    assert await bot.wallet(1) == wallet  # nothing played
+    await assert_books_balance(bot, 1)
