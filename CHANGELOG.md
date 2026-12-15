@@ -13,6 +13,13 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.42.0 - 2026-12-15
+
+`/help` has a new look.
+
+### Changed
+- `/help` is one card: getting started, then every category with its command count. Pick a category from the menu under it to see its commands.
+
 ## 1.41.0 - 2026-12-15
 
 The daily leaderboards stay usable, and every tabbed screen looks the same.

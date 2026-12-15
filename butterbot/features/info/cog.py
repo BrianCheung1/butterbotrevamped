@@ -12,9 +12,8 @@ from butterbot.core.checks import owner_command
 from butterbot.features.info import botstats, repository
 from butterbot.features.info.help import (
     CATEGORIES,
-    HelpView,
+    HelpLayout,
     category_of,
-    overview_embed,
 )
 
 
@@ -42,11 +41,9 @@ class Info(commands.Cog):
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
     async def help_command(self, interaction: discord.Interaction) -> None:
         groups = command_groups(self.bot.tree)
-        view = HelpView(interaction.user.id, groups)
-        await interaction.response.send_message(
-            embed=overview_embed(groups, self.bot.version), view=view
+        await HelpLayout(interaction.user.id, groups, self.bot.version).open(
+            interaction
         )
-        view.message = await interaction.original_response()
 
     @app_commands.command(name="ping", description="Check the bot's latency.")
     async def ping(self, interaction: discord.Interaction) -> None:

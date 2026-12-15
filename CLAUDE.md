@@ -54,6 +54,12 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
     the same for any other embed
   - `@owner_command` for owner tools (owner only, dev server only, hidden)
   - `@app_commands.check(is_owner_or_mod_check)` for mod commands (`/help` tags them)
+- Screens in the Components V2 style (decision 0005: panels, not simple results) extend
+  `core.layout.OwnedLayout`: `draw()` adds a `layout.card(...)` of `heading`/`text`/
+  `small`/`divider` and `row(...)` items; `open(interaction)` sends it, `show(interaction)`
+  redraws it on a click (clearing any old embed, so an embed message can switch to it).
+  Never subclass `LayoutView` directly. Tests read a screen with `layout_text(view)`;
+  `press` and `pick` reach buttons and menus inside cards.
 - Forms (modals): each input goes in a `discord.ui.Label` whose description says what the
   player can enter right now (their wallet, tickets left today); `TextDisplay` for context
   above them. A money amount uses `economy.views.AmountModal`. Give every modal

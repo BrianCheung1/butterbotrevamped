@@ -404,3 +404,17 @@ def test_tabs_use_tab_button():
         if isinstance(node, ast.IfExp) and is_style(node.body) and is_style(node.orelse)
     ]
     assert found == []
+
+
+def test_layouts_build_on_core_layout():
+    """V2 screens extend core.layout.OwnedLayout, which clears an old embed on
+    every redraw and checks Discord's limits; never LayoutView directly."""
+    found = [
+        _where(path, node)
+        for path, tree in _files()
+        if path != CORE / "layout.py"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef)
+        and any(ast.unparse(b).endswith("LayoutView") for b in node.bases)
+    ]
+    assert found == []

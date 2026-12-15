@@ -8,10 +8,6 @@ Check a slice against the code before starting it; this file can go stale.
 
 Components V2 and modals (decision 0005), in this order:
 
-- [ ] **V2 groundwork (internal + `/help`):** `core/layout.py` builder in the bot's style,
-  an owned `LayoutView` base, a test helper that reads a layout's text, CLAUDE.md rule and
-  architecture check; `/help` converted as the pilot. First check on the dev server whether
-  an embed message can be edited into a V2 one.
 - [ ] **V2 `/notifications` and `/shop`:** a row per notification or item with its button
   beside it.
 - [ ] **V2 Valorant and TFT:** the `/valorant mmr` chart inside the layout (once), team
@@ -26,6 +22,7 @@ Components V2 and modals (decision 0005), in this order:
 
 ## Done
 
+- [x] #100 V2 groundwork (`core/layout.py`, `OwnedLayout`); `/help` is the first V2 screen (1.42.0)
 - [x] #99 Daily leaderboard buttons last for good (`DynamicItem`); one tab style (1.41.0)
 - [x] #98 Forms show what you can afford; Change bet under every game result (1.40.0)
 - [x] #97 TFT place chart with a box per game (1.39.1)

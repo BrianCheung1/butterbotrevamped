@@ -23,10 +23,15 @@ async def test_help_groups_by_feature(tmp_path):
 async def test_help_marks_mod_only_and_permission_commands(tmp_path):
     from butterbot.features.info.help import (
         MOD_NOTE,
-        category_embed,
-        overview_embed,
+        HelpLayout,
+        category_items,
+        overview_items,
         restriction,
     )
+    from tests.fakes import layout_text
+
+    def text(items):
+        return "\n".join(i.content for i in items if hasattr(i, "content"))
 
     bot = MyBot(db_path=str(tmp_path / "t.db"))
     try:
@@ -42,20 +47,22 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
         assert tags["movie remove"] == "🛡️ Mods or whoever added it"
         assert tags["emote copy"] is None and tags["daily"] is None
 
-        page = category_embed("moderation", groups["moderation"])
-        assert "**`/mute <member> [duration] [reason]`** • 🛡️ Mods only" in (
-            page.description
-        )
-        assert MOD_NOTE in page.footer.text
-        economy = category_embed("economy", groups["economy"])
-        assert "Mods only" not in economy.description + economy.footer.text
+        page = text(category_items("moderation", groups["moderation"]))
+        assert "**`/mute <member> [duration] [reason]`** • 🛡️ Mods only" in page
+        assert MOD_NOTE in page
+        economy = text(category_items("economy", groups["economy"]))
+        assert "Mods only" not in economy
 
-        fields = {f.name: f.value for f in overview_embed(groups).fields}
-        assert fields["🔇 Moderation"].endswith("• 🛡️ mods only")
-        assert "mods" not in fields["💰 Economy"]
-        assert overview_embed(groups, "1.17.0").footer.text.startswith(
-            "Butterbot v1.17.0 • "
-        )
+        overview = text(overview_items(groups, "1.17.0")).split("\n")
+        moderation = overview.index(next(x for x in overview if "🔇 Moderation" in x))
+        assert overview[moderation + 1] == "-# 2 commands • 🛡️ mods only"
+        assert "-# Butterbot v1.17.0 • " in overview[-1]
+
+        view = HelpLayout(1, groups, "1.17.0")  # every page fits Discord's limits
+        for key in ["overview", *groups]:
+            view.key = key
+            view.redraw()
+            assert layout_text(view)
     finally:
         for name in list(bot.extensions):
             await bot.unload_extension(name)

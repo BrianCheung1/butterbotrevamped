@@ -4,11 +4,20 @@ test_info.py.)"""
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import discord
 import pytest
 
 from butterbot.features.info.cog import Info
 from butterbot.features.moderation.cog import Moderation
-from tests.fakes import FakeBot, FakeInteraction, pick, press
+from tests.fakes import (
+    FakeBot,
+    FakeInteraction,
+    FakeUser,
+    items,
+    layout_text,
+    pick,
+    press,
+)
 
 
 @pytest.fixture
@@ -23,9 +32,18 @@ def info(db):
 async def test_help_opens_on_the_overview_and_shows_a_category(info):
     await info.help_command.callback(info, i := FakeInteraction())
     [reply] = i.sent
-    assert reply["embed"].title == "📖 Butterbot Help"
-    await pick(reply["view"], "moderation", p := FakeInteraction())
-    assert "/mute" in str(p.edits[0]["embed"].to_dict())
+    assert "embed" not in reply  # a V2 screen
+    view = reply["view"]
+    assert layout_text(view).startswith("## 📖 Butterbot Help")
+    await pick(view, "moderation", p := FakeInteraction())
+    [edit] = p.edits
+    assert edit["embed"] is None and edit["view"] is view
+    assert "/mute" in layout_text(view) and "Getting started" not in layout_text(view)
+    menu = next(c for c in items(view) if isinstance(c, discord.ui.Select))
+    assert [o.value for o in menu.options if o.default] == ["moderation"]
+
+    assert not await view.interaction_check(other := FakeInteraction(FakeUser(999)))
+    assert "aren't yours" in other.sent[0]["embed"].description
 
 
 async def test_invite_links_to_the_bots_own_id(info):
