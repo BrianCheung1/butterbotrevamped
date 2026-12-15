@@ -6,6 +6,21 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Up next
 
+Components V2 and modals (decision 0005), in this order:
+
+- [ ] **Never-expiring leaderboard buttons** (`DynamicItem`, so the daily posts' pages keep
+  working after 5 minutes and restarts) and one tab style (active tab primary) on `/stats`,
+  `/player`, `/valorant stats` and `/tft stats`.
+- [ ] **V2 groundwork (internal + `/help`):** `core/layout.py` builder in the bot's style,
+  an owned `LayoutView` base, a test helper that reads a layout's text, CLAUDE.md rule and
+  architecture check; `/help` converted as the pilot. First check on the dev server whether
+  an embed message can be edited into a V2 one.
+- [ ] **V2 `/notifications` and `/shop`:** a row per notification or item with its button
+  beside it.
+- [ ] **V2 Valorant and TFT:** the `/valorant mmr` chart inside the layout (once), team
+  containers on scoreboards and the TFT board.
+- [ ] **V2 `/profile`, blackjack and the lottery panel.**
+
 - [ ] **Valorant game-ended alerts:** post a short summary when a linked player finishes a
   Competitive game (poll the match lists, busier players more often). Needs a decision: it
   adds a table for who's watched and where to post.

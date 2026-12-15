@@ -350,3 +350,19 @@ def test_like_patterns_come_from_the_database_module():
         if isinstance(node, ast.Constant) and node.value == r"\%"
     ]
     assert not found, f"Use core.database.like instead: {found}"
+
+
+# ---------------- Forms ----------------
+
+
+def test_form_inputs_sit_in_a_label():
+    """A modal's text box goes in a discord.ui.Label, whose description says what
+    the player can enter (their wallet, what's left today); the old
+    TextInput(label=...) has no room for that."""
+    found = [
+        _where(path, node)
+        for path, tree in _files()
+        for node in _calls(tree, "TextInput")
+        if any(k.arg == "label" for k in node.keywords)
+    ]
+    assert found == []

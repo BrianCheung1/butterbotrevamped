@@ -268,16 +268,30 @@ async def free_notice(service: LotteryService, user_id: int, count: int) -> Noti
     return Notice.success(f"You've put **{used}** free ticket(s) into tonight's draw.")
 
 
-class TicketModal(discord.ui.Modal, title="Buy lottery tickets"):
-    count = discord.ui.TextInput(
-        label="How many tickets?",
-        placeholder=f"1 to {rules.MAX_TICKETS}",
-        max_length=3,
+def can_buy_line(status: LotteryStatus) -> str:
+    """How many more tickets the player can buy, under the form's number box."""
+    left = max(rules.MAX_TICKETS - status.mine.paid, 0)
+    afford = status.wallet // rules.TICKET_PRICE
+    return (
+        f"You can buy {left} more today • You can afford {afford:,} • "
+        f"{money(rules.TICKET_PRICE)} each"
     )
 
-    def __init__(self, on_count) -> None:
+
+class TicketModal(discord.ui.Modal, title="Buy lottery tickets"):
+    def __init__(self, on_count, status: LotteryStatus) -> None:
         super().__init__()
         self.on_count = on_count
+        self.count = discord.ui.TextInput(
+            placeholder=f"1 to {rules.MAX_TICKETS}", max_length=3
+        )
+        self.add_item(
+            discord.ui.Label(
+                text="How many tickets?",
+                description=can_buy_line(status),
+                component=self.count,
+            )
+        )
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         text = self.count.value.strip()
@@ -348,7 +362,7 @@ class LotteryPanel(OwnedView):
 
     @discord.ui.button(label="Buy…", style=discord.ButtonStyle.secondary)
     async def buy_some(self, interaction: discord.Interaction, button) -> None:
-        await interaction.response.send_modal(TicketModal(self.buy))
+        await interaction.response.send_modal(TicketModal(self.buy, self.status))
 
     @discord.ui.button(
         label="Use 1 free", emoji=FREE, style=discord.ButtonStyle.success, row=1
@@ -428,7 +442,8 @@ class PublicPanel(discord.ui.View):
         async def bought(modal_interaction, count: int) -> None:
             await self.act(modal_interaction, buy=max(count, 0) or -1)
 
-        await interaction.response.send_modal(TicketModal(bought))
+        status = await self.service.status(interaction.user.id)
+        await interaction.response.send_modal(TicketModal(bought, status))
 
     @discord.ui.button(
         label="Use free tickets",

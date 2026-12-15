@@ -7,7 +7,7 @@ import pytest
 
 from butterbot.features.lottery import cog as lottery_cog
 from butterbot.features.lottery.views import LotteryPanel, PublicPanel, public_embed
-from tests.fakes import FakeChannel, FakeInteraction, FakeUser
+from tests.fakes import FakeChannel, FakeInteraction, FakeUser, fill, labels
 from tests.lottery.conftest import DAY, public_panel
 
 
@@ -114,3 +114,18 @@ async def test_idle_panels_close_and_stop_updating(setup, monkeypatch):
     [edit] = panel.edits
     assert edit["view"] is None
     assert "stopped updating" in edit["embed"].footer.text
+
+
+async def test_buy_from_the_public_panel_opens_a_form_with_your_limits(setup):
+    cog, service, _ = setup
+    await service.buy(1, 10)
+    panel = public_panel(cog)
+    await panel.buy_some.callback(opened := FakeInteraction(FakeUser(1)))
+    [modal] = opened.modals
+    [about] = labels(modal).values()
+    assert about.startswith("You can buy 90 more today")
+    fill(modal, "count", "4")
+    await modal.on_submit(i := FakeInteraction(FakeUser(1)))
+    [reply] = i.sent
+    assert reply["ephemeral"]
+    assert "You've bought **14** ticket(s)" in reply["embed"].description

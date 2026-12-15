@@ -8,7 +8,7 @@ from butterbot.core.uptime import Uptime
 from butterbot.features.economy.repository import BankAccount, EconomyRepository
 from butterbot.features.economy.service import EconomyService
 from butterbot.features.economy.views import BankPanel, bank_embed, interest_line
-from tests.fakes import FakeInteraction, FakeUser
+from tests.fakes import FakeInteraction, FakeUser, fill, labels
 
 
 def notice(i):
@@ -81,3 +81,19 @@ def test_someone_elses_bank_has_no_notice():
     embed = bank_embed(FakeUser(), 5, BankAccount(0, 1000, 1), now=NOW)
     assert embed.description is None
     assert [f.name for f in embed.fields][-1] == "📈 Interest"
+
+
+async def test_the_amount_form_says_how_much_can_move(service):
+    panel = await panel_for(service, 50_000)
+    await panel.deposit_button.callback(opened := FakeInteraction())
+    [modal] = opened.modals
+    space = panel.bank.cap - panel.bank.balance
+    assert labels(modal) == {
+        "Amount": f"In your wallet: $50,000 • Bank space left: ${space:,}"
+    }
+    fill(modal, "amount", "20k")
+    await modal.on_submit(i := FakeInteraction())
+    assert notice(i) == "📥 Deposited **$20,000**."
+
+    await panel.withdraw_button.callback(opened := FakeInteraction())
+    assert labels(opened.modals[0]) == {"Amount": "In your bank: $20,000"}

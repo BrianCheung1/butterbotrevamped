@@ -192,8 +192,30 @@ def blackjack_rules_embed() -> discord.Embed:
     )
 
 
+class BetModal(discord.ui.Modal, title="Change your bet"):
+    """Play again with a different amount, typed like the command's."""
+
+    def __init__(self, again: "PlayAgainView", wallet: int, last: str) -> None:
+        super().__init__()
+        self.again = again
+        self.amount = discord.ui.TextInput(
+            placeholder="5000, 5k, 50% or all", max_length=20
+        )
+        self.add_item(
+            discord.ui.Label(
+                text="New bet",
+                description=f"In your wallet: {money(wallet)} • Last bet: {last}",
+                component=self.amount,
+            )
+        )
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await self.again.replay(interaction, self.amount.value.strip())
+
+
 class PlayAgainView(OwnedView):
-    """'Roll again' / 'Spin again' for the player who made the bet."""
+    """'Roll again' / 'Spin again' / 'Play again', and 'Change bet', for the
+    player who made the bet."""
 
     def __init__(
         self,
@@ -204,34 +226,53 @@ class PlayAgainView(OwnedView):
         service: GamblingService,
         label: str,
         info: Callable[[], discord.Embed] | None = None,
+        bet: int | None = None,
     ) -> None:
         super().__init__(None, timeout=300)
         # The amount as typed: "50%" is half of the wallet again next time.
         self.user_id, self.game, self.amount = user_id, game, amount
-        self.play, self.service = play, service
+        self.play, self.service, self.bet = play, service, bet
         self.message: discord.Message | None = None
         self.play_again.label = label
         if info is not None:
             self.add_item(rules_button(info))
 
-    @discord.ui.button(label="Play again", style=discord.ButtonStyle.green)
-    async def play_again(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ):
+    async def _is_mine(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.user_id:
             await refuse(interaction, "This isn't your game. Start your own to play.")
-            return
+            return False
+        return True
+
+    async def replay(self, interaction: discord.Interaction, amount: str | None):
+        """Play the same game again with `amount` as typed."""
         await interaction.response.defer()
         self.stop()
         try:
-            bet = await self.service.resolve_bet(self.user_id, self.amount, self.game)
-            await self.play(interaction, bet, self.amount)
+            bet = await self.service.resolve_bet(self.user_id, amount, self.game)
+            await self.play(interaction, bet, amount)
         except EconomyError as e:
             await refuse_economy_error(self.service.economy, interaction, e)
             try:  # keep the last result, without a button that no longer works
                 await interaction.edit_original_response(view=None)
             except discord.HTTPException:
                 pass
+
+    @discord.ui.button(label="Play again", style=discord.ButtonStyle.green)
+    async def play_again(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        if await self._is_mine(interaction):
+            await self.replay(interaction, self.amount)
+
+    @discord.ui.button(label="Change bet", emoji="✏️", style=discord.ButtonStyle.primary)
+    async def change_bet(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        if not await self._is_mine(interaction):
+            return
+        wallet = await self.service.economy.wallet(self.user_id)
+        last = money(self.bet) if self.bet is not None else (self.amount or "–")
+        await interaction.response.send_modal(BetModal(self, wallet, last))
 
 
 # ---------------- Blackjack ----------------

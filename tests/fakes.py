@@ -227,6 +227,27 @@ def fill(modal, field: str, text: str) -> None:
     getattr(modal, field)._value = text  # discord.py keeps what was typed here
 
 
+def tick(modal, field: str, on: bool = True) -> None:
+    """Tick (or untick) a modal's checkbox."""
+    getattr(modal, field)._value = on
+
+
+def choose(modal, field: str, value: str) -> None:
+    """Choose `value` in a modal's menu; it must be one of the menu's options."""
+    menu = getattr(modal, field)
+    assert value in [o.value for o in menu.options], f"{value!r} isn't offered"
+    menu._values = [value]
+
+
+def labels(modal) -> dict[str, str | None]:
+    """Each of a modal's input headings, with the description under it."""
+    return {
+        item.text: item.description
+        for item in modal.children
+        if isinstance(item, discord.ui.Label)
+    }
+
+
 async def refused(cog, interaction: "FakeInteraction", call) -> dict:
     """Run a command the way discord.py does: an EconomyError it raises goes to
     the cog's error handler. Returns the private refusal it sent."""

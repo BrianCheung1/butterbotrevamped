@@ -222,14 +222,30 @@ def moved_notice(action: str, moved: Moved, asked: int, bank: BankAccount) -> st
     return f"📤 Withdrew **{money(moved.amount)}**."
 
 
-class AmountModal(discord.ui.Modal):
-    amount = discord.ui.TextInput(
-        label="Amount", placeholder="5000, 5k, 50% or all", max_length=20
-    )
+def movable_line(action: str, wallet: int, bank: BankAccount) -> str:
+    """What the Deposit or Withdraw form can move, under its amount box."""
+    if action == "withdraw":
+        return f"In your bank: {money(bank.balance)}"
+    line = f"In your wallet: {money(wallet)}"
+    if bank.cap:
+        line += f" • Bank space left: {money(max(bank.cap - bank.balance, 0))}"
+    return line
 
+
+class AmountModal(discord.ui.Modal):
     def __init__(self, panel: "BankPanel", action: str) -> None:
         super().__init__(title="Deposit" if action == "deposit" else "Withdraw")
         self.panel, self.action = panel, action
+        self.amount = discord.ui.TextInput(
+            placeholder="5000, 5k, 50% or all", max_length=20
+        )
+        self.add_item(
+            discord.ui.Label(
+                text="Amount",
+                description=movable_line(action, panel.wallet, panel.bank),
+                component=self.amount,
+            )
+        )
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await self.panel.move(interaction, self.action, self.amount.value)

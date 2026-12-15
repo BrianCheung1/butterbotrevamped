@@ -36,7 +36,7 @@ async def test_play_again_has_a_how_to_play_button(db):
 
     view = PlayAgainView(1, "roll", None, play, service, "Roll again", roll_rules_embed)
     labels = [c.label for c in view.children]
-    assert labels == ["Roll again", "How to play"]
+    assert labels == ["Roll again", "Change bet", "How to play"]
 
 
 async def test_blackjack_rules_button_stays_usable(db):
