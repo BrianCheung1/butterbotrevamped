@@ -24,9 +24,10 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
     from butterbot.features.info.help import (
         MOD_NOTE,
         HelpLayout,
-        category_items,
         overview_items,
         restriction,
+        section_items,
+        sections,
     )
     from tests.fakes import layout_text as text
 
@@ -44,19 +45,30 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
         assert tags["movie remove"] == "🛡️ Mods or whoever added it"
         assert tags["emote copy"] is None and tags["daily"] is None
 
-        page = text(category_items("moderation", groups["moderation"]))
-        assert "**`/mute <member> [duration] [reason]`** • 🛡️ Mods only" in page
-        assert MOD_NOTE in page
-        economy = text(category_items("economy", groups["economy"]))
+        found = sections(groups)
+        assert list(found) == ["economy", "stats", "gaming", "server", "bot"]
+        assert found["economy"] == [
+            "economy", "work", "gambling", "heist", "lottery", "steal"
+        ]  # fmt: skip
+        assert found["gaming"] == ["valorant", "tft"]
+        assert sorted(f for fs in found.values() for f in fs) == sorted(groups)
+
+        server = text(section_items("server", groups))
+        assert "### 🔇 Moderation" in server and "### 🎬 Movies" in server
+        assert "**`/mute <member> [duration] [reason]`** • 🛡️ Mods only" in server
+        assert MOD_NOTE in server
+        economy = text(section_items("economy", groups))
+        assert "/slots" in economy and "/lottery" in economy and "/mine" in economy
         assert "Mods only" not in economy
 
         overview = text(overview_items(groups, "1.17.0")).split("\n")
-        moderation = overview.index(next(x for x in overview if "🔇 Moderation" in x))
-        assert overview[moderation + 1] == "-# 2 commands • 🛡️ mods only"
+        at = overview.index(next(x for x in overview if x.startswith("**🏠 Server**")))
+        assert overview[at + 1].startswith("-# Movies · Emotes · Moderation · ")
+        assert overview[at + 1].endswith("• 🛡️ 3 for mods")
         assert "-# Butterbot v1.17.0 • " in overview[-1]
 
         view = HelpLayout(1, groups, "1.17.0")  # every page fits Discord's limits
-        for key in ["overview", *groups]:
+        for key in ["overview", *found]:
             view.key = key
             view.redraw()
             assert text(view)

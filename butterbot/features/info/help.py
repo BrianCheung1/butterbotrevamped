@@ -20,11 +20,45 @@ CATEGORIES = {
     "patchnotes": ("🛠️", "Patch notes", "What changed in each update"),
     "movies": ("🎬", "Movies", "The server's movie list"),
     "valorant": ("🎯", "Valorant", "Ranks, matches and leaderboards"),
+    "tft": ("♟️", "TFT", "Ranks, games and leaderboards"),
     "emotes": ("😀", "Emotes", "Copy and remove emotes"),
     "moderation": ("🔇", "Moderation", "Mute and unmute"),
     "channels": ("⚙️", "Server settings", "Choose which channels the bot posts in"),
     "info": ("🧰", "Bot info", "Help, ping and invite"),
 }
+
+
+# What /help's menu offers: each section gathers features (keys of CATEGORIES).
+SECTIONS = {
+    "economy": (
+        "💰", "Economy", "Earn, save, bet and steal money",
+        ("economy", "work", "gambling", "heist", "lottery", "steal"),
+    ),
+    "stats": ("🏆", "Stats", "Your profile, stats and the leaderboards", ("stats",)),
+    "gaming": ("🎮", "Gaming", "Valorant and TFT ranks and games", ("valorant", "tft")),
+    "server": (
+        "🏠", "Server", "Movies, emotes, moderation and where the bot posts",
+        ("movies", "emotes", "moderation", "channels"),
+    ),
+    "bot": ("🧰", "Bot", "Help, ping, invite and patch notes", ("info", "patchnotes")),
+}  # fmt: skip
+OTHER = ("📁", "Other", "Everything else")
+
+
+def sections(groups: dict[str, list]) -> dict[str, list[str]]:
+    """Each section's features that have commands, in menu order; a feature no
+    section names goes in "other" so it's never hidden."""
+    found = {
+        key: [f for f in features if f in groups]
+        for key, (*_, features) in SECTIONS.items()
+    }
+    named = {f for *_, features in SECTIONS.values() for f in features}
+    found["other"] = [f for f in groups if f not in named]
+    return {key: features for key, features in found.items() if features}
+
+
+def section_label(key: str) -> tuple[str, str, str]:
+    return SECTIONS[key][:3] if key in SECTIONS else OTHER
 
 
 def category_of(command: app_commands.Command) -> str:
@@ -80,9 +114,11 @@ def count_line(cmds: list) -> str:
 
 def overview_items(groups: dict[str, list], version: str | None = None) -> list:
     lines = []
-    for key, cmds in groups.items():
-        icon, name, about = label(key)
-        lines.append(f"**{icon} {name}** — {about}\n-# {count_line(cmds)}")
+    for key, features in sections(groups).items():
+        icon, name, about = section_label(key)
+        cmds = [c for f in features for c in groups[f]]
+        parts = " · ".join(label(f)[1] for f in features)
+        lines.append(f"**{icon} {name}** — {about}\n-# {parts} • {count_line(cmds)}")
     total = sum(len(c) for c in groups.values())
     about = f"Butterbot v{version} • " if version else ""
     return [
@@ -103,27 +139,31 @@ def usage(cmd: app_commands.Command) -> str:
     return f"/{cmd.qualified_name} {options}".strip()
 
 
-def category_items(key: str, cmds: list) -> list:
+def feature_text(key: str, cmds: list) -> str:
+    """One feature's commands under its own small heading."""
     icon, name, about = label(key)
-    lines = []
+    lines = [f"### {icon} {name}\n-# {about}"]
     for cmd in sorted(cmds, key=lambda c: c.qualified_name):
         tag = restriction(cmd)
         title = f"**`{usage(cmd)}`**" + (f" • {tag}" if tag else "")
         lines.append(f"{title}\n{cmd.description or 'No description'}")
+    return "\n".join(lines)
+
+
+def section_items(key: str, groups: dict[str, list]) -> list:
+    icon, name, about = section_label(key)
+    features = sections(groups)[key]
+    items = [layout.heading(f"{icon} {name}"), layout.text(about)]
+    for feature in features:
+        items += [layout.divider(), layout.text(feature_text(feature, groups[feature]))]
     footer = "<required> [optional]"
-    if any(restriction(c) == MOD_ONLY for c in cmds):
+    if any(restriction(c) == MOD_ONLY for f in features for c in groups[f]):
         footer += f" • {MOD_NOTE}"
-    return [
-        layout.heading(f"{icon} {name}"),
-        layout.text(about),
-        layout.divider(),
-        layout.text("\n\n".join(lines)),
-        layout.small(footer),
-    ]
+    return [*items, layout.small(footer)]
 
 
 class HelpLayout(OwnedLayout):
-    """The overview, or one category's commands, with a menu to switch."""
+    """The overview, or one section's commands, with a menu to switch."""
 
     def __init__(
         self, owner_id: int, groups: dict[str, list], version: str | None = None
@@ -137,7 +177,7 @@ class HelpLayout(OwnedLayout):
         if self.key == OVERVIEW:
             items = overview_items(self.groups, self.version)
         else:
-            items = category_items(self.key, self.groups[self.key])
+            items = section_items(self.key, self.groups)
         menu = discord.ui.Select(
             placeholder="Choose a category...", options=self.options()
         )
@@ -146,7 +186,7 @@ class HelpLayout(OwnedLayout):
 
     def options(self) -> list[discord.SelectOption]:
         choices = [(OVERVIEW, ("📖", "Overview", "Getting started and every category"))]
-        choices += [(key, label(key)) for key in self.groups]
+        choices += [(key, section_label(key)) for key in sections(self.groups)]
         return [
             discord.SelectOption(
                 label=name, value=key, emoji=icon, description=about[:100],
