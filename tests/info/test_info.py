@@ -23,10 +23,13 @@ async def test_help_groups_by_feature(tmp_path):
 async def test_help_marks_mod_only_and_permission_commands(tmp_path):
     from butterbot.features.info.help import (
         MOD_NOTE,
-        category_embed,
-        overview_embed,
+        HelpLayout,
+        overview_items,
         restriction,
+        section_items,
+        sections,
     )
+    from tests.fakes import layout_text as text
 
     bot = MyBot(db_path=str(tmp_path / "t.db"))
     try:
@@ -42,20 +45,36 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
         assert tags["movie remove"] == "🛡️ Mods or whoever added it"
         assert tags["emote copy"] is None and tags["daily"] is None
 
-        page = category_embed("moderation", groups["moderation"])
-        assert "**`/mute <member> [duration] [reason]`** • 🛡️ Mods only" in (
-            page.description
-        )
-        assert MOD_NOTE in page.footer.text
-        economy = category_embed("economy", groups["economy"])
-        assert "Mods only" not in economy.description + economy.footer.text
+        found = sections(groups)
+        assert list(found) == ["economy", "stats", "gaming", "server", "bot"]
+        assert found["economy"] == [
+            "economy", "work", "gambling", "heist", "lottery", "steal"
+        ]  # fmt: skip
+        assert found["gaming"] == ["valorant", "tft"]
+        assert sorted(f for fs in found.values() for f in fs) == sorted(groups)
 
-        fields = {f.name: f.value for f in overview_embed(groups).fields}
-        assert fields["🔇 Moderation"].endswith("• 🛡️ mods only")
-        assert "mods" not in fields["💰 Economy"]
-        assert overview_embed(groups, "1.17.0").footer.text.startswith(
-            "Butterbot v1.17.0 • "
-        )
+        server = text(section_items("server", groups))
+        assert "### 🔇 Moderation" in server and "### 🎬 Movies" in server
+        assert "**`/mute <member> [duration] [reason]`** • 🛡️ Mods only" in server
+        assert MOD_NOTE in server
+        economy = text(section_items("economy", groups))
+        assert "/slots" in economy and "/lottery" in economy and "/mine" in economy
+        assert "New here? Start with this" in economy
+        assert "New here? Start with this" not in server
+        assert "Mods only" not in economy
+
+        overview = text(overview_items(groups, "1.17.0")).split("\n")
+        at = overview.index(next(x for x in overview if x.startswith("**🏠 Server**")))
+        assert overview[at + 1].startswith("-# Movies · Emotes · Moderation · ")
+        assert overview[at + 1].endswith("• 🛡️ 3 for mods")
+        assert "-# Butterbot v1.17.0 • " in overview[-1]
+        assert "Start with 💰 **Economy**" in overview[1]
+
+        view = HelpLayout(1, groups, "1.17.0")  # every page fits Discord's limits
+        for key in ["overview", *found]:
+            view.key = key
+            view.redraw()
+            assert text(view)
     finally:
         for name in list(bot.extensions):
             await bot.unload_extension(name)

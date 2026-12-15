@@ -1,0 +1,94 @@
+"""Components V2 screens in the bot's style (decision 0005).
+
+A V2 message is built from text blocks inside a coloured card instead of an
+embed. Features never subclass `discord.ui.LayoutView` themselves: they use
+`OwnedLayout` (one person's screen, like `views.OwnedView`) and build its card
+with `card`, `heading`, `small` and `divider`.
+
+A V2 message can't carry an embed or content, and Discord can't turn it back
+into an embed message: `show` clears both whenever it puts a layout on a
+message, so a screen that started as an embed can switch to a layout.
+"""
+
+import discord
+
+from butterbot.core.embeds import Color
+from butterbot.core.views import Owned
+
+MAX_TEXT = 4000  # Discord's limit for all text on one V2 message
+
+
+def heading(text: str) -> discord.ui.TextDisplay:
+    return discord.ui.TextDisplay(f"## {text}")
+
+
+def text(body: str) -> discord.ui.TextDisplay:
+    return discord.ui.TextDisplay(body)
+
+
+def small(body: str) -> discord.ui.TextDisplay:
+    """Grey footnote text, like an embed footer."""
+    return discord.ui.TextDisplay("\n".join(f"-# {line}" for line in body.split("\n")))
+
+
+def divider() -> discord.ui.Separator:
+    return discord.ui.Separator()
+
+
+def card(*items: discord.ui.Item, color: discord.Color = Color.INFO):
+    """A coloured card holding the screen, the way an embed would."""
+    return discord.ui.Container(*items, accent_colour=color)
+
+
+def row(*items: discord.ui.Item) -> discord.ui.ActionRow:
+    return discord.ui.ActionRow(*items)
+
+
+class OwnedLayout(Owned, discord.ui.LayoutView):
+    """A V2 screen that belongs to one person, like OwnedView: anyone else is
+    told so, and its buttons grey out when it times out. Build it in `draw()`
+    (called again by `redraw` after a change)."""
+
+    def __init__(
+        self,
+        owner_id: int | None,
+        *,
+        hint: str = "",
+        timeout: float | None = 300,
+        origin: discord.Interaction | None = None,
+    ) -> None:
+        super().__init__(timeout=timeout)
+        self.own(owner_id, hint, origin)
+
+    def draw(self) -> None:
+        """Add this screen's items; overridden by each screen."""
+
+    def redraw(self) -> None:
+        self.clear_items()
+        self.draw()  # add_item already refuses a 41st component
+        if self.content_length() > MAX_TEXT:
+            raise ValueError(f"{type(self).__name__} has too much text for Discord")
+
+    async def show(self, interaction: discord.Interaction) -> None:
+        """Redraw onto the message this interaction came from (a click, answered
+        or deferred), clearing any old embed. Attachments stay: a layout can
+        show them (e.g. a chart in a media gallery)."""
+        self.redraw()
+        if self.message is None and self.origin is None:
+            self.origin = interaction  # an embed message switched to this screen
+        clear = {"content": None, "embed": None}
+        if interaction.response.is_done():
+            await interaction.edit_original_response(view=self, **clear)
+        else:
+            await interaction.response.edit_message(view=self, **clear)
+
+    async def open(self, interaction: discord.Interaction, **send) -> None:
+        """Send as the reply to a command, also after a defer; extra keyword
+        arguments go to the send, e.g. ephemeral=True."""
+        self.redraw()
+        self.origin = interaction
+        if interaction.response.is_done():
+            self.message = await interaction.followup.send(view=self, wait=True, **send)
+        else:
+            await interaction.response.send_message(view=self, **send)
+            self.message = await interaction.original_response()

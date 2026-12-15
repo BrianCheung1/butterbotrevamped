@@ -16,7 +16,7 @@ from butterbot.features.gambling.views import (
 )
 from butterbot.features.heist.service import Heist
 from butterbot.features.heist.views import lobby_embed
-from butterbot.features.info.help import overview_embed
+from butterbot.features.info.help import GETTING_STARTED
 from butterbot.features.stats.views import NEW_PLAYER, game_stats_embed
 from tests.fakes import FakeInteraction, FakeUser
 
@@ -64,7 +64,7 @@ def test_new_players_get_a_starting_point():
     assert game_stats_embed(FakeUser(), {}).description == NEW_PLAYER
     played = {"rolls_played": 1, "rolls_won": 1}
     assert game_stats_embed(FakeUser(), played).description is None
-    assert "Getting started" in overview_embed({}).description
+    assert "/daily" in GETTING_STARTED
 
 
 def test_heist_lobby_explains_the_crew_bonus():

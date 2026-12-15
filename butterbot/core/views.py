@@ -16,18 +16,15 @@ import discord
 from butterbot.core.replies import refuse
 
 
-class OwnedView(discord.ui.View):
+class Owned:
+    """What OwnedView and core.layout.OwnedLayout share: the owner check and
+    greying out on timeout. Mixed in before the discord.py view class."""
+
     remove_on_timeout = False  # True: take the buttons off instead of greying them
 
-    def __init__(
-        self,
-        owner_id: int | None,
-        *,
-        hint: str = "",
-        timeout: float | None = 300,
-        origin: discord.Interaction | None = None,
+    def own(
+        self, owner_id: int | None, hint: str, origin: discord.Interaction | None
     ) -> None:
-        super().__init__(timeout=timeout)
         self.owner_id = owner_id  # None: anyone can use it
         self.hint = hint
         self.origin = origin  # the interaction that sent it, for its reply
@@ -46,9 +43,9 @@ class OwnedView(discord.ui.View):
     async def close(self, **edit) -> None:
         """Grey out (or remove) the buttons and update the message; extra
         keyword arguments go to the edit, e.g. content=None."""
-        for child in self.children:
-            if not getattr(child, "url", None):  # link buttons keep working
-                child.disabled = True
+        for child in self.walk_children():
+            if hasattr(child, "disabled") and not getattr(child, "url", None):
+                child.disabled = True  # link buttons keep working
         view = None if self.remove_on_timeout else self
         try:
             if self.message is not None:
@@ -57,6 +54,19 @@ class OwnedView(discord.ui.View):
                 await self.origin.edit_original_response(view=view, **edit)
         except discord.HTTPException:
             pass  # deleted, or too old to edit
+
+
+class OwnedView(Owned, discord.ui.View):
+    def __init__(
+        self,
+        owner_id: int | None,
+        *,
+        hint: str = "",
+        timeout: float | None = 300,
+        origin: discord.Interaction | None = None,
+    ) -> None:
+        super().__init__(timeout=timeout)
+        self.own(owner_id, hint, origin)
 
 
 def tab_button(

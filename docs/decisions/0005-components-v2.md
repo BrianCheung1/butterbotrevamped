@@ -31,3 +31,10 @@ expire and one tab style; the core V2 groundwork with `/help` as the pilot; then
 The layout gains (a button beside each row, timestamps in headings, pictures inside the
 layout) are in the panels; a simple result reads fine as an embed. Revisit if Discord lets
 a message mix embeds and V2 components, or if the two styles side by side look wrong.
+
+## Notes
+
+- An embed message can be edited into a V2 one: the edit sets the V2 flag and must clear
+  `content` and `embeds` (Discord's message docs; discord.py doesn't clear them itself).
+  The flag can't be removed, so a V2 message never goes back to an embed.
+  `OwnedLayout.show` always clears both. Checked on the server with the /help pilot (#100).

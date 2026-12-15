@@ -212,11 +212,22 @@ def http_error(
 # ---------------- Driving views ----------------
 
 
+def items(view) -> list:
+    """Every item on a view, including those inside a layout's cards and rows."""
+    return list(view.walk_children())
+
+
+def layout_text(view_or_items) -> str:
+    """All the text a V2 screen (core.layout) or a list of its items shows."""
+    found = view_or_items
+    if hasattr(view_or_items, "walk_children"):
+        found = items(view_or_items)
+    return "\n".join(i.content for i in found if isinstance(i, discord.ui.TextDisplay))
+
+
 async def press(view, label: str, interaction: "FakeInteraction") -> None:
     """Click the view's button with this label, as Discord would."""
-    button = next(
-        (c for c in view.children if getattr(c, "label", None) == label), None
-    )
+    button = next((c for c in items(view) if getattr(c, "label", None) == label), None)
     assert button is not None, f"no {label!r} button on the view"
     assert not button.disabled, f"the {label!r} button is disabled"
     await button.callback(interaction)
@@ -227,7 +238,7 @@ async def pick(view, value: str, interaction: "FakeInteraction") -> None:
     menu = next(
         (
             c
-            for c in view.children
+            for c in items(view)
             if isinstance(c, discord.ui.Select)
             and value in [o.value for o in c.options]
         ),

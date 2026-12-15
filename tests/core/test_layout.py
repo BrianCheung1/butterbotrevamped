@@ -1,0 +1,89 @@
+"""core.layout: V2 screens in the bot's style."""
+
+import discord
+import pytest
+
+from butterbot.core import layout
+from butterbot.core.layout import MAX_TEXT, OwnedLayout
+from tests.fakes import FakeInteraction, FakeUser, layout_text, press
+
+
+class Demo(OwnedLayout):
+    def __init__(self, body: str = "hello") -> None:
+        super().__init__(1, hint="Open your own.")
+        self.body = body
+
+    def draw(self) -> None:
+        button = discord.ui.Button(label="Go")
+        button.callback = self.show
+        link = discord.ui.Button(label="Site", url="https://example.com")
+        self.add_item(
+            layout.card(
+                layout.heading("Demo"),
+                layout.text(self.body),
+                layout.divider(),
+                layout.small("two\nlines"),
+                layout.row(button, link),
+            )
+        )
+
+
+async def test_open_sends_a_layout_and_a_click_clears_any_old_embed():
+    view = Demo()
+    await view.open(i := FakeInteraction())
+    assert i.sent[0] == {"view": view} and view.message is not None
+    assert layout_text(view) == "## Demo\nhello\n-# two\n-# lines"
+
+    view.body = "changed"
+    await press(view, "Go", click := FakeInteraction())
+    [edit] = click.edits
+    assert (
+        edit["embed"] is None and edit["content"] is None
+    )  # an embed message can switch
+    assert (
+        "changed" in layout_text(view) and len(view.children) == 1
+    )  # redrawn, not added
+
+
+async def test_only_the_owner_can_use_it():
+    view = Demo()
+    assert await view.interaction_check(FakeInteraction(FakeUser(1)))
+    assert not await view.interaction_check(i := FakeInteraction(FakeUser(2)))
+    assert "aren't yours. Open your own." in i.sent[0]["embed"].description
+    assert i.sent[0]["ephemeral"]
+
+
+async def test_a_screen_switched_in_by_a_click_greys_out_on_timeout():
+    view = Demo()
+    await view.show(click := FakeInteraction())  # e.g. an embed panel's button
+    await view.on_timeout()
+    assert click.original_edits[-1]["view"] is view
+    assert "attachments" not in click.edits[0]  # a chart on the message stays
+
+
+async def test_timeout_greys_buttons_but_not_links():
+    view = Demo()
+    view.redraw()
+    await view.on_timeout()  # no message: nothing to edit, no error
+    buttons = {i.label: i.disabled for i in view.walk_children() if hasattr(i, "label")}
+    assert buttons == {"Go": True, "Site": False}
+
+
+def test_too_much_text_is_caught_before_discord_refuses_it():
+    with pytest.raises(ValueError, match="too much text"):
+        Demo("x" * MAX_TEXT).redraw()
+
+
+async def test_after_a_defer_it_sends_and_redraws_through_the_followup():
+    view = Demo()
+    command = FakeInteraction()
+    await command.response.defer()
+    await view.open(command, ephemeral=True)
+    [sent] = command.followups
+    assert sent["view"] is view and sent["ephemeral"] and view.message is not None
+
+    click = FakeInteraction()
+    await click.response.defer()
+    await view.show(click)
+    [edit] = click.original_edits
+    assert edit["embed"] is None and edit["view"] is view
