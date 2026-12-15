@@ -6,20 +6,16 @@ from datetime import timedelta
 import pytest
 
 from butterbot.features.lottery.cog import ANNOUNCE_IN
-from tests.fakes import FakeChannel, FakeInteraction, FakeMessage, FakeUser, http_error
+from tests.fakes import (
+    DmUser,
+    FakeChannel,
+    FakeInteraction,
+    FakeMessage,
+    FakeUser,
+    http_error,
+)
 from tests.lottery.conftest import DAY
 from tests.lottery.test_lottery import Rigged
-
-
-class DmUser(FakeUser):
-    def __init__(self, user_id: int, fail: bool = False) -> None:
-        super().__init__(user_id)
-        self.fail, self.dms = fail, []
-
-    async def send(self, **kwargs) -> None:
-        if self.fail:
-            raise http_error("Cannot send messages to this user")
-        self.dms.append(kwargs)
 
 
 class BrokenMessage(FakeMessage):

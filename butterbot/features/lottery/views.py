@@ -13,6 +13,7 @@ from butterbot.core.views import OwnedView
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.hints import explain
 from butterbot.features.economy.rules import IN_BLACKJACK
+from butterbot.features.economy.views import FORM_TIMEOUT
 from butterbot.features.lottery import rules
 from butterbot.features.lottery.repository import Activity, Draw
 from butterbot.features.lottery.service import DrawResult, LotteryService, LotteryStatus
@@ -270,8 +271,7 @@ async def free_notice(service: LotteryService, user_id: int, count: int) -> Noti
 
 def can_buy_line(status: LotteryStatus) -> str:
     """How many more tickets the player can buy, under the form's number box."""
-    left = max(rules.MAX_TICKETS - status.mine.paid, 0)
-    afford = status.wallet // rules.TICKET_PRICE
+    left, afford = rules.room(status.mine.paid, status.wallet)
     return (
         f"You can buy {left} more today • You can afford {afford:,} • "
         f"{money(rules.TICKET_PRICE)} each"
@@ -280,7 +280,7 @@ def can_buy_line(status: LotteryStatus) -> str:
 
 class TicketModal(discord.ui.Modal, title="Buy lottery tickets"):
     def __init__(self, on_count, status: LotteryStatus) -> None:
-        super().__init__()
+        super().__init__(timeout=FORM_TIMEOUT)
         self.on_count = on_count
         self.count = discord.ui.TextInput(
             placeholder=f"1 to {rules.MAX_TICKETS}", max_length=3
@@ -317,8 +317,7 @@ class LotteryPanel(OwnedView):
         self._sync()
 
     def _sync(self) -> None:
-        left = rules.MAX_TICKETS - self.status.mine.paid
-        afford = self.status.wallet // rules.TICKET_PRICE
+        left, afford = rules.room(self.status.mine.paid, self.status.wallet)
         self.buy_one.disabled = left < 1 or afford < 1
         self.buy_ten.disabled = left < 10 or afford < 10
         self.buy_some.disabled = left < 1 or afford < 1

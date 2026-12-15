@@ -22,6 +22,19 @@ class FakeUser:
         self.display_avatar = SimpleNamespace(url="https://example.com/a.png")
 
 
+class DmUser(FakeUser):
+    """A user whose DMs are kept in `dms`, or closed (`fail`)."""
+
+    def __init__(self, user_id: int, fail: bool = False) -> None:
+        super().__init__(user_id)
+        self.fail, self.dms = fail, []
+
+    async def send(self, **kwargs) -> None:
+        if self.fail:
+            raise http_error("Cannot send messages to this user")
+        self.dms.append(kwargs)
+
+
 class FakeMessage:
     def __init__(self, message_id: int = 1) -> None:
         self.id = message_id

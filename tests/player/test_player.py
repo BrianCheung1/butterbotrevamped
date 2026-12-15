@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import discord
 import pytest
 
 from butterbot.core import embeds
@@ -15,6 +16,7 @@ from butterbot.features.player.service import PlayerService, fixable_items
 from butterbot.features.player.views import PlayerPanel, money_embed, overview_embed
 from butterbot.features.work import rules as work_rules
 from tests.fakes import (
+    DmUser,
     FakeBot,
     FakeInteraction,
     FakeUser,
@@ -198,7 +200,7 @@ async def test_the_panel_previews_confirms_logs_and_undoes(service, economy):
     opened = FakeInteraction(owner)
     await button(panel, "Wallet").callback(opened)
     modal = opened.modals[0]
-    modal.value._value, modal.reason._value = "+500", "Refund"
+    modal.answer._value, modal.reason._value = "+500", "Refund"
     shown = FakeInteraction(owner)
     await modal.on_submit(shown)
     assert shown.edits[-1]["embeds"][0].title == "🛠️ Adjust wallet?"
@@ -290,7 +292,7 @@ async def open_form(panel, label: str):
 async def submit_and_confirm(modal, panel, reason: str) -> FakeInteraction:
     fill(modal, "reason", reason)
     await modal.on_submit(FakeInteraction(FakeUser(OWNER)))
-    assert panel.mode == "confirm"
+    assert panel.pending is not None
     done = FakeInteraction(FakeUser(OWNER))
     await press(panel, "Confirm", done)
     return done
@@ -307,22 +309,22 @@ async def test_items_form_gives_and_takes_tools_and_titles(service, economy):
 
     modal = await open_form(panel, "Items")
     assert modal.title == "Give or take an item"
-    assert modal.value is None  # the item is picked, not typed
+    assert isinstance(modal.answer, discord.ui.Select)  # picked, not typed
     assert list(labels(modal)) == ["Item", "Reason", "DM the player about it"]
-    options = {o.value: o for o in modal.choice.options}
+    options = {o.value: o for o in modal.answer.options}
     assert list(options) == fixable_items()
     assert options["title_mogul"].description == "Owned: pick to take it away"
     assert options["pickaxe_gold"].description == "Not owned: pick to give it"
     assert str(options["pickaxe_gold"].emoji) == "➕"
 
-    choose(modal, "choice", "pickaxe_gold")
+    choose(modal, "answer", "pickaxe_gold")
     await submit_and_confirm(modal, panel, "Lost in a bug")
     assert "pickaxe_gold" in (await service.state(1)).tools
-    assert panel.mode == "tabs" and panel.tab == "overview"
+    assert panel.pending is None and panel.tab == "overview"
 
     await press(panel, "Fix", FakeInteraction(FakeUser(OWNER)))
     modal = await open_form(panel, "Items")
-    choose(modal, "choice", "title_mogul")
+    choose(modal, "answer", "title_mogul")
     await submit_and_confirm(modal, panel, "Given by mistake")
     assert (await service.state(1)).titles == []
 
@@ -334,11 +336,11 @@ async def test_cancel_leaves_a_fix_unmade(service, economy):
     await economy.set_wallet(1, 0)
     panel = await open_fix(service)
     modal = await open_form(panel, "Items")
-    choose(modal, "choice", "pickaxe_gold")
+    choose(modal, "answer", "pickaxe_gold")
     fill(modal, "reason", "Testing")
     await modal.on_submit(FakeInteraction(FakeUser(OWNER)))
     await press(panel, "Cancel", FakeInteraction(FakeUser(OWNER)))
-    assert panel.mode == "tabs" and panel.pending is None
+    assert panel.pending is None
     assert (await service.state(1)).tools == []
 
 
@@ -348,16 +350,16 @@ async def test_refund_bet_form(service, economy, db):
 
     nothing = FakeInteraction(FakeUser(OWNER))
     await press(panel, "Refund bet", nothing)  # no open bets: stays on Fix
-    assert not nothing.modals and panel.mode == "tabs"
+    assert not nothing.modals and panel.pending is None
     assert "They have no open bets." in nothing.edits[-1]["embeds"][0].description
 
     bet_id, _ = await GamblingRepository(db, economy).place_bet(1, "blackjack", 400)
     modal = await open_form(panel, "Refund bet")
     assert modal.title == "Refund a stuck bet"
-    [option] = modal.choice.options
+    [option] = modal.answer.options
     assert (option.label, option.value) == ("$400 on blackjack", str(bet_id))
 
-    choose(modal, "choice", str(bet_id))
+    choose(modal, "answer", str(bet_id))
     done = await submit_and_confirm(modal, panel, "Bot restarted mid-game")
     assert await economy.wallet(1) == 1_000
     assert (await service.state(1)).open_bets == []
@@ -365,22 +367,13 @@ async def test_refund_bet_form(service, economy, db):
     assert "done." in done.edits[-1]["embeds"][0].description
 
 
-class DMUser(FakeUser):
-    def __init__(self, user_id: int) -> None:
-        super().__init__(user_id)
-        self.dms: list[dict] = []
-
-    async def send(self, **kwargs) -> None:
-        self.dms.append(kwargs)
-
-
 @pytest.mark.parametrize("ticked", [True, False])
 async def test_the_dm_box_decides_whether_the_player_is_told(service, economy, ticked):
     await economy.set_wallet(1, 1_000)
-    target = DMUser(1)
+    target = DmUser(1)
     panel = await open_fix(service, target=target)
     modal = await open_form(panel, "Wallet")
-    fill(modal, "value", "+500")
+    fill(modal, "answer", "+500")
     tick(modal, "notify", ticked)
     fill(modal, "reason", "Refund")
     shown = FakeInteraction(FakeUser(OWNER))

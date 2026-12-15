@@ -11,6 +11,7 @@ from butterbot.core.embeds import Icon, money
 from butterbot.core.replies import refuse
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.hints import refuse_economy_error
+from butterbot.features.economy.views import FORM_TIMEOUT
 from butterbot.features.heist import rules
 from butterbot.features.heist.service import Heist, HeistResult, HeistService
 
@@ -19,9 +20,7 @@ def lobby_embed(
     heist: Heist, starts_at: datetime, *, started: bool = False
 ) -> discord.Embed:
     crew = [f"<@{user_id}> • {money(bet)}" for user_id, (_, bet) in heist.bets.items()]
-    pot = sum(bet for _, bet in heist.bets.values())
-    counted = rules.crew_size([bet for _, bet in heist.bets.values()])
-    chance = rules.win_chance(counted)
+    pot, chance = heist.pot, heist.chance
     if started:
         embed = embeds.warning(
             f"{Icon.HEIST} The heist is underway!",
@@ -117,7 +116,7 @@ class HeistView(discord.ui.View):
         except EconomyError as e:
             await refuse(interaction, e.message)
             return
-        wallet = await self.service.repo.economy.wallet(interaction.user.id)
+        wallet = await self.service.wallet(interaction.user.id)
         await interaction.response.send_modal(HeistBetModal(self, wallet))
 
     def close(self) -> None:
@@ -128,18 +127,16 @@ class HeistView(discord.ui.View):
 
 def crew_line(heist: Heist) -> str:
     """The lobby so far, at the top of the bet form."""
-    bets = [bet for _, bet in heist.bets.values()]
-    chance = rules.win_chance(rules.crew_size(bets))
     return (
-        f"👥 Crew **{len(bets)}** • {Icon.WALLET} Pot **{money(sum(bets))}** • "
-        f"🎯 Escape chance **{chance:.0%}**\n"
+        f"👥 Crew **{len(heist.bets)}** • {Icon.WALLET} Pot **{money(heist.pot)}** • "
+        f"🎯 Escape chance **{heist.chance:.0%}**\n"
         "-# Winners double their bet; the rest lose it."
     )
 
 
 class HeistBetModal(discord.ui.Modal, title="Your heist bet"):
     def __init__(self, lobby: HeistView, wallet: int) -> None:
-        super().__init__()
+        super().__init__(timeout=FORM_TIMEOUT)
         self.lobby = lobby
         self.add_item(discord.ui.TextDisplay(crew_line(lobby.heist)))
         self.bet_input = discord.ui.TextInput(

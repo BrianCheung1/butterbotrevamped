@@ -366,3 +366,24 @@ def test_form_inputs_sit_in_a_label():
         if any(k.arg == "label" for k in node.keywords)
     ]
     assert found == []
+
+
+def test_forms_time_out():
+    """A form closed without submitting never answers; without a timeout
+    discord.py keeps it (and the panel it points at) for good."""
+    found = []
+    for path, tree in _files():
+        for cls in ast.walk(tree):
+            if not isinstance(cls, ast.ClassDef) or not any(
+                getattr(b, "attr", getattr(b, "id", None)) == "Modal" for b in cls.bases
+            ):
+                continue
+            calls = [
+                node
+                for node in ast.walk(cls)
+                if isinstance(node, ast.Call)
+                and getattr(node.func, "attr", None) == "__init__"
+            ]
+            if not any(k.arg == "timeout" for c in calls for k in c.keywords):
+                found.append(_where(path, cls))
+    assert found == []

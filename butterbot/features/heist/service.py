@@ -35,6 +35,15 @@ class Heist:
     open: bool = True
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
+    @property
+    def pot(self) -> int:
+        return sum(bet for _, bet in self.bets.values())
+
+    @property
+    def chance(self) -> float:
+        """Each member's escape chance with the crew so far."""
+        return rules.win_chance(rules.crew_size([b for _, b in self.bets.values()]))
+
 
 @dataclass(frozen=True)
 class HeistResult:
@@ -50,6 +59,9 @@ class HeistService:
         self.players: set[int] = set()  # in any heist
         self.creators: set[int] = set()
         self._join_lock = asyncio.Lock()  # one join at a time across heists
+
+    async def wallet(self, user_id: int) -> int:
+        return await self.repo.economy.wallet(user_id)
 
     def start(self, creator_id: int) -> Heist:
         if creator_id in self.players:
@@ -105,9 +117,7 @@ class HeistService:
         try:
             async with heist.lock:
                 heist.open = False
-            chance = rules.win_chance(
-                rules.crew_size([bet for _, bet in heist.bets.values()])
-            )
+            chance = heist.chance
             for user_id, (bet_id, bet) in heist.bets.items():
                 won = self.rng.random() <= chance
                 try:

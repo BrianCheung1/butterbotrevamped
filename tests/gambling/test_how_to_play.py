@@ -18,7 +18,7 @@ from butterbot.features.heist.service import Heist
 from butterbot.features.heist.views import lobby_embed
 from butterbot.features.info.help import overview_embed
 from butterbot.features.stats.views import NEW_PLAYER, game_stats_embed
-from tests.fakes import FakeUser
+from tests.fakes import FakeInteraction, FakeUser
 
 
 def test_rules_pages_match_the_game():
@@ -34,9 +34,20 @@ async def test_play_again_has_a_how_to_play_button(db):
 
     async def play(*args): ...
 
-    view = PlayAgainView(1, "roll", None, play, service, "Roll again", roll_rules_embed)
+    view = PlayAgainView(
+        1, "roll", None, play, service, "Roll again", roll_rules_embed, bet=100
+    )
     labels = [c.label for c in view.children]
     assert labels == ["Roll again", "Change bet", "How to play"]
+
+    # Anyone can read the rules; only the player can play or change the bet.
+    stranger = FakeInteraction(FakeUser(2))
+    stranger.data["custom_id"] = view.rules.custom_id
+    assert await view.interaction_check(stranger)
+    stranger = FakeInteraction(FakeUser(2))
+    stranger.data["custom_id"] = view.change_bet.custom_id
+    assert not await view.interaction_check(stranger)
+    assert stranger.sent[0]["ephemeral"]
 
 
 async def test_blackjack_rules_button_stays_usable(db):

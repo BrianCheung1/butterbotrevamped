@@ -71,7 +71,8 @@ async def test_play_again_without_the_money_is_refused_privately(cog, bot):
 async def test_someone_else_cant_play_again(cog):
     await cog.roll.callback(cog, first := FakeInteraction(), "1000")
     again = first.original_edits[0]["view"]
-    await press(again, "Roll again", i := FakeInteraction(FakeUser(2)))
+    i = FakeInteraction(FakeUser(2))
+    assert not await again.interaction_check(i)
     [refusal] = i.sent
     assert refusal["ephemeral"] and not i.original_edits
 
@@ -162,11 +163,3 @@ async def test_change_bet_too_big_is_refused_privately(cog, bot):
     assert refusal["ephemeral"]
     assert i.original_edits == [{"view": None}]  # the last result stays
     await assert_books_balance(bot, 1)
-
-
-async def test_someone_else_cant_change_the_bet(cog):
-    await cog.roll.callback(cog, first := FakeInteraction(), "1000")
-    again = first.original_edits[0]["view"]
-    await press(again, "Change bet", i := FakeInteraction(FakeUser(2)))
-    [refusal] = i.sent
-    assert refusal["ephemeral"] and not i.modals

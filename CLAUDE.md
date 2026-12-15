@@ -48,10 +48,11 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
     the same for any other embed
   - `@owner_command` for owner tools (owner only, dev server only, hidden)
   - `@app_commands.check(is_owner_or_mod_check)` for mod commands (`/help` tags them)
-  - A modal's inputs go in a `discord.ui.Label`, its description saying what the player
-    can enter right now (their wallet, tickets left today); `TextDisplay` for context
-    above them. Tests drive forms with `fill`, `tick`, `choose` and read `labels`
-    (`tests/fakes.py`)
+- Forms (modals): each input goes in a `discord.ui.Label` whose description says what the
+  player can enter right now (their wallet, tickets left today); `TextDisplay` for context
+  above them. A money amount uses `economy.views.AmountModal`. Give every modal
+  `timeout=FORM_TIMEOUT`: a form closed without submitting is otherwise kept forever.
+  Tests drive forms with `fill`, `tick`, `choose` and read `labels` (`tests/fakes.py`).
 - A new feature service is built in `butterbot/services.py` (`build_services`), which
   `main.py` and the tests' `FakeBot` both use; `main.py` then sets it on the bot.
 - A new table goes in `database/schema.sql` (`CREATE TABLE IF NOT EXISTS`); a new column on an
