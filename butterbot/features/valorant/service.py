@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from butterbot.core.clock import utcnow
+from butterbot.core.cooldown import Cooldown
 from butterbot.core.logger import setup_logger
 from butterbot.features.valorant import rounds, rules
 from butterbot.features.valorant.api import (
@@ -38,6 +39,9 @@ PAGE_WHEN_MISSING = 6
 LIST_CHUNKS = 5  # Riot list requests (20 ids each) per lookup or pass
 MAX_LIST_READS = 10  # list requests per lookup, to find where the period starts
 REFRESH_AFTER_HOURS = 2
+# A Refresh button may look the same player up again this often (shared by
+# everyone): a refresh costs about 5 of the key's 30 calls a minute.
+REFRESH_EVERY = 120
 REFRESH_BATCH = 5
 REFETCH_BATCH = 10  # old games downloaded again per run, for rounds and guns
 
@@ -221,6 +225,7 @@ class ValorantService:
         self.repo = repo
         self.games = games  # None: use HenrikDev's stored list only
         self._locks: dict[str, asyncio.Lock] = {}
+        self.refreshes = Cooldown(REFRESH_EVERY)  # keyed (screen, name, tag)
 
     async def locate(
         self, name: str, tag: str, region: str | None = None
@@ -683,9 +688,13 @@ class ValorantService:
         region: str | None,
         period: str = rules.DEFAULT_MMR_PERIOD,
         now: datetime | None = None,
+        fresh: bool = False,
     ) -> MMRReport:
-        """Looks the player up and saves them for the leaderboard."""
+        """Looks the player up and saves them for the leaderboard; `fresh`
+        skips the cache (a Refresh button)."""
         now = now or utcnow()
+        if fresh:
+            self.api.forget(name, tag)
         region, puuid = await self.locate(name, tag, region)
         current, recent, stored = await asyncio.gather(
             self.api.mmr(name, tag, region, puuid),

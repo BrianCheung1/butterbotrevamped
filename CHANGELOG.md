@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.44.0 - 2026-12-15
+
+`/valorant mmr` is one card, with a time menu and a Refresh button.
+
+### Changed
+- `/valorant mmr` is one card: rank, RR over the period, the chart and RR per match together, instead of pages.
+- Switch the time (8 hours, 24 hours, 7 days, 30 days) from a menu on the card, without running the command again.
+
+### New
+- A **Refresh** button on `/valorant mmr` looks the player up again. To spare the Valorant API, each player can be refreshed once every 2 minutes, whoever presses it.
+
 ## 1.43.0 - 2026-12-15
 
 `/shop` and `/notifications` put a button beside each row.

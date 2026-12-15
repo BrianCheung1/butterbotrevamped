@@ -8,8 +8,9 @@ Check a slice against the code before starting it; this file can go stale.
 
 Components V2 and modals (decision 0005), in this order:
 
-- [ ] **V2 Valorant and TFT:** the `/valorant mmr` chart inside the layout (once), team
-  containers on scoreboards and the TFT board.
+- [ ] **V2 `/valorant stats`** (with its scoreboards: a container per team) and a Refresh
+  button (2-minute cooldown per player, like `/valorant mmr`).
+- [ ] **V2 `/tft stats`** (the TFT board) and a Refresh button.
 - [ ] **V2 `/profile`, blackjack and the lottery panel.**
 
 - [ ] **Valorant game-ended alerts:** post a short summary when a linked player finishes a
@@ -20,6 +21,7 @@ Components V2 and modals (decision 0005), in this order:
 
 ## Done
 
+- [x] #102 V2 `/valorant mmr`: one card with its chart, a time menu and Refresh (1.44.0)
 - [x] #101 V2 `/notifications` and `/shop`: a button beside each row (1.43.0)
 - [x] #100 V2 groundwork (`core/layout.py`, `OwnedLayout`); `/help` is the first V2 screen (1.42.0)
 - [x] #99 Daily leaderboard buttons last for good (`DynamicItem`); one tab style (1.41.0)

@@ -82,15 +82,15 @@ class OwnedLayout(Owned, discord.ui.LayoutView):
         if self.content_length() > MAX_TEXT:
             raise ValueError(f"{type(self).__name__} has too much text for Discord")
 
-    async def show(self, interaction: discord.Interaction) -> None:
+    async def show(self, interaction: discord.Interaction, **edit) -> None:
         """Redraw onto the message this interaction came from (a click, answered
-        or deferred), clearing any old embed. Attachments stay: a layout can
-        show them (e.g. a chart in a media gallery)."""
+        or deferred), clearing any old embed. Attachments stay unless `edit`
+        replaces them (e.g. attachments=[a new chart file])."""
         self.redraw()
         # The newest click's token lasts longest: close() edits through it
         # when there's no message (a private screen, or one switched in).
         self.origin = interaction
-        clear = {"content": None, "embed": None}
+        clear = {"content": None, "embed": None, **edit}
         if interaction.response.is_done():
             await interaction.edit_original_response(view=self, **clear)
         else:

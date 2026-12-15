@@ -5,7 +5,6 @@ import asyncio
 import os
 from datetime import UTC
 from datetime import time as clock_time
-from io import BytesIO
 
 import discord
 from discord import app_commands
@@ -13,6 +12,7 @@ from discord.ext import commands, tasks
 
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.clock import utcnow
+from butterbot.core.cooldown import wait_text
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import find_channel
 from butterbot.core.pagination import forget, lasting, lasting_list
@@ -25,7 +25,7 @@ from butterbot.core.scheduling import (
     start_jobs,
 )
 from butterbot.features.channels import rules as channel_rules
-from butterbot.features.valorant import chart, rules, views
+from butterbot.features.valorant import rules, views
 from butterbot.features.valorant.api import (
     ApiUnavailable,
     HenrikClient,
@@ -378,18 +378,43 @@ class Valorant(commands.Cog):
             )
             return
         logger.info(f"[VALORANT] {name}#{tag}: {report.rank.name} {report.rank.rr} RR")
-        pages = views.mmr_pages(report)
-        extras = {}
-        if report.summary is not None:
-            try:
-                png = await asyncio.to_thread(chart.rr_chart, report.summary)
-            except Exception:  # the rank still matters more than the picture
-                logger.exception(f"[VALORANT] RR chart failed for {name}#{tag}")
-            else:
-                extras["file"] = discord.File(BytesIO(png), filename=views.CHART_FILE)
-        if len(pages) > 1:
-            extras["view"] = views.Pages(pages, interaction)
-        await interaction.followup.send(embed=pages[0], **extras)
+        self.service.refreshes.start(("mmr", name.lower(), tag.lower()))
+        screen = views.MMRScreen(report, interaction.user.id, region, self._refresh_mmr)
+        file = await screen.chart()
+        await screen.open(interaction, **({"file": file} if file else {}))
+
+    async def _refresh_mmr(
+        self, screen: views.MMRScreen, interaction: discord.Interaction
+    ) -> None:
+        """The screen's Refresh: look the player up again, at most every
+        REFRESH_EVERY seconds whoever asks (the API key's minute is shared)."""
+        name, tag = screen.report.name, screen.report.tag
+        key = ("mmr", name.lower(), tag.lower())
+        if left := self.service.refreshes.left(key):
+            await refuse(
+                interaction,
+                f"**{name}#{tag}** was looked up moments ago. "
+                f"Refresh again in {wait_text(left)}.",
+            )
+            return
+        self.service.refreshes.start(key)
+        await interaction.response.defer()
+        try:
+            report = await self.service.mmr(
+                name, tag, screen.region, screen.period, fresh=True
+            )
+        except (ValorantError, ValueError) as e:
+            logger.info(f"[VALORANT] refresh {name}#{tag} failed: {e!r}")
+            text = (
+                error_text(e, name, tag)
+                if isinstance(e, ValorantError)
+                else (f"Couldn't read **{name}#{tag}**'s rank.")
+            )
+            await refuse(interaction, text)
+            return
+        screen.report, screen.updated = report, utcnow()
+        file = await screen.chart()
+        await screen.show(interaction, attachments=[file] if file else [])
 
     @group.command(
         name="leaderboard", description="See the server's Valorant leaderboard."

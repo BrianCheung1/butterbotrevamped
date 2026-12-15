@@ -3,9 +3,11 @@ loading, run through the cog with a fake service."""
 
 import dataclasses
 
+import discord
 import pytest
 
 from butterbot.features.valorant import cog as cog_module
+from butterbot.features.valorant import views
 from butterbot.features.valorant.api import (
     ApiUnavailable,
     PlayerNotFound,
@@ -15,7 +17,16 @@ from butterbot.features.valorant.api import (
 from butterbot.features.valorant.cog import Valorant, error_text, error_title
 from butterbot.features.valorant.service import NoMatches
 from butterbot.features.valorant.views import StatsView
-from tests.fakes import FakeBot, FakeInteraction, FakeMessage
+from tests.fakes import (
+    FakeBot,
+    FakeInteraction,
+    FakeMessage,
+    items,
+    layout_text,
+    pick,
+    press,
+)
+from tests.valorant.test_rules import NOW
 from tests.valorant.test_screens import mmr_report, stats_report
 
 BOARD = [
@@ -31,8 +42,12 @@ class Service:
     exception), the leaderboard BOARD, and removes whoever is on it."""
 
     def __init__(self, stats=None, mmr=None) -> None:
+        from butterbot.core.cooldown import Cooldown
+
         self._stats, self._mmr = stats, mmr
         self.asked: list[tuple] = []
+        self.refreshes = Cooldown(120, clock=lambda: self.clock)
+        self.clock = 1000.0
 
     async def stats(self, name, tag, region, period, background=False):
         self.asked.append((name, tag, region, period))
@@ -44,7 +59,8 @@ class Service:
     async def saved_game(self, match_id):
         return None
 
-    async def mmr(self, name, tag, region, period):
+    async def mmr(self, name, tag, region, period, fresh=False):
+        self.asked.append(("mmr", name, tag, period, fresh))
         if isinstance(self._mmr, Exception):
             raise self._mmr
         return self._mmr
@@ -146,20 +162,48 @@ async def test_loading_stops_when_the_api_fails(cog):
 # ---------------- /valorant mmr ----------------
 
 
-async def test_mmr_with_matches_has_pages(cog):
+async def test_mmr_is_one_card_with_its_chart(cog):
     cog.service = Service(mmr=mmr_report([20, -10, 15]))
     await cog.mmr.callback(cog, i := FakeInteraction(), "bob", "na1", None, None)
     [reply] = i.followups
-    assert "BoB" in reply["embed"].title and reply["view"] is not None
-    assert reply["file"].filename == "rr.png"  # the chart every page shows
+    screen = reply["view"]
+    assert "embed" not in reply and reply["file"].filename == "rr.png"
+    assert "## 🎯 BoB#NA1" in layout_text(screen)
+    gallery = [x for x in items(screen) if isinstance(x, discord.ui.MediaGallery)]
+    assert gallery[0].items[0].media.url == "attachment://rr.png"  # shown once
 
 
-async def test_mmr_without_matches_is_one_page(cog):
+async def test_mmr_without_matches_has_no_chart(cog):
     report = mmr_report([])
     report.summary = None
     cog.service = Service(mmr=report)
     await cog.mmr.callback(cog, i := FakeInteraction(), "bob", "na1", None, None)
-    assert "view" not in i.followups[0]
+    [reply] = i.followups
+    assert "file" not in reply and "No ranked matches" in layout_text(reply["view"])
+
+
+async def test_mmr_period_menu_reuses_the_loaded_history(cog, monkeypatch):
+    monkeypatch.setattr(views, "utcnow", lambda: NOW)  # the test history's "now"
+    cog.service = Service(mmr=mmr_report([20, -10, 15], period="session"))
+    await cog.mmr.callback(cog, i := FakeInteraction(), "bob", "na1", None, None)
+    screen = i.followups[0]["view"]
+    asked = len(cog.service.asked)
+    await pick(screen, "week", p := FakeInteraction())
+    assert len(cog.service.asked) == asked  # no new lookup
+    assert "Last 7 days" in layout_text(screen) and "+25 RR" in layout_text(screen)
+    assert p.original_edits[0]["attachments"][0].filename == "rr.png"
+
+
+async def test_mmr_refresh_looks_up_again_once_per_cooldown(cog):
+    cog.service = Service(mmr=mmr_report([20, -10, 15]))
+    await cog.mmr.callback(cog, i := FakeInteraction(), "bob", "na1", None, None)
+    screen = i.followups[0]["view"]
+    await press(screen, "Refresh", early := FakeInteraction())
+    assert "Refresh again in 2m 0s" in early.sent[0]["embed"].description
+    cog.service.clock += 121  # two minutes later, for anyone
+    await press(screen, "Refresh", r := FakeInteraction())
+    assert cog.service.asked[-1][-1] is True  # fresh: skips the cache
+    assert r.deferred and r.original_edits[0]["view"] is screen
 
 
 @pytest.mark.parametrize(
