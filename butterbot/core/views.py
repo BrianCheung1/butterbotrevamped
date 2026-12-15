@@ -57,3 +57,26 @@ class OwnedView(discord.ui.View):
                 await self.origin.edit_original_response(view=view, **edit)
         except discord.HTTPException:
             pass  # deleted, or too old to edit
+
+
+def tab_button(
+    label: str,
+    emoji: str | None,
+    active: bool,
+    callback,
+    *,
+    row: int | None = None,
+    reopen: bool = False,
+) -> discord.ui.Button:
+    """One tab of a tabbed panel, in the one style every panel uses: the open
+    tab blue and not pressable, the others grey. `reopen` keeps the open tab
+    pressable, e.g. to go back to its list from a page inside it."""
+    button = discord.ui.Button(
+        label=label,
+        emoji=emoji,
+        style=discord.ButtonStyle.primary if active else discord.ButtonStyle.secondary,
+        disabled=active and not reopen,
+        row=row,
+    )
+    button.callback = callback
+    return button

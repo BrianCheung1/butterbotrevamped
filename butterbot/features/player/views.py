@@ -13,7 +13,7 @@ from butterbot.core import embeds
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Color, Icon, money, signed
 from butterbot.core.notice import Notice
-from butterbot.core.views import OwnedView
+from butterbot.core.views import OwnedView, tab_button
 from butterbot.features.economy import ledger, titles
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.ledger import BANK, WALLET
@@ -373,12 +373,8 @@ class PlayerPanel(OwnedView):
             user=self.target,
         )
 
-    def _button(
-        self, label: str, emoji: str | None, style, callback, row: int, disabled=False
-    ):
-        button = discord.ui.Button(
-            label=label, emoji=emoji, style=style, row=row, disabled=disabled
-        )
+    def _button(self, label: str, emoji: str | None, style, callback, row: int):
+        button = discord.ui.Button(label=label, emoji=emoji, style=style, row=row)
         button.callback = callback
         self.add_item(button)
 
@@ -389,13 +385,15 @@ class PlayerPanel(OwnedView):
     async def layout(self) -> None:
         """Put on the buttons for what the panel shows now."""
         self.clear_items()
-        primary, grey = discord.ButtonStyle.primary, discord.ButtonStyle.secondary
+        grey = discord.ButtonStyle.secondary
         if self.pending:
             self._button("Confirm", "✅", discord.ButtonStyle.success, self._confirm, 0)
             self._button("Cancel", None, grey, self._cancel, 0)
         else:
             for key, (label, emoji) in TABS.items():
-                self._button(label, emoji, primary, self._tab(key), 0, key == self.tab)
+                self.add_item(
+                    tab_button(label, emoji, key == self.tab, self._tab(key), row=0)
+                )
             if self.tab == "fix":
                 self._fix_buttons()
             if self.undo and utcnow() - self.undo[2] < rules.UNDO_FOR:

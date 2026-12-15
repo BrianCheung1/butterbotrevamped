@@ -8,8 +8,14 @@ import discord
 from butterbot.core import embeds
 from butterbot.core.clock import from_db_time, utcnow
 from butterbot.core.embeds import Icon, money, money_short, signed
-from butterbot.core.pagination import PaginatedView
-from butterbot.core.views import OwnedView
+from butterbot.core.pagination import (
+    LastingChoice,
+    PaginatedView,
+    clamp,
+    lasting_view,
+    page_count,
+)
+from butterbot.core.views import OwnedView, tab_button
 from butterbot.features.economy import titles
 from butterbot.features.economy.rules import INTEREST_RATE
 from butterbot.features.gambling.rules import daily_nets
@@ -167,12 +173,101 @@ def rank_of(rows: list[dict], user_id: int | None) -> int | None:
     return next((i for i, r in enumerate(rows, 1) if r["user_id"] == user_id), None)
 
 
+PICK = "Choose a leaderboard"
+BOARD_KEY = "server_board"  # the daily post's lasting pages
+
+
+def board_options(kind: str) -> list[discord.SelectOption]:
+    """The board menu, with `kind` chosen."""
+    choices = [(OVERVIEW, ("Overview", "📋", "Every board's leader"))]
+    return [
+        discord.SelectOption(
+            label=label, value=key, emoji=emoji, description=about[:100],
+            default=key == kind,
+        )
+        for key, (label, emoji, about) in choices + list(BOARD_CHOICES.items())
+    ]  # fmt: skip
+
+
+PER_PAGE = 10
+
+
+def member_name(guild: discord.Guild | None, user_id: int) -> str:
+    member = guild.get_member(user_id) if guild else None
+    return member.display_name if member is not None else "*someone who left*"
+
+
+def overview_embed(
+    boards: dict[str, list[dict]], guild, viewer_id: int | None = None
+) -> discord.Embed:
+    """Every board's leader (and the viewer's rank, if someone is looking)."""
+    embed = embeds.info(
+        "🏆 Leaderboards",
+        description="Choose a board from the menu to see the full ranking.",
+        footer="Updated live • Also posted daily if the server has a channel set",
+    )
+    for key, (label, emoji, about) in BOARD_CHOICES.items():
+        rows = boards.get(key, [])
+        if rows:
+            top = rows[0]
+            name = _named(member_name(guild, top["user_id"]), top)
+            lead = f"🥇 {name} — {board_value(key, top)}"
+        else:
+            lead = "No one yet. Be the first!"
+        if viewer_id is not None and rows:
+            rank = rank_of(rows, viewer_id)
+            lead += f" • You: #{rank}" if rank else " • You: not ranked"
+        embed.add_field(
+            name=f"{emoji} {label}", value=f"-# {about}\n{lead}", inline=False
+        )
+    return embed
+
+
+def board_embed(
+    rows: list[dict],
+    kind: str,
+    page: int,
+    pages: int,
+    guild,
+    viewer_id: int | None = None,
+) -> discord.Embed:
+    """One page of one board."""
+    start = page * PER_PAGE
+    lines = [
+        _line(i, member_name(guild, row["user_id"]), kind, row)
+        for i, row in enumerate(rows[start : start + PER_PAGE], start=start + 1)
+    ]
+    footer = f"Page {page + 1}/{pages} • {len(rows)} players"
+    if viewer_id is not None:
+        rank = rank_of(rows, viewer_id)
+        footer += f" • Your rank: #{rank}" if rank else " • You're not ranked"
+    body = "\n".join(lines) if lines else "No one yet. Be the first!"
+    return embeds.info(
+        LEADERBOARD_TITLES.get(kind, "Leaderboard"),
+        description=f"-# {BOARD_CHOICES[kind][2]}\n\n{body}",
+        footer=footer,
+    )
+
+
+def lasting_board(
+    kind: str, boards: dict[str, list[dict]], guild, page: int
+) -> tuple[discord.Embed, discord.ui.View]:
+    """The daily post's page: its menu and pages work for anyone, for good."""
+    menu = LastingChoice(BOARD_KEY, board_options(kind), PICK)
+    if kind == OVERVIEW:
+        return overview_embed(boards, guild), lasting_view(BOARD_KEY, kind, 0, 1, menu)
+    rows = boards[kind]
+    pages = page_count(len(rows), PER_PAGE)
+    page = clamp(page, pages)
+    view = lasting_view(BOARD_KEY, kind, page, pages, menu)
+    return board_embed(rows, kind, page, pages, guild), view
+
+
 class LeaderboardView(PaginatedView):
-    """An overview of every board, or one board at a time, with a menu to switch.
+    """/leaderboard: an overview of every board, or one board at a time, with a
+    menu to switch, for the person who asked.
 
     `boards` holds the rows loaded so far, by board key."""
-
-    PER_PAGE = 10
 
     def __init__(
         self,
@@ -180,99 +275,40 @@ class LeaderboardView(PaginatedView):
         kind: str,
         guild: discord.Guild | None,
         load: Callable[[str], Awaitable[list[dict]]],
-        interaction: discord.Interaction | None = None,  # None: anyone can use it
-        timeout: float = 300,
+        interaction: discord.Interaction,
     ) -> None:
         super().__init__(
             [] if kind == OVERVIEW else boards[kind],
             interaction,
-            entries_per_page=self.PER_PAGE,
-            timeout=timeout,
+            entries_per_page=PER_PAGE,
             owner_hint="Run `/leaderboard` to get your own.",
         )
         self.boards = boards
         self.kind = kind
         self.guild = guild
         self.load = load
-        self.viewer_id = interaction.user.id if interaction else None
-        options = [
-            discord.SelectOption(
-                label="Overview", value=OVERVIEW, emoji="📋",
-                description="Every board's leader",
-            )
-        ] + [
-            discord.SelectOption(
-                label=label, value=key, emoji=emoji, description=about[:100]
-            )
-            for key, (label, emoji, about) in BOARD_CHOICES.items()
-        ]  # fmt: skip
-        select = discord.ui.Select(placeholder="Choose a leaderboard", options=options)
+        self.viewer_id = interaction.user.id
+        select = discord.ui.Select(placeholder=PICK, options=board_options(kind))
         select.row = 0
         select.callback = self._switch
         self.board_select = select
         self.add_item(select)
-        self._mark()
-
-    @property
-    def rows(self) -> list[dict]:
-        return self.data
-
-    def _mark(self) -> None:
-        for option in self.board_select.options:
-            option.default = option.value == self.kind
-
-    def _name(self, user_id: int) -> str:
-        member = self.guild.get_member(user_id) if self.guild else None
-        if member is None:
-            return "*someone who left*"
-        return member.display_name
-
-    def overview_embed(self) -> discord.Embed:
-        embed = embeds.info(
-            "🏆 Leaderboards",
-            description="Choose a board from the menu to see the full ranking.",
-            footer="Updated live • Also posted daily if the server has a channel set",
-        )
-        for key, (label, emoji, about) in BOARD_CHOICES.items():
-            rows = self.boards.get(key, [])
-            if rows:
-                top = rows[0]
-                lead = f"🥇 {_named(self._name(top['user_id']), top)} — {board_value(key, top)}"
-            else:
-                lead = "No one yet. Be the first!"
-            if self.viewer_id is not None and rows:
-                rank = rank_of(rows, self.viewer_id)
-                lead += f" • You: #{rank}" if rank else " • You: not ranked"
-            embed.add_field(
-                name=f"{emoji} {label}", value=f"-# {about}\n{lead}", inline=False
-            )
-        return embed
 
     def generate_embed(self) -> discord.Embed:
         if self.kind == OVERVIEW:
-            return self.overview_embed()
-        start = self.page * self.PER_PAGE
-        lines = [
-            _line(i, self._name(row["user_id"]), self.kind, row)
-            for i, row in enumerate(
-                self.rows[start : start + self.PER_PAGE], start=start + 1
-            )
-        ]
-        about = BOARD_CHOICES[self.kind][2]
-        footer = f"Page {self.page + 1}/{self.max_page + 1} • {len(self.rows)} players"
-        if self.viewer_id is not None:
-            rank = rank_of(self.rows, self.viewer_id)
-            footer += f" • Your rank: #{rank}" if rank else " • You're not ranked"
-        body = "\n".join(lines) if lines else "No one yet. Be the first!"
-        return embeds.info(
-            LEADERBOARD_TITLES.get(self.kind, "Leaderboard"),
-            description=f"-# {about}\n\n{body}",
-            footer=footer,
+            return overview_embed(self.boards, self.guild, self.viewer_id)
+        return board_embed(
+            self.data,
+            self.kind,
+            self.page,
+            self.max_page + 1,
+            self.guild,
+            self.viewer_id,
         )
 
     async def _switch(self, interaction: discord.Interaction) -> None:
         self.kind = interaction.data["values"][0]
-        self._mark()
+        self.board_select.options = board_options(self.kind)
         if self.kind == OVERVIEW:
             self.boards = await load_all(self.load)
             self.set_data([])
@@ -501,24 +537,19 @@ class StatsView(OwnedView):
         )
         self.owner_id, self.show, self.build = owner_id, show, build
         self.message: discord.Message | None = None
-        self.tabs: dict[str, discord.ui.Button] = {}
-        for key, (label, emoji) in STATS_TABS.items():
-            button = discord.ui.Button(
-                label=label, emoji=emoji, style=discord.ButtonStyle.primary
-            )
-            button.callback = self._flipper(key)
-            self.tabs[key] = button
-            self.add_item(button)
-        self._sync()
+        self._build()
 
-    def _sync(self) -> None:
-        for key, button in self.tabs.items():
-            button.disabled = key == self.show
+    def _build(self) -> None:
+        self.clear_items()
+        for key, (label, emoji) in STATS_TABS.items():
+            self.add_item(
+                tab_button(label, emoji, key == self.show, self._flipper(key))
+            )
 
     def _flipper(self, key: str):
         async def flip(interaction: discord.Interaction) -> None:
             self.show = key
-            self._sync()
+            self._build()
             await interaction.response.edit_message(
                 embed=await self.build(key), view=self
             )

@@ -8,17 +8,21 @@ from discord.ext import commands, tasks
 
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import LOOKUP_ERRORS, find_postable
+from butterbot.core.pagination import forget, lasting
 from butterbot.core.replies import refuse
 from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.channels import rules as channel_rules
 from butterbot.features.stats.profile import ProfileData, profile_embed
 from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.stats.views import (
+    BOARD_CHOICES,
+    BOARD_KEY,
     OVERVIEW,
     LeaderboardView,
     StatsView,
     game_stats_embed,
     heist_steal_embed,
+    lasting_board,
     load_all,
     lottery_stats_embed,
     records_embed,
@@ -138,9 +142,21 @@ class Leaderboard(commands.Cog):
         self.repo: StatsRepository = bot.stats
 
     async def cog_load(self) -> None:
+        lasting(self.bot, BOARD_KEY, self._render)
         start_jobs(self.bot, self.daily_post)
 
+    async def _render(self, interaction: discord.Interaction, kind: str, page: int):
+        return await self._lasting_page(interaction.guild, kind, page)
+
+    async def _lasting_page(self, guild, kind: str, page: int):
+        """A page of the daily post, drawn from the boards as they are now."""
+        if kind not in BOARD_CHOICES:
+            kind = OVERVIEW
+        boards, _ = await self._load(kind, guild)
+        return lasting_board(kind, boards, guild, page)
+
     def cog_unload(self) -> None:
+        forget(BOARD_KEY)
         self.daily_post.cancel()
 
     @app_commands.command(name="leaderboard", description="See the leaderboards.")
@@ -164,25 +180,22 @@ class Leaderboard(commands.Cog):
     ) -> None:
         await interaction.response.defer()
         kind = board.value if board else OVERVIEW
-        view = await self._board(kind, interaction.guild, interaction)
+        boards, load = await self._load(kind, interaction.guild)
+        view = LeaderboardView(boards, kind, interaction.guild, load, interaction)
         view.message = await interaction.followup.send(
             embed=view.generate_embed(), view=view, wait=True
         )
 
-    async def _board(
-        self,
-        kind: str,
-        guild: discord.Guild | None,
-        interaction: discord.Interaction | None = None,
-        timeout: float = 300,
-    ) -> LeaderboardView:
+    async def _load(self, kind: str, guild: discord.Guild | None):
+        """(the boards `kind` shows, by key; a loader for more of this
+        server's boards)."""
         members = human_ids(guild)
 
         async def load(board: str) -> list[dict]:
             return await self.repo.leaderboard(board, members)
 
         boards = await load_all(load) if kind == OVERVIEW else {kind: await load(kind)}
-        return LeaderboardView(boards, kind, guild, load, interaction, timeout=timeout)
+        return boards, load
 
     @tasks.loop(time=datetime.time(0, 0, tzinfo=datetime.UTC))
     @keep_running
@@ -200,12 +213,10 @@ class Leaderboard(commands.Cog):
                 channel = await find_postable(guild, channel_id)
             except LOOKUP_ERRORS:
                 continue  # deleted, or hidden from the bot
-            # One message; anyone can switch boards from the dropdown for a day.
-            view = await self._board(OVERVIEW, guild, timeout=86400)
+            # One message; anyone can switch boards and pages, for good.
+            embed, view = await self._lasting_page(guild, OVERVIEW, 0)
             try:
-                view.message = await channel.send(
-                    embed=view.generate_embed(), view=view
-                )
+                await channel.send(embed=embed, view=view)
             except discord.HTTPException as e:
                 logger.error(
                     f"Failed to send leaderboard to channel {channel_id} "

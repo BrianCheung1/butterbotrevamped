@@ -257,7 +257,7 @@ def test_mmr_page_with_no_matches():
 async def test_leaderboard_rows_show_when_they_were_updated():
     rows = [{"name": "bob", "tag": "na1", "rank": "Gold 3", "elo": 40,
              "last_updated": "2026-01-10 12:00:00"}]  # fmt: skip
-    embed = views.LeaderboardView(rows).generate_embed()
+    embed = views.leaderboard_embed(rows, 0, 1)
     assert "updated <t:" in embed.description
     assert embed.color == views.Color.INFO
     assert "Updated" in views.placement_embed(rows[0], 1, 1).description

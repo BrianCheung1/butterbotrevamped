@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.41.0 - 2026-12-15
+
+The daily leaderboards stay usable, and every tabbed screen looks the same.
+
+### Changed
+- The daily leaderboard posts (server boards, Valorant and TFT) keep their buttons for good: switch boards and turn pages on any day's post, even after the bot restarts. Each page shows the board as it is now.
+- Tabs on `/stats`, `/valorant stats`, `/tft stats` and the other tabbed screens look the same: the open tab is blue, the others grey.
+
 ## 1.40.0 - 2026-12-15
 
 Forms show what you can afford, and you can change your bet without retyping the command.

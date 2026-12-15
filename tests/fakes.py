@@ -178,6 +178,11 @@ class FakeBot:
         self.user = FakeUser(999, "Butterbot")
         self.guilds: list = []
         self.version: str | None = "1.17.0"
+        self.application_id = None  # not logged in: start_jobs starts nothing
+        self.dynamic_items: set = set()  # lasting buttons (core.pagination.lasting)
+
+    def add_dynamic_items(self, *items) -> None:
+        self.dynamic_items.update(items)
 
     async def wallet(self, user_id: int) -> int:
         return await self.economy.repo.wallet(user_id)

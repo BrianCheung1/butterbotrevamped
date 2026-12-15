@@ -216,3 +216,12 @@ async def test_the_rank_job_waits_for_a_key(cog):
     cog.api.api_key = "key"
     await cog.stats.callback(cog, FakeInteraction(), "Me", "NA1", None, None)
     await cog.refresh_ranks.coro(cog)
+
+
+async def test_the_daily_posts_pages_are_drawn_from_the_board_now(cog):
+    await cog.cog_load()  # registers the post's lasting buttons
+    assert cog.bot.dynamic_items
+    await cog.stats.callback(cog, FakeInteraction(), "Me", "NA1", None, None)
+    embed, view = await cog._board_page(None, "", 3)  # past the end: the last page
+    assert embed.title == "🧩 TFT Leaderboard"
+    assert embed.footer.text.startswith("Page 1/1") and view.timeout is None

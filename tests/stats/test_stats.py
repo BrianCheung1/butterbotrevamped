@@ -1,5 +1,7 @@
 """Stats embeds and leaderboards."""
 
+import discord
+
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.stats.views import game_stats_embed, work_stats_embed
@@ -73,8 +75,6 @@ class FakeGuild:
 
 
 async def test_leaderboard_overview_then_a_board_and_back():
-    from types import SimpleNamespace
-
     from butterbot.features.stats.views import (
         BOARD_CHOICES,
         OVERVIEW,
@@ -90,11 +90,8 @@ async def test_leaderboard_overview_then_a_board_and_back():
     async def load(kind):
         return boards.get(kind, [])
 
-    me = SimpleNamespace(user=SimpleNamespace(id=7))
-    view = LeaderboardView(
-        await load_all(load), OVERVIEW, FakeGuild(), load, interaction=None
-    )
-    view.viewer_id = me.user.id
+    me = FakeInteraction(FakeUser(7))
+    view = LeaderboardView(await load_all(load), OVERVIEW, FakeGuild(), load, me)
     options = [o.value for o in view.board_select.options]
     assert options == [OVERVIEW, *BOARD_CHOICES]
 
@@ -124,8 +121,12 @@ async def test_stats_view_disables_the_page_on_screen():
         return None
 
     view = StatsView(1, "work", build)
-    assert [k for k, b in view.tabs.items() if b.disabled] == ["work"]
-    assert list(view.tabs) == ["game", "records", "heist", "lottery", "work"]
+    labels = [b.label for b in view.children]
+    assert labels == ["Games", "Records", "Heists & steals", "Lottery", "Work"]
+    [shown] = [b for b in view.children if b.disabled]
+    assert shown.label == "Work" and shown.style is discord.ButtonStyle.primary
+    others = {b.style for b in view.children if not b.disabled}
+    assert others == {discord.ButtonStyle.secondary}
 
 
 async def test_records_page_and_new_leaderboards(db):

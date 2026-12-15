@@ -42,9 +42,8 @@ async def _leaderboards(bot, guild) -> list[discord.Embed]:
     if board is not None:
         from butterbot.features.stats.views import OVERVIEW
 
-        view = await board._board(OVERVIEW, guild, timeout=1)  # today's real boards
-        view.stop()
-        found.append(view.generate_embed())
+        embed, _ = await board._lasting_page(guild, OVERVIEW, 0)  # today's boards
+        found.append(embed)
     draw = Draw(
         "2026-12-10",
         jackpot=185_000,
