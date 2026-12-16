@@ -323,7 +323,12 @@ class HenrikClient:
         )
 
     async def matches(
-        self, name: str, tag: str, region: str, puuid: str | None = None
+        self,
+        name: str,
+        tag: str,
+        region: str,
+        puuid: str | None = None,
+        fresh: bool = False,
     ) -> dict:
         """HenrikDev's stored Competitive matches (the API filters the mode, so
         deathmatches and unrated games aren't downloaded)."""
@@ -332,6 +337,7 @@ class HenrikClient:
             f"{path}?mode=competitive",
             _key("matches", region, name, tag),
             TTL["matches"],
+            fresh,
         )
 
     async def account(self, name: str, tag: str) -> dict:

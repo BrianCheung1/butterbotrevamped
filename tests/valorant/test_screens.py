@@ -10,6 +10,7 @@ from butterbot.features.valorant.api import RateLimited
 from butterbot.features.valorant.service import MMRReport, NoMatches, ValorantService
 from tests.fakes import layout_text
 from tests.valorant.test_rules import NOW, iso, stored_match
+from tests.valorant.test_tabs import controls
 
 
 def match(match_id, hours_ago, red=13, blue=5, agent="Jett", damage=3000, **kw):
@@ -121,10 +122,10 @@ class FakeApi:
     async def account(self, name, tag):
         return {"data": {"puuid": "p1", "region": "na"}}
 
-    async def matches(self, name, tag, region, puuid=None):
+    async def matches(self, name, tag, region, puuid=None, fresh=False):
         return {"data": self._matches}
 
-    async def mmr(self, name, tag, region, puuid=None):
+    async def mmr(self, name, tag, region, puuid=None, fresh=False):
         if isinstance(self._mmr, Exception):
             raise self._mmr
         return self._mmr
@@ -197,8 +198,8 @@ async def test_overview_notes_skipped_details():
 
 async def test_stats_view_tabs_and_match_pages():
     report = await stats_report(20)
-    view = views.StatsView(report, owner_id=1)
-    labels = [c.label for c in view.children]
+    view = views.StatsScreen(report, owner_id=1)
+    labels = [c.label for c in controls(view)]
     # No Weapons tab: these stored matches have no round data.
     assert labels == [
         "Overview",
@@ -208,14 +209,15 @@ async def test_stats_view_tabs_and_match_pages():
         "Last game",
         "Tracker.gg",
     ]
-    assert view.children[5].style is discord.ButtonStyle.link
+    assert controls(view)[5].style is discord.ButtonStyle.link
     assert len(view.matches) == 3  # 20 matches, 8 a page
     view.tab = "matches"
-    view._build()
-    assert [c.label for c in view.children][-2:] == ["Previous", "Next"]
+    view.redraw()
+    assert [c.label for c in controls(view)][-2:] == ["Previous", "Next"]
     assert view.embed() is view.matches[0]
     view.tab = "last"
-    assert "Ascent" in view.embed().title
+    view.redraw()
+    assert "## 🎮 Ascent" in layout_text(view)
 
 
 def mmr_report(changes, refund=False, period="week"):

@@ -60,6 +60,11 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
   `small`/`divider`, `section(text, button)` (a row with its button beside it) and
   `row(...)` items, buttons made with `layout.button(label, callback)`; `open(interaction)` sends it (also after a defer), `show(interaction)`
   redraws it on a click (clearing any old embed, so an embed message can switch to it).
+  A screen whose pages were built as embeds before V2 shows each one with
+  `layout.from_embed(embed)` (title, fields as lines, footer; cut to fit Discord's 4000
+  characters), and background work redraws it with `update()` (it stays greyed out after a
+  timeout); the first edit also clears the embed, so a loading embed can become the screen.
+  `from_embed` is a bridge for those pages: a new screen builds its items directly.
   Never subclass `LayoutView` directly. Tests read a screen with `layout_text(view)`;
   `press` and `pick` reach buttons and menus inside cards. A Refresh button that calls a
   rate-limited API starts with `layout.begin_refresh(interaction, cooldown, key, what)`:

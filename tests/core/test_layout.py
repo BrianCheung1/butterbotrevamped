@@ -105,3 +105,43 @@ async def test_a_private_screen_greys_out_through_the_newest_click():
     await view.on_timeout()
     assert click.original_edits[-1]["view"] is view
     assert command.original_edits == []
+
+
+def test_an_embed_becomes_card_items():
+    embed = discord.Embed(title="Bob", url="https://x.gg", description="Gold 2")
+    embed.set_thumbnail(url="https://x.gg/rank.png")
+    embed.add_field(name="Record", value="5W-3L\n62%")
+    embed.add_field(name="K/D", value="1.2")
+    embed.add_field(name="Averages", value="ACS 250\nADR 160", inline=False)
+    embed.set_footer(text="Saved games")
+    head, field, wide, footer = layout.from_embed(embed)
+    assert isinstance(head, discord.ui.Section)  # the picture beside the title
+    assert head.accessory.media.url == "https://x.gg/rank.png"
+    assert layout_text([head, field, wide, footer]) == (
+        "## Bob\nGold 2\n"  # no link: Discord showed it raw in a heading
+        "**Record** 5W-3L • 62%\n**K/D** 1.2\n"  # inline fields: a line each
+        "**Averages**\nACS 250\nADR 160\n-# Saved games"
+    )
+
+
+def test_an_embed_too_long_for_a_card_is_cut_from_its_longest_part():
+    embed = discord.Embed(title="Maps", description="short")
+    embed.add_field(name="Ascent", value="a" * 3000, inline=False)
+    embed.add_field(name="Bind", value="b" * 3000, inline=False)
+    found = layout.from_embed(embed)
+    assert sum(len(i.content) for i in found) <= MAX_TEXT
+    assert found[0].content == "## Maps\nshort"  # only the long parts are cut
+    assert all(i.content.endswith("…") for i in found[1:])
+
+
+async def test_update_redraws_onto_the_message_and_stays_grey_after_timeout():
+    view = Demo()
+    await view.open(FakeInteraction())
+    view.body = "more loaded"
+    await view.update()
+    assert "more loaded" in layout_text(view.message.edits[-1]["view"])
+    assert view.message.edits[-1]["embed"] is None  # an embed message switches
+    view.stop()  # timed out
+    await view.update()
+    go = next(i for i in view.walk_children() if getattr(i, "label", "") == "Go")
+    assert go.disabled

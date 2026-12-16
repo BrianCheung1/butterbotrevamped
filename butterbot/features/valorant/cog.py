@@ -199,17 +199,26 @@ class Valorant(commands.Cog):
             f"{report.details_loaded}/{report.details_expected} detailed, "
             f"source={report.source}"
         )
-        loading = not report.complete and report.source == "live"
+        loading = report.more_to_load
         view = self._stats_view(report, interaction.user.id, loading)
         view.message = await interaction.original_response()
-        await view.message.edit(embed=view.embed(), view=view)
+        await view.update()  # the loading embed becomes the screen
         if loading:
-            entry = LoadingMessage(
-                view.message.id, interaction.channel_id, interaction.token,
-                interaction.user.id, name, tag, report.region, period, utcnow(),
-            )  # fmt: skip
-            await self.loading.add(entry)
-            self._track(self._run_loading(view, entry, FINISH_FOR))
+            await self._keep_loading(view, interaction)
+
+    async def _keep_loading(
+        self, view: views.StatsScreen, interaction: discord.Interaction
+    ) -> None:
+        """Load the rest of the screen's games in the background, remembered
+        with this interaction's token in case the bot restarts meanwhile."""
+        report = view.report
+        entry = LoadingMessage(
+            view.message.id, interaction.channel_id, interaction.token,
+            view.owner_id, report.name, report.tag, report.region, report.period,
+            utcnow(),
+        )  # fmt: skip
+        await self.loading.add(entry)
+        self._track(self._run_loading(view, entry, FINISH_FOR))
 
     def _track(self, coro) -> None:
         task = asyncio.create_task(coro)
@@ -230,10 +239,46 @@ class Valorant(commands.Cog):
             self._count_screens(-1)
         await self.loading.remove(entry.message_id)
 
-    def _stats_view(self, report, owner_id, loading: bool) -> views.StatsView:
-        return views.StatsView(
-            report, owner_id, loading=loading, load_game=self.service.saved_game
+    def _stats_view(self, report, owner_id, loading: bool) -> views.StatsScreen:
+        return views.StatsScreen(
+            report,
+            owner_id,
+            loading=loading,
+            load_game=self.service.saved_game,
+            refresh=self._refresh_stats,
         )
+
+    async def _refresh_stats(
+        self, screen: views.StatsScreen, interaction: discord.Interaction
+    ) -> None:
+        """The stats screen's Refresh: read the match list and rank again (at
+        most every REFRESH_EVERY seconds per player, whoever asks), then load
+        any new games in the background like the command does."""
+        report = screen.report
+        name, tag = report.name, report.tag
+        cooldown = self.service.refreshes
+        if not await begin_refresh(
+            interaction, cooldown, screen.key, f"**{name}#{tag}**"
+        ):
+            return
+        try:
+            fresh = await self.service.stats(
+                name, tag, report.region, report.period, fresh=True
+            )
+        except ValorantError as e:
+            logger.info(f"[VALORANT] refresh {name}#{tag}: {type(e).__name__}: {e}")
+            if not isinstance(e, RateLimited):  # the API asked us to wait
+                cooldown.clear(screen.key)  # nothing was looked up: try again
+            await refuse(interaction, error_text(e, name, tag), error_title(e))
+            return
+        loading = fresh.more_to_load
+        screen.update_report(fresh, loading)
+        await screen.show(interaction)
+        # Edit through this click from now on: the command's token runs out
+        # 15 minutes after the command, and loading may outlast it.
+        screen.message = await interaction.original_response()
+        if loading:
+            await self._keep_loading(screen, interaction)
 
     def _count_screens(self, change: int) -> None:
         """Keep /bot-stats' count of stats screens still loading games."""
@@ -277,10 +322,10 @@ class Valorant(commands.Cog):
         report = await self.service.stats(
             entry.name, entry.tag, entry.region, entry.period
         )
-        loading = not report.complete and report.source == "live"
+        loading = report.more_to_load
         view = self._stats_view(report, entry.owner_id, loading)
         view.message = message
-        await message.edit(embed=view.embed(), view=view)
+        await view.update()
         logger.info(f"[VALORANT] resumed loading {entry.name}#{entry.tag}")
         if loading:
             self._track(self._run_loading(view, entry, FINISH_FOR - age))
@@ -299,7 +344,7 @@ class Valorant(commands.Cog):
         )
         view = self._stats_view(report, entry.owner_id, False)
         view.message = message
-        await message.edit(embed=view.embed(), view=view)
+        await view.update()
         logger.info(f"[VALORANT] closed stale loading message {entry.name}#{entry.tag}")
 
     async def _finish_loading(
@@ -325,12 +370,9 @@ class Valorant(commands.Cog):
             progress = (report.loaded, report.details_loaded)
             stuck = progress == shown and not done
             shown = progress
-            view.update(report, loading=not (done or stuck))
+            view.update_report(report, loading=not (done or stuck))
             try:
-                if view.is_finished():  # the buttons timed out; refresh the numbers
-                    await view.message.edit(embed=view.embed())
-                else:
-                    await view.message.edit(embed=view.embed(), view=view)
+                await view.update()  # greyed out if the screen timed out
             except discord.HTTPException as e:
                 logger.info(f"[VALORANT] couldn't update {name}#{tag}: {e}")
                 return
@@ -343,9 +385,9 @@ class Valorant(commands.Cog):
                 )
                 return
         if view.loading:  # out of time: show what loaded, or "try again"
-            view.update(report, loading=False)
+            view.update_report(report, loading=False)
             try:
-                await view.message.edit(embed=view.embed(), view=view)
+                await view.update()
             except discord.HTTPException:
                 pass
 

@@ -31,13 +31,13 @@ def _font(size: int) -> ImageFont.ImageFont:
 
 
 def _points(summary: rules.MMRSummary) -> list[tuple[int, str | None, int]]:
-    """(elo, result, change) oldest first, starting before the first game."""
-    games = list(reversed(summary.matches))
+    """(elo, result, change) oldest first, starting before the first game;
+    ranked games only (placement games have no RR)."""
+    games = list(reversed(summary.rated))
     points = [(summary.start_elo, None, 0)]
     for m in games:
         change = m.get("last_change", 0) or 0
-        result = "win" if change > 0 else "loss" if change < 0 else "draw"
-        points.append((m["elo"], result, change))
+        points.append((m["elo"], rules.history_result(m), change))
     return points
 
 
