@@ -13,15 +13,20 @@ the user sees), so the timeout can update it.
 
 import asyncio
 import weakref
+from datetime import timedelta
 
 import discord
 
+from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
 
 logger = setup_logger("Panels")
 
-CLOSE_ON_STOP = 5  # seconds to grey out open panels when the bot stops
+# Seconds to grey out open panels when the bot stops (systemd allows 20 in all).
+# Edits through a channel share Discord's limit of about 5 per 5 seconds there.
+CLOSE_ON_STOP = 12
+TOKEN_LIFE = timedelta(minutes=14)  # an interaction's token lasts 15 minutes
 PANEL_LIMIT = 50  # panels with no timer kept open at once (all features)
 # The timeout of a public panel you only look through (decision 0006): it works
 # until the bot restarts, then greys out. Games, bets, private panels (only
@@ -60,6 +65,22 @@ class Owned:
             if hasattr(child, "disabled") and not getattr(child, "url", None):
                 child.disabled = True  # link buttons keep working
 
+    def _token_too_old(self) -> bool:
+        """The command's token has surely run out: go straight to the channel
+        (one request instead of a refused one first). Only for an interaction
+        message: a channel message (fetched by the bot) needs no token."""
+        if self.message is not None:
+            if not isinstance(
+                self.message, discord.WebhookMessage | discord.InteractionMessage
+            ):
+                return False  # a channel message: edited as the bot anyway
+            sent = self.message.created_at
+        elif self.origin is not None:
+            sent = self.origin.created_at
+        else:
+            return False
+        return utcnow() - sent > TOKEN_LIFE
+
     async def close(self, **edit) -> None:
         """Grey out (or remove) the buttons and update the message; extra
         keyword arguments go to the edit, e.g. content=None."""
@@ -67,15 +88,16 @@ class Owned:
         # A layout is the whole message: it can only grey out, never come off.
         remove = self.remove_on_timeout and isinstance(self, discord.ui.View)
         view = None if remove else self
-        try:
-            if self.message is not None:
-                await self.message.edit(view=view, **edit)
-            elif self.origin is not None:
-                await self.origin.edit_original_response(view=view, **edit)
-            return
-        except discord.HTTPException as e:
-            if not token_ran_out(e):
-                return  # deleted, or Discord refused: the channel can't help
+        if not self._token_too_old():
+            try:
+                if self.message is not None:
+                    await self.message.edit(view=view, **edit)
+                elif self.origin is not None:
+                    await self.origin.edit_original_response(view=view, **edit)
+                return
+            except discord.HTTPException as e:
+                if not token_ran_out(e):
+                    return  # deleted, or Discord refused: the channel can't help
         # Edit as the bot through the channel instead: that works with no
         # time limit wherever the bot can see the channel. A panel that only
         # kept its interaction (origin) still has its message id: discord.py

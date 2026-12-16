@@ -272,3 +272,30 @@ def test_a_panel_built_but_never_sent_is_let_go():
     Lasting()  # its command failed before sending it
     gc.collect()
     assert len(PANELS._open) == 0
+
+
+async def test_an_old_panel_goes_straight_to_the_channel():
+    """Past 15 minutes the token is surely gone: one request, not a refused
+    one first (shutdown edits share each channel's rate limit)."""
+    from datetime import timedelta
+
+    from butterbot.core.clock import utcnow
+    from tests.fakes import FakeMessage
+
+    channel_message = FakeMessage(12)
+
+    class Channel:
+        def get_partial_message(self, message_id):
+            return channel_message
+
+    class Old(FakeInteraction):
+        async def edit_original_response(self, **kwargs):
+            raise AssertionError("the token was tried")
+
+    origin = Old()
+    origin.channel, origin.created_at = Channel(), utcnow() - timedelta(minutes=20)
+    view = Demo()
+    view.redraw()
+    view.origin, view._cache_key = origin, 12
+    await view.close()
+    assert channel_message.edits[-1]["view"] is view

@@ -499,7 +499,10 @@ class Valorant(commands.Cog):
             )
             return
         view = views.LeaderboardView(board, interaction)
-        await interaction.followup.send(embed=view.generate_embed(), view=view)
+        # Kept, so it can grey out on a restart once the token has run out.
+        view.message = await interaction.followup.send(
+            embed=view.generate_embed(), view=view, wait=True
+        )
 
     @app_commands.command(
         name="valorant-remove",

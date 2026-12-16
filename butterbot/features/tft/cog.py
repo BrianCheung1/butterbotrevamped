@@ -156,7 +156,10 @@ class Tft(commands.Cog):
     async def leaderboard(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
         view = views.LeaderboardView(await self.service.leaderboard(), interaction)
-        await interaction.followup.send(embed=view.generate_embed(), view=view)
+        # Kept, so it can grey out on a restart once the token has run out.
+        view.message = await interaction.followup.send(
+            embed=view.generate_embed(), view=view, wait=True
+        )
 
     # ---------------- Jobs ----------------
 
