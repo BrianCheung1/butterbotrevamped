@@ -20,6 +20,7 @@ the rebuilt bot.
 ### Changed
 - `/valorant stats` shows each tab as one card with the rank icon beside the name, and its buttons under it.
 - Scoreboards (Last game, and any game opened from Matches) show the result, then a card per team in its colour, then your game. They also say when the game was played, in your own time.
+- `/valorant mmr`'s Refresh button moved under the card, like on `/valorant stats`; the time menu stays inside.
 
 ### New
 - A **Refresh** button on `/valorant stats` reads the player's match list and rank again and loads any new games. Each player can be refreshed once every 2 minutes, whoever presses it.

@@ -971,11 +971,11 @@ class MMRScreen(OwnedLayout):
                 *mmr_items(
                     self.report, self.period, summary, self.updated, self.chart_shown
                 ),
-                layout.row(periods),
-                layout.row(refresh),
+                layout.row(periods),  # picks what the card shows: inside it
                 color=color,
             )
         )
+        self.add_item(layout.row(refresh))  # reloads the message: under it
 
     async def _pick_period(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()  # drawing the chart takes a moment
