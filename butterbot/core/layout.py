@@ -15,7 +15,7 @@ import discord
 from butterbot.core.cooldown import Cooldown, wait_text
 from butterbot.core.embeds import Color, clip
 from butterbot.core.replies import refuse
-from butterbot.core.views import Owned
+from butterbot.core.views import PANELS, Owned
 
 MAX_TEXT = 4000  # Discord's limit for all text on one V2 message
 
@@ -158,6 +158,7 @@ class OwnedLayout(Owned, discord.ui.LayoutView):
         if self.is_finished():
             self.grey_out()
         await self.message.edit(view=self, content=None, embed=None)
+        PANELS.track(self)
 
     async def open(self, interaction: discord.Interaction, **send) -> None:
         """Send as the reply to a command, also after a defer; extra keyword
@@ -172,6 +173,7 @@ class OwnedLayout(Owned, discord.ui.LayoutView):
         # A private message is only editable through an interaction's token,
         # which expires: close() then uses the newest click (see show).
         self.message = None if send.get("ephemeral") else message
+        PANELS.track(self)  # on a message now: it counts toward the limit
 
 
 async def begin_refresh(

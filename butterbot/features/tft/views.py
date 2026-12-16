@@ -9,7 +9,7 @@ from butterbot.core.clock import from_db_time
 from butterbot.core.embeds import Color, Icon, clip, make, relative
 from butterbot.core.pagination import PaginatedView, page_buttons
 from butterbot.core.replies import refuse
-from butterbot.core.views import OwnedView, tab_button
+from butterbot.core.views import UNTIL_RESTART, OwnedView, tab_button
 from butterbot.features.tft import breakdowns, rules
 from butterbot.features.tft.breakdowns import (
     SEP,
@@ -27,7 +27,6 @@ ICON = "🧩"
 MATCHES_PER_PAGE = 8
 LAST_N = 10
 UNITS_ON_LINE = 3  # units on a match line
-TIMEOUT = 300
 # A board has 8 players; Discord allows 6,000 characters in one embed.
 FIELD_SHOWN = 650
 
@@ -170,7 +169,9 @@ class TftStatsView(OwnedView):
         load_game: Callable[[str], Awaitable[dict | None]] | None = None,
     ) -> None:
         super().__init__(
-            owner_id, hint="Run `/tft stats` to look for yourself.", timeout=TIMEOUT
+            owner_id,
+            hint="Run `/tft stats` to look for yourself.",
+            timeout=UNTIL_RESTART,
         )
         self.report = report
         self.load_game = load_game

@@ -11,16 +11,37 @@ Set `message` after sending (or pass the `origin` interaction for replies only
 the user sees), so the timeout can update it.
 """
 
+import asyncio
+import weakref
+from datetime import timedelta
+
 import discord
 
+from butterbot.core.clock import utcnow
+from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
+
+logger = setup_logger("Panels")
+
+# Seconds to grey out open panels when the bot stops (systemd allows 20 in all).
+# Edits through a channel share Discord's limit of about 5 per 5 seconds there.
+CLOSE_ON_STOP = 12
+TOKEN_LIFE = timedelta(minutes=14)  # an interaction's token lasts 15 minutes
+PANEL_LIMIT = 50  # panels with no timer kept open at once (all features)
+# The timeout of a public panel you only look through (decision 0006): it works
+# until the bot restarts, then greys out. Games, bets, private panels (only
+# editable for 15 minutes) and forms keep a timer instead.
+UNTIL_RESTART = None
 
 
 class Owned:
     """What OwnedView and core.layout.OwnedLayout share: the owner check and
     greying out on timeout. Mixed in before the discord.py view class."""
 
-    remove_on_timeout = False  # True: take the buttons off instead of greying them
+    # True: take the buttons off instead of greying them. Only for a one-off
+    # button under a result ("Protected players", "Equip now"); a panel greys
+    # out, so greyed always means "done: run the command again".
+    remove_on_timeout = False
 
     def own(
         self, owner_id: int | None, hint: str, origin: discord.Interaction | None
@@ -29,9 +50,11 @@ class Owned:
         self.hint = hint
         self.origin = origin  # the interaction that sent it, for its reply
         self.message: discord.Message | None = None
+        PANELS.track(self)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if self.owner_id is None or interaction.user.id == self.owner_id:
+            PANELS.track(self)  # used: the last to grey out past the limit
             return True
         note = f"These buttons aren't yours. {self.hint}".strip()
         await refuse(interaction, note)
@@ -45,6 +68,22 @@ class Owned:
             if hasattr(child, "disabled") and not getattr(child, "url", None):
                 child.disabled = True  # link buttons keep working
 
+    def _token_too_old(self) -> bool:
+        """The command's token has surely run out: go straight to the channel
+        (one request instead of a refused one first). Only for an interaction
+        message: a channel message (fetched by the bot) needs no token."""
+        if self.message is not None:
+            if not isinstance(
+                self.message, discord.WebhookMessage | discord.InteractionMessage
+            ):
+                return False  # a channel message: edited as the bot anyway
+            sent = self.message.created_at
+        elif self.origin is not None:
+            sent = self.origin.created_at
+        else:
+            return False
+        return utcnow() - sent > TOKEN_LIFE
+
     async def close(self, **edit) -> None:
         """Grey out (or remove) the buttons and update the message; extra
         keyword arguments go to the edit, e.g. content=None."""
@@ -52,13 +91,99 @@ class Owned:
         # A layout is the whole message: it can only grey out, never come off.
         remove = self.remove_on_timeout and isinstance(self, discord.ui.View)
         view = None if remove else self
+        if not self._token_too_old():
+            try:
+                if self.message is not None:
+                    await self.message.edit(view=view, **edit)
+                elif self.origin is not None:
+                    await self.origin.edit_original_response(view=view, **edit)
+                return
+            except discord.HTTPException as e:
+                if not token_ran_out(e):
+                    return  # deleted, or Discord refused: the channel can't help
+        # Edit as the bot through the channel instead: that works with no
+        # time limit wherever the bot can see the channel. A panel that only
+        # kept its interaction (origin) still has its message id: discord.py
+        # files every sent view under it (_cache_key).
+        message_id = getattr(self.message, "id", None) or getattr(
+            self, "_cache_key", None
+        )
+        channel = getattr(self.message, "channel", None) or getattr(
+            self.origin, "channel", None
+        )
+        if not message_id or not hasattr(channel, "get_partial_message"):
+            return
         try:
-            if self.message is not None:
-                await self.message.edit(view=view, **edit)
-            elif self.origin is not None:
-                await self.origin.edit_original_response(view=view, **edit)
+            await channel.get_partial_message(message_id).edit(view=view, **edit)
         except discord.HTTPException:
-            pass  # deleted, or too old to edit
+            pass  # deleted, private (ephemeral), or a channel the bot isn't in
+
+
+def token_ran_out(error: discord.HTTPException) -> bool:
+    """An interaction's token stops working 15 minutes after the command:
+    Discord answers 401, or 404 Unknown Webhook (10015)."""
+    return error.status == 401 or (error.status == 404 and error.code == 10015)
+
+
+class OpenPanels:
+    """Every Owned panel still open in this bot (decision 0006). When the bot
+    stops, `close_all()` greys them out, so a restart leaves greyed buttons
+    instead of ones that fail. Panels with no timer (timeout=None) last until
+    then, at most `limit` of them: past that, the least recently used greys
+    out, so what they hold can't pile up."""
+
+    def __init__(self, limit: int = PANEL_LIMIT) -> None:
+        self.limit = limit
+        # By id(), least recently used first. Weak: a panel that was built but
+        # never sent (its command failed) is freed as usual; a sent one is
+        # held by discord.py until it stops.
+        self._open: weakref.WeakValueDictionary[int, Owned] = (
+            weakref.WeakValueDictionary()
+        )
+        self._closing: set[asyncio.Task] = set()
+
+    def track(self, panel: "Owned") -> None:
+        """A panel built or used: it's the newest now."""
+        self._open.pop(id(panel), None)
+        self._open[id(panel)] = panel
+        for key, p in list(self._open.items()):
+            if p.is_finished():
+                self._open.pop(key, None)
+        # Only panels on a message count toward the limit: one still being
+        # built may never be sent, and mustn't push a working one out.
+        lasting = [p for p in self._open.values() if p.timeout is None and _sent(p)]
+        for old in lasting[: max(0, len(lasting) - self.limit)]:
+            del self._open[id(old)]
+            old.stop()
+            task = asyncio.get_running_loop().create_task(old.close())
+            self._closing.add(task)
+            task.add_done_callback(self._closing.discard)
+
+    async def close_all(self) -> None:
+        """The bot is stopping: grey out every open panel, quickly."""
+        panels = list(self._open.values())
+        self._open.clear()
+        for panel in panels:
+            panel.stop()  # a background redraw now greys out too
+        if not panels:
+            return
+        closing = [asyncio.ensure_future(p.close()) for p in panels]
+        done, left = await asyncio.wait(closing, timeout=CLOSE_ON_STOP)
+        for task in left:
+            task.cancel()
+        if left:  # don't hold up the shutdown
+            logger.warning(
+                f"Stopped with {len(left)} of {len(panels)} panels not greyed"
+            )
+
+    def clear(self) -> None:
+        """Forget every panel (tests)."""
+        self._open.clear()
+
+
+def _sent(panel: "Owned") -> bool:
+    """On a message: we kept it, or discord.py filed the view under its id."""
+    return panel.message is not None or getattr(panel, "_cache_key", None) is not None
 
 
 class OwnedView(Owned, discord.ui.View):
@@ -95,3 +220,6 @@ def tab_button(
     )
     button.callback = callback
     return button
+
+
+PANELS = OpenPanels()  # this bot's open panels; main.py closes them on stop

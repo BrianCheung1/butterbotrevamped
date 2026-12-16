@@ -15,7 +15,7 @@ from butterbot.core.pagination import (
     lasting_view,
     page_count,
 )
-from butterbot.core.views import OwnedView, tab_button
+from butterbot.core.views import UNTIL_RESTART, OwnedView, tab_button
 from butterbot.features.economy import titles
 from butterbot.features.economy.rules import INTEREST_RATE
 from butterbot.features.gambling.rules import daily_nets
@@ -524,8 +524,6 @@ STATS_TABS = {
 class StatsView(OwnedView):
     """Games / Records / Heists & steals / Work buttons on a /stats message."""
 
-    remove_on_timeout = True
-
     def __init__(
         self,
         owner_id: int,
@@ -533,7 +531,7 @@ class StatsView(OwnedView):
         build: Callable[[str], Awaitable[discord.Embed]],
     ) -> None:
         super().__init__(
-            owner_id, hint="Run `/stats` to look for yourself.", timeout=300
+            owner_id, hint="Run `/stats` to look for yourself.", timeout=UNTIL_RESTART
         )
         self.owner_id, self.show, self.build = owner_id, show, build
         self.message: discord.Message | None = None

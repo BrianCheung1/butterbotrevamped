@@ -262,8 +262,6 @@ class AmountModal(discord.ui.Modal):
 class BankPanel(OwnedView):
     """Deposit and withdraw buttons on a /bank message, for its owner."""
 
-    remove_on_timeout = True
-
     def __init__(
         self,
         service: EconomyService,
@@ -272,7 +270,11 @@ class BankPanel(OwnedView):
         bank: BankAccount,
         busy: Callable[[int], bool] = lambda user_id: False,
     ) -> None:
-        super().__init__(user.id, hint="Run `/bank` to open your own.", timeout=300)
+        super().__init__(
+            user.id,
+            hint="Run `/bank` to open your own.",
+            timeout=300,  # it moves money from balances read when it opened
+        )
         self.service, self.user, self.busy = service, user, busy
         self.wallet, self.bank = wallet, bank
         self.message: discord.Message | None = None

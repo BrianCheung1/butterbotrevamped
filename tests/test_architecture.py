@@ -418,3 +418,29 @@ def test_layouts_build_on_core_layout():
         and any(ast.unparse(b).endswith("LayoutView") for b in node.bases)
     ]
     assert found == []
+
+
+# Views that aren't Owned panels, and why (decision 0006: Owned panels grey out
+# when the bot stops; these don't).
+NOT_OWNED = {
+    "PublicPanel": "the lottery panel: persistent, its buttons work after a restart",
+    "HeistView": "the heist lobby: anyone joins; its bets are refunded on a restart",
+    "ApprovalView": "emote requests: any mod answers, within a day",
+    "TitlePicker": "/title's private picker: only its user sees it (could be Owned)",
+    "EquipPickerView": "/equip's private picker: only its user sees it (could be Owned)",
+}
+
+
+def test_panels_are_owned_so_they_grey_out_on_a_restart():
+    """Panels extend OwnedView, OwnedLayout or PaginatedView, so core.views.PANELS
+    can grey them out when the bot stops; never discord.ui.View directly."""
+    found = [
+        node.name
+        for path, tree in _files()
+        if path.parent != CORE
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef)
+        and any(ast.unparse(b) in {"discord.ui.View", "View"} for b in node.bases)
+    ]
+    assert sorted(set(found) - set(NOT_OWNED)) == []
+    assert set(NOT_OWNED) <= set(found), "an allowlisted view is gone: drop it"

@@ -11,6 +11,8 @@ from types import SimpleNamespace
 
 import discord
 
+from butterbot.core.clock import utcnow
+
 
 class FakeUser:
     def __init__(self, user_id: int = 1, name: str = "Tester") -> None:
@@ -122,6 +124,7 @@ class FakeInteraction:
         self.data = {"values": values or []}
         self.extras: dict = {}
         self.token = f"token-{id(self)}"  # the interaction's webhook token
+        self.created_at = utcnow()  # when the command or click happened
         self.sent: list[dict] = []  # response.send_message
         self.edits: list[dict] = []  # response.edit_message
         self.followups: list[dict] = []  # followup.send

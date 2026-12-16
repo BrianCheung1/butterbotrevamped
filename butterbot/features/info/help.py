@@ -7,6 +7,7 @@ from discord import app_commands
 from butterbot.core import layout
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.layout import OwnedLayout
+from butterbot.core.views import UNTIL_RESTART
 
 OVERVIEW = "overview"  # Discord needs a non-empty option value
 CATEGORIES = {
@@ -173,7 +174,9 @@ class HelpLayout(OwnedLayout):
     def __init__(
         self, owner_id: int, groups: dict[str, list], version: str | None = None
     ) -> None:
-        super().__init__(owner_id, hint="Run `/help` to open your own.", timeout=180)
+        super().__init__(
+            owner_id, hint="Run `/help` to open your own.", timeout=UNTIL_RESTART
+        )
         self.groups = groups
         self.version = version
         self.key = OVERVIEW

@@ -1,5 +1,7 @@
 """core.layout: V2 screens in the bot's style."""
 
+import asyncio
+
 import discord
 import pytest
 
@@ -145,3 +147,155 @@ async def test_update_redraws_onto_the_message_and_stays_grey_after_timeout():
     await view.update()
     go = next(i for i in view.walk_children() if getattr(i, "label", "") == "Go")
     assert go.disabled
+
+
+def disabled(view) -> bool:
+    return next(
+        i for i in view.walk_children() if getattr(i, "label", "") == "Go"
+    ).disabled
+
+
+class Lasting(Demo):
+    def __init__(self) -> None:
+        OwnedLayout.__init__(self, 1, timeout=None)  # until the bot stops
+        self.body = "hello"
+
+
+async def test_panels_with_no_timer_grey_out_the_least_used_past_the_limit():
+    from butterbot.core.views import PANELS
+
+    PANELS.limit = 2
+    first, second = Lasting(), Lasting()
+    for view in (first, second):
+        await view.open(FakeInteraction())
+    assert await first.interaction_check(FakeInteraction(FakeUser(1)))  # used
+    third = Lasting()  # past the limit: second, the least used, goes
+    await third.open(FakeInteraction())
+    await asyncio.gather(*PANELS._closing)
+    assert second.is_finished() and disabled(second)
+    assert second.message.edits[-1]["view"] is second  # greyed on its message
+    assert not first.is_finished() and not third.is_finished()
+
+
+async def test_timed_panels_dont_count_toward_the_limit():
+    from butterbot.core.views import PANELS
+
+    PANELS.limit = 1
+    timed = Demo()
+    await timed.open(FakeInteraction())
+    await Lasting().open(FakeInteraction())
+    assert not timed.is_finished()  # it greys out on its own timer
+
+
+async def test_every_open_panel_greys_out_when_the_bot_stops():
+    from butterbot.core.views import PANELS
+
+    views = [Demo(), Lasting()]
+    for view in views:
+        await view.open(FakeInteraction())
+    await PANELS.close_all()
+    assert all(v.is_finished() and disabled(v) for v in views)
+
+
+async def test_an_expired_token_greys_out_through_the_channel():
+    from tests.fakes import FakeMessage, http_error
+
+    class Expired(FakeMessage):
+        async def edit(self, **kwargs):
+            raise http_error(status=401)
+
+    channel_message = FakeMessage(9)
+
+    class Channel:
+        def get_partial_message(self, message_id):
+            assert message_id == 9
+            return channel_message
+
+    view = Demo()
+    view.redraw()
+    view.message = Expired(9)
+    view.message.channel = Channel()
+    await view.close()
+    assert channel_message.edits[-1]["view"] is view
+
+
+async def test_a_panel_that_only_kept_its_interaction_greys_out_by_message_id():
+    """Paged lists keep only the command's interaction; once its token has
+    run out, the id discord.py filed the view under finds the message."""
+    from tests.fakes import FakeMessage, http_error
+
+    channel_message = FakeMessage(12)
+
+    class Channel:
+        def get_partial_message(self, message_id):
+            assert message_id == 12
+            return channel_message
+
+    class Expired(FakeInteraction):
+        async def edit_original_response(self, **kwargs):
+            raise http_error(status=401)
+
+    origin = Expired()
+    origin.channel = Channel()
+    view = Demo()
+    view.redraw()
+    view.origin, view._cache_key = origin, 12  # as discord.py sets it
+    await view.close()
+    assert channel_message.edits[-1]["view"] is view
+
+
+async def test_a_deleted_message_isnt_tried_again_through_the_channel():
+    """Only a token that ran out is worth the channel edit: at shutdown each
+    extra request eats into the few seconds the bot waits."""
+    from tests.fakes import FakeMessage, http_error
+
+    class Deleted(FakeMessage):
+        async def edit(self, **kwargs):
+            raise http_error(status=404)  # Unknown Message, not Unknown Webhook
+
+    class Channel:
+        def get_partial_message(self, message_id):
+            raise AssertionError("no second request")
+
+    view = Demo()
+    view.redraw()
+    view.message = Deleted(9)
+    view.message.channel = Channel()
+    await view.close()  # no error, no channel edit
+
+
+def test_a_panel_built_but_never_sent_is_let_go():
+    import gc
+
+    from butterbot.core.views import PANELS
+
+    Lasting()  # its command failed before sending it
+    gc.collect()
+    assert len(PANELS._open) == 0
+
+
+async def test_an_old_panel_goes_straight_to_the_channel():
+    """Past 15 minutes the token is surely gone: one request, not a refused
+    one first (shutdown edits share each channel's rate limit)."""
+    from datetime import timedelta
+
+    from butterbot.core.clock import utcnow
+    from tests.fakes import FakeMessage
+
+    channel_message = FakeMessage(12)
+
+    class Channel:
+        def get_partial_message(self, message_id):
+            return channel_message
+
+    class Old(FakeInteraction):
+        async def edit_original_response(self, **kwargs):
+            raise AssertionError("the token was tried")
+
+    origin = Old()
+    origin.channel, origin.created_at = Channel(), utcnow() - timedelta(minutes=20)
+    view = Demo()
+    view.redraw()
+    view.origin, view._cache_key = origin, 12
+    await view.close()
+    assert channel_message.edits[-1]["view"] is view

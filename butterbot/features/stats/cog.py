@@ -189,10 +189,10 @@ class Leaderboard(commands.Cog):
     async def _load(self, kind: str, guild: discord.Guild | None):
         """(the boards `kind` shows, by key; a loader for more of this
         server's boards)."""
-        members = human_ids(guild)
 
         async def load(board: str) -> list[dict]:
-            return await self.repo.leaderboard(board, members)
+            # The members as they are now: the panel can stay open for days.
+            return await self.repo.leaderboard(board, human_ids(guild))
 
         boards = await load_all(load) if kind == OVERVIEW else {kind: await load(kind)}
         return boards, load

@@ -13,6 +13,18 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.46.0 - 2026-12-16
+
+Panels you look through keep working until the bot restarts, then grey out.
+
+### Changed
+- The buttons and menus on panels you look through no longer stop after a few minutes: `/help`, `/stats`, `/valorant stats`, `/valorant mmr`, `/tft stats`, `/patchnotes`, `/bot-stats`, `/emote delete`, and every leaderboard and movie list. They keep working until the bot restarts.
+- Games, bets, `/bank`, `/shop` and private panels (`/notifications`, `/player`, your lottery tickets) keep their timers.
+
+### Fixed
+- When the bot restarts, every open panel's buttons grey out, instead of still looking usable and failing with "This interaction failed".
+- `/bank`, `/player`, `/stats`, `/bot-stats` and `/emote delete` grey out their buttons when they're done, like every other panel, instead of removing them.
+
 ## 1.45.0 - 2026-12-16
 
 `/valorant stats` has a new look, a card per team on scoreboards, and a Refresh button.

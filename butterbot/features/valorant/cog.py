@@ -456,6 +456,8 @@ class Valorant(commands.Cog):
                 cooldown.clear(screen.key)  # nothing was looked up: try again
             return
         await screen.reload(interaction, report)
+        # Edit through this click from now on (its token is newer), as stats does.
+        screen.message = await interaction.original_response()
 
     @group.command(
         name="leaderboard", description="See the server's Valorant leaderboard."
@@ -497,7 +499,10 @@ class Valorant(commands.Cog):
             )
             return
         view = views.LeaderboardView(board, interaction)
-        await interaction.followup.send(embed=view.generate_embed(), view=view)
+        # Kept, so it can grey out on a restart once the token has run out.
+        view.message = await interaction.followup.send(
+            embed=view.generate_embed(), view=view, wait=True
+        )
 
     @app_commands.command(
         name="valorant-remove",

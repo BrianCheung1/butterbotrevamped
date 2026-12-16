@@ -68,7 +68,15 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
   Never subclass `LayoutView` directly. Tests read a screen with `layout_text(view)`;
   `press` and `pick` reach buttons and menus inside cards. A Refresh button that calls a
   rate-limited API starts with `layout.begin_refresh(interaction, cooldown, key, what)`:
-  one `core.cooldown.Cooldown` per thing looked up, shared by everyone.
+  one `core.cooldown.Cooldown` per thing looked up, shared by everyone. A finished panel
+  greys out (`remove_on_timeout` only for a one-off button under a result). Every `Owned`
+  panel is in `views.PANELS` (decision 0006): `main.py` greys them all out when the bot
+  stops, so never leave a panel outside `Owned`. A public panel you only look through gets
+  `timeout=views.UNTIL_RESTART` (no timer); past `PANEL_LIMIT` of those, the least
+  recently used greys out. Games, bets, forms and private panels keep a timer (a
+  private message can only be edited for 15 minutes, so it couldn't grey out later). Background work that redraws a panel goes through `update()`, which keeps a
+  stopped panel greyed. Buttons under a card switch its page or act on the whole message
+  (tabs, Refresh); a menu that changes what the card shows goes inside it.
 - Forms (modals): each input goes in a `discord.ui.Label` whose description says what the
   player can enter right now (their wallet, tickets left today); `TextDisplay` for context
   above them. A money amount uses `economy.views.AmountModal`. Give every modal
