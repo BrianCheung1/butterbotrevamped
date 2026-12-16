@@ -97,11 +97,16 @@ async def test_a_panel_from_before_a_restart_updates_again_when_used(setup):
     cog, service, _ = setup
     channel = FakeChannel(5)
     cog.live = {}  # the restart
-    press = FakeInteraction(FakeUser(2), channel)
-    press.message = old = FakeMessage(77)  # the panel posted before it
-    await public_panel(cog).act(press, buy=1)
+    panel = public_panel(cog)
+    look = FakeInteraction(FakeUser(2), channel)
+    look.message = old = FakeMessage(77)  # the panel posted before it
+    assert await panel.interaction_check(look)  # any button, e.g. My tickets
+    await panel.act(look)
+    assert cog.live[5].message is old and old.edits == []  # nothing changed yet
+
+    private = look.sent[0]["view"]  # buying from the private panel it opened
+    await private.buy_one.callback(FakeInteraction(FakeUser(2)))
     assert (await service.status(2)).mine.paid == 1
-    assert cog.live[5].message is old
     [edit] = old.edits
     assert "Someone bought **1**" in fields(edit["embed"])["📣 Recent activity"]
 
@@ -113,7 +118,9 @@ async def test_a_channels_newer_panel_keeps_its_place(setup):
     newer = cog.live[5].message
     press = FakeInteraction(FakeUser(2), channel)
     press.message = FakeMessage(77)  # an older panel in the same channel
-    await public_panel(cog).act(press, buy=1)
+    panel = public_panel(cog)
+    assert await panel.interaction_check(press)
+    await panel.act(press, buy=1)
     assert cog.live[5].message is newer and len(newer.edits) == 1
 
 

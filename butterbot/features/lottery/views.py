@@ -234,12 +234,14 @@ def daily_line(status: LotteryStatus, new: bool = True) -> str:
 # ---------------- Panels ----------------
 
 
-# Called after tickets change, to update the public panels; `pressed` is the
-# click on a public panel, when that's where it happened.
-Changed = Callable[..., Awaitable[None]]
+Changed = Callable[[], Awaitable[None]]
 
 
-async def nothing_changed(pressed: discord.Interaction | None = None) -> None:
+async def nothing_changed() -> None:
+    pass
+
+
+def adopt_nothing(pressed: discord.Interaction) -> None:
     pass
 
 
@@ -387,9 +389,18 @@ class PublicPanel(discord.ui.View):
         service: LotteryService,
         busy: Callable[[int], bool] = lambda user_id: False,
         on_change: Changed = nothing_changed,
+        adopt: Callable[[discord.Interaction], None] = adopt_nothing,
     ) -> None:
+        """`adopt(interaction)` runs on every click, before anything changes:
+        the cog then updates the clicked panel too (one posted before a
+        restart is otherwise forgotten)."""
         super().__init__(timeout=None)
         self.service, self.busy, self.on_change = service, busy, on_change
+        self.adopt = adopt
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        self.adopt(interaction)  # every button, the private panel's buys too
+        return True
 
     async def act(
         self, interaction: discord.Interaction, buy: int = 0, free: int = 0
@@ -416,7 +427,7 @@ class PublicPanel(discord.ui.View):
             embed=panel.embed(notice), view=panel, ephemeral=True
         )
         if notice and notice.succeeded:
-            await self.on_change(pressed=interaction)
+            await self.on_change()
 
     @discord.ui.button(
         label="Buy 1",
