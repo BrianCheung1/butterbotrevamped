@@ -26,6 +26,14 @@ Option 1 (owner, 2026-12-16). Not covered: views that aren't `Owned` (the lotter
 panel and the daily leaderboards already survive restarts; the heist lobby, emote approval
 and the title and equip pickers still go dead).
 
+Timers (owner, same day): public panels you only look through (`/help`, the stats
+screens, `/bank`, `/shop`, `/patchnotes`, `/bot-stats`, `/emote delete`, paged lists) get
+`UNTIL_RESTART`. Games, bets, the heist lobby, emote approvals, forms and private panels
+keep their timers: time is part of a game's rules, and a private message can only be
+edited for 15 minutes. Memory stays flat however long the bot runs: timed panels end,
+and at most 50 untimed ones are held (about 1 MB for a big stats screen, a few KB for
+most; the bot used 88 MB of the server's 952 MB when this was decided).
+
 ## Why
 
 Dead buttons came from every panel, so the fix belongs in the shared base. Revisit if

@@ -9,7 +9,7 @@ from butterbot.core import embeds
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Color, Icon, money, signed
 from butterbot.core.logger import setup_logger
-from butterbot.core.views import OwnedView
+from butterbot.core.views import UNTIL_RESTART, OwnedView
 from butterbot.features.economy import rules, titles
 from butterbot.features.economy.errors import EconomyError, NothingAvailable
 from butterbot.features.economy.repository import BankAccount, Moved
@@ -272,7 +272,9 @@ class BankPanel(OwnedView):
         bank: BankAccount,
         busy: Callable[[int], bool] = lambda user_id: False,
     ) -> None:
-        super().__init__(user.id, hint="Run `/bank` to open your own.", timeout=300)
+        super().__init__(
+            user.id, hint="Run `/bank` to open your own.", timeout=UNTIL_RESTART
+        )
         self.service, self.user, self.busy = service, user, busy
         self.wallet, self.bank = wallet, bank
         self.message: discord.Message | None = None

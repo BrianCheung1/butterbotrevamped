@@ -70,9 +70,10 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
   rate-limited API starts with `layout.begin_refresh(interaction, cooldown, key, what)`:
   one `core.cooldown.Cooldown` per thing looked up, shared by everyone. Every `Owned`
   panel is in `views.PANELS` (decision 0006): `main.py` greys them all out when the bot
-  stops, so never leave a panel outside `Owned`. A panel meant to stay usable until the
-  bot restarts gets `timeout=None`; past `PANEL_LIMIT` of those, the least recently used
-  greys out. Background work that redraws a panel goes through `update()`, which keeps a
+  stops, so never leave a panel outside `Owned`. A public panel you only look through gets
+  `timeout=views.UNTIL_RESTART` (no timer); past `PANEL_LIMIT` of those, the least
+  recently used greys out. Games, bets, forms and private panels keep a timer (a
+  private message can only be edited for 15 minutes, so it couldn't grey out later). Background work that redraws a panel goes through `update()`, which keeps a
   stopped panel greyed. Buttons under a card switch its page or act on the whole message
   (tabs, Refresh); a menu that changes what the card shows goes inside it.
 - Forms (modals): each input goes in a `discord.ui.Label` whose description says what the

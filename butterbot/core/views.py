@@ -19,6 +19,10 @@ from butterbot.core.replies import refuse
 
 CLOSE_ON_STOP = 5  # seconds to grey out open panels when the bot stops
 PANEL_LIMIT = 50  # panels with no timer kept open at once (all features)
+# The timeout of a public panel you only look through (decision 0006): it works
+# until the bot restarts, then greys out. Games, bets, private panels (only
+# editable for 15 minutes) and forms keep a timer instead.
+UNTIL_RESTART = None
 
 
 class Owned:
@@ -68,14 +72,21 @@ class Owned:
         except discord.HTTPException:
             pass  # deleted, or its token ran out (15 minutes after the command)
         # Edit as the bot through the channel instead: that works with no
-        # time limit wherever the bot can see the channel.
-        channel = getattr(self.message, "channel", None)
-        if channel is None or not hasattr(channel, "get_partial_message"):
+        # time limit wherever the bot can see the channel. A panel that only
+        # kept its interaction (origin) still has its message id: discord.py
+        # files every sent view under it (_cache_key).
+        message_id = getattr(self.message, "id", None) or getattr(
+            self, "_cache_key", None
+        )
+        channel = getattr(self.message, "channel", None) or getattr(
+            self.origin, "channel", None
+        )
+        if not message_id or not hasattr(channel, "get_partial_message"):
             return
         try:
-            await channel.get_partial_message(self.message.id).edit(view=view, **edit)
+            await channel.get_partial_message(message_id).edit(view=view, **edit)
         except discord.HTTPException:
-            pass  # deleted, or a channel the bot isn't in
+            pass  # deleted, private (ephemeral), or a channel the bot isn't in
 
 
 class OpenPanels:

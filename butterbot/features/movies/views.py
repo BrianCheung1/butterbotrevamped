@@ -158,7 +158,7 @@ def _added(saved: SavedMovie) -> str:
 
 class MovieListView(PaginatedView):
     def __init__(self, movies: list[SavedMovie], guild_name: str, interaction) -> None:
-        super().__init__(movies, interaction, entries_per_page=PER_PAGE, timeout=180)
+        super().__init__(movies, interaction, entries_per_page=PER_PAGE)
         self.guild_name = guild_name
 
     def generate_embed(self) -> discord.Embed:

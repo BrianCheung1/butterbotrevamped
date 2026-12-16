@@ -7,7 +7,7 @@ import discord
 from butterbot.core import embeds
 from butterbot.core.changelog import Release
 from butterbot.core.pagination import page_buttons
-from butterbot.core.views import OwnedView
+from butterbot.core.views import UNTIL_RESTART, OwnedView
 from butterbot.features.patchnotes import rules
 
 PER_PAGE = 10  # versions on one page of the list
@@ -42,7 +42,7 @@ class PatchNotesView(OwnedView):
         super().__init__(
             interaction.user.id,
             hint="Run `/patchnotes` yourself.",
-            timeout=300,
+            timeout=UNTIL_RESTART,
             origin=interaction,
         )
         self.releases = releases

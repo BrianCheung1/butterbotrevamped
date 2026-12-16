@@ -23,7 +23,7 @@ from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
 from butterbot.core.pagination import PaginatedView, page_buttons
 from butterbot.core.replies import refuse
-from butterbot.core.views import tab_button
+from butterbot.core.views import UNTIL_RESTART, tab_button
 from butterbot.features.valorant import breakdowns, chart, rules
 from butterbot.features.valorant.service import MMRReport, StatsReport
 
@@ -456,7 +456,7 @@ class StatsScreen(OwnedLayout):
         super().__init__(
             owner_id,
             hint="Run `/valorant stats` to look for yourself.",
-            timeout=None,  # until the bot restarts (core.views.PANELS)
+            timeout=UNTIL_RESTART,
         )
         self.tab = "overview"
         self.page = 0
@@ -909,7 +909,7 @@ class MMRScreen(OwnedLayout):
         super().__init__(
             owner_id,
             hint="Run `/valorant mmr` to look someone up.",
-            timeout=None,  # until the bot restarts (core.views.PANELS)
+            timeout=UNTIL_RESTART,
         )
         self.report, self.region, self.refresh = report, region, refresh
         self.period = report.period

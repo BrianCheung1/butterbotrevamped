@@ -70,7 +70,12 @@ class StealStatusView(PaginatedView):
     def __init__(
         self, rows: list[tuple[discord.Member, datetime]], interaction
     ) -> None:
-        super().__init__(rows, interaction, owner_hint="Run `/steal` to see the list.")
+        super().__init__(
+            rows,
+            interaction,
+            owner_hint="Run `/steal` to see the list.",
+            timeout=300,  # private: only editable for 15 minutes
+        )
 
     def generate_embed(self) -> discord.Embed:
         start = self.page * self.entries_per_page

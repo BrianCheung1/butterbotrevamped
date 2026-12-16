@@ -10,7 +10,7 @@ from butterbot.core import embeds
 from butterbot.core.embeds import Color
 from butterbot.core.pagination import page_buttons
 from butterbot.core.replies import refuse
-from butterbot.core.views import OwnedView
+from butterbot.core.views import UNTIL_RESTART, OwnedView
 from butterbot.features.emotes.rules import Source
 
 REQUEST_TIMEOUT = 86400  # a day for a moderator to answer
@@ -242,7 +242,9 @@ class DeleteEmojiView(OwnedView):
 
     def __init__(self, owner_id: int, emojis: list[discord.Emoji]) -> None:
         super().__init__(
-            owner_id, hint="Run `/emote delete` to open your own.", timeout=120
+            owner_id,
+            hint="Run `/emote delete` to open your own.",
+            timeout=UNTIL_RESTART,
         )
         self.owner_id = owner_id
         self.emojis = sorted(emojis, key=lambda e: e.name.lower())

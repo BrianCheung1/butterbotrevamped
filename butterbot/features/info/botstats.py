@@ -15,7 +15,7 @@ import discord
 from butterbot.core import embeds, git, scheduling
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Icon, compact, money
-from butterbot.core.views import OwnedView, tab_button
+from butterbot.core.views import UNTIL_RESTART, OwnedView, tab_button
 from butterbot.features.info.repository import DataStats, UsageTotals
 
 PROCESS_STARTED = time.monotonic()
@@ -330,7 +330,7 @@ class BotStatsView(OwnedView):
 
     def __init__(self, owner_id: int, pages: dict[str, discord.Embed]) -> None:
         super().__init__(
-            owner_id, hint="Run `/bot-stats` to open your own.", timeout=180
+            owner_id, hint="Run `/bot-stats` to open your own.", timeout=UNTIL_RESTART
         )
         self.owner_id = owner_id
         self.pages = pages

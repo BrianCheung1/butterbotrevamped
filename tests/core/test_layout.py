@@ -217,3 +217,28 @@ async def test_an_expired_token_greys_out_through_the_channel():
     view.message.channel = Channel()
     await view.close()
     assert channel_message.edits[-1]["view"] is view
+
+
+async def test_a_panel_that_only_kept_its_interaction_greys_out_by_message_id():
+    """Paged lists keep only the command's interaction; once its token has
+    run out, the id discord.py filed the view under finds the message."""
+    from tests.fakes import FakeMessage, http_error
+
+    channel_message = FakeMessage(12)
+
+    class Channel:
+        def get_partial_message(self, message_id):
+            assert message_id == 12
+            return channel_message
+
+    class Expired(FakeInteraction):
+        async def edit_original_response(self, **kwargs):
+            raise http_error(status=401)
+
+    origin = Expired()
+    origin.channel = Channel()
+    view = Demo()
+    view.redraw()
+    view.origin, view._cache_key = origin, 12  # as discord.py sets it
+    await view.close()
+    assert channel_message.edits[-1]["view"] is view

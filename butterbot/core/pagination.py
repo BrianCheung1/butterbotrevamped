@@ -13,7 +13,7 @@ import discord
 
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
-from butterbot.core.views import OwnedView
+from butterbot.core.views import UNTIL_RESTART, OwnedView
 
 logger = setup_logger("Pages")
 
@@ -66,7 +66,7 @@ class PaginatedView(OwnedView):
         data: list,
         interaction: discord.Interaction | None,
         entries_per_page: int = 10,
-        timeout: float = 300,
+        timeout: float | None = UNTIL_RESTART,
         pre_built_embeds: list[discord.Embed] | None = None,
         owner_hint: str = "Run the command yourself to get your own copy.",
     ):
