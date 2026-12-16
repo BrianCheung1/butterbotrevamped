@@ -88,9 +88,12 @@ class Lottery(commands.Cog):
         self.live[channel_id] = Live(message)
         self.last_change = utcnow()
 
-    async def refresh(self) -> None:
-        """Show the latest numbers on every live public panel."""
+    async def refresh(self, pressed: discord.Interaction | None = None) -> None:
+        """Show the latest numbers on every live public panel; `pressed`: the
+        click on a public panel that caused the change."""
         self.last_change = utcnow()
+        if pressed is not None:
+            self._adopt(pressed)
         if not self.live:
             return
         embed = await self._public_embed()
@@ -100,6 +103,14 @@ class Lottery(commands.Cog):
             except discord.HTTPException as e:
                 logger.warning(f"Lottery panel in {channel_id} can't update: {e}")
                 self.live.pop(channel_id, None)
+
+    def _adopt(self, pressed: discord.Interaction) -> None:
+        """A click on a public panel this bot isn't updating (it was posted
+        before a restart, which forgets `live`): update it again, and close it
+        when idle like the rest. A channel's newer panel keeps its place."""
+        channel_id = pressed.channel_id or 0
+        if pressed.message is not None and channel_id not in self.live:
+            self.live[channel_id] = Live(pressed.message)
 
     async def close_all(self) -> None:
         """Stop updating the public panels: freeze their numbers and take the

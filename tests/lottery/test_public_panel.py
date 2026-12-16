@@ -7,7 +7,14 @@ import pytest
 
 from butterbot.features.lottery import cog as lottery_cog
 from butterbot.features.lottery.views import LotteryPanel, PublicPanel, public_embed
-from tests.fakes import FakeChannel, FakeInteraction, FakeUser, fill, labels
+from tests.fakes import (
+    FakeChannel,
+    FakeInteraction,
+    FakeMessage,
+    FakeUser,
+    fill,
+    labels,
+)
 from tests.lottery.conftest import DAY, public_panel
 
 
@@ -82,6 +89,32 @@ async def test_buttons_answer_privately_and_update_public_panels(setup):
     )  # no saved free tickets: nothing changes
     assert press.sent[0]["embed"].description.startswith("❌")
     assert len(panel.edits) == 1
+
+
+async def test_a_panel_from_before_a_restart_updates_again_when_used(setup):
+    """A restart forgets which panels to update; their buttons still work.
+    A click on one puts it back: it shows the change, then closes when idle."""
+    cog, service, _ = setup
+    channel = FakeChannel(5)
+    cog.live = {}  # the restart
+    press = FakeInteraction(FakeUser(2), channel)
+    press.message = old = FakeMessage(77)  # the panel posted before it
+    await public_panel(cog).act(press, buy=1)
+    assert (await service.status(2)).mine.paid == 1
+    assert cog.live[5].message is old
+    [edit] = old.edits
+    assert "Someone bought **1**" in fields(edit["embed"])["📣 Recent activity"]
+
+
+async def test_a_channels_newer_panel_keeps_its_place(setup):
+    cog, _, _ = setup
+    channel = FakeChannel(5)
+    await cog.lottery.callback(cog, FakeInteraction(FakeUser(1), channel))
+    newer = cog.live[5].message
+    press = FakeInteraction(FakeUser(2), channel)
+    press.message = FakeMessage(77)  # an older panel in the same channel
+    await public_panel(cog).act(press, buy=1)
+    assert cog.live[5].message is newer and len(newer.edits) == 1
 
 
 async def test_the_private_panel_updates_public_panels_too(setup):
