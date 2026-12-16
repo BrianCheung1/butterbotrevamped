@@ -214,24 +214,48 @@ def merge_history(recent: dict | None, stored: dict | None) -> list[dict]:
     return merged
 
 
+def is_placement(row: dict) -> bool:
+    """A placement game in the RR history: tier 0 (Unrated), 0 RR and no
+    change, whatever its result."""
+    return (row.get("tier") or {}).get("id") == 0
+
+
+def history_result(row: dict) -> str | None:
+    """'win', 'loss' or 'draw' for an RR history row: from the RR change, or
+    for a placement game from its saved game ("result", set by the service);
+    None when a placement game's result isn't known."""
+    if is_placement(row):
+        return row.get("result")
+    change = row.get("last_change", 0) or 0
+    return "win" if change > 0 else "loss" if change < 0 else "draw"
+
+
 @dataclass(frozen=True)
 class MMRSummary:
-    matches: list[dict]
+    matches: list[dict]  # every game, placement games too
     wins: int
     losses: int
     draws: int
-    start_elo: int
+    start_elo: int  # RR movement counts ranked games only
     start_rank: str
     rr_change: int
     first_at: datetime
     last_at: datetime
+    placements: int = 0  # placement games among the matches
+
+    @property
+    def rated(self) -> list[dict]:
+        """The ranked games (not placements): the ones that move RR."""
+        return [m for m in self.matches if not is_placement(m)]
 
     @property
     def win_rate(self) -> float:
-        return self.wins / len(self.matches) if self.matches else 0.0
+        """Of the games with a known result."""
+        decided = self.wins + self.losses + self.draws
+        return self.wins / decided if decided else 0.0
 
     def _average(self, won: bool) -> float | None:
-        changes = [m.get("last_change", 0) for m in self.matches]
+        changes = [m.get("last_change", 0) for m in self.rated]
         picked = [c for c in changes if (c > 0 if won else c < 0)]
         return sum(picked) / len(picked) if picked else None
 
@@ -247,29 +271,38 @@ class MMRSummary:
 
 
 def summarize_mmr(history: list[dict], since: datetime) -> MMRSummary | None:
-    """RR movement inside the window, or None if no matches were played in it."""
+    """RR movement inside the window, or None if no matches were played in it.
+    Placement games count in the record (when their result is known) but not
+    in the RR movement: they have no RR."""
     inside = [m for m in history if parse_time(m["date"]) >= since]
     if not inside:
         return None
-    before = next((m for m in history if parse_time(m["date"]) < since), None)
-    if before:
+    rated = [m for m in inside if not is_placement(m)]
+    before = next(
+        (m for m in history if parse_time(m["date"]) < since and not is_placement(m)),
+        None,
+    )
+    if not rated:  # only placement games: no RR to move
+        start_elo, start_rank = 0, "Unrated"
+    elif before:
         start_elo = before["elo"]
         start_rank = (before.get("tier") or {}).get("name") or tier_name(
             elo_tier(start_elo)
         )
     else:  # nothing older: start from before the first game's change
-        first = inside[-1]
+        first = rated[-1]
         start_elo = first["elo"] - (first.get("last_change", 0) or 0)
         start_rank = tier_name(elo_tier(start_elo))
-    changes = [m.get("last_change", 0) for m in inside]
+    results = [history_result(m) for m in inside]
     return MMRSummary(
         matches=inside,
-        wins=sum(c > 0 for c in changes),
-        losses=sum(c < 0 for c in changes),
-        draws=sum(c == 0 for c in changes),
+        wins=results.count("win"),
+        losses=results.count("loss"),
+        draws=results.count("draw"),
         start_elo=start_elo,
         start_rank=start_rank,
-        rr_change=inside[0]["elo"] - start_elo,
+        rr_change=rated[0]["elo"] - start_elo if rated else 0,
+        placements=len(inside) - len(rated),
         first_at=parse_time(inside[-1]["date"]),
         last_at=parse_time(inside[0]["date"]),
     )

@@ -772,9 +772,15 @@ def _team_extras(detail: rules.MatchDetail, team: list[str]) -> str:
 # ---------------- /valorant mmr ----------------
 
 
+PLACEMENT_ENTRY = {"win": "🎯 W", "loss": "🎯 L", "draw": "🎯 D", None: "🎯"}
+
+
 def _rr_rows(matches: list[dict]) -> list[str]:
     entries = []
     for m in matches:
+        if rules.is_placement(m):  # no RR: its result, when it's known
+            entries.append(PLACEMENT_ENTRY[rules.history_result(m)])
+            continue
         change = m.get("last_change", 0)
         emoji = "✅" if change > 0 else "❌" if change < 0 else "➖"
         entry = f"{emoji} {change:+d}" if change else f"{emoji} 0"
@@ -800,13 +806,34 @@ def _per_result(s: rules.MMRSummary) -> str:
 async def chart_png(summary: rules.MMRSummary | None) -> bytes | None:
     """The RR chart, or None (no games, or it failed: the rank still matters
     more than the picture)."""
-    if summary is None:
+    if summary is None or not summary.rated:  # placement games have no RR
         return None
     try:
         return await asyncio.to_thread(chart.rr_chart, summary)
     except Exception:
         logger.exception("[VALORANT] RR chart failed")
         return None
+
+
+def _mmr_summary_text(s: rules.MMRSummary, rank: rules.Rank) -> str:
+    """RR change and record, where the RR went, and RR per win and loss.
+    Placement games count in the record when their result is known, never
+    in the RR."""
+    record = f"{s.wins}W - {s.losses}L - {s.draws}D"
+    if s.wins + s.losses + s.draws:
+        record += f" • {s.win_rate * 100:.0f}% win rate"
+    games = breakdowns.games(len(s.matches))
+    if s.placements:
+        games += f" ({s.placements} placement)"
+    lines = [f"{record} • {games}"]
+    if s.rated:
+        lines[0] = f"**{s.rr_change:+d} RR** • " + lines[0]
+        lines.append(
+            f"📈 {s.start_rank} {s.start_elo % 100} RR → {rank.name} {rank.rr} RR"
+        )
+    if per := _per_result(s):
+        lines.append(per)
+    return "\n".join(lines)
 
 
 def _freshness(updated: datetime | None) -> str:
@@ -845,12 +872,7 @@ def mmr_items(
     hours = rules.period_hours(period) or 24
     moment = embeds.clock if hours <= 24 else embeds.full
     found += [
-        layout.text(
-            f"**{s.rr_change:+d} RR** • {s.wins}W - {s.losses}L - {s.draws}D • "
-            f"{s.win_rate * 100:.0f}% win rate • {len(s.matches)} matches\n"
-            f"📈 {s.start_rank} {s.start_elo % 100} RR → {rank.name} {rank.rr} RR\n"
-            f"{_per_result(s)}"
-        ),
+        layout.text(_mmr_summary_text(s, rank)),
         layout.small(f"First match {moment(s.first_at)} • Latest {moment(s.last_at)}"),
     ]
     if chart_shown:
@@ -868,6 +890,8 @@ def mmr_items(
     notes = [_freshness(updated), link]
     if any(m.get("refunded_rr") for m in shown):
         notes.insert(1, "↩️ = RR refunded")
+    if s.placements:
+        notes.insert(1, "🎯 = placement game")
     return [*found, layout.small(" • ".join(notes))]
 
 

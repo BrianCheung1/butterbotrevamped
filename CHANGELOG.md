@@ -24,6 +24,9 @@ the rebuilt bot.
 ### New
 - A **Refresh** button on `/valorant stats` reads the player's match list and rank again and loads any new games. Each player can be refreshed once every 2 minutes, whoever presses it.
 
+### Fixed
+- `/valorant mmr` no longer counts placement games as draws. They show as 🎯, with their win or loss when the bot has the game saved, and they no longer throw off the RR change or the chart.
+
 ## 1.44.0 - 2026-12-15
 
 `/valorant mmr` is one card, with a time menu and a Refresh button.

@@ -216,3 +216,32 @@ async def test_stored_matches_ask_for_competitive_only(monkeypatch):
     assert asked == [
         ("/v1/by-puuid/stored-matches/na/p1?mode=competitive", "matches:na:bob:na1")
     ]
+
+
+def placement(hours_ago, result=None):
+    row = {"match_id": f"p{hours_ago}", "date": iso(hours_ago), "elo": 0,
+           "last_change": 0, "tier": {"id": 0, "name": "Unrated"}}  # fmt: skip
+    return {**row, "result": result} if result else row
+
+
+def test_placement_games_are_not_draws_and_move_no_rr():
+    """New act: two placement games (0 RR, tier 0) after a Diamond 3 game."""
+    diamond = {"match_id": "d", "date": iso(24 * 20), "elo": 1763,
+               "last_change": 24, "tier": {"id": 20, "name": "Diamond 3"}}  # fmt: skip
+    rows = [placement(1, "win"), placement(30), diamond]
+    s = rules.summarize_mmr(rows, NOW - timedelta(days=7))
+    assert (s.wins, s.losses, s.draws, s.placements) == (1, 0, 0, 2)
+    assert s.rr_change == 0 and not s.rated  # not 0 - 1763
+    assert s.win_rate == 1.0  # of the games with a known result
+    rank = rules.Rank("Unrated", 0, 3, 0)
+    text = views._mmr_summary_text(s, rank)
+    assert text == "1W - 0L - 0D • 100% win rate • 2 games (2 placement)"
+    assert views._rr_rows(s.matches) == ["🎯 W  🎯"]
+
+
+def test_ranked_games_after_placements_move_rr_from_the_last_ranked_game():
+    rows = [*history(20, -10), placement(30, "loss")]
+    s = rules.summarize_mmr(rows, NOW - timedelta(days=7))
+    assert (s.wins, s.losses, s.placements) == (1, 2, 1)
+    assert s.start_elo == 1130 and s.rr_change == 10  # +20 -10, ranked games only
+    assert len(chart._points(s)) == 3  # the start, then the two ranked games

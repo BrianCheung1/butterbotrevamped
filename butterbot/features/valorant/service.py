@@ -722,11 +722,31 @@ class ValorantService:
         )
         rank = rules.parse_rank(current)
         await self.repo.save(name, tag, rank.name, rank.rr)
-        history = rules.merge_history(recent, stored)
+        history = await self._placement_results(
+            rules.merge_history(recent, stored), puuid or self._puuid(current)
+        )
         hours = rules.period_hours(period) or 24
         summary = rules.summarize_mmr(history, now - timedelta(hours=hours))
         shown = rules.account_name(current) or (name, tag)
         return MMRReport(shown[0], shown[1], period, rank, summary, history)
+
+    async def _placement_results(
+        self, history: list[dict], puuid: str | None
+    ) -> list[dict]:
+        """Placement games have no RR change to read a result from: take it
+        from the saved game when there is one (copies, not the cached rows)."""
+        ids = [r["match_id"] for r in history if rules.is_placement(r)]
+        if not ids or self.games is None or puuid is None:
+            return history
+        saved = await self.games.games(ids)
+        out = []
+        for row in history:
+            game = saved.get(row["match_id"]) if rules.is_placement(row) else None
+            record = rules.record_for(game, puuid) if game else None
+            if record is not None:
+                row = {**row, "result": rules.outcome(record).result}
+            out.append(row)
+        return out
 
     async def leaderboard(self) -> list[dict]:
         return rules.sort_leaderboard(await self.repo.all())

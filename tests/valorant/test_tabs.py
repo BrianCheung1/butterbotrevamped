@@ -377,3 +377,16 @@ def test_team_headers_show_average_rank_and_parties():
     five = rules.MatchDetail({}, {}, {}, {}, {}, dict.fromkeys("abcde", "p"))
     assert views._team_extras(five, list("abcde")) == " • 5-stack"
     assert views._team_extras(rules.MatchDetail({}, {}, {}), ["a"]) == ""
+
+
+async def test_a_placement_games_result_comes_from_its_saved_game(games_repo):
+    from butterbot.features.valorant.service import ValorantService
+
+    await report_for(games_repo, [played("a", 1, "Bind", "Jett", won=False)])
+    svc = ValorantService(None, None, games_repo)
+    placement = {"match_id": "a", "tier": {"id": 0, "name": "Unrated"}}
+    unknown = {**placement, "match_id": "zz"}  # never saved
+    rows = await svc._placement_results([placement, unknown], "me")
+    assert rules.history_result(rows[0]) == "loss"
+    assert rules.history_result(rows[1]) is None
+    assert "result" not in placement  # the cached row is left alone
