@@ -439,7 +439,7 @@ def match_pages(report: StatsReport) -> list[discord.Embed]:
 class StatsScreen(OwnedLayout):
     """Overview / Maps / Agents / Weapons / Matches / Last game tabs on one
     /valorant stats message (V2). Each tab's page is built as an embed and
-    shown as a card; a scoreboard gets a card per team.
+    shown as a card, its buttons under it; a scoreboard gets a card per team.
 
     `load_game` reads one saved game by id: with it, the Matches tab can open
     any listed game's scoreboard. `refresh(screen, interaction)` looks the
@@ -522,19 +522,12 @@ class StatsScreen(OwnedLayout):
         return self.board if self.tab == "last" else None
 
     def draw(self) -> None:
-        controls = self._controls()
-        if board := self.open_board():
-            for item in [*board, *controls]:  # the controls under the cards
-                self.add_item(item)
-            return
-        page = self.embed()
-        self.add_item(
-            layout.card(
-                *layout.from_embed(page),
-                *controls,
-                color=page.color or Color.INFO,
-            )
-        )
+        cards = self.open_board()
+        if cards is None:
+            page = self.embed()
+            cards = [layout.card(*layout.from_embed(page), color=page.color)]
+        for item in [*cards, *self._controls()]:  # the buttons under the cards
+            self.add_item(item)
 
     def _tracker(self) -> discord.ui.Button:
         return discord.ui.Button(

@@ -18,7 +18,7 @@ the rebuilt bot.
 `/valorant stats` has a new look, a card per team on scoreboards, and a Refresh button.
 
 ### Changed
-- `/valorant stats` shows each tab as one card with its buttons inside, the rank icon beside the name.
+- `/valorant stats` shows each tab as one card with the rank icon beside the name, and its buttons under it.
 - Scoreboards (Last game, and any game opened from Matches) show the result, then a card per team in its colour, then your game. They also say when the game was played, in your own time.
 
 ### New
