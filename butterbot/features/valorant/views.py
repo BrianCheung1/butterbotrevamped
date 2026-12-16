@@ -39,7 +39,6 @@ MATCHES_PER_PAGE = 8
 TEAM_LIMIT = 1200
 YOU_LIMIT = 1200
 PER_PAGE = 10
-TIMEOUT = 300
 # /valorant stats tabs built by breakdowns.py; Maps and Agents can open one.
 BREAKDOWN_TABS = {
     "maps": breakdowns.maps_embed,
@@ -457,7 +456,7 @@ class StatsScreen(OwnedLayout):
         super().__init__(
             owner_id,
             hint="Run `/valorant stats` to look for yourself.",
-            timeout=TIMEOUT,
+            timeout=None,  # until the bot restarts (core.views.PANELS)
         )
         self.tab = "overview"
         self.page = 0
@@ -907,7 +906,11 @@ class MMRScreen(OwnedLayout):
         region: str | None,
         refresh: Callable[["MMRScreen", discord.Interaction], Awaitable[None]],
     ) -> None:
-        super().__init__(owner_id, hint="Run `/valorant mmr` to look someone up.")
+        super().__init__(
+            owner_id,
+            hint="Run `/valorant mmr` to look someone up.",
+            timeout=None,  # until the bot restarts (core.views.PANELS)
+        )
         self.report, self.region, self.refresh = report, region, refresh
         self.period = report.period
         self.updated: datetime | None = None  # set by a Refresh (fresh data)

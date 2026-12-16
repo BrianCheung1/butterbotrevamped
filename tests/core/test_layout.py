@@ -1,5 +1,7 @@
 """core.layout: V2 screens in the bot's style."""
 
+import asyncio
+
 import discord
 import pytest
 
@@ -145,3 +147,73 @@ async def test_update_redraws_onto_the_message_and_stays_grey_after_timeout():
     await view.update()
     go = next(i for i in view.walk_children() if getattr(i, "label", "") == "Go")
     assert go.disabled
+
+
+def disabled(view) -> bool:
+    return next(
+        i for i in view.walk_children() if getattr(i, "label", "") == "Go"
+    ).disabled
+
+
+class Lasting(Demo):
+    def __init__(self) -> None:
+        OwnedLayout.__init__(self, 1, timeout=None)  # until the bot stops
+        self.body = "hello"
+
+
+async def test_panels_with_no_timer_grey_out_the_least_used_past_the_limit():
+    from butterbot.core.views import PANELS
+
+    PANELS.limit = 2
+    first, second = Lasting(), Lasting()
+    for view in (first, second):
+        await view.open(FakeInteraction())
+    assert await first.interaction_check(FakeInteraction(FakeUser(1)))  # used
+    third = Lasting()  # past the limit: second, the least used, goes
+    await third.open(FakeInteraction())
+    await asyncio.gather(*PANELS._closing)
+    assert second.is_finished() and disabled(second)
+    assert second.message.edits[-1]["view"] is second  # greyed on its message
+    assert not first.is_finished() and not third.is_finished()
+
+
+async def test_timed_panels_dont_count_toward_the_limit():
+    from butterbot.core.views import PANELS
+
+    PANELS.limit = 1
+    timed = Demo()
+    await timed.open(FakeInteraction())
+    await Lasting().open(FakeInteraction())
+    assert not timed.is_finished()  # it greys out on its own timer
+
+
+async def test_every_open_panel_greys_out_when_the_bot_stops():
+    from butterbot.core.views import PANELS
+
+    views = [Demo(), Lasting()]
+    for view in views:
+        await view.open(FakeInteraction())
+    await PANELS.close_all()
+    assert all(v.is_finished() and disabled(v) for v in views)
+
+
+async def test_an_expired_token_greys_out_through_the_channel():
+    from tests.fakes import FakeMessage, http_error
+
+    class Expired(FakeMessage):
+        async def edit(self, **kwargs):
+            raise http_error(status=401)
+
+    channel_message = FakeMessage(9)
+
+    class Channel:
+        def get_partial_message(self, message_id):
+            assert message_id == 9
+            return channel_message
+
+    view = Demo()
+    view.redraw()
+    view.message = Expired(9)
+    view.message.channel = Channel()
+    await view.close()
+    assert channel_message.edits[-1]["view"] is view

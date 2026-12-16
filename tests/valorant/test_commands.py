@@ -219,6 +219,19 @@ def test_a_full_scoreboard_fits_on_one_message():
     assert sum(c.content_length() for c in cards) <= 4000
 
 
+async def test_stats_and_mmr_screens_last_until_the_bot_stops(cog):
+    cog.service = Service(await saved_report(), mmr=mmr_report([20]))
+    await cog.stats.callback(cog, i := FakeInteraction(), "bob", "na1", None, None)
+    stats = (await i.original_response()).edits[-1]["view"]
+    await cog.mmr.callback(cog, m := FakeInteraction(), "bob", "na1", None, None)
+    mmr = m.followups[0]["view"]
+    assert stats.timeout is None and mmr.timeout is None  # no 5-minute timer
+    from butterbot.core.views import PANELS
+
+    await PANELS.close_all()  # what main.py does when the bot stops
+    assert stats.is_finished() and mmr.is_finished()  # greyed for the restart
+
+
 # ---------------- /valorant mmr ----------------
 
 

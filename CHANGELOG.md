@@ -13,6 +13,16 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.46.0 - 2026-12-16
+
+Panels grey out on a restart; `/valorant stats` and `/valorant mmr` last until then.
+
+### Changed
+- The buttons and menus on `/valorant stats` and `/valorant mmr` no longer stop after 5 minutes. They keep working until the bot restarts.
+
+### Fixed
+- When the bot restarts, every open panel's buttons grey out, instead of still looking usable and failing with "This interaction failed".
+
 ## 1.45.0 - 2026-12-16
 
 `/valorant stats` has a new look, a card per team on scoreboards, and a Refresh button.

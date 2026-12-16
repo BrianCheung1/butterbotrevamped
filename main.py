@@ -26,6 +26,7 @@ from butterbot.core.migrations import (
     retype_columns,
 )
 from butterbot.core.uptime import Uptime
+from butterbot.core.views import PANELS
 from butterbot.features.economy.service import EconomyService
 from butterbot.features.gambling.service import GamblingService
 from butterbot.services import build_services
@@ -223,6 +224,9 @@ class MyBot(commands.Bot):
         Without this, aiosqlite can log "Future exception was never retrieved"
         warnings and WAL checkpoint may not flush cleanly to disk.
         """
+        # First, while Discord is still connected: grey out every open panel,
+        # so a restart leaves greyed buttons instead of ones that fail.
+        await PANELS.close_all()
         self.logger.info("Shutting down — closing database connection...")
         if self._db_connection and self.uptime:
             try:

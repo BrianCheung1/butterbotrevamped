@@ -456,6 +456,8 @@ class Valorant(commands.Cog):
                 cooldown.clear(screen.key)  # nothing was looked up: try again
             return
         await screen.reload(interaction, report)
+        # Edit through this click from now on (its token is newer), as stats does.
+        screen.message = await interaction.original_response()
 
     @group.command(
         name="leaderboard", description="See the server's Valorant leaderboard."
