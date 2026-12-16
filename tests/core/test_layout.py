@@ -242,3 +242,33 @@ async def test_a_panel_that_only_kept_its_interaction_greys_out_by_message_id():
     view.origin, view._cache_key = origin, 12  # as discord.py sets it
     await view.close()
     assert channel_message.edits[-1]["view"] is view
+
+
+async def test_a_deleted_message_isnt_tried_again_through_the_channel():
+    """Only a token that ran out is worth the channel edit: at shutdown each
+    extra request eats into the few seconds the bot waits."""
+    from tests.fakes import FakeMessage, http_error
+
+    class Deleted(FakeMessage):
+        async def edit(self, **kwargs):
+            raise http_error(status=404)  # Unknown Message, not Unknown Webhook
+
+    class Channel:
+        def get_partial_message(self, message_id):
+            raise AssertionError("no second request")
+
+    view = Demo()
+    view.redraw()
+    view.message = Deleted(9)
+    view.message.channel = Channel()
+    await view.close()  # no error, no channel edit
+
+
+def test_a_panel_built_but_never_sent_is_let_go():
+    import gc
+
+    from butterbot.core.views import PANELS
+
+    Lasting()  # its command failed before sending it
+    gc.collect()
+    assert len(PANELS._open) == 0

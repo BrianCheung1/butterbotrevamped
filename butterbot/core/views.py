@@ -12,10 +12,14 @@ the user sees), so the timeout can update it.
 """
 
 import asyncio
+import weakref
 
 import discord
 
+from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
+
+logger = setup_logger("Panels")
 
 CLOSE_ON_STOP = 5  # seconds to grey out open panels when the bot stops
 PANEL_LIMIT = 50  # panels with no timer kept open at once (all features)
@@ -69,8 +73,9 @@ class Owned:
             elif self.origin is not None:
                 await self.origin.edit_original_response(view=view, **edit)
             return
-        except discord.HTTPException:
-            pass  # deleted, or its token ran out (15 minutes after the command)
+        except discord.HTTPException as e:
+            if not token_ran_out(e):
+                return  # deleted, or Discord refused: the channel can't help
         # Edit as the bot through the channel instead: that works with no
         # time limit wherever the bot can see the channel. A panel that only
         # kept its interaction (origin) still has its message id: discord.py
@@ -89,6 +94,12 @@ class Owned:
             pass  # deleted, private (ephemeral), or a channel the bot isn't in
 
 
+def token_ran_out(error: discord.HTTPException) -> bool:
+    """An interaction's token stops working 15 minutes after the command:
+    Discord answers 401, or 404 Unknown Webhook (10015)."""
+    return error.status == 401 or (error.status == 404 and error.code == 10015)
+
+
 class OpenPanels:
     """Every Owned panel still open in this bot (decision 0006). When the bot
     stops, `close_all()` greys them out, so a restart leaves greyed buttons
@@ -98,15 +109,24 @@ class OpenPanels:
 
     def __init__(self, limit: int = PANEL_LIMIT) -> None:
         self.limit = limit
-        self._open: dict[int, Owned] = {}  # by id(), least recently used first
+        # By id(), least recently used first. Weak: a panel that was built but
+        # never sent (its command failed) is freed as usual; a sent one is
+        # held by discord.py until it stops.
+        self._open: weakref.WeakValueDictionary[int, Owned] = (
+            weakref.WeakValueDictionary()
+        )
         self._closing: set[asyncio.Task] = set()
 
     def track(self, panel: "Owned") -> None:
-        """A panel opened or used: it's the newest now."""
+        """A panel built or used: it's the newest now."""
         self._open.pop(id(panel), None)
         self._open[id(panel)] = panel
-        self._open = {k: p for k, p in self._open.items() if not p.is_finished()}
-        lasting = [p for p in self._open.values() if p.timeout is None]
+        for key, p in list(self._open.items()):
+            if p.is_finished():
+                self._open.pop(key, None)
+        # Only panels on a message count toward the limit: one still being
+        # built may never be sent, and mustn't push a working one out.
+        lasting = [p for p in self._open.values() if p.timeout is None and _sent(p)]
         for old in lasting[: max(0, len(lasting) - self.limit)]:
             del self._open[id(old)]
             old.stop()
@@ -116,20 +136,29 @@ class OpenPanels:
 
     async def close_all(self) -> None:
         """The bot is stopping: grey out every open panel, quickly."""
-        panels, self._open = list(self._open.values()), {}
+        panels = list(self._open.values())
+        self._open.clear()
         for panel in panels:
             panel.stop()  # a background redraw now greys out too
-        try:  # don't hold up the shutdown
-            async with asyncio.timeout(CLOSE_ON_STOP):
-                await asyncio.gather(
-                    *(p.close() for p in panels), return_exceptions=True
-                )
-        except TimeoutError:
-            pass
+        if not panels:
+            return
+        closing = [asyncio.ensure_future(p.close()) for p in panels]
+        done, left = await asyncio.wait(closing, timeout=CLOSE_ON_STOP)
+        for task in left:
+            task.cancel()
+        if left:  # don't hold up the shutdown
+            logger.warning(
+                f"Stopped with {len(left)} of {len(panels)} panels not greyed"
+            )
 
     def clear(self) -> None:
         """Forget every panel (tests)."""
-        self._open = {}
+        self._open.clear()
+
+
+def _sent(panel: "Owned") -> bool:
+    """On a message: we kept it, or discord.py filed the view under its id."""
+    return panel.message is not None or getattr(panel, "_cache_key", None) is not None
 
 
 class OwnedView(Owned, discord.ui.View):

@@ -10,7 +10,7 @@ from butterbot.core.embeds import Icon, money
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
-from butterbot.core.views import UNTIL_RESTART, OwnedView
+from butterbot.core.views import OwnedView
 from butterbot.features.economy import rules as economy_rules
 from butterbot.features.economy import titles
 from butterbot.features.economy.errors import EconomyError
@@ -149,7 +149,9 @@ class ShopView(OwnedLayout):
         busy: Callable[[int], str | None] | None = None,
     ) -> None:
         super().__init__(
-            user.id, hint="Run `/shop` to open your own shop.", timeout=UNTIL_RESTART
+            user.id,
+            hint="Run `/shop` to open your own shop.",
+            timeout=TIMEOUT,  # it moves money from prices read when it opened
         )
         self.service, self.user, self.state = service, user, state
         self.category = category

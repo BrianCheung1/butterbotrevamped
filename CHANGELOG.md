@@ -18,8 +18,8 @@ the rebuilt bot.
 Panels you look through keep working until the bot restarts, then grey out.
 
 ### Changed
-- The buttons and menus on panels you look through no longer stop after a few minutes: `/help`, `/stats`, `/valorant stats`, `/valorant mmr`, `/tft stats`, `/bank`, `/shop`, `/patchnotes`, `/bot-stats`, `/emote delete`, and every leaderboard and movie list. They keep working until the bot restarts.
-- Games, bets and private panels (`/notifications`, `/player`, your lottery tickets) keep their timers.
+- The buttons and menus on panels you look through no longer stop after a few minutes: `/help`, `/stats`, `/valorant stats`, `/valorant mmr`, `/tft stats`, `/patchnotes`, `/bot-stats`, `/emote delete`, and every leaderboard and movie list. They keep working until the bot restarts.
+- Games, bets, `/bank`, `/shop` and private panels (`/notifications`, `/player`, your lottery tickets) keep their timers.
 
 ### Fixed
 - When the bot restarts, every open panel's buttons grey out, instead of still looking usable and failing with "This interaction failed".
