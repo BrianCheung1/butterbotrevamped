@@ -68,7 +68,8 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
   Never subclass `LayoutView` directly. Tests read a screen with `layout_text(view)`;
   `press` and `pick` reach buttons and menus inside cards. A Refresh button that calls a
   rate-limited API starts with `layout.begin_refresh(interaction, cooldown, key, what)`:
-  one `core.cooldown.Cooldown` per thing looked up, shared by everyone. Every `Owned`
+  one `core.cooldown.Cooldown` per thing looked up, shared by everyone. A finished panel
+  greys out (`remove_on_timeout` only for a one-off button under a result). Every `Owned`
   panel is in `views.PANELS` (decision 0006): `main.py` greys them all out when the bot
   stops, so never leave a panel outside `Owned`. A public panel you only look through gets
   `timeout=views.UNTIL_RESTART` (no timer); past `PANEL_LIMIT` of those, the least

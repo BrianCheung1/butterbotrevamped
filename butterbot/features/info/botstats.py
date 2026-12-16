@@ -326,8 +326,6 @@ TABS = {
 class BotStatsView(OwnedView):
     """The five tabs; the embeds are built when the command runs."""
 
-    remove_on_timeout = True
-
     def __init__(self, owner_id: int, pages: dict[str, discord.Embed]) -> None:
         super().__init__(
             owner_id, hint="Run `/bot-stats` to open your own.", timeout=UNTIL_RESTART

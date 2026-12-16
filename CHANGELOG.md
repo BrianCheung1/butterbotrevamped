@@ -23,6 +23,7 @@ Panels you look through keep working until the bot restarts, then grey out.
 
 ### Fixed
 - When the bot restarts, every open panel's buttons grey out, instead of still looking usable and failing with "This interaction failed".
+- `/bank`, `/player`, `/stats`, `/bot-stats` and `/emote delete` grey out their buttons when they're done, like every other panel, instead of removing them.
 
 ## 1.45.0 - 2026-12-16
 

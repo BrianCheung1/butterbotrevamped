@@ -314,8 +314,6 @@ BETS = menu(
 
 
 class PlayerPanel(OwnedView):
-    remove_on_timeout = True
-
     def __init__(
         self,
         service: PlayerService,

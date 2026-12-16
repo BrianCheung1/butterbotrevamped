@@ -38,7 +38,10 @@ class Owned:
     """What OwnedView and core.layout.OwnedLayout share: the owner check and
     greying out on timeout. Mixed in before the discord.py view class."""
 
-    remove_on_timeout = False  # True: take the buttons off instead of greying them
+    # True: take the buttons off instead of greying them. Only for a one-off
+    # button under a result ("Protected players", "Equip now"); a panel greys
+    # out, so greyed always means "done: run the command again".
+    remove_on_timeout = False
 
     def own(
         self, owner_id: int | None, hint: str, origin: discord.Interaction | None

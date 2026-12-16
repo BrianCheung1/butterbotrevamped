@@ -262,8 +262,6 @@ class AmountModal(discord.ui.Modal):
 class BankPanel(OwnedView):
     """Deposit and withdraw buttons on a /bank message, for its owner."""
 
-    remove_on_timeout = True
-
     def __init__(
         self,
         service: EconomyService,

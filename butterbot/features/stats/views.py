@@ -524,8 +524,6 @@ STATS_TABS = {
 class StatsView(OwnedView):
     """Games / Records / Heists & steals / Work buttons on a /stats message."""
 
-    remove_on_timeout = True
-
     def __init__(
         self,
         owner_id: int,

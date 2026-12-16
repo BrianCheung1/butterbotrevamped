@@ -238,8 +238,6 @@ class DeleteEmojiView(OwnedView):
     """Pick an emoji (the list and the menu show each one's image), see it,
     confirm, then come back to the list to delete another."""
 
-    remove_on_timeout = True
-
     def __init__(self, owner_id: int, emojis: list[discord.Emoji]) -> None:
         super().__init__(
             owner_id,
