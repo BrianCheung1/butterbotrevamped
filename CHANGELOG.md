@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.45.0 - 2026-12-16
+
+`/valorant stats` has a new look, a card per team on scoreboards, and a Refresh button.
+
+### Changed
+- `/valorant stats` shows each tab as one card with its buttons inside, the rank icon beside the name.
+- Scoreboards (Last game, and any game opened from Matches) show the result, then a card per team in its colour, then your game. They also say when the game was played, in your own time.
+
+### New
+- A **Refresh** button on `/valorant stats` reads the player's match list and rank again and loads any new games. Each player can be refreshed once every 2 minutes, whoever presses it.
+
 ## 1.44.0 - 2026-12-15
 
 `/valorant mmr` is one card, with a time menu and a Refresh button.

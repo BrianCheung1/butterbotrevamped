@@ -102,6 +102,11 @@ class StatsReport:
             return True
         return self.totals_complete and self.details_loaded >= self.details_expected
 
+    @property
+    def more_to_load(self) -> bool:
+        """Games are still downloading: the screen keeps filling itself in."""
+        return not self.complete and self.source == "live"
+
     def breakdown(self, key, matches: list[dict] | None = None) -> dict:
         """Totals for each map or agent (key: rules.map_of or agent_of), most
         played first, over `matches` (default: the whole period, worked out
@@ -246,11 +251,16 @@ class ValorantService:
         return region or found or rules.DEFAULT_REGION, account.get("puuid")
 
     async def _rank(
-        self, name: str, tag: str, region: str, puuid: str | None = None
+        self,
+        name: str,
+        tag: str,
+        region: str,
+        puuid: str | None = None,
+        fresh: bool = False,
     ) -> dict | None:
         """The v3 mmr payload, or None: stats still work without it."""
         try:
-            return await self.api.mmr(name, tag, region, puuid)
+            return await self.api.mmr(name, tag, region, puuid, fresh)
         except ValorantError as e:
             logger.info(f"[VALORANT] {name}#{tag} rank unavailable: {type(e).__name__}")
             return None
@@ -267,26 +277,35 @@ class ValorantService:
         period: str = rules.DEFAULT_PERIOD,
         now: datetime | None = None,
         background: bool = False,
+        fresh: bool = False,
     ) -> StatsReport:
         """The player's Competitive games in the period. Summaries come from
         HenrikDev's stored list where it has them; games missing from it are
         downloaded in background passes (FIRST_NEW_GAMES before the first
         answer). Background passes then download the stored-only games
         in full, for first bloods and placements. Check report.totals_complete
-        before showing totals."""
+        before showing totals. `fresh` (a Refresh button) asks for the rank
+        (and HenrikDev's stored list, when that's all there is) again instead
+        of using cached ones; Riot's match list is never cached."""
         now = now or utcnow()
         region, puuid = await self.locate(name, tag, region)
         if self.games is None:
-            return await self._stored_stats(name, tag, region, period, now, puuid=puuid)
-        mmr = await self._rank(name, tag, region, puuid)
+            return await self._stored_stats(
+                name, tag, region, period, now, puuid=puuid, fresh=fresh
+            )
+        mmr = await self._rank(name, tag, region, puuid, fresh)
         puuid = puuid or self._puuid(mmr)
         if puuid is None:
-            return await self._stored_stats(name, tag, region, period, now, mmr)
+            return await self._stored_stats(
+                name, tag, region, period, now, mmr, fresh=fresh
+            )
         lock = self._locks.setdefault(puuid, asyncio.Lock())
         async with lock:
             sync = await self._sync(name, tag, region, puuid, period, now, background)
         if not sync.records and sync.source == "saved":
-            return await self._stored_stats(name, tag, region, period, now, mmr, puuid)
+            return await self._stored_stats(
+                name, tag, region, period, now, mmr, puuid, fresh
+            )
         if sync.expected == 0:
             raise NoMatches(
                 f"**{name}#{tag}** has no Competitive matches "
@@ -592,16 +611,17 @@ class ValorantService:
         now: datetime,
         mmr: dict | None = None,
         puuid: str | None = None,
+        fresh: bool = False,
     ) -> StatsReport:
         """HenrikDev's stored list (it misses matches nobody fetched live), plus
-        details for the newest DETAILED_MATCHES."""
+        details for the newest DETAILED_MATCHES. `fresh`: skip the cached list."""
         if mmr is None:
             payload, mmr = await asyncio.gather(
-                self.api.matches(name, tag, region, puuid),
-                self._rank(name, tag, region, puuid),
+                self.api.matches(name, tag, region, puuid, fresh),
+                self._rank(name, tag, region, puuid, fresh),
             )
         else:
-            payload = await self.api.matches(name, tag, region, puuid)
+            payload = await self.api.matches(name, tag, region, puuid, fresh)
         matches = payload.get("data") or []
         if not matches:
             raise NoMatches(f"No matches found for **{name}#{tag}**.")

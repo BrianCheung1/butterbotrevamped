@@ -1,4 +1,4 @@
-"""Valorant screens: stats, scoreboard, the /valorant mmr screen (V2),
+"""Valorant screens: the /valorant stats and /valorant mmr screens (V2),
 leaderboard, removals."""
 
 import asyncio
@@ -23,7 +23,7 @@ from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
 from butterbot.core.pagination import PaginatedView, page_buttons
 from butterbot.core.replies import refuse
-from butterbot.core.views import OwnedView, tab_button
+from butterbot.core.views import tab_button
 from butterbot.features.valorant import breakdowns, chart, rules
 from butterbot.features.valorant.service import MMRReport, StatsReport
 
@@ -34,7 +34,10 @@ BLUE = discord.Color.from_rgb(65, 105, 225)
 GREY = discord.Color.from_rgb(128, 128, 128)
 RESULT_EMOJI = {"win": "✅", "loss": "❌", "draw": "➖"}
 MATCHES_PER_PAGE = 8
-FIELD_LIMIT = 1024
+# A scoreboard's parts, so the whole fits in V2's 4000 characters with room
+# for its heading and key: two teams, then "Your game".
+TEAM_LIMIT = 1200
+YOU_LIMIT = 1200
 PER_PAGE = 10
 TIMEOUT = 300
 # /valorant stats tabs built by breakdowns.py; Maps and Agents can open one.
@@ -433,11 +436,14 @@ def match_pages(report: StatsReport) -> list[discord.Embed]:
     return pages
 
 
-class StatsView(OwnedView):
-    """Overview / Matches / Last game tabs on one /valorant stats message.
+class StatsScreen(OwnedLayout):
+    """Overview / Maps / Agents / Weapons / Matches / Last game tabs on one
+    /valorant stats message (V2). Each tab's page is built as an embed and
+    shown as a card; a scoreboard gets a card per team.
 
     `load_game` reads one saved game by id: with it, the Matches tab can open
-    any listed game's scoreboard."""
+    any listed game's scoreboard. `refresh(screen, interaction)` looks the
+    player up again (the Refresh button; none while games are loading)."""
 
     def __init__(
         self,
@@ -445,30 +451,36 @@ class StatsView(OwnedView):
         owner_id: int | None,
         loading: bool = False,
         load_game: Callable[[str], Awaitable[dict | None]] | None = None,
+        refresh: Callable[["StatsScreen", discord.Interaction], Awaitable[None]]
+        | None = None,
     ) -> None:
         super().__init__(
             owner_id,
             hint="Run `/valorant stats` to look for yourself.",
             timeout=TIMEOUT,
         )
-        self.owner_id = owner_id
-        self.message: discord.Message | None = None
         self.tab = "overview"
         self.page = 0
         # The map or agent open on its tab, or the game open on Matches.
         self.picked: str | None = None
-        self.board: discord.Embed | None = None
+        self.board: list[discord.ui.Item] | None = None  # the latest game's
         self.load_game = load_game
-        self.game_board: discord.Embed | None = None  # the picked game's
-        self.update(report, loading)
+        self.refresh = refresh
+        self.game_board: list[discord.ui.Item] | None = None  # the picked game's
+        self.update_report(report, loading)
 
-    def update(self, report: StatsReport, loading: bool = False) -> None:
-        """New numbers (e.g. older matches finished loading); keeps the tab."""
+    @property
+    def key(self) -> tuple[str, str, str]:
+        """Who this screen shows, for the shared Refresh cooldown."""
+        return ("stats", self.report.name.lower(), self.report.tag.lower())
+
+    def update_report(self, report: StatsReport, loading: bool = False) -> None:
+        """New numbers (more games loaded, or a Refresh); keeps the tab."""
         self.report, self.loading = report, loading
         self.matches = match_pages(report)
         latest = report.matches[0] if report.matches else None
         self.board = (
-            scoreboard_embed(
+            scoreboard_cards(
                 report.latest_details,
                 report.puuid,
                 report.latest_detail,
@@ -481,18 +493,14 @@ class StatsView(OwnedView):
             self.tab = "overview"
         if self.tab == "weapons" and not report.totals.extras_games:
             self.tab = "overview"
-        self._build()
 
     def embed(self) -> discord.Embed:
+        """The open tab's page, unless it's a scoreboard (open_board)."""
         report = self.report
         if not report.totals_complete:
             return loading_embed(report, self.loading)
         if self.tab == "matches":
-            if self.picked and self.game_board:
-                return self.game_board
             return self.matches[self.page]
-        if self.tab == "last" and self.board:
-            return self.board
         who = player(report.name, report.tag)
         if self.tab in TAB_KIND and self.picked:
             embed = breakdowns.detail_embed(
@@ -504,51 +512,78 @@ class StatsView(OwnedView):
             return stats_overview(report, self.loading)
         return _decorate(embed, report.name, report.tag, report.rank)
 
-    def _button(self, label, emoji, tab, row=0) -> discord.ui.Button:
+    def open_board(self) -> list[discord.ui.Item] | None:
+        """The scoreboard's cards when the open tab shows one: Last game, or a
+        game picked on Matches."""
+        if not self.report.totals_complete:
+            return None
+        if self.tab == "matches" and self.picked:
+            return self.game_board
+        return self.board if self.tab == "last" else None
+
+    def draw(self) -> None:
+        controls = self._controls()
+        if board := self.open_board():
+            for item in [*board, *controls]:  # the controls under the cards
+                self.add_item(item)
+            return
+        page = self.embed()
+        self.add_item(
+            layout.card(
+                *layout.from_embed(page),
+                *controls,
+                color=page.color or Color.INFO,
+            )
+        )
+
+    def _tracker(self) -> discord.ui.Button:
+        return discord.ui.Button(
+            label="Tracker.gg",
+            url=rules.tracker_link(self.report.name, self.report.tag),
+        )
+
+    def _controls(self) -> list[discord.ui.Item]:
+        """The rows under the page: tabs, then Last game, Refresh and the
+        link, then page buttons and a menu where the tab has them."""
+        if not self.report.totals_complete:  # loading screen: just the link
+            return [layout.row(self._tracker())]
+        tabs = [
+            self._tab("Overview", Icon.STATS, "overview"),
+            self._tab("Maps", "🗺️", "maps"),
+            self._tab("Agents", "🧑‍🚀", "agents"),
+        ]
+        if self.report.totals.extras_games:
+            tabs.append(self._tab("Weapons", "🔫", "weapons"))
+        tabs.append(self._tab("Matches", "📜", "matches"))
+        second = [self._tab("Last game", "🎮", "last")] if self.board else []
+        if self.refresh is not None:
+            second.append(
+                layout.button(
+                    "Refresh",
+                    None if self.loading else partial(self.refresh, self),
+                    emoji="🔄",
+                )
+            )
+        rows = [layout.row(*tabs), layout.row(*second, self._tracker())]
+        if self.tab == "matches" and len(self.matches) > 1 and not self.picked:
+            rows.append(
+                layout.row(*page_buttons(self.page, len(self.matches), self._turn))
+            )
+        if self.tab in TAB_KEY:
+            rows.append(layout.row(self._picker()))
+        if self.tab == "matches" and self.load_game and self._page_matches():
+            rows.append(layout.row(self._game_picker()))
+        return rows
+
+    def _tab(self, label, emoji, tab) -> discord.ui.Button:
         async def show(interaction: discord.Interaction) -> None:
             if tab != self.tab:
                 self.tab, self.page = tab, 0
             self.picked = None  # back to the list (same page)
-            await self._redraw(interaction)
+            await self.show(interaction)
 
-        # On a map's or agent's page, its tab button goes back to the list.
-        return tab_button(
-            label, emoji, self.tab == tab, show, row=row, reopen=bool(self.picked)
-        )
-
-    def _build(self) -> None:
-        self.clear_items()
-        if not self.report.totals_complete:  # loading screen: just the link
-            self.add_item(
-                discord.ui.Button(
-                    label="Tracker.gg",
-                    url=rules.tracker_link(self.report.name, self.report.tag),
-                )
-            )
-            return
-        self.add_item(self._button("Overview", Icon.STATS, "overview"))
-        self.add_item(self._button("Maps", "🗺️", "maps"))
-        self.add_item(self._button("Agents", "🧑‍🚀", "agents"))
-        if self.report.totals.extras_games:
-            self.add_item(self._button("Weapons", "🔫", "weapons"))
-        self.add_item(self._button("Matches", "📜", "matches"))
-        if self.board:
-            self.add_item(self._button("Last game", "🎮", "last", row=1))
-        self.add_item(
-            discord.ui.Button(
-                label="Tracker.gg",
-                url=rules.tracker_link(self.report.name, self.report.tag),
-                row=1,
-            )
-        )
-        if self.tab == "matches" and len(self.matches) > 1:
-            pages = len(self.matches)
-            for button in page_buttons(self.page, pages, self._turn, row=2):
-                self.add_item(button)
-        if self.tab in TAB_KEY:
-            self.add_item(self._picker())
-        if self.tab == "matches" and self.load_game and self._page_matches():
-            self.add_item(self._game_picker())
+        # On a map's or agent's page (or a game's), its tab goes back to the list.
+        return tab_button(label, emoji, self.tab == tab, show, reopen=bool(self.picked))
 
     def _page_matches(self) -> list[dict]:
         """This page's games that have an id (needed to open one)."""
@@ -572,7 +607,7 @@ class StatsView(OwnedView):
                     )
                 )
         select = discord.ui.Select(
-            placeholder="Pick a game for its scoreboard…", options=options, row=3
+            placeholder="Pick a game for its scoreboard…", options=options
         )
 
         async def pick(interaction: discord.Interaction) -> None:
@@ -585,14 +620,14 @@ class StatsView(OwnedView):
                     "Try again once the stats finish loading.",
                 )
                 return
-            self.game_board = scoreboard_embed(
+            self.game_board = scoreboard_cards(
                 rules.game_scoreboard(game),
                 self.report.puuid,
                 rules.game_detail(game),
                 self._game_stats(mid, game),
             )
             self.picked = mid
-            await self._redraw(interaction)
+            await self.show(interaction)
 
         select.callback = pick
         return select
@@ -627,49 +662,29 @@ class StatsView(OwnedView):
                 )
                 for name, t in rows
             ],
-            row=2,
         )
 
         async def pick(interaction: discord.Interaction) -> None:
             self.picked = select.values[0]
-            await self._redraw(interaction)
+            await self.show(interaction)
 
         select.callback = pick
         return select
 
     async def _turn(self, interaction: discord.Interaction, page: int) -> None:
         self.page, self.picked = page, None
-        await self._redraw(interaction)
-
-    async def _redraw(self, interaction: discord.Interaction) -> None:
-        self._build()
-        await interaction.response.edit_message(embed=self.embed(), view=self)
-
-    async def on_timeout(self) -> None:
-        if not self.message:
-            return
-        # Keep the Tracker.gg link; drop the tabs.
-        self.clear_items()
-        self.add_item(
-            discord.ui.Button(
-                label="Tracker.gg",
-                url=rules.tracker_link(self.report.name, self.report.tag),
-            )
-        )
-        try:
-            await self.message.edit(view=self)
-        except discord.HTTPException:
-            pass
+        await self.show(interaction)
 
 
-def scoreboard_embed(
+def scoreboard_cards(
     details: dict | None,
     puuid: str | None,
     detail: rules.MatchDetail | None = None,
     you: str | None = None,
-) -> discord.Embed | None:
-    """The full scoreboard of one match (v2 /match payload), with `you`
-    (breakdowns.game_summary) under it."""
+) -> list[discord.ui.Item] | None:
+    """The full scoreboard of one match (v2 /match payload) as cards: the
+    result, a card per team in its colour, then `you` (breakdowns.game_summary),
+    with the key under the last."""
     if not details or not details.get("data"):
         return None
     data = details["data"]
@@ -685,20 +700,16 @@ def scoreboard_embed(
         result, color = f"Draw {red}-{blue}", GREY
     map_name = meta.get("map")
     map_name = map_name.get("name") if isinstance(map_name, dict) else map_name
-    embed = make(
-        f"🎮 {map_name or 'Unknown map'}",
-        description=f"**{result}** • {meta.get('mode', 'Unknown')}",
-        color=color,
-        footer=(
-            "➤ = You | # = ACS placement (1-10) | 🩸 = First Bloods | "
-            f"💀 = First Deaths | Rounds: {rounds}"
-        ),
+    head = (
+        f"## 🎮 {map_name or 'Unknown map'}\n"
+        f"**{result}** • {meta.get('mode', 'Unknown')}"
     )
     if meta.get("started_at"):
         try:
-            embed.timestamp = rules.parse_time(meta["started_at"])
+            head += f"\n-# Played {embeds.full(rules.parse_time(meta['started_at']))}"
         except ValueError:
-            pass  # keep the default timestamp
+            pass  # no time, then
+    cards = [layout.card(layout.text(head), color=color)]
     players = rules.match_players(details)
 
     def line(p: dict) -> str:
@@ -722,23 +733,29 @@ def scoreboard_embed(
             + (f" 💀{fd}" if fd else "")
         )
 
-    for team, emoji, score in (("red", "🔴", red), ("blue", "🔵", blue)):
+    teams = (("red", "🔴", red, RED), ("blue", "🔵", blue, BLUE))
+    for team, emoji, score, team_color in teams:
         members = sorted(
             (p for p in players if (p.get("team") or "").lower() == team),
             key=lambda p: parsed.acs.get(p.get("puuid", ""), 0),
             reverse=True,
         )
-        embed.add_field(
-            name=f"{emoji} {team.title()} Team ({score})"
-            + _team_extras(parsed, [p.get("puuid", "") for p in members]),
-            value=clip(
-                "\n".join(line(p) for p in members) or "No players", FIELD_LIMIT
-            ),
-            inline=False,
+        name = f"{emoji} {team.title()} Team ({score})" + _team_extras(
+            parsed, [p.get("puuid", "") for p in members]
         )
+        body = clip("\n".join(line(p) for p in members) or "No players", TEAM_LIMIT)
+        cards.append(layout.card(layout.text(f"**{name}**\n{body}"), color=team_color))
     if you:
-        embed.add_field(name="📊 Your game", value=you, inline=False)
-    return embed
+        cards.append(
+            layout.card(layout.text(f"**📊 Your game**\n{clip(you, YOU_LIMIT)}"))
+        )
+    cards[-1].add_item(
+        layout.small(
+            "➤ = You | # = ACS placement (1-10) | 🩸 = First Bloods | "
+            f"💀 = First Deaths | Rounds: {rounds}"
+        )
+    )
+    return cards
 
 
 def _team_extras(detail: rules.MatchDetail, team: list[str]) -> str:

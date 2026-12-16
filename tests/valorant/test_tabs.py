@@ -1,8 +1,10 @@
 """/valorant stats Maps, Agents and Weapons tabs, and one map's or agent's page."""
 
+import discord
 import pytest
 
 from butterbot.features.valorant import breakdowns, rules, views
+from tests.fakes import items, layout_text
 from tests.valorant.test_live_sync import FakeApi, load_all, v4
 from tests.valorant.test_rounds import kill, rnd
 
@@ -52,12 +54,21 @@ def names(embed):
 
 def labels(view):
     return [getattr(c, "label", None) or getattr(c, "placeholder", None)
-            for c in view.children]  # fmt: skip
+            for c in controls(view)]  # fmt: skip
+
+
+def controls(view):
+    """The screen's buttons and menus, in order (drawn fresh)."""
+    if not view.children:
+        view.redraw()
+    return [
+        c for c in items(view) if isinstance(c, discord.ui.Button | discord.ui.Select)
+    ]
 
 
 async def test_tabs_row_and_the_overview(games_repo):
     report = await report_for(games_repo)
-    view = views.StatsView(report, owner_id=1)
+    view = views.StatsScreen(report, owner_id=1)
     assert labels(view)[:5] == ["Overview", "Maps", "Agents", "Weapons", "Matches"]
     overview = view.embed()
     fields = {f.name: f.value for f in overview.fields}
@@ -81,33 +92,33 @@ async def test_tabs_row_and_the_overview(games_repo):
 
 
 async def test_maps_tab_and_one_maps_page(games_repo):
-    view = views.StatsView(await report_for(games_repo), owner_id=1)
+    view = views.StatsScreen(await report_for(games_repo), owner_id=1)
     view.tab = "maps"
-    view._build()
+    view.redraw()
     maps = view.embed()
     assert [f.name for f in maps.fields] == ["Ascent • 3 games", "Bind • 2 games"]
     ascent = maps.fields[0].value
     assert ascent.startswith("**2W-1L** (67%) • K/D/A **20.0/10.0/4.0**")
     assert ascent.endswith("Placement **#1.0**")
     assert "Attack **" in ascent and "First bloods **" in ascent
-    picker = view.children[-1]
+    picker = controls(view)[-1]
     assert [o.label for o in picker.options] == ["Ascent", "Bind"]
 
     view.picked = "Ascent"
-    view._build()
+    view.redraw()
     page = view.embed()
     assert page.title.startswith("🗺️ Ascent")
     agents = next(f.value for f in page.fields if f.name == "🧑‍🚀 Agents")
     assert agents.splitlines()[0].startswith("**Jett** 2 games • 100% wins")
     assert "Vandal" in next(f.value for f in page.fields if f.name == "🔫 Top guns")
-    maps_button = next(c for c in view.children if c.label == "Maps")
+    maps_button = next(c for c in controls(view) if c.label == "Maps")
     assert not maps_button.disabled  # back to the list
 
 
 async def test_agents_tab_and_one_agents_page(games_repo):
-    view = views.StatsView(await report_for(games_repo), owner_id=1)
+    view = views.StatsScreen(await report_for(games_repo), owner_id=1)
     view.tab, view.picked = "agents", "Sova"
-    view._build()
+    view.redraw()
     page = view.embed()
     assert "**0W-2L** (0%) in 2 games" in page.description
     maps = next(f.value for f in page.fields if f.name == "🗺️ Maps")
@@ -115,7 +126,7 @@ async def test_agents_tab_and_one_agents_page(games_repo):
 
 
 async def test_weapons_tab(games_repo):
-    view = views.StatsView(await report_for(games_repo), owner_id=1)
+    view = views.StatsScreen(await report_for(games_repo), owner_id=1)
     view.tab = "weapons"
     lines = view.embed().description.splitlines()
     assert (
@@ -126,26 +137,19 @@ async def test_weapons_tab(games_repo):
 
 
 async def test_switching_tabs_closes_the_open_map(games_repo):
-    view = views.StatsView(await report_for(games_repo), owner_id=1)
+    view = views.StatsScreen(await report_for(games_repo), owner_id=1)
     view.tab, view.picked = "maps", "Bind"
-    view._build()
-    agents_button = next(c for c in view.children if c.label == "Agents")
+    view.redraw()
+    from tests.fakes import FakeInteraction, press
 
-    class Response:
-        async def edit_message(self, **kw):
-            self.kw = kw
-
-    class Interaction:
-        response = Response()
-
-    await agents_button.callback(Interaction())
+    await press(view, "Agents", FakeInteraction())
     assert (view.tab, view.picked) == ("agents", None)
 
 
 async def test_no_weapons_tab_or_rounds_without_round_data(games_repo):
     games = [played("x", 1, "Ascent", "Jett", rounds=False)]
     report = await report_for(games_repo, games)
-    view = views.StatsView(report, owner_id=1)
+    view = views.StatsScreen(report, owner_id=1)
     assert "Weapons" not in labels(view)
     assert "🧭 Rounds" not in [f.name for f in view.embed().fields]
     view.tab = "maps"
@@ -167,7 +171,7 @@ async def test_lines_say_which_games_their_rounds_come_from(games_repo):
         played("y", 10, "Bind", "Jett", rounds=False),
     ]
     report = await report_for(games_repo, games)
-    view = views.StatsView(report, owner_id=1)
+    view = views.StatsScreen(report, owner_id=1)
     assert "🧭 Rounds (from 2 of 4 games)" in names(view.embed())
 
     view.tab = "maps"
@@ -187,7 +191,7 @@ async def test_lines_say_which_games_their_rounds_come_from(games_repo):
 
 async def test_lines_with_every_game_downloaded_have_no_note(games_repo):
     report = await report_for(games_repo)
-    view = views.StatsView(report, owner_id=1)
+    view = views.StatsScreen(report, owner_id=1)
     view.tab = "maps"
     assert all("(from" not in f.value for f in view.embed().fields)
 
@@ -221,9 +225,9 @@ async def test_the_tabs_hint_moves_to_most_played_without_a_best(games_repo):
 
 async def test_a_maps_page_notes_only_its_own_games(games_repo):
     games = GAMES[:2] + [played("x", 9, "Bind", "Jett", rounds=False)]
-    view = views.StatsView(await report_for(games_repo, games), owner_id=1)
+    view = views.StatsScreen(await report_for(games_repo, games), owner_id=1)
     view.tab, view.picked = "maps", "Ascent"
-    view._build()
+    view.redraw()
     assert "of 3 games" not in (view.embed().footer.text or "")
     view.picked = "Bind"
     assert "aren't saved yet" in view.embed().footer.text
@@ -281,23 +285,29 @@ async def test_matches_open_any_saved_games_scoreboard(games_repo):
         return (await games_repo.games([match_id])).get(match_id)
 
     report = await report_for(games_repo)
-    view = views.StatsView(report, owner_id=None, load_game=load)
+    view = views.StatsScreen(report, owner_id=None, load_game=load)
     view.tab = "matches"
-    view._build()
-    menu = next(c for c in view.children if isinstance(c, views.discord.ui.Select))
+    view.redraw()
+    menu = next(c for c in controls(view) if isinstance(c, views.discord.ui.Select))
     assert [o.value for o in menu.options] == ["a", "b", "c", "d", "e"]
     assert menu.options[2].label == "❌ Ascent 5-13 • Sova"
     assert menu.options[2].description.startswith("K/D/A ")
 
     hit = FakeInteraction(values=["c"])
     await pick(view, "c", hit)
-    board = hit.edits[-1]["embed"]
-    assert board.title == "🎮 Ascent" and "Blue Victory 13-5" in board.description
+    assert hit.edits[-1]["view"] is view and hit.edits[-1]["embed"] is None
+    text = layout_text(view)
+    assert "## 🎮 Ascent\n**Blue Victory 13-5**" in text and "-# Played <t:" in text
+    # A card for the result, one per team in its colour, then "Your game".
+    cards = [c for c in view.children if isinstance(c, discord.ui.Container)]
+    assert [c.accent_colour for c in cards[1:3]] == [views.RED, views.BLUE]
+    assert "**🔴 Red Team (5)" in layout_text(cards[1])
+    assert "Matches" in labels(view)  # the controls sit under the cards
     assert view.picked == "c"
 
     back = FakeInteraction()
     await press(view, "Matches", back)  # enabled while a game is open
-    assert view.picked is None and back.edits[-1]["embed"].title.endswith("Matches")
+    assert view.picked is None and "• Matches" in layout_text(view)
 
 
 async def test_a_game_that_isnt_saved_is_refused(games_repo):
@@ -307,9 +317,9 @@ async def test_a_game_that_isnt_saved_is_refused(games_repo):
         return None
 
     report = await report_for(games_repo)
-    view = views.StatsView(report, owner_id=None, load_game=nothing)
+    view = views.StatsScreen(report, owner_id=None, load_game=nothing)
     view.tab = "matches"
-    view._build()
+    view.redraw()
     hit = FakeInteraction(values=["a"])
     await pick(view, "a", hit)
     assert not hit.edits and "isn't saved yet" in hit.sent[-1]["embed"].description
@@ -317,24 +327,24 @@ async def test_a_game_that_isnt_saved_is_refused(games_repo):
 
 
 async def test_no_game_menu_without_saved_games(games_repo):
-    view = views.StatsView(await report_for(games_repo), owner_id=None)
+    view = views.StatsScreen(await report_for(games_repo), owner_id=None)
     view.tab = "matches"
-    view._build()
-    assert not any(isinstance(c, views.discord.ui.Select) for c in view.children)
+    view.redraw()
+    assert not any(isinstance(c, views.discord.ui.Select) for c in controls(view))
 
 
 async def test_last_game_and_a_picked_game_show_your_game(games_repo):
     report = await report_for(games_repo)
-    view = views.StatsView(
+    view = views.StatsScreen(
         report, owner_id=1, load_game=lambda mid: games_repo.games([mid])
     )
     assert view.board is not None
-    last = {f.name: f.value for f in view.board.fields}["📊 Your game"]
+    last = layout_text(view.board[-1]).split("\n", 1)[1]  # under "📊 Your game"
     assert last.startswith("First bloods **2** • First deaths **0**")
     assert "traded" not in last and "Planted" not in last
     assert "Rounds won after" not in last
-    red = next(f.name for f in view.board.fields if f.name.startswith("🔴"))
-    assert red == "🔴 Red Team (13) • Avg Gold 3"
+    red = layout_text(view.board[1]).splitlines()[0]
+    assert red == "**🔴 Red Team (13) • Avg Gold 3**"
     assert "Pistols **100%**" in last and "Plants **0** • Defuses **0**" in last
     assert "a game" not in last
 
@@ -351,7 +361,7 @@ def test_no_your_game_without_a_summary():
 async def test_a_picked_game_without_report_details_uses_the_saved_game(games_repo):
     report = await report_for(games_repo)
     report.details.pop("c")
-    view = views.StatsView(report, owner_id=1)
+    view = views.StatsScreen(report, owner_id=1)
     game = (await games_repo.games(["c"]))["c"]
     assert not view._game_stats("c").startswith("First bloods")
     assert view._game_stats("c", game).startswith("First bloods **")

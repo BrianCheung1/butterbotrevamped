@@ -14,6 +14,7 @@ from butterbot.features.valorant.repository import (
     LoadingRepository,
 )
 from butterbot.features.valorant.service import ValorantService
+from tests.fakes import layout_text
 from tests.valorant.test_live_sync import FakeApi, season_games
 from tests.valorant.test_rules import NOW as T0
 
@@ -90,8 +91,8 @@ async def test_a_restart_carries_on_loading(make_cog, monkeypatch):
     await cog.loading.add(entry(2))
     await cog._resume_loading()
     await asyncio.gather(*cog._loading)
-    last = message.edits[-1]["embed"]
-    assert "Loading" not in last.title  # finished: the full stats
+    last = message.edits[-1]
+    assert last["embed"] is None and "Loading" not in layout_text(last["view"])
     assert await cog.loading.all() == []
 
 
@@ -105,8 +106,8 @@ async def test_too_old_to_resume_shows_the_final_state(make_cog):
     cog = make_cog(Bot(Channel()))
     await cog.loading.add(entry(30))
     await cog._resume_loading()
-    assert message.edits and "updates by itself" not in str(
-        message.edits[-1]["embed"].footer.text
+    assert message.edits and "updates by itself" not in layout_text(
+        message.edits[-1]["view"]
     )
     assert await cog.loading.all() == []
 

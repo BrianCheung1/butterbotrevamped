@@ -147,7 +147,7 @@ class Accounts:
             raise self.answer
         return {"data": self.answer}
 
-    async def mmr(self, name, tag, region, puuid=None):
+    async def mmr(self, name, tag, region, puuid=None, fresh=False):
         self.mmr_calls.append((region, puuid))
         if region != self.home:
             if isinstance(self.na_answer, Exception):
@@ -207,7 +207,7 @@ async def test_stored_matches_ask_for_competitive_only(monkeypatch):
     client = api_module.HenrikClient(api_key="k")
     asked = []
 
-    async def get(path, key, ttl):
+    async def get(path, key, ttl, fresh=False):
         asked.append((path, key))
         return {}
 

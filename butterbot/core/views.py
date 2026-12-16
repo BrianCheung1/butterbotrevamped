@@ -40,12 +40,15 @@ class Owned:
     async def on_timeout(self) -> None:
         await self.close()
 
-    async def close(self, **edit) -> None:
-        """Grey out (or remove) the buttons and update the message; extra
-        keyword arguments go to the edit, e.g. content=None."""
+    def grey_out(self) -> None:
         for child in self.walk_children():
             if hasattr(child, "disabled") and not getattr(child, "url", None):
                 child.disabled = True  # link buttons keep working
+
+    async def close(self, **edit) -> None:
+        """Grey out (or remove) the buttons and update the message; extra
+        keyword arguments go to the edit, e.g. content=None."""
+        self.grey_out()
         # A layout is the whole message: it can only grey out, never come off.
         remove = self.remove_on_timeout and isinstance(self, discord.ui.View)
         view = None if remove else self

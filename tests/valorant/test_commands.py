@@ -16,7 +16,7 @@ from butterbot.features.valorant.api import (
 )
 from butterbot.features.valorant.cog import Valorant, error_text, error_title
 from butterbot.features.valorant.service import NoMatches
-from butterbot.features.valorant.views import StatsView
+from butterbot.features.valorant.views import StatsScreen
 from tests.fakes import (
     FakeBot,
     FakeInteraction,
@@ -49,8 +49,8 @@ class Service:
         self.refreshes = Cooldown(120, clock=lambda: self.clock)
         self.clock = 1000.0
 
-    async def stats(self, name, tag, region, period, background=False):
-        self.asked.append((name, tag, region, period))
+    async def stats(self, name, tag, region, period, background=False, fresh=False):
+        self.asked.append((name, tag, region, period) + (("fresh",) if fresh else ()))
         answer = self._stats.pop(0) if isinstance(self._stats, list) else self._stats
         if isinstance(answer, Exception):
             raise answer
@@ -115,8 +115,10 @@ async def test_stats_shows_loading_then_the_report(cog):
     assert cog.service.asked == [("BoB", "NA1", "na", "act")]
     assert "BoB" in i.sent[0]["embed"].title  # the loading screen, at once
     [shown] = (await i.original_response()).edits
-    assert isinstance(shown["view"], StatsView) and not shown["view"].loading
-    assert shown["embed"].title == StatsView(report, 1).embed().title
+    assert isinstance(shown["view"], StatsScreen) and not shown["view"].loading
+    assert shown["embed"] is None  # the loading embed made way for the screen
+    title = StatsScreen(report, 1).embed().title
+    assert title in layout_text(shown["view"])
     assert cog._loading == set()  # saved matches: nothing more to load
 
 
@@ -133,7 +135,7 @@ async def test_loading_keeps_editing_until_complete(cog):
     more = dataclasses.replace(await stats_report(10), expected=20, source="live")
     done = dataclasses.replace(more, source="saved")
     cog.service = Service([more, done])
-    view = StatsView(start, owner_id=1, loading=True)
+    view = StatsScreen(start, owner_id=1, loading=True)
     view.message = FakeMessage()
     await cog._finish_loading(view, "bob", "na1", "na", "act", seconds=5)
     assert len(view.message.edits) == 2 and not view.loading
@@ -142,7 +144,7 @@ async def test_loading_keeps_editing_until_complete(cog):
 async def test_loading_that_makes_no_progress_stops(cog):
     partial = dataclasses.replace(await stats_report(5), expected=20, source="live")
     cog.service = Service([partial, partial])
-    view = StatsView(partial, owner_id=1, loading=True)
+    view = StatsScreen(partial, owner_id=1, loading=True)
     view.message = FakeMessage()
     await cog._finish_loading(view, "bob", "na1", "na", "act", seconds=5)
     assert len(view.message.edits) == 1 and not view.loading
@@ -151,12 +153,70 @@ async def test_loading_that_makes_no_progress_stops(cog):
 async def test_loading_stops_when_the_api_fails(cog):
     partial = dataclasses.replace(await stats_report(5), expected=20, source="live")
     cog.service = Service([RateLimited(30)])
-    view = StatsView(partial, owner_id=1, loading=True)
+    view = StatsScreen(partial, owner_id=1, loading=True)
     view.message = FakeMessage()
     await cog._finish_loading(view, "bob", "na1", "na", "act", seconds=5)
     assert (
         len(view.message.edits) == 1 and not view.loading
     )  # the API failed: show what loaded
+
+
+async def test_stats_refresh_reads_again_once_per_cooldown(cog):
+    report = await saved_report()
+    cog.service = Service([report, await saved_report(5)])
+    await cog.stats.callback(cog, i := FakeInteraction(), "bob", "na1", None, None)
+    screen = (await i.original_response()).edits[-1]["view"]
+    await press(screen, "Refresh", r := FakeInteraction())
+    assert cog.service.asked[-1][-1] == "fresh"  # the rank skips the cache
+    assert r.deferred and r.original_edits[0]["view"] is screen
+    assert "• 5 Competitive matches" in layout_text(screen)
+    # Later edits (loading, timeout) go through the click's newer token.
+    assert screen.message is await r.original_response()
+    await press(screen, "Refresh", early := FakeInteraction())
+    assert "Refresh again in 2m 0s" in early.sent[0]["embed"].description
+
+
+async def test_a_refresh_that_finds_new_games_loads_them_like_the_command(cog):
+    report = await saved_report()
+    more = dataclasses.replace(await stats_report(25), expected=30, source="live")
+    cog.service = Service([report, more])
+    await cog.stats.callback(cog, i := FakeInteraction(), "bob", "na1", None, None)
+    screen = (await i.original_response()).edits[-1]["view"]
+    cog._track = lambda coro: coro.close()  # the background part: tested above
+    await press(screen, "Refresh", r := FakeInteraction())
+    assert screen.loading and "Loading" in layout_text(screen)
+    [entry] = await cog.loading.all()
+    assert entry.token == r.token  # resumable through the click's token
+    refresh = next(c for c in items(screen) if getattr(c, "label", "") == "Tracker.gg")
+    assert refresh.url  # while loading: just the link, no Refresh
+
+
+async def test_a_failed_stats_refresh_can_be_tried_again_at_once(cog):
+    report = await saved_report()
+    cog.service = Service([report, PlayerNotFound(), report])
+    await cog.stats.callback(cog, i := FakeInteraction(), "bob", "na1", None, None)
+    screen = (await i.original_response()).edits[-1]["view"]
+    await press(screen, "Refresh", failed := FakeInteraction())
+    assert failed.followups[0]["ephemeral"]
+    await press(screen, "Refresh", again := FakeInteraction())
+    assert again.original_edits  # not "looked up moments ago"
+
+
+def test_a_full_scoreboard_fits_on_one_message():
+    from butterbot.features.valorant import rules
+
+    long = "x" * 400  # names, agents and ranks far longer than real ones
+    players = [
+        {"puuid": f"p{n}", "name": long, "tag": "1", "team": team,
+         "character": long, "currenttier_patched": long, "stats": {}}
+        for n, team in enumerate(["Red"] * 5 + ["Blue"] * 5)
+    ]  # fmt: skip
+    details = {"data": {"metadata": {"map": "Ascent", "mode": "Competitive"},
+                        "players": {"all_players": players},
+                        "teams": {"red": {"rounds_won": 13},
+                                  "blue": {"rounds_won": 11}}}}  # fmt: skip
+    cards = views.scoreboard_cards(details, "p0", rules.match_detail(details), long * 9)
+    assert sum(c.content_length() for c in cards) <= 4000
 
 
 # ---------------- /valorant mmr ----------------

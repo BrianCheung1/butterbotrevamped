@@ -13,7 +13,7 @@ message, so a screen that started as an embed can switch to a layout.
 import discord
 
 from butterbot.core.cooldown import Cooldown, wait_text
-from butterbot.core.embeds import Color
+from butterbot.core.embeds import Color, clip
 from butterbot.core.replies import refuse
 from butterbot.core.views import Owned
 
@@ -59,6 +59,59 @@ def button(label: str, callback=None, **kwargs) -> discord.ui.Button:
     return made
 
 
+def _fit(parts: list[str], budget: int) -> list[str]:
+    """Cut the longest parts to one length, as long as possible, so all of
+    them fit in `budget` characters."""
+    if sum(map(len, parts)) <= budget:
+        return parts
+    low, high = 1, max(map(len, parts))  # the longest a part may stay
+    while low < high:
+        cap = (low + high + 1) // 2
+        if sum(min(len(p), cap) for p in parts) <= budget:
+            low = cap
+        else:
+            high = cap - 1
+    return [clip(p, low) for p in parts]
+
+
+def from_embed(embed: discord.Embed) -> list[discord.ui.Item]:
+    """An embed's title (linked to its url), description, fields and footer
+    as card items, the thumbnail beside the title, inline fields one line
+    each: for a screen whose pages were built as embeds before V2 (a new
+    screen builds its items directly). Text past Discord's limit is cut from
+    the longest parts."""
+    title = embed.title or ""
+    if title and embed.url:
+        title = f"[{title}]({embed.url})"
+    parts = [
+        "\n".join(p for p in (f"## {title}" if title else "", embed.description) if p)
+    ]
+    for f, prev in zip(embed.fields, [None, *embed.fields]):
+        if not f.inline:
+            parts.append(f"**{f.name}**\n{f.value}")
+            continue
+        # An inline field (a small box beside others) becomes one line,
+        # sharing a block with the inline fields next to it.
+        line = f"**{f.name}** " + " • ".join(f.value.splitlines())
+        if prev is not None and prev.inline:
+            parts[-1] += "\n" + line
+        else:
+            parts.append(line)
+    footer = small(embed.footer.text).content if embed.footer.text else ""
+    parts = _fit(parts, MAX_TEXT - len(footer))
+    head, *fields = parts
+    picture = embed.thumbnail.url
+    found: list[discord.ui.Item] = []
+    if head:
+        found.append(
+            section(head, discord.ui.Thumbnail(picture)) if picture else text(head)
+        )
+    found += [text(f) for f in fields]
+    if footer:
+        found.append(text(footer))
+    return found
+
+
 class OwnedLayout(Owned, discord.ui.LayoutView):
     """A V2 screen that belongs to one person, like OwnedView: anyone else is
     told so, and its buttons grey out when it times out. Build it in `draw()`
@@ -97,6 +150,14 @@ class OwnedLayout(Owned, discord.ui.LayoutView):
             await interaction.edit_original_response(view=self, **clear)
         else:
             await interaction.response.edit_message(view=self, **clear)
+
+    async def update(self) -> None:
+        """Redraw onto `self.message` outside a click (background work, e.g.
+        more games loaded), staying greyed out if the screen timed out."""
+        self.redraw()
+        if self.is_finished():
+            self.grey_out()
+        await self.message.edit(view=self, content=None, embed=None)
 
     async def open(self, interaction: discord.Interaction, **send) -> None:
         """Send as the reply to a command, also after a defer; extra keyword

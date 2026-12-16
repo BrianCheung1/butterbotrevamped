@@ -16,6 +16,7 @@ from butterbot.features.valorant.api import (
 )
 from butterbot.features.valorant.repository import GameRepository
 from butterbot.features.valorant.service import ValorantService
+from tests.fakes import items, layout_text
 from tests.valorant.test_rules import NOW as T0
 from tests.valorant.test_rules import iso, stored_match
 
@@ -77,7 +78,7 @@ class FakeApi:
     def _mine(self, puuid, games):
         return [g for g in games if any(p["puuid"] == puuid for p in g["players"])]
 
-    async def mmr(self, name, tag, region, puuid=None):
+    async def mmr(self, name, tag, region, puuid=None, fresh=False):
         return {"data": {"account": {"name": name, "tag": tag, "puuid": name},
                          "current": {"tier": {"id": 14, "name": "Gold 3"}, "rr": 40}}}  # fmt: skip
 
@@ -105,7 +106,7 @@ class FakeApi:
             raise PlayerNotFound(match_id)  # HenrikDev's 404 for one game
         return next(g for g in self.games if g["metadata"]["match_id"] == match_id)
 
-    async def matches(self, name, tag, region, puuid=None):
+    async def matches(self, name, tag, region, puuid=None, fresh=False):
         return {"data": self.stored}
 
     async def matches_by_id(self, ids):
@@ -179,7 +180,7 @@ async def test_new_player_with_nothing_stored_loads_then_shows_totals(games_repo
     second = await stats(api, games_repo, background=True)
     # The act's first game isn't known until older games are downloaded.
     assert second.loaded == 10 and not second.totals_complete  # no partial totals
-    embed = views.StatsView(second, 1, loading=True).embed()
+    embed = views.StatsScreen(second, 1, loading=True).embed()
     assert "10 / up to 40" in embed.description
     assert "updates by itself" in embed.footer.text
     assert not embed.fields
@@ -200,7 +201,7 @@ async def test_stored_summaries_give_the_totals_at_once(games_repo):
     # n20-n24 and the previous act's first games: one page finds the act's start.
     assert [c for c in api.calls if c[0] != "list"] == [("page", 20)]
     assert not second.complete  # first bloods still loading for the stored 20
-    overview = views.StatsView(second, 1, loading=True).embed()
+    overview = views.StatsScreen(second, 1, loading=True).embed()
     assert any("Loading (5 of 25" in f.value for f in overview.fields)
     report = await load_all(api, games_repo)
     assert report.complete and len(report.details) == 25
@@ -294,7 +295,7 @@ async def test_games_that_wont_download_show_try_again(games_repo):
     api = FakeApi(season_games(), fail={"page", "game"})
     report = await stats(api, games_repo)
     assert report.loaded == 0 and not report.totals_complete
-    embed = views.StatsView(report, 1, loading=False).embed()
+    embed = views.StatsScreen(report, 1, loading=False).embed()
     assert "Couldn't load" in embed.title and "again" in embed.description
 
 
@@ -308,13 +309,15 @@ async def test_stats_message_finishes_loading_by_itself(games_repo):
 
     class Message:
         async def edit(self, **kwargs):
-            edits.append(kwargs["embed"])
+            assert kwargs["embed"] is None  # a V2 screen
+            edits.append(layout_text(kwargs["view"]))
 
     assert (
         "Reading the match list" in views.starting_embed("me", "NA1", "act").description
     )
-    view = views.StatsView(first, 1, loading=True)
-    assert [c.label for c in view.children] == ["Tracker.gg"]
+    view = views.StatsScreen(first, 1, loading=True)
+    view.redraw()
+    assert [c.label for c in items(view) if hasattr(c, "label")] == ["Tracker.gg"]
     view.message = Message()
     cog = object.__new__(cog_module.Valorant)
     cog.api = api
@@ -327,9 +330,9 @@ async def test_stats_message_finishes_loading_by_itself(games_repo):
     await cog._finish_loading(view, "me", "NA1", "na", "act")
     assert view.report.complete and not view.loading
     assert view.report.totals.matches == 25
-    assert [c.label for c in view.children][0] == "Overview"
+    assert [c.label for c in items(view) if hasattr(c, "label")][0] == "Overview"
     assert len(view.matches) == 4  # 25 games, 8 a page
-    assert edits and "Loading" not in edits[-1].title
+    assert edits and "Loading" not in edits[-1]
 
 
 # ---------------- The request queue ----------------

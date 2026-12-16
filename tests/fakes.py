@@ -121,6 +121,7 @@ class FakeInteraction:
         self.guild = getattr(channel, "guild", None)
         self.data = {"values": values or []}
         self.extras: dict = {}
+        self.token = f"token-{id(self)}"  # the interaction's webhook token
         self.sent: list[dict] = []  # response.send_message
         self.edits: list[dict] = []  # response.edit_message
         self.followups: list[dict] = []  # followup.send
