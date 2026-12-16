@@ -118,7 +118,7 @@ def test_an_embed_becomes_card_items():
     assert isinstance(head, discord.ui.Section)  # the picture beside the title
     assert head.accessory.media.url == "https://x.gg/rank.png"
     assert layout_text([head, field, wide, footer]) == (
-        "## [Bob](https://x.gg)\nGold 2\n"
+        "## Bob\nGold 2\n"  # no link: Discord showed it raw in a heading
         "**Record** 5W-3L • 62%\n**K/D** 1.2\n"  # inline fields: a line each
         "**Averages**\nACS 250\nADR 160\n-# Saved games"
     )

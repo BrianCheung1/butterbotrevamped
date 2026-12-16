@@ -75,14 +75,14 @@ def _fit(parts: list[str], budget: int) -> list[str]:
 
 
 def from_embed(embed: discord.Embed) -> list[discord.ui.Item]:
-    """An embed's title (linked to its url), description, fields and footer
+    """An embed's title (without its link), description, fields and footer
     as card items, the thumbnail beside the title, inline fields one line
     each: for a screen whose pages were built as embeds before V2 (a new
     screen builds its items directly). Text past Discord's limit is cut from
     the longest parts."""
+    # The title's link is dropped: Discord shows a link in a heading as raw
+    # text, so a screen gives the link its own button instead.
     title = embed.title or ""
-    if title and embed.url:
-        title = f"[{title}]({embed.url})"
     parts = [
         "\n".join(p for p in (f"## {title}" if title else "", embed.description) if p)
     ]
