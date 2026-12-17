@@ -51,7 +51,7 @@ class Lottery(commands.Cog):
         return user_id in self.bot.active_blackjack_players
 
     def _public_panel(self) -> PublicPanel:
-        return PublicPanel(self.service, self._busy, self.refresh)
+        return PublicPanel(self.service, self._busy, self.refresh, self.adopt)
 
     async def _public_embed(self, closed: bool = False) -> discord.Embed:
         status = await self.service.status(0)
@@ -100,6 +100,16 @@ class Lottery(commands.Cog):
             except discord.HTTPException as e:
                 logger.warning(f"Lottery panel in {channel_id} can't update: {e}")
                 self.live.pop(channel_id, None)
+
+    def adopt(self, pressed: discord.Interaction) -> None:
+        """A click on a public panel this bot isn't updating (it was posted
+        before a restart, which forgets `live`): update it again, and close it
+        after 15 quiet minutes like the rest, counted from this click. A
+        channel's newer panel keeps its place."""
+        channel_id = pressed.channel_id or 0
+        if pressed.message is not None and channel_id not in self.live:
+            self.live[channel_id] = Live(pressed.message)
+            self.last_change = utcnow()
 
     async def close_all(self) -> None:
         """Stop updating the public panels: freeze their numbers and take the

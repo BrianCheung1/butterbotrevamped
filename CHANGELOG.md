@@ -22,6 +22,13 @@ the rebuilt bot.
 - The game that finished your placements (or started a new act) counts as a placement game, not a draw.
 - Placement games show their result with no RR under RR per match (❌ - for a loss), since they don't win or lose RR.
 
+## 1.46.1 - 2026-12-16
+
+A lottery panel posted before a bot restart updates again when it's used.
+
+### Fixed
+- After the bot restarted, an older `/lottery` panel's buttons still worked but the panel itself never showed the new tickets or jackpot. Using one now brings it back: it updates right away and closes after 15 quiet minutes, like a new one.
+
 ## 1.46.0 - 2026-12-16
 
 Panels you look through keep working until the bot restarts, then grey out.
