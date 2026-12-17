@@ -10,8 +10,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 from butterbot.features.valorant import rules
 
-WIDTH, HEIGHT = 900, 420
-LEFT, RIGHT, TOP, BOTTOM = 160, 36, 30, 84  # room for the axis labels
+WIDTH, HEIGHT = 640, 340  # narrow: Discord shrinks it less on a phone
+LEFT, RIGHT, TOP, BOTTOM = 180, 30, 30, 84  # room for the axis labels
 # Discord's dark theme. An image can't follow the reader's theme, so in light
 # mode this shows as a dark panel; the labels are sized and coloured to read
 # on it even when Discord shrinks the image to a phone's width.

@@ -220,14 +220,14 @@ def test_a_full_scoreboard_fits_on_one_message():
 
 
 @pytest.mark.parametrize(
-    "puuid, header",
+    "puuid, header, color",
     [
-        ("p7", "**Defeat 11-13** • you were 🔵 Blue • Competitive"),  # their side
-        ("p0", "**Victory 13-11** • you were 🔴 Red • Competitive"),
-        (None, "**Red Victory 13-11** • Competitive"),  # not in the game
+        ("p7", "**Defeat 11-13** • you were 🔵 Blue • Competitive", views.BLUE),
+        ("p0", "**Victory 13-11** • you were 🔴 Red • Competitive", views.RED),
+        (None, "**Red Victory 13-11** • Competitive", views.RED),  # not in it
     ],
 )
-def test_the_scoreboard_says_how_the_game_went_for_you(puuid, header):
+def test_the_scoreboard_says_how_the_game_went_for_you(puuid, header, color):
     from butterbot.features.valorant import rules
 
     players = [
@@ -240,6 +240,7 @@ def test_the_scoreboard_says_how_the_game_went_for_you(puuid, header):
                                   "blue": {"rounds_won": 11}}}}  # fmt: skip
     cards = views.scoreboard_cards(details, puuid, rules.match_detail(details))
     assert header in layout_text(cards[0])
+    assert cards[0].accent_colour == color  # their team's colour, like the text
 
 
 async def test_stats_and_mmr_screens_last_until_the_bot_stops(cog):

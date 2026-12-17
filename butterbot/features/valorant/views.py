@@ -692,6 +692,7 @@ def scoreboard_cards(
         o = rules.Outcome(*((red, blue) if yours == "red" else (blue, red)))
         result = f"{OUTCOME_WORD[o.result]} {o.team_score}-{o.enemy_score}"
         side = f" • you were {'🔴 Red' if yours == 'red' else '🔵 Blue'}"
+        color = RED if yours == "red" else BLUE  # their team, like the text
     elif red == blue:
         result = f"Draw {red}-{blue}"
     else:  # not in the game: say who won
