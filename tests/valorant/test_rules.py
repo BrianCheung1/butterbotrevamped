@@ -124,6 +124,36 @@ def test_summarize_mmr_uses_the_match_before_the_window():
     assert rules.summarize_mmr(history, NOW) is None
 
 
+def test_rr_starts_from_the_game_that_ended_placements():
+    """juicy#drop: placements this act, after Diamond 3 last act. The game
+    that ended them shows Diamond 2 50 RR with no change: RR starts there,
+    and it's a placement game (its saved result), not a draw."""
+    unrated = {"tier": {"id": 0, "name": "Unrated"}, "elo": 0, "last_change": 0}
+    history = [
+        {"match_id": "8", "date": iso(1), "elo": 1631, "last_change": -19,
+         "tier": {"id": 19, "name": "Diamond 2"}},
+        {"match_id": "7", "date": iso(2), "elo": 1650, "last_change": 0,
+         "tier": {"id": 19, "name": "Diamond 2"}},
+        {"match_id": "6", "date": iso(3), **unrated},
+        {"match_id": "5", "date": iso(4), **unrated},
+        {"match_id": "1", "date": iso(10), "elo": 1763, "last_change": 24,
+         "tier": {"id": 20, "name": "Diamond 3"}},
+    ]  # fmt: skip
+    s = rules.summarize_mmr(history, NOW - timedelta(hours=24))
+    assert s.start_rank == "Diamond 2" and s.start_elo == 1650
+    assert s.rr_change == -19
+    assert [m["match_id"] for m in s.rated] == ["8"]
+    # Last act's win still counts in the record, just not in the RR.
+    assert s.placements == 3 and (s.wins, s.losses, s.draws) == (1, 1, 0)
+    assert rules.history_result(s.matches[1]) is None  # not a draw
+    # The period starting after placements: from the game that ended them.
+    later = rules.summarize_mmr(history, NOW - timedelta(hours=1, minutes=30))
+    assert later.start_elo == 1650 and later.rr_change == -19
+    # Only last act's games and the placements in the period: no RR yet.
+    old = rules.summarize_mmr(history[2:], NOW - timedelta(hours=24))
+    assert old.start_rank == "Unrated" and old.rr_change == 0
+
+
 def test_outcome_and_totals():
     matches = [
         stored_match("a", 1, red=13, blue=7, team="Red", map_name="Bind"),

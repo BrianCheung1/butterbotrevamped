@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.46.2 - 2026-12-16
+
+`/valorant mmr` after placements counts RR from your new rank.
+
+### Fixed
+- After finishing placements, `/valorant mmr` measured RR from last act's rank, so a placement into a lower rank showed as a big RR loss. It now starts from the rank placements gave you.
+- The game that finished your placements shows as a placement game (🎯 with its result), not a draw.
+
 ## 1.46.0 - 2026-12-16
 
 Panels you look through keep working until the bot restarts, then grey out.
