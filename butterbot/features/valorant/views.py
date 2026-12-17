@@ -771,14 +771,14 @@ def _team_extras(detail: rules.MatchDetail, team: list[str]) -> str:
 # ---------------- /valorant mmr ----------------
 
 
-PLACEMENT_ENTRY = {"win": "🎯 W", "loss": "🎯 L", "draw": "🎯 D", None: "🎯"}
+RESULT_EMOJI = {"win": "✅", "loss": "❌", "draw": "➖", None: "➖"}
 
 
 def _rr_rows(matches: list[dict]) -> list[str]:
     entries = []
     for m in matches:
-        if rules.is_placement(m):  # no RR: its result, when it's known
-            entries.append(PLACEMENT_ENTRY[rules.history_result(m)])
+        if rules.is_placement(m):  # its result, but no RR won or lost
+            entries.append(f"{RESULT_EMOJI[rules.history_result(m)]} -")
             continue
         change = m.get("last_change", 0)
         emoji = "✅" if change > 0 else "❌" if change < 0 else "➖"
@@ -889,8 +889,6 @@ def mmr_items(
     notes = [_freshness(updated), link]
     if any(m.get("refunded_rr") for m in shown):
         notes.insert(1, "↩️ = RR refunded")
-    if s.placements:
-        notes.insert(1, "🎯 = placement game")
     return [*found, layout.small(" • ".join(notes))]
 
 

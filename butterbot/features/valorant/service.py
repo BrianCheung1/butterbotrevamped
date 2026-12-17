@@ -723,7 +723,8 @@ class ValorantService:
         rank = rules.parse_rank(current)
         await self.repo.save(name, tag, rank.name, rank.rr)
         history = await self._placement_results(
-            rules.merge_history(recent, stored), puuid or self._puuid(current)
+            rules.mark_placements(rules.merge_history(recent, stored)),
+            puuid or self._puuid(current),
         )
         hours = rules.period_hours(period) or 24
         summary = rules.summarize_mmr(history, now - timedelta(hours=hours))

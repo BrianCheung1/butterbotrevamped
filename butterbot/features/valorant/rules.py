@@ -2,6 +2,7 @@
 
 Inputs are the HenrikDev API payloads (v1 stored-matches, v2 match, v2/v3 mmr)."""
 
+import itertools
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -216,8 +217,35 @@ def merge_history(recent: dict | None, stored: dict | None) -> list[dict]:
 
 def is_placement(row: dict) -> bool:
     """A placement game in the RR history: tier 0 (Unrated), 0 RR and no
-    change, whatever its result."""
-    return (row.get("tier") or {}).get("id") == 0
+    change, whatever its result; or the game that ended them (marked by
+    `mark_placements`), which shows the rank it gave with no change."""
+    return (row.get("tier") or {}).get("id") == 0 or bool(row.get("placed"))
+
+
+def _act(row: dict) -> str | None:
+    season = row.get("season")
+    return season.get("short") if isinstance(season, dict) else season
+
+
+def mark_placements(history: list[dict]) -> list[dict]:
+    """History newest first, with each game that set a new rank marked
+    "placed" (a copy): the first ranked game after placement games (Unrated)
+    or of a new act. Its rank doesn't follow from the game before, so RR
+    starts from it, and its RR change isn't a win or loss."""
+    out = []
+    for i, row in enumerate(history):
+        older = history[i + 1] if i + 1 < len(history) else None
+        if (
+            not is_placement(row)
+            and older is not None
+            and (
+                (older.get("tier") or {}).get("id") == 0
+                or (_act(row) and _act(older) and _act(row) != _act(older))
+            )
+        ):
+            row = {**row, "placed": True}
+        out.append(row)
+    return out
 
 
 def history_result(row: dict) -> str | None:
@@ -225,7 +253,11 @@ def history_result(row: dict) -> str | None:
     for a placement game from its saved game ("result", set by the service);
     None when a placement game's result isn't known."""
     if is_placement(row):
-        return row.get("result")
+        if "result" in row or not row.get("placed"):
+            return row.get("result")
+        # Its saved game isn't known: an RR change still says which way it went.
+        change = row.get("last_change", 0) or 0
+        return "win" if change > 0 else "loss" if change < 0 else None
     change = row.get("last_change", 0) or 0
     return "win" if change > 0 else "loss" if change < 0 else "draw"
 
@@ -245,8 +277,9 @@ class MMRSummary:
 
     @property
     def rated(self) -> list[dict]:
-        """The ranked games (not placements): the ones that move RR."""
-        return [m for m in self.matches if not is_placement(m)]
+        """The ranked games since the rank was last set (by placements):
+        the ones that move RR from `start_elo`."""
+        return list(itertools.takewhile(lambda m: not is_placement(m), self.matches))
 
     @property
     def win_rate(self) -> float:
@@ -270,29 +303,34 @@ class MMRSummary:
         return self._average(won=False)
 
 
+def rank_name(row: dict) -> str:
+    """The rank an RR history row shows."""
+    return (row.get("tier") or {}).get("name") or tier_name(elo_tier(row["elo"]))
+
+
 def summarize_mmr(history: list[dict], since: datetime) -> MMRSummary | None:
     """RR movement inside the window, or None if no matches were played in it.
     Placement games count in the record (when their result is known) but not
     in the RR movement: they have no RR."""
+    history = mark_placements(history)
     inside = [m for m in history if parse_time(m["date"]) >= since]
     if not inside:
         return None
-    rated = [m for m in inside if not is_placement(m)]
-    before = next(
-        (m for m in history if parse_time(m["date"]) < since and not is_placement(m)),
-        None,
-    )
-    if not rated:  # only placement games: no RR to move
-        start_elo, start_rank = 0, "Unrated"
-    elif before:
-        start_elo = before["elo"]
-        start_rank = (before.get("tier") or {}).get("name") or tier_name(
-            elo_tier(start_elo)
-        )
-    else:  # nothing older: start from before the first game's change
+    # RR moves from the newest placement on: the game that ended them gave
+    # the rank to start from. Older games (last act's) are a different rank.
+    rated = list(itertools.takewhile(lambda m: not is_placement(m), inside))
+    older = inside[len(rated)] if len(rated) < len(inside) else None
+    if older is None:  # no placements in the period: the game just before it
+        older = next((m for m in history if parse_time(m["date"]) < since), None)
+    if older is not None and (older.get("placed") or not is_placement(older)):
+        start_elo = older["elo"]
+        start_rank = rank_name(older)
+    elif rated:  # nothing known before: start from before the first change
         first = rated[-1]
         start_elo = first["elo"] - (first.get("last_change", 0) or 0)
         start_rank = tier_name(elo_tier(start_elo))
+    else:  # only placement games so far: no rank yet
+        start_elo, start_rank = 0, "Unrated"
     results = [history_result(m) for m in inside]
     return MMRSummary(
         matches=inside,
@@ -302,7 +340,7 @@ def summarize_mmr(history: list[dict], since: datetime) -> MMRSummary | None:
         start_elo=start_elo,
         start_rank=start_rank,
         rr_change=rated[0]["elo"] - start_elo if rated else 0,
-        placements=len(inside) - len(rated),
+        placements=sum(is_placement(m) for m in inside),
         first_at=parse_time(inside[-1]["date"]),
         last_at=parse_time(inside[0]["date"]),
     )

@@ -236,12 +236,14 @@ def test_placement_games_are_not_draws_and_move_no_rr():
     rank = rules.Rank("Unrated", 0, 3, 0)
     text = views._mmr_summary_text(s, rank)
     assert text == "1W - 0L - 0D • 100% win rate • 2 games (2 placement)"
-    assert views._rr_rows(s.matches) == ["🎯 W  🎯"]
+    assert views._rr_rows(s.matches) == ["✅ -  ➖ -"]
 
 
-def test_ranked_games_after_placements_move_rr_from_the_last_ranked_game():
+def test_rr_moves_from_the_rank_placements_gave():
     rows = [*history(20, -10), placement(30, "loss")]
     s = rules.summarize_mmr(rows, NOW - timedelta(days=7))
-    assert (s.wins, s.losses, s.placements) == (1, 2, 1)
-    assert s.start_elo == 1130 and s.rr_change == 10  # +20 -10, ranked games only
-    assert len(chart._points(s)) == 3  # the start, then the two ranked games
+    # The game that ended placements (+20 to 1150) set the rank: it's a
+    # placement game whose win comes from its change, and RR starts there.
+    assert (s.wins, s.losses, s.placements) == (1, 2, 2)
+    assert s.start_elo == 1150 and s.rr_change == -10
+    assert len(chart._points(s)) == 2  # the start, then the one ranked game
