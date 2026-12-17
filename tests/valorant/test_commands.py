@@ -219,6 +219,29 @@ def test_a_full_scoreboard_fits_on_one_message():
     assert sum(c.content_length() for c in cards) <= 4000
 
 
+@pytest.mark.parametrize(
+    "puuid, header",
+    [
+        ("p7", "**Defeat 11-13** • you were 🔵 Blue • Competitive"),  # their side
+        ("p0", "**Victory 13-11** • you were 🔴 Red • Competitive"),
+        (None, "**Red Victory 13-11** • Competitive"),  # not in the game
+    ],
+)
+def test_the_scoreboard_says_how_the_game_went_for_you(puuid, header):
+    from butterbot.features.valorant import rules
+
+    players = [
+        {"puuid": f"p{n}", "name": "a", "tag": "1", "team": team, "stats": {}}
+        for n, team in enumerate(["Red"] * 5 + ["Blue"] * 5)
+    ]
+    details = {"data": {"metadata": {"map": "Ascent", "mode": "Competitive"},
+                        "players": {"all_players": players},
+                        "teams": {"red": {"rounds_won": 13},
+                                  "blue": {"rounds_won": 11}}}}  # fmt: skip
+    cards = views.scoreboard_cards(details, puuid, rules.match_detail(details))
+    assert header in layout_text(cards[0])
+
+
 async def test_stats_and_mmr_screens_last_until_the_bot_stops(cog):
     cog.service = Service(await saved_report(), mmr=mmr_report([20]))
     await cog.stats.callback(cog, i := FakeInteraction(), "bob", "na1", None, None)

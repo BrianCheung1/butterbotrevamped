@@ -13,6 +13,16 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.46.3 - 2026-12-16
+
+Charts and scoreboards are easier to read, in light mode and on phones.
+
+### Fixed
+- **Every place** on `/tft stats` shows each game as 🟦 instead of ⬜. In Discord's light theme the white boxes looked empty, so the chart read upside down.
+- A draw in the `/valorant stats` **Last 10** row is 🟨 instead of ⬜, which was hard to see in light mode.
+- The `/valorant mmr` chart has bigger, brighter labels (ranks, RR, game numbers), so they stay readable on a phone.
+- A scoreboard from `/valorant stats` (Last game, Matches) says how the game went for you: "**Defeat 11-13** • you were 🔵 Blue" instead of only which team won.
+
 ## 1.46.2 - 2026-12-16
 
 `/valorant mmr` after placements counts RR from your new rank.

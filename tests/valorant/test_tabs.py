@@ -297,7 +297,10 @@ async def test_matches_open_any_saved_games_scoreboard(games_repo):
     await pick(view, "c", hit)
     assert hit.edits[-1]["view"] is view and hit.edits[-1]["embed"] is None
     text = layout_text(view)
-    assert "## 🎮 Ascent\n**Blue Victory 13-5**" in text and "-# Played <t:" in text
+    assert (
+        "## 🎮 Ascent\n**Defeat 5-13** • you were 🔴 Red •" in text
+        and "-# Played <t:" in text
+    )
     # A card for the result, one per team in its colour, then "Your game".
     cards = [c for c in view.children if isinstance(c, discord.ui.Container)]
     assert [c.accent_colour for c in cards[1:3]] == [views.RED, views.BLUE]
