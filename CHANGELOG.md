@@ -13,6 +13,13 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.46.1 - 2026-12-16
+
+A lottery panel posted before a bot restart updates again when it's used.
+
+### Fixed
+- After the bot restarted, an older `/lottery` panel's buttons still worked but the panel itself never showed the new tickets or jackpot. Using one now brings it back: it updates right away and closes after 15 quiet minutes, like a new one.
+
 ## 1.46.0 - 2026-12-16
 
 Panels you look through keep working until the bot restarts, then grey out.

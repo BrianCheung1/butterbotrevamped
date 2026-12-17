@@ -241,6 +241,10 @@ async def nothing_changed() -> None:
     pass
 
 
+def adopt_nothing(pressed: discord.Interaction) -> None:
+    pass
+
+
 async def buy_notice(
     service: LotteryService, user_id: int, count: int, busy: bool
 ) -> Notice:
@@ -385,9 +389,18 @@ class PublicPanel(discord.ui.View):
         service: LotteryService,
         busy: Callable[[int], bool] = lambda user_id: False,
         on_change: Changed = nothing_changed,
+        adopt: Callable[[discord.Interaction], None] = adopt_nothing,
     ) -> None:
+        """`adopt(interaction)` runs on every click, before anything changes:
+        the cog then updates the clicked panel too (one posted before a
+        restart is otherwise forgotten)."""
         super().__init__(timeout=None)
         self.service, self.busy, self.on_change = service, busy, on_change
+        self.adopt = adopt
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        self.adopt(interaction)  # every button, the private panel's buys too
+        return True
 
     async def act(
         self, interaction: discord.Interaction, buy: int = 0, free: int = 0
