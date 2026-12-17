@@ -236,7 +236,7 @@ def test_placement_games_are_not_draws_and_move_no_rr():
     rank = rules.Rank("Unrated", 0, 3, 0)
     text = views._mmr_summary_text(s, rank)
     assert text == "1W - 0L - 0D • 100% win rate • 2 games (2 placement)"
-    assert views._rr_rows(s.matches) == ["➖ 🎯  ➖ 🎯"]
+    assert views._rr_rows(s.matches) == ["✅ -  ➖ -"]
 
 
 def test_rr_moves_from_the_rank_placements_gave():
