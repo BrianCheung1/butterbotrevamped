@@ -19,7 +19,8 @@ the rebuilt bot.
 
 ### Fixed
 - After finishing placements, `/valorant mmr` measured RR from last act's rank, so a placement into a lower rank showed as a big RR loss. It now starts from the rank placements gave you.
-- The game that finished your placements shows as a placement game (🎯 with its result), not a draw.
+- The game that finished your placements (or started a new act) counts as a placement game, not a draw.
+- Placement games show ➖ 🎯 under RR per match: they don't win or lose RR. Their wins and losses still count in your record.
 
 ## 1.46.0 - 2026-12-16
 

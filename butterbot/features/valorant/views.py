@@ -771,14 +771,11 @@ def _team_extras(detail: rules.MatchDetail, team: list[str]) -> str:
 # ---------------- /valorant mmr ----------------
 
 
-PLACEMENT_ENTRY = {"win": "🎯 W", "loss": "🎯 L", "draw": "🎯 D", None: "🎯"}
-
-
 def _rr_rows(matches: list[dict]) -> list[str]:
     entries = []
     for m in matches:
-        if rules.is_placement(m):  # no RR: its result, when it's known
-            entries.append(PLACEMENT_ENTRY[rules.history_result(m)])
+        if rules.is_placement(m):  # placements win or lose no RR
+            entries.append("➖ 🎯")
             continue
         change = m.get("last_change", 0)
         emoji = "✅" if change > 0 else "❌" if change < 0 else "➖"

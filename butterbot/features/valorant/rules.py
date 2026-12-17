@@ -222,19 +222,26 @@ def is_placement(row: dict) -> bool:
     return (row.get("tier") or {}).get("id") == 0 or bool(row.get("placed"))
 
 
+def _act(row: dict) -> str | None:
+    season = row.get("season")
+    return season.get("short") if isinstance(season, dict) else season
+
+
 def mark_placements(history: list[dict]) -> list[dict]:
-    """History newest first, with the game that ended a run of placement
-    games marked "placed" (a copy): it shows the new rank with no RR change,
-    so it isn't a draw, and RR starts from it rather than from last act."""
+    """History newest first, with each game that set a new rank marked
+    "placed" (a copy): the first ranked game after placement games (Unrated)
+    or of a new act. Its rank doesn't follow from the game before, so RR
+    starts from it, and its RR change isn't a win or loss."""
     out = []
     for i, row in enumerate(history):
         older = history[i + 1] if i + 1 < len(history) else None
         if (
-            not row.get("placed")
-            and not is_placement(row)
-            and not (row.get("last_change", 0) or 0)
+            not is_placement(row)
             and older is not None
-            and (older.get("tier") or {}).get("id") == 0
+            and (
+                (older.get("tier") or {}).get("id") == 0
+                or (_act(row) and _act(older) and _act(row) != _act(older))
+            )
         ):
             row = {**row, "placed": True}
         out.append(row)
@@ -246,7 +253,11 @@ def history_result(row: dict) -> str | None:
     for a placement game from its saved game ("result", set by the service);
     None when a placement game's result isn't known."""
     if is_placement(row):
-        return row.get("result")
+        if "result" in row or not row.get("placed"):
+            return row.get("result")
+        # Its saved game isn't known: an RR change still says which way it went.
+        change = row.get("last_change", 0) or 0
+        return "win" if change > 0 else "loss" if change < 0 else None
     change = row.get("last_change", 0) or 0
     return "win" if change > 0 else "loss" if change < 0 else "draw"
 

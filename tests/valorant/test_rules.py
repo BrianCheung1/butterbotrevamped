@@ -154,6 +154,22 @@ def test_rr_starts_from_the_game_that_ended_placements():
     assert old.start_rank == "Unrated" and old.rr_change == 0
 
 
+def test_a_new_act_starts_rr_again_without_unrated_rows():
+    d3 = {"id": 20, "name": "Diamond 3"}
+    history = [
+        {"match_id": "3", "date": iso(1), "elo": 1660, "last_change": 10,
+         "tier": {"id": 19, "name": "Diamond 2"}, "season": {"short": "e11a6"}},
+        {"match_id": "2", "date": iso(2), "elo": 1650, "last_change": 25,
+         "tier": {"id": 19, "name": "Diamond 2"}, "season": {"short": "e11a6"}},
+        {"match_id": "1", "date": iso(10), "elo": 1763, "last_change": 24,
+         "tier": d3, "season": {"short": "e11a2"}},
+    ]  # fmt: skip
+    s = rules.summarize_mmr(history, NOW - timedelta(hours=24))
+    assert s.start_elo == 1650 and s.rr_change == 10
+    # Its saved game unknown, the change still says it was a win.
+    assert rules.history_result(s.matches[1]) == "win"
+
+
 def test_outcome_and_totals():
     matches = [
         stored_match("a", 1, red=13, blue=7, team="Red", map_name="Bind"),
