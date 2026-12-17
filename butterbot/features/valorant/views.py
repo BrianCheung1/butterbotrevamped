@@ -75,11 +75,12 @@ def _rank_line(rank: rules.Rank | None) -> str:
     return line
 
 
-FORM = {"win": "🟩", "loss": "🟥", "draw": "⬜"}
+FORM = {"win": "🟩", "loss": "🟥", "draw": "🟨"}  # no ⬜: it vanishes in light mode
+OUTCOME_WORD = {"win": "Victory", "loss": "Defeat", "draw": "Draw"}
 
 
 def form_line(matches: list[dict]) -> str:
-    """🟩🟩🟥🟩⬜ for the newest 10 matches, newest first."""
+    """🟩🟩🟥🟩🟨 for the newest 10 matches, newest first."""
     return "".join(FORM[r] for r in rules.recent_form(matches))
 
 
@@ -684,17 +685,23 @@ def scoreboard_cards(
     red, blue = rules.match_scores(details)
     rounds = red + blue
     parsed = detail or rules.match_detail(details)
-    if red > blue:
-        result, color = f"Red Victory {red}-{blue}", RED
-    elif blue > red:
-        result, color = f"Blue Victory {blue}-{red}", BLUE
-    else:
-        result, color = f"Draw {red}-{blue}", GREY
+    color = RED if red > blue else BLUE if blue > red else GREY
+    yours = parsed.teams.get(puuid) if puuid else None
+    side = ""
+    if yours in ("red", "blue"):  # how it went for them, their score first
+        o = rules.Outcome(*((red, blue) if yours == "red" else (blue, red)))
+        result = f"{OUTCOME_WORD[o.result]} {o.team_score}-{o.enemy_score}"
+        side = f" • you were {'🔴 Red' if yours == 'red' else '🔵 Blue'}"
+        color = RED if yours == "red" else BLUE  # their team, like the text
+    elif red == blue:
+        result = f"Draw {red}-{blue}"
+    else:  # not in the game: say who won
+        result = f"{'Red' if red > blue else 'Blue'} Victory {max(red, blue)}-{min(red, blue)}"
     map_name = meta.get("map")
     map_name = map_name.get("name") if isinstance(map_name, dict) else map_name
     head = (
         f"## 🎮 {map_name or 'Unknown map'}\n"
-        f"**{result}** • {meta.get('mode', 'Unknown')}"
+        f"**{result}**{side} • {meta.get('mode', 'Unknown')}"
     )
     if meta.get("started_at"):
         try:

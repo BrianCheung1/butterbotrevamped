@@ -8,8 +8,24 @@ Check a slice against the code before starting it; this file can go stale.
 
 Components V2 and modals (decision 0005), in this order:
 
-- [ ] **V2 `/tft stats`** (the TFT board) and a Refresh button.
-- [ ] **V2 `/profile`, blackjack and the lottery panel.**
+- [ ] **V2 `/tft stats`** (the TFT board) and a Refresh button. From the UI review: no
+  link in the heading (give tactics.tools its button only); the Last 10 squares keep their
+  place text.
+- [ ] **V2 `/profile`, blackjack and the lottery panel.** From the UI review: blackjack
+  buttons on two rows, a grey (not blurple) disabled Split, no blank gap in the result card;
+  lottery Buy buttons show the price, "Buy amount…" not "Buy…", the ticket count and the
+  "+$… from N tickets" line agree, Past jackpots uses a Discord date; `/player` says
+  "Level 10, 0% of the way to 11" and drops the raw user id.
+- [ ] **V2 for the remaining embed screens:** `/valorant leaderboard`, `/tft leaderboard`,
+  `/bank`, `/stats`, `/bot-stats`, `/movie list`, `/steal`. Lines, not 3-across inline
+  fields (they crush on phones: "Bot / created", "62% / wins"); leaderboard rows short
+  enough not to wrap (drop "updated", freshness in the footer); no Previous/Next on a
+  one-page list; `/bot-stats` uptime said once.
+- [ ] **Consistency pass:** "Butterbot" everywhere (not "ButterBot"); one W/L format
+  ("1W-5L-0D"); a plural helper instead of "ticket(s)", "player(s)"; `/notifications` says
+  "On · #channel" / "Off" with grey Change buttons, not a 🟢 dot and green buttons; the
+  Valorant "Last 10" squares get text or a count beside them; the Valorant scoreboard key
+  moves up next to the teams.
 
 - [ ] **Valorant game-ended alerts:** post a short summary when a linked player finishes a
   Competitive game (poll the match lists, busier players more often). Needs a decision: it

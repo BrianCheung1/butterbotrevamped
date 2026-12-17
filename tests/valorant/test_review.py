@@ -125,7 +125,7 @@ def test_no_ddelta_when_a_game_doesnt_say_damage_taken():
 def test_recent_form_newest_first():
     games = [stored_match(str(i), i, red=r, blue=b)
              for i, (r, b) in enumerate([(13, 5), (5, 13), (12, 12)])]  # fmt: skip
-    assert views.form_line(games) == "🟩🟥⬜"
+    assert views.form_line(games) == "🟩🟥🟨"
 
 
 # ---------------- Region and puuid ----------------

@@ -50,7 +50,7 @@ def summary(t: rules.Totals, count: bool = True, bold: bool = True) -> str:
 
 
 def boxes(count: int, most: int) -> int:
-    """How many ⬜ a place gets: one per game, scaled down to BOX_WIDTH when the
+    """How many 🟦 a place gets: one per game, scaled down to BOX_WIDTH when the
     most common place has more games (a place with any games keeps at least one)."""
     if most <= BOX_WIDTH:
         return count
@@ -58,14 +58,15 @@ def boxes(count: int, most: int) -> int:
 
 
 def spread_chart(t: rules.Totals) -> str:
-    """Every place, 1st to 8th, as a row of boxes: ⬜ a game, ⬛ the rest of the
-    row, then the count."""
+    """Every place, 1st to 8th, as a row of boxes: 🟦 a game, ⬛ the rest of the
+    row, then the count. The game box is blue, not white: a white box reads as
+    empty in Discord's light theme and the chart looks upside down."""
     counts = t.spread()
     width = min(max(counts), BOX_WIDTH)
     rows = []
     for place, count in enumerate(counts, start=1):
         filled = boxes(count, max(counts))
-        row = "⬜" * filled + "⬛" * (width - filled)
+        row = "🟦" * filled + "⬛" * (width - filled)
         rows.append(f"`{ordinal(place)}` {row} **{count}**")
     return "\n".join(rows)
 

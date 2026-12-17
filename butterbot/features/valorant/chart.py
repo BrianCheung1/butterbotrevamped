@@ -10,13 +10,16 @@ from PIL import Image, ImageDraw, ImageFont
 
 from butterbot.features.valorant import rules
 
-WIDTH, HEIGHT = 900, 420
-LEFT, RIGHT, TOP, BOTTOM = 120, 30, 24, 64  # room for the axis labels
-BACKGROUND = (43, 45, 49)  # Discord's dark theme, so the image blends in
+WIDTH, HEIGHT = 640, 340  # narrow: Discord shrinks it less on a phone
+LEFT, RIGHT, TOP, BOTTOM = 180, 30, 30, 84  # room for the axis labels
+# Discord's dark theme. An image can't follow the reader's theme, so in light
+# mode this shows as a dark panel; the labels are sized and coloured to read
+# on it even when Discord shrinks the image to a phone's width.
+BACKGROUND = (43, 45, 49)
 GRID = (78, 82, 89)
 FAINT = (55, 58, 64)
 TEXT = (219, 222, 225)
-MUTED = (148, 155, 164)
+MUTED = (181, 186, 193)
 LINE = (88, 101, 242)
 COLORS = {"win": (67, 181, 129), "loss": (240, 71, 71), "draw": MUTED}
 LABEL_CHANGES_UP_TO = 25  # more games than this: dots only, no "+21" labels
@@ -51,7 +54,7 @@ def rr_chart(summary: rules.MMRSummary) -> bytes:
         high = low + 100
     image = Image.new("RGB", (WIDTH, HEIGHT), BACKGROUND)
     draw = ImageDraw.Draw(image)
-    small, label = _font(14), _font(16)
+    small, label = _font(22), _font(26)
     plot_w, plot_h = WIDTH - LEFT - RIGHT, HEIGHT - TOP - BOTTOM
 
     # Headroom above the top line and below the bottom one, so a dot's
@@ -110,7 +113,7 @@ def rr_chart(summary: rules.MMRSummary) -> bytes:
                      outline=color, width=2)  # fmt: skip
         if result and len(points) - 1 <= LABEL_CHANGES_UP_TO:
             above = change >= 0
-            draw.text((x, y - 12 if above else y + 12), f"{change:+d}", fill=color,
+            draw.text((x, y - 14 if above else y + 14), f"{change:+d}", fill=color,
                       font=small, anchor="mb" if above else "mt")  # fmt: skip
     out = BytesIO()
     image.save(out, format="PNG", optimize=True)
