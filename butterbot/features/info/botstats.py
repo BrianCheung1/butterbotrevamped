@@ -12,10 +12,11 @@ from pathlib import Path
 
 import discord
 
-from butterbot.core import embeds, git, scheduling
+from butterbot.core import embeds, git, layout, scheduling
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Icon, compact, money
-from butterbot.core.views import UNTIL_RESTART, OwnedView, tab_button
+from butterbot.core.layout import OwnedLayout
+from butterbot.core.views import UNTIL_RESTART, tab_button
 from butterbot.features.info.repository import DataStats, UsageTotals
 
 PROCESS_STARTED = time.monotonic()
@@ -134,13 +135,12 @@ def overview_embed(bot) -> discord.Embed:
     text = sum(len(g.text_channels) for g in guilds)
     voice = sum(len(g.voice_channels) for g in guilds)
     largest = max(guilds, key=lambda g: g.member_count or 0, default=None)
-    started = embeds.relative(bot.start_time)
     version = getattr(bot, "version", None)
     fields = {
         "🔖 Version": f"v{version}" if version else "–",  # e.g. a test branch
         "🏓 Ping": f"{bot.latency * 1000:.0f} ms",
-        "⏱️ Uptime": f"{format_uptime(utcnow() - bot.start_time)}\nsince {started}",
-        "📅 Bot created": embeds.date(bot.user.created_at),
+        "⏱️ Uptime": format_uptime(utcnow() - bot.start_time),
+        "📅 Created": embeds.date(bot.user.created_at),
         "🌐 Servers": f"{len(guilds):,}",
         "👥 Members": f"{members:,} ({len(bot.users):,} cached users)",
         "💬 Channels": f"{text:,} text • {voice:,} voice",
@@ -323,31 +323,32 @@ TABS = {
 }
 
 
-class BotStatsView(OwnedView):
-    """The five tabs; the embeds are built when the command runs."""
+class BotStatsView(OwnedLayout):
+    """The five tabs (V2): the open tab's page in a card, tabs under it. The
+    pages are built when the command runs."""
 
     def __init__(self, owner_id: int, pages: dict[str, discord.Embed]) -> None:
         super().__init__(
             owner_id, hint="Run `/bot-stats` to open your own.", timeout=UNTIL_RESTART
         )
-        self.owner_id = owner_id
         self.pages = pages
         self.tab = "overview"
-        self.message: discord.Message | None = None
-        self._build()
 
     def embed(self) -> discord.Embed:
         return self.pages[self.tab]
 
-    def _build(self) -> None:
-        self.clear_items()
-        for key, (label, emoji) in TABS.items():
-            self.add_item(tab_button(label, emoji, key == self.tab, self._open(key)))
+    def draw(self) -> None:
+        page = self.embed()
+        self.add_item(layout.card(*layout.from_embed(page), color=page.color))
+        tabs = [
+            tab_button(label, emoji, key == self.tab, self._open(key))
+            for key, (label, emoji) in TABS.items()
+        ]
+        self.add_item(layout.row(*tabs))
 
     def _open(self, key: str):
         async def open_tab(interaction: discord.Interaction) -> None:
             self.tab = key
-            self._build()
-            await interaction.response.edit_message(embed=self.embed(), view=self)
+            await self.show(interaction)
 
         return open_tab

@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.51.0 - 2026-12-18
+
+`/bank` and `/stats` get the new look.
+
+### Changed
+- `/bank` is one card with your avatar beside it: wallet, bank and tonight's interest on a line each, with Deposit and Withdraw under the card. Looking at someone else's bank shows the same card without the buttons.
+- `/stats` is a card with whose stats they are at the top and the pages as tabs under it. Each game, job and record is a short block of lines instead of boxes side by side, so nothing gets squeezed on phones.
+- Win and loss counts read "6W-4L", and Records groups your streaks and play into two blocks.
+
 ## 1.50.0 - 2026-12-18
 
 `/valorant leaderboard` and `/tft leaderboard` get the new look.

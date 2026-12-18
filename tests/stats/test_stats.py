@@ -39,8 +39,8 @@ async def test_game_stats_read_by_column_name(db):
     await db.connection.commit()
     embed = game_stats_embed(FakeUser(), await repo.game_stats(1))
     slots = embed.fields[2]
-    assert slots.name == "🎰 Slots"
-    assert "3W / 0L" in slots.value
+    assert slots.name == "🎰 Slots" and not slots.inline
+    assert "3W-0L" in slots.value
     assert "Won $1.5K" in slots.value
 
 
@@ -115,17 +115,21 @@ async def test_leaderboard_overview_then_a_board_and_back():
 
 
 async def test_stats_view_disables_the_page_on_screen():
-    from butterbot.features.stats.views import StatsView
+    from butterbot.core import embeds
+    from butterbot.features.stats.views import StatsScreen
 
     async def build(show):
         return None
 
-    view = StatsView(1, "work", build)
-    labels = [b.label for b in view.children]
+    view = StatsScreen(1, FakeUser(), "work", build)
+    view.page = embeds.info("⛏️ Work stats")
+    view.redraw()
+    [tabs] = [c for c in view.children if isinstance(c, discord.ui.ActionRow)]
+    labels = [b.label for b in tabs.children]
     assert labels == ["Games", "Records", "Heists & steals", "Lottery", "Work"]
-    [shown] = [b for b in view.children if b.disabled]
+    [shown] = [b for b in tabs.children if b.disabled]
     assert shown.label == "Work" and shown.style is discord.ButtonStyle.primary
-    others = {b.style for b in view.children if not b.disabled}
+    others = {b.style for b in tabs.children if not b.disabled}
     assert others == {discord.ButtonStyle.secondary}
 
 
@@ -160,9 +164,11 @@ async def test_records_page_and_new_leaderboards(db):
         now=datetime.now(UTC),
     )
     names = [f.name for f in embed.fields]
-    assert names[:2] == ["Biggest win", "Biggest loss"]
-    assert "Favourite game" in names and "Last 7 days" in names
-    assert "🎲 Roll (100%)" in embed.fields[names.index("Favourite game")].value
+    assert names == ["Biggest win", "Biggest loss", "🔥 Streaks", "🎲 Play"]
+    assert not any(f.inline for f in embed.fields)
+    play = embed.fields[3].value
+    assert "Favourite: 🎲 Roll (100% of games)" in play and "Last 7 days: **" in play
+    assert "over 8 games" in play
 
     profit = await repo.leaderboard("gambling_profit")
     stats = await repo.game_stats(1)

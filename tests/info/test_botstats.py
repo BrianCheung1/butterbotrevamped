@@ -8,6 +8,7 @@ import discord
 import pytest
 
 from butterbot.features.info import botstats, repository
+from tests.fakes import layout_text
 
 
 def fake_bot():
@@ -95,11 +96,16 @@ async def test_tabs_build_and_switch():
     commands = values(pages["commands"])
     assert "`/valorant stats` • 5" in commands and "1 (14.3%)" in commands
     assert "By feature" not in commands
+    assert "Uptime: 2h 0m" in values(pages["overview"])
     view = botstats.BotStatsView(1, pages)
-    assert [c.label for c in view.children] == [
+    view.redraw()
+    card, tabs = view.children
+    assert [c.label for c in tabs.children] == [
         "Overview", "System", "Data", "Commands", "Jobs"
     ]  # fmt: skip
     assert view.embed() is pages["overview"]
+    text = layout_text(view)
+    assert "**🏓 Ping** 42 ms\n**⏱️ Uptime** 2h 0m" in text  # a line each, not boxes
 
 
 async def test_all_time_command_counts(db):

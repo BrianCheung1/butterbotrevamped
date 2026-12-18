@@ -5,11 +5,11 @@ from datetime import datetime
 
 import discord
 
-from butterbot.core import embeds
+from butterbot.core import embeds, layout
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Color, Icon, money, signed
+from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
-from butterbot.core.views import OwnedView
 from butterbot.features.economy import rules, titles
 from butterbot.features.economy.errors import EconomyError, NothingAvailable
 from butterbot.features.economy.repository import BankAccount, Moved
@@ -182,35 +182,32 @@ def interest_line(bank: BankAccount, now: datetime) -> str:
     )
 
 
-def bank_embed(
+def bank_card(
     user: discord.abc.User,
     wallet: int,
     bank: BankAccount,
     notice: str | None = None,
     now: datetime | None = None,
     change: int = 0,  # just moved into the bank (negative: out of it)
-) -> discord.Embed:
-    embed = embeds.info(
-        f"{Icon.BANK} Bank",
-        description=notice,
-        user=user,
-        footer=(
+) -> discord.ui.Container:
+    """Someone's wallet, bank and tonight's interest, one per line."""
+    head = f"## {Icon.BANK} Bank • {user.display_name}"
+    if notice:
+        head += f"\n{notice}"
+    return layout.card(
+        layout.section(head, discord.ui.Thumbnail(user.display_avatar.url)),
+        layout.divider(),
+        layout.text(
+            f"**{Icon.WALLET} Wallet** {embeds.wallet_line(wallet, wallet + change)}\n"
+            f"**{Icon.BANK} Bank (Level {bank.level})** "
+            + embeds.bank_line(bank.balance, bank.cap, before=bank.balance - change)
+        ),
+        layout.text(f"**📈 Interest** {interest_line(bank, now or utcnow())}"),
+        layout.small(
             "Interest is paid every night • Steals can't touch your bank • "
             "Bigger banks are in /shop"
         ),
     )
-    embed.add_field(
-        name=f"{Icon.WALLET} Wallet",
-        value=embeds.wallet_line(wallet, before=wallet + change),
-    )
-    embed.add_field(
-        name=f"{Icon.BANK} Bank (Level {bank.level})",
-        value=embeds.bank_line(bank.balance, bank.cap, before=bank.balance - change),
-    )
-    embed.add_field(
-        name="📈 Interest", value=interest_line(bank, now or utcnow()), inline=False
-    )
-    return embed
 
 
 def moved_notice(action: str, moved: Moved, asked: int, bank: BankAccount) -> str:
@@ -259,8 +256,9 @@ class AmountModal(discord.ui.Modal):
         await self.on_amount(interaction, self.amount.value.strip())
 
 
-class BankPanel(OwnedView):
-    """Deposit and withdraw buttons on a /bank message, for its owner."""
+class BankPanel(OwnedLayout):
+    """/bank (V2): the bank card, with Deposit and Withdraw under it, for its
+    owner. A typed amount opens a form; "all" moves everything."""
 
     def __init__(
         self,
@@ -277,15 +275,34 @@ class BankPanel(OwnedView):
         )
         self.service, self.user, self.busy = service, user, busy
         self.wallet, self.bank = wallet, bank
-        self.message: discord.Message | None = None
-        self._sync()
+        self.notice: str | None = None
+        self.change = 0
 
-    def _sync(self) -> None:
+    def draw(self) -> None:
+        self.add_item(
+            bank_card(
+                self.user, self.wallet, self.bank, self.notice, change=self.change
+            )
+        )
         full = bool(self.bank.cap) and self.bank.balance >= self.bank.cap
-        self.deposit_button.disabled = self.wallet <= 0 or full
-        self.deposit_all.disabled = self.wallet <= 0 or full
-        self.withdraw_button.disabled = self.bank.balance <= 0
-        self.withdraw_all.disabled = self.bank.balance <= 0
+        can_deposit = self.wallet > 0 and not full
+        can_withdraw = self.bank.balance > 0
+
+        primary = discord.ButtonStyle.primary
+        self.add_item(
+            layout.row(
+                layout.button(
+                    "Deposit", self._ask_deposit if can_deposit else None,
+                    emoji="📥", style=primary,
+                ),
+                layout.button(
+                    "Withdraw", self._ask_withdraw if can_withdraw else None,
+                    emoji="📤", style=primary,
+                ),
+                layout.button("Deposit all", self._deposit_all if can_deposit else None),
+                layout.button("Withdraw all", self._withdraw_all if can_withdraw else None),
+            )
+        )  # fmt: skip
 
     def _form(self, action: str) -> AmountModal:
         async def move(interaction: discord.Interaction, text: str) -> None:
@@ -295,15 +312,24 @@ class BankPanel(OwnedView):
             action.capitalize(), movable_line(action, self.wallet, self.bank), move
         )
 
-    def embed(self, notice: str | None = None, change: int = 0) -> discord.Embed:
-        return bank_embed(self.user, self.wallet, self.bank, notice, change=change)
+    async def _ask_deposit(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_modal(self._form("deposit"))
+
+    async def _ask_withdraw(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_modal(self._form("withdraw"))
+
+    async def _deposit_all(self, interaction: discord.Interaction) -> None:
+        await self.move(interaction, "deposit", "all")
+
+    async def _withdraw_all(self, interaction: discord.Interaction) -> None:
+        await self.move(interaction, "withdraw", "all")
 
     async def move(self, interaction: discord.Interaction, action: str, text: str):
         """Deposit or withdraw a typed amount, then show the result on the panel."""
         user_id = self.user.id
-        change = 0
+        self.change = 0
         if self.busy(user_id):
-            notice = f"❌ {IN_BLACKJACK}"
+            self.notice = f"❌ {IN_BLACKJACK}"
         else:
             try:
                 if action == "deposit":
@@ -315,10 +341,10 @@ class BankPanel(OwnedView):
                 logger.info(f"[{action.upper()}] {user_id}: {moved.amount}")
                 self.wallet = moved.wallet
                 self.bank = await self.service.bank(user_id)
-                notice = moved_notice(action, moved, asked, self.bank)
-                change = moved.amount if action == "deposit" else -moved.amount
+                self.notice = moved_notice(action, moved, asked, self.bank)
+                self.change = moved.amount if action == "deposit" else -moved.amount
             except NothingAvailable:
-                notice = (
+                self.notice = (
                     "❌ Your bank is empty."
                     if action == "withdraw"
                     else "❌ Your wallet is empty."
@@ -326,29 +352,10 @@ class BankPanel(OwnedView):
                 self.wallet = await self.service.wallet(user_id)
                 self.bank = await self.service.bank(user_id)
             except EconomyError as e:
-                notice = f"❌ {e.message.removeprefix('❌').strip()}"
+                self.notice = f"❌ {e.message.removeprefix('❌').strip()}"
                 self.wallet = await self.service.wallet(user_id)
                 self.bank = await self.service.bank(user_id)
-        self._sync()
-        await interaction.response.edit_message(
-            embed=self.embed(notice, change), view=self
-        )
-
-    @discord.ui.button(label="Deposit", emoji="📥", style=discord.ButtonStyle.primary)
-    async def deposit_button(self, interaction: discord.Interaction, button) -> None:
-        await interaction.response.send_modal(self._form("deposit"))
-
-    @discord.ui.button(label="Withdraw", emoji="📤", style=discord.ButtonStyle.primary)
-    async def withdraw_button(self, interaction: discord.Interaction, button) -> None:
-        await interaction.response.send_modal(self._form("withdraw"))
-
-    @discord.ui.button(label="Deposit all", style=discord.ButtonStyle.secondary)
-    async def deposit_all(self, interaction: discord.Interaction, button) -> None:
-        await self.move(interaction, "deposit", "all")
-
-    @discord.ui.button(label="Withdraw all", style=discord.ButtonStyle.secondary)
-    async def withdraw_all(self, interaction: discord.Interaction, button) -> None:
-        await self.move(interaction, "withdraw", "all")
+        await self.show(interaction)
 
 
 # ---------------- /title ----------------

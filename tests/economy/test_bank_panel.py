@@ -7,12 +7,25 @@ import pytest
 from butterbot.core.uptime import Uptime
 from butterbot.features.economy.repository import BankAccount, EconomyRepository
 from butterbot.features.economy.service import EconomyService
-from butterbot.features.economy.views import BankPanel, bank_embed, interest_line
-from tests.fakes import FakeInteraction, FakeUser, fill, labels
+from butterbot.features.economy.views import BankPanel, bank_card, interest_line
+from tests.fakes import (
+    FakeInteraction,
+    FakeUser,
+    fill,
+    items,
+    labels,
+    layout_text,
+    press,
+)
 
 
 def notice(i):
-    return i.edits[-1]["embed"].description
+    """The panel's one-line result, as the edit it made shows it."""
+    return layout_text(i.edits[-1]["view"]).split("\n")[1]
+
+
+def disabled(panel, label):
+    return next(b for b in items(panel) if getattr(b, "label", None) == label).disabled
 
 
 NOW = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
@@ -27,9 +40,11 @@ async def service(db):
 
 async def panel_for(service, wallet, busy=False):
     await service.set_wallet(1, wallet)
-    return BankPanel(
+    panel = BankPanel(
         service, FakeUser(), wallet, await service.bank(1), busy=lambda _: busy
     )
+    panel.redraw()  # as open() does
+    return panel
 
 
 def test_interest_line():
@@ -46,20 +61,19 @@ async def test_typed_deposit_then_withdraw_all(service):
     await panel.move(i := FakeInteraction(), "deposit", "20k")
     assert notice(i) == "📥 Deposited **$20,000**."
     assert (panel.wallet, panel.bank.balance) == (30_000, 20_000)
-    fields = {f.name: f.value for f in i.edits[-1]["embed"].fields}
-    assert "(−$20,000)" in fields["💰 Wallet"]
+    assert "**💰 Wallet** **$30,000** (−$20,000)" in layout_text(panel)
 
-    await panel.withdraw_all.callback(i := FakeInteraction())
+    await press(panel, "Withdraw all", i := FakeInteraction())
     assert notice(i) == "📤 Withdrew **$20,000**."
     assert (panel.wallet, panel.bank.balance) == (50_000, 0)
-    assert panel.withdraw_all.disabled and not panel.deposit_all.disabled
+    assert disabled(panel, "Withdraw all") and not disabled(panel, "Deposit all")
 
 
 async def test_deposit_stops_at_the_cap(service):
     panel = await panel_for(service, 1_500_000)
-    await panel.deposit_all.callback(i := FakeInteraction())
+    await press(panel, "Deposit all", i := FakeInteraction())
     assert notice(i) == "📥 Deposited **$1,000,000**. Your bank is full at $1,000,000."
-    assert panel.deposit_all.disabled and panel.deposit_button.disabled
+    assert disabled(panel, "Deposit all") and disabled(panel, "Deposit")
 
 
 async def test_refusals_show_on_the_panel(service):
@@ -78,14 +92,14 @@ async def test_blackjack_blocks_moves(service):
 
 
 def test_someone_elses_bank_has_no_notice():
-    embed = bank_embed(FakeUser(), 5, BankAccount(0, 1000, 1), now=NOW)
-    assert embed.description is None
-    assert [f.name for f in embed.fields][-1] == "📈 Interest"
+    text = layout_text([bank_card(FakeUser(), 5, BankAccount(0, 1000, 1), now=NOW)])
+    assert text.split("\n")[:2] == ["## 🏦 Bank • Tester", "**💰 Wallet** **$5**"]
+    assert "**📈 Interest** Deposit to earn" in text
 
 
 async def test_the_amount_form_says_how_much_can_move(service):
     panel = await panel_for(service, 50_000)
-    await panel.deposit_button.callback(opened := FakeInteraction())
+    await press(panel, "Deposit", opened := FakeInteraction())
     [modal] = opened.modals
     space = panel.bank.cap - panel.bank.balance
     assert labels(modal) == {
@@ -95,5 +109,5 @@ async def test_the_amount_form_says_how_much_can_move(service):
     await modal.on_submit(i := FakeInteraction())
     assert notice(i) == "📥 Deposited **$20,000**."
 
-    await panel.withdraw_button.callback(opened := FakeInteraction())
+    await press(panel, "Withdraw", opened := FakeInteraction())
     assert labels(opened.modals[0]) == {"Amount": "In your bank: $20,000"}
