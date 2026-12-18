@@ -10,11 +10,9 @@ from butterbot.features.economy.hints import EconomyRefusals
 from butterbot.features.economy.rules import IN_BLACKJACK
 from butterbot.features.gambling.service import GamblingService
 from butterbot.features.gambling.views import (
+    BlackjackResult,
     BlackjackView,
     PlayAgainView,
-    blackjack_progress_embed,
-    blackjack_result_embed,
-    blackjack_rules_embed,
     roll_embed,
     roll_rules_embed,
     slots_embed,
@@ -130,10 +128,10 @@ class Gambling(EconomyRefusals, commands.Cog):
         def end() -> None:
             self.bot.active_blackjack_players.discard(user_id)
 
-        def again() -> PlayAgainView:
-            return PlayAgainView(
-                user_id, "blackjack", amount, self._blackjack, self.service,
-                "Play again", info=blackjack_rules_embed, bet=bet,
+        def result(rnd, timed_out: bool = False) -> BlackjackResult:
+            return BlackjackResult(
+                table, rnd, amount, self._blackjack, self.service,
+                bet=bet, timed_out=timed_out,
             )  # fmt: skip
 
         if table.game.done:  # opening blackjack
@@ -141,20 +139,12 @@ class Gambling(EconomyRefusals, commands.Cog):
                 rnd = await self.service.settle_blackjack(table)
             finally:
                 end()
-            view = again()
-            view.message = await interaction.edit_original_response(
-                content=None,
-                embed=blackjack_result_embed(table, rnd, interaction.user),
-                view=view,
-            )
-            return
-
-        view = BlackjackView(table, self.service, end, again)
-        view.message = await interaction.edit_original_response(
-            content=None,
-            embed=blackjack_progress_embed(table, opening=True, user=interaction.user),
-            view=view,
-        )
+            screen = result(rnd)
+        else:
+            screen = BlackjackView(table, self.service, end, result)
+        # Deferred: this edits the command's reply, or the result whose Play
+        # again was pressed.
+        screen.message = await screen.show(interaction)
 
 
 async def setup(bot) -> None:

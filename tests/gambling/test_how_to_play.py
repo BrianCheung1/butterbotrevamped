@@ -45,7 +45,7 @@ async def test_play_again_has_a_how_to_play_button(db):
     stranger.data["custom_id"] = view.rules.custom_id
     assert await view.interaction_check(stranger)
     stranger = FakeInteraction(FakeUser(2))
-    stranger.data["custom_id"] = view.change_bet.custom_id
+    stranger.data["custom_id"] = view.change.custom_id
     assert not await view.interaction_check(stranger)
     assert stranger.sent[0]["ephemeral"]
 
@@ -55,9 +55,16 @@ async def test_blackjack_rules_button_stays_usable(db):
     service = GamblingService(GamblingRepository(db, economy), economy)
     deck = ["9", "5", "7", "6", "10", "8"]  # drawn from the end: no blackjacks
     table = BlackjackTable(1, 1, BlackjackGame(100, random.Random(1), deck))
-    view = BlackjackView(table, service, lambda: None)
-    rules_btn = next(c for c in view.children if c.label == "How to play")
-    assert not rules_btn.disabled and rules_btn.row == 1
+    view = BlackjackView(table, service, lambda: None, lambda rnd, timed_out: None)
+    view.redraw()
+    _, moves, second = view.children  # the table, then two rows of buttons
+    assert [c.label for c in moves.children] == ["Hit", "Stand", "Double down"]
+    assert [c.label for c in second.children] == ["Split", "Fold", "How to play"]
+    assert not second.children[2].disabled
+    # Someone watching can read the rules too.
+    stranger = FakeInteraction(FakeUser(2))
+    stranger.data["custom_id"] = view.rules.custom_id
+    assert await view.interaction_check(stranger)
 
 
 def test_new_players_get_a_starting_point():
