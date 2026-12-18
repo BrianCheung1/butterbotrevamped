@@ -325,3 +325,13 @@ async def test_an_old_reply_is_edited_through_the_newest_click(monkeypatch):
     view.message, view.origin = reply, click
     await view.close()
     assert click.original_edits[-1]["view"] is view
+
+
+def test_a_button_that_cant_be_pressed_is_grey():
+    """A dimmed blue or green button still looks pressable: greyed out is grey."""
+    from butterbot.core import layout
+
+    off = layout.button("Split", None, style=discord.ButtonStyle.primary)
+    on = layout.button("Hit", Demo().draw, style=discord.ButtonStyle.primary)
+    assert off.disabled and off.style == discord.ButtonStyle.secondary
+    assert not on.disabled and on.style == discord.ButtonStyle.primary

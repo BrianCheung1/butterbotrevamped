@@ -319,8 +319,12 @@ def blackjack_progress_card(
         layout.text("\n".join(hands)),
         layout.text(f"**Dealer shows {shows}**\n{rules.EMOJI_MAP.get(up)} ❓"),
         layout.small(
-            "Dealer checked for blackjack • stands on hard 17, hits soft 17 • "
-            f"Fold returns {money(game.bets[0] - game.fold_cost)}"
+            "Dealer checked for blackjack • stands on hard 17, hits soft 17"
+            + (
+                f" • Fold returns {money(game.bets[0] - game.fold_cost)}"
+                if game.can_fold()
+                else ""
+            )
         ),
     )
 
@@ -436,7 +440,7 @@ class BlackjackView(OwnedLayout):
         return layout.button(
             label,
             partial(self._move, move=move, costs=costs) if allowed else None,
-            style=style if allowed else discord.ButtonStyle.secondary,
+            style=style,  # a move that can't be made now is grey (layout.button)
         )
 
     def draw(self) -> None:

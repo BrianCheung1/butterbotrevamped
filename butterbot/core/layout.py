@@ -52,7 +52,11 @@ def section(body: str, accessory: discord.ui.Item) -> discord.ui.Section:
 
 
 def button(label: str, callback=None, **kwargs) -> discord.ui.Button:
-    """A button that runs `callback(interaction)`; none for a greyed-out one."""
+    """A button that runs `callback(interaction)`; none for a greyed-out one,
+    which is grey whatever its style (a dimmed blue or green still looks
+    pressable). A link button (url=) needs no callback."""
+    if callback is None and "url" not in kwargs:
+        kwargs["style"] = discord.ButtonStyle.secondary
     made = discord.ui.Button(label=label, disabled=callback is None, **kwargs)
     if callback is not None:
         made.callback = callback
