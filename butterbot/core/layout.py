@@ -277,6 +277,11 @@ class PagedList(OwnedLayout):
         self.page = page
         await self.show(interaction)
 
+    async def open(self, interaction: discord.Interaction, **send) -> None:
+        await super().open(interaction, **send)
+        if self.pages <= 1:
+            self.stop()  # nothing to press: don't hold a panel slot
+
 
 async def begin_refresh(
     interaction: discord.Interaction, cooldown: Cooldown, key, what: str

@@ -66,6 +66,10 @@ def steal_embed(
 PROTECTED_PER_PAGE = 10
 
 
+def protected_line(member: discord.abc.User, ready: datetime) -> str:
+    return f"{member.mention} • safe {embeds.relative(ready)}"
+
+
 class ProtectedScreen(layout.PagedList):
     """Who can't be stolen from yet, and when they can be (private)."""
 
@@ -83,7 +87,7 @@ class ProtectedScreen(layout.PagedList):
 
     def page_items(self, rows: list, start: int) -> list[discord.ui.Item]:
         lines = [
-            f"{i}. {member.mention} • safe {embeds.relative(ready)}"
+            f"{i}. {protected_line(member, ready)}"
             for i, (member, ready) in enumerate(rows, start + 1)
         ]
         anyone = (

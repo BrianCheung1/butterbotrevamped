@@ -105,3 +105,15 @@ async def test_too_poor_to_steal_gets_a_money_hint(setup):
     await panel.refresh()
     assert panel.blocked.startswith("You need $100,000 in your wallet")
     assert "-# 💡" in panel.blocked and panel.menu.disabled
+
+
+async def test_a_second_click_on_steal_does_not_steal_again(setup):
+    panel, economy = setup
+    await pick(panel, str(RICH), click())
+    steal = next(b for b in panel.walk_children() if getattr(b, "label", "") == "Steal")
+    await steal.callback(first := click())
+    after = await economy.wallet(RICH)
+    await steal.callback(second := click())  # the same button, pressed again
+    assert await economy.wallet(RICH) == after
+    assert len(first.followups) == 1 and not second.followups
+    assert panel.notice.startswith(("✅ You stole", "🚨 Caught!"))

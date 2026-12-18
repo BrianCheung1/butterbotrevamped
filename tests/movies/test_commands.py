@@ -150,6 +150,7 @@ async def test_an_empty_list_says_how_to_add_one(cog):
     assert "`/movie add`" in layout_text(screen)
     assert "0 movies" in layout_text(screen)
     assert not [c for c in screen.walk_children() if hasattr(c, "label")]
+    assert screen.is_finished()  # nothing to press: it holds no panel slot
 
 
 async def test_the_list_pages_five_at_a_time(cog):
@@ -159,6 +160,7 @@ async def test_the_list_pages_five_at_a_time(cog):
     text = layout_text(screen := reply["view"])
     assert "## 🍿 Nostromo's movie list" in text and "Movie 00" in text
     assert "Page 1/2 • 7 movies" in text
+    assert not screen.is_finished()
     await press(screen, "Next", n := in_server())
     text = layout_text(n.edits[0]["view"])
     assert "Movie 05" in text and "added by Ripley" in text

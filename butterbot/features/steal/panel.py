@@ -16,12 +16,17 @@ from butterbot.features.economy.rules import IN_BLACKJACK
 from butterbot.features.steal import config
 from butterbot.features.steal.repository import Target
 from butterbot.features.steal.service import StealService
-from butterbot.features.steal.views import ProtectedButton, steal_embed
+from butterbot.features.steal.views import (
+    PROTECTED_PER_PAGE,
+    ProtectedButton,
+    protected_line,
+    protected_rows,
+    steal_embed,
+)
 
 logger = setup_logger("Steal")
 
 MENU_SIZE = 25  # Discord's limit for a select menu
-PROTECTED_SHOWN = 10
 
 
 def _hours(delta) -> str:
@@ -94,13 +99,10 @@ class StealPanel(OwnedLayout):
         self.targets = [
             t
             for t in await self.service.targets(user_id, members)
-            if not self.busy(t.user_id)
+            # Only players the menu can name, so its count matches the footer.
+            if not self.busy(t.user_id) and self._member(t.user_id)
         ][:MENU_SIZE]
-        self.protected = [
-            (member, ready)
-            for target_id, ready in await self.service.protected()
-            if (member := self._member(target_id))
-        ]
+        self.protected = await protected_rows(self.service, self.guild)
         self.blocked = await self._blocked()
         self.chosen = None
         self.redraw()
@@ -136,11 +138,8 @@ class StealPanel(OwnedLayout):
             layout.text(f"**You**\n{Icon.WALLET} {money(self.wallet)}\n{status}"),
         ]
         if self.protected:
-            shown = self.protected[:PROTECTED_SHOWN]
-            lines = [
-                f"{member.display_name} • safe {embeds.relative(ready)}"
-                for member, ready in shown
-            ]
+            shown = self.protected[:PROTECTED_PER_PAGE]
+            lines = [protected_line(member, ready) for member, ready in shown]
             more = len(self.protected) - len(shown)
             if more:
                 lines.append(f"…and {more} more")
@@ -228,7 +227,10 @@ class StealPanel(OwnedLayout):
         await self.show(interaction)
 
     async def _steal(self, interaction: discord.Interaction) -> None:
-        target = self.chosen
+        target, self.chosen = self.chosen, None  # a second click can't steal again
+        if target is None:
+            await self.show(interaction)
+            return
         member = self._member(target.user_id)
         notice = None
         outcome = None
