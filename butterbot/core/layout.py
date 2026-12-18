@@ -112,7 +112,7 @@ def from_embed(embed: discord.Embed) -> list[discord.ui.Item]:
     return found
 
 
-class Still(discord.ui.LayoutView):
+class Still(discord.ui.LayoutView):  # nothing to redraw: no draw()
     """A V2 card with nothing to press (e.g. /profile): no owner, no timer,
     nothing to grey out, so it isn't a panel. Send it with view=Still(...)."""
 
@@ -126,7 +126,33 @@ class Still(discord.ui.LayoutView):
             raise ValueError("Still has too much text for Discord")
 
 
-class OwnedLayout(Owned, discord.ui.LayoutView):
+class Drawn(discord.ui.LayoutView):
+    """A layout built in `draw()` and rebuilt by `redraw()`, which checks
+    Discord's text limit. Features extend OwnedLayout or LastingLayout."""
+
+    def draw(self) -> None:
+        """Add this screen's items; overridden by each screen."""
+
+    def redraw(self) -> None:
+        self.clear_items()
+        self.draw()  # add_item already refuses a 41st component
+        if self.content_length() > MAX_TEXT:
+            raise ValueError(f"{type(self).__name__} has too much text for Discord")
+
+
+class LastingLayout(Drawn):
+    """A V2 panel for everyone that keeps working after a restart (the lottery
+    panel): no owner, no timer, and not in PANELS, so a restart doesn't grey
+    it out. Every button needs a fixed custom_id, and the cog registers one
+    instance with `bot.add_view` in cog_load so old posts' clicks still
+    arrive. Its post is edited with `view=` and `embed=None` (an old embed
+    post becomes V2)."""
+
+    def __init__(self) -> None:
+        super().__init__(timeout=None)
+
+
+class OwnedLayout(Owned, Drawn):
     """A V2 screen that belongs to one person, like OwnedView: anyone else is
     told so, and its buttons grey out when it times out. Build it in `draw()`
     (called again by `redraw` after a change)."""
@@ -141,15 +167,6 @@ class OwnedLayout(Owned, discord.ui.LayoutView):
     ) -> None:
         super().__init__(timeout=timeout)
         self.own(owner_id, hint, origin)
-
-    def draw(self) -> None:
-        """Add this screen's items; overridden by each screen."""
-
-    def redraw(self) -> None:
-        self.clear_items()
-        self.draw()  # add_item already refuses a 41st component
-        if self.content_length() > MAX_TEXT:
-            raise ValueError(f"{type(self).__name__} has too much text for Discord")
 
     async def show(
         self, interaction: discord.Interaction, **edit

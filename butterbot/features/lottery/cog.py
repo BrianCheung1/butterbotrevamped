@@ -16,7 +16,7 @@ from butterbot.features.lottery.service import LotteryService
 from butterbot.features.lottery.views import (
     PublicPanel,
     draw_embed,
-    public_embed,
+    public_card,
 )
 
 logger = setup_logger("Lottery")
@@ -40,7 +40,7 @@ class Lottery(commands.Cog):
         self.last_change = utcnow()
 
     async def cog_load(self) -> None:
-        self.bot.add_view(self._public_panel())  # old panels' buttons keep working
+        self.bot.add_view(self._buttons())  # old panels' buttons keep working
         start_jobs(self.bot, self.midnight_draw, self.close_idle_panels)
 
     async def cog_unload(self) -> None:
@@ -50,25 +50,27 @@ class Lottery(commands.Cog):
     def _busy(self, user_id: int) -> bool:
         return user_id in self.bot.active_blackjack_players
 
-    def _public_panel(self) -> PublicPanel:
+    def _buttons(self) -> PublicPanel:
+        """The public panel's buttons only, to register for old posts."""
         return PublicPanel(self.service, self._busy, self.refresh, self.adopt)
 
-    async def _public_embed(self, closed: bool = False) -> discord.Embed:
-        status = await self.service.status(0)
-        return public_embed(
-            status,
+    async def _public_panel(self, closed: bool = False) -> PublicPanel:
+        """The public panel with the latest numbers (no buttons once closed)."""
+        card = public_card(
+            await self.service.status(0),
             await self.service.activity(),
             closed,
             await self.service.jackpot_winners(),
+        )
+        return PublicPanel(
+            self.service, self._busy, self.refresh, self.adopt, card, closed
         )
 
     @app_commands.command(
         name="lottery", description="See tonight's jackpot and buy tickets."
     )
     async def lottery(self, interaction: discord.Interaction) -> None:
-        await interaction.response.send_message(
-            embed=await self._public_embed(), view=self._public_panel()
-        )
+        await interaction.response.send_message(view=await self._public_panel())
         sent = await interaction.original_response()
         channel_id = interaction.channel_id or 0
         old = self.live.pop(channel_id, None)
@@ -93,10 +95,12 @@ class Lottery(commands.Cog):
         self.last_change = utcnow()
         if not self.live:
             return
-        embed = await self._public_embed()
         for channel_id, live in list(self.live.items()):
+            # A fresh panel per post: discord.py files each under its message.
+            # embed=None: a post from before V2 becomes the V2 panel.
+            panel = await self._public_panel()
             try:
-                await live.message.edit(embed=embed)
+                await live.message.edit(view=panel, embed=None)
             except discord.HTTPException as e:
                 logger.warning(f"Lottery panel in {channel_id} can't update: {e}")
                 self.live.pop(channel_id, None)
@@ -116,10 +120,10 @@ class Lottery(commands.Cog):
         buttons off."""
         if not self.live:
             return
-        embed = await self._public_embed(closed=True)
+        panel = await self._public_panel(closed=True)
         for live in self.live.values():
             try:
-                await live.message.edit(embed=embed, view=None)
+                await live.message.edit(view=panel, embed=None)
             except discord.HTTPException:
                 pass
         self.live.clear()

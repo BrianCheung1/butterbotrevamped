@@ -6,6 +6,7 @@ from datetime import timedelta
 import pytest
 
 from butterbot.features.lottery.cog import ANNOUNCE_IN
+from butterbot.features.lottery.views import PublicPanel
 from tests.fakes import (
     DmUser,
     FakeChannel,
@@ -13,6 +14,7 @@ from tests.fakes import (
     FakeMessage,
     FakeUser,
     http_error,
+    layout_text,
 )
 from tests.lottery.conftest import DAY
 from tests.lottery.test_lottery import Rigged
@@ -73,7 +75,7 @@ async def test_a_draw_is_announced_and_every_winner_told(setup):
     assert users[1].dms == [{"embed": embed}]
     assert users[2].dms == []
     [edit] = panel.edits  # the live panel moves on to the new day
-    assert "embed" in edit and "view" not in edit
+    assert isinstance(edit["view"], PublicPanel) and edit["embed"] is None
 
     await cog.hold_draws()  # each draw happens once
     assert len(sent) == 1
@@ -101,8 +103,8 @@ async def test_closing_skips_broken_panels_and_forgets_them_all(setup):
     await cog.close_all()
     assert cog.live == {}
     [edit] = good.edits
-    assert edit["view"] is None
-    assert "stopped updating" in edit["embed"].footer.text
+    assert "stopped updating" in layout_text(edit["view"])
+    assert not edit["view"].is_dispatchable()  # no buttons left
 
     await cog.close_all()  # nothing left: no more edits
     assert len(good.edits) == 1

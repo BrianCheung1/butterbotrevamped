@@ -6,7 +6,7 @@ from datetime import timedelta
 import pytest
 
 from butterbot.features.lottery import cog as lottery_cog
-from butterbot.features.lottery.views import LotteryPanel, PublicPanel, public_embed
+from butterbot.features.lottery.views import LotteryPanel, PublicPanel, public_card
 from tests.fakes import (
     FakeChannel,
     FakeInteraction,
@@ -14,6 +14,8 @@ from tests.fakes import (
     FakeUser,
     fill,
     labels,
+    layout_text,
+    press,
 )
 from tests.lottery.conftest import DAY, public_panel
 
@@ -23,8 +25,10 @@ async def setup(make_lottery):
     return await make_lottery()
 
 
-def fields(embed):
-    return {f.name: f.value for f in embed.fields}
+def shown(edit: dict) -> str:
+    """What a public panel edit shows (always V2, never an embed)."""
+    assert edit["embed"] is None
+    return layout_text(edit["view"])
 
 
 async def test_activity_shows_who_bought_and_used_free_tickets(setup):
@@ -36,21 +40,23 @@ async def test_activity_shows_who_bought_and_used_free_tickets(setup):
     activity = await service.activity()
     assert [(a.user_id, a.paid, a.free) for a in activity] == [(2, 0, 1), (1, 10, 0)]
 
-    embed = public_embed(await service.status(0), activity)
-    recent = fields(embed)["📣 Recent activity"].split("\n")
-    assert recent[0].startswith("🎫 Someone used **1** free ticket(s)")
-    assert recent[1].startswith("🎟️ Someone bought **10** ticket(s)")
-    assert "<@" not in fields(embed)["📣 Recent activity"]  # nobody is named
-    assert fields(embed)["💎 Jackpot"].startswith("**$55,000**")
-    assert "11 ticket(s) from 2 player(s)" in fields(embed)["🎟️ Tonight"]
-    assert embed.footer.text == "Updates live as people buy"
+    card = layout_text(public_card(await service.status(0), activity))
+    recent = card.split("**📣 Recent activity**\n")[1].split("\n")
+    assert recent[0].startswith("🎫 Someone used **1 free ticket**")
+    assert recent[1].startswith("🎟️ Someone bought **10 tickets**")
+    assert "<@" not in card  # nobody is named
+    assert "**💎 Jackpot $55,000**" in card
+    # The ticket counts agree: 10 bought (in the jackpot) + 1 free = 11.
+    assert "+ $5,000 from 10 bought tickets tonight" in card
+    assert "**🎟️ Tonight** 11 tickets (1 free) from 2 players" in card
+    assert card.endswith("-# Updates live as people buy")
 
 
 async def test_empty_activity_and_closed_footer(setup):
     _, service, _ = setup
-    embed = public_embed(await service.status(0), [], closed=True)
-    assert "Be the first!" in fields(embed)["📣 Recent activity"]
-    assert "Run /lottery for the latest" in embed.footer.text
+    card = layout_text(public_card(await service.status(0), [], closed=True))
+    assert "Be the first!" in card
+    assert "Run /lottery for the latest" in card
 
 
 async def test_the_command_posts_a_public_panel_and_replaces_the_old_one(setup):
@@ -73,21 +79,21 @@ async def test_buttons_answer_privately_and_update_public_panels(setup):
     await cog.lottery.callback(cog, FakeInteraction(FakeUser(1), channel))
     panel = cog.live[5].message
 
-    press = FakeInteraction(FakeUser(2), channel)
-    await public_panel(cog).act(press, buy=10)
-    [reply] = press.sent
+    click = FakeInteraction(FakeUser(2), channel)
+    await public_panel(cog).act(click, buy=10)
+    [reply] = click.sent
     assert reply["ephemeral"] and isinstance(reply["view"], LotteryPanel)
-    assert reply["embed"].description.startswith("✅ You've bought **10**")
+    assert "✅ You've bought **10 tickets**" in layout_text(reply["view"])
     assert (await service.status(2)).mine.paid == 10
 
     [edit] = panel.edits  # the public panel shows the purchase
-    assert "Someone bought **10**" in fields(edit["embed"])["📣 Recent activity"]
+    assert "Someone bought **10 tickets**" in shown(edit)
 
-    press = FakeInteraction(FakeUser(2), channel)
+    click = FakeInteraction(FakeUser(2), channel)
     await public_panel(cog).act(
-        press, free=10
+        click, free=10
     )  # no saved free tickets: nothing changes
-    assert press.sent[0]["embed"].description.startswith("❌")
+    assert "❌" in layout_text(click.sent[0]["view"])
     assert len(panel.edits) == 1
 
 
@@ -105,10 +111,10 @@ async def test_a_panel_from_before_a_restart_updates_again_when_used(setup):
     assert cog.live[5].message is old and old.edits == []  # nothing changed yet
 
     private = look.sent[0]["view"]  # buying from the private panel it opened
-    await private.buy_one.callback(FakeInteraction(FakeUser(2)))
+    await press(private, "Buy 1 · $1,000", FakeInteraction(FakeUser(2)))
     assert (await service.status(2)).mine.paid == 1
     [edit] = old.edits
-    assert "Someone bought **1**" in fields(edit["embed"])["📣 Recent activity"]
+    assert "Someone bought **1 ticket**" in shown(edit)
 
 
 async def test_a_channels_newer_panel_keeps_its_place(setup):
@@ -116,11 +122,11 @@ async def test_a_channels_newer_panel_keeps_its_place(setup):
     channel = FakeChannel(5)
     await cog.lottery.callback(cog, FakeInteraction(FakeUser(1), channel))
     newer = cog.live[5].message
-    press = FakeInteraction(FakeUser(2), channel)
-    press.message = FakeMessage(77)  # an older panel in the same channel
+    click = FakeInteraction(FakeUser(2), channel)
+    click.message = FakeMessage(77)  # an older panel in the same channel
     panel = public_panel(cog)
-    assert await panel.interaction_check(press)
-    await panel.act(press, buy=1)
+    assert await panel.interaction_check(click)
+    await panel.act(click, buy=1)
     assert cog.live[5].message is newer and len(newer.edits) == 1
 
 
@@ -128,12 +134,11 @@ async def test_the_private_panel_updates_public_panels_too(setup):
     cog, _, _ = setup
     channel = FakeChannel(5)
     await cog.lottery.callback(cog, FakeInteraction(FakeUser(1), channel))
-    press = FakeInteraction(FakeUser(1), channel)
-    await public_panel(cog).act(press)  # "My tickets"
-    private = press.sent[0]["view"]
+    click = FakeInteraction(FakeUser(1), channel)
+    await public_panel(cog).act(click)  # "My tickets"
+    private = click.sent[0]["view"]
 
-    click = FakeInteraction(FakeUser(1))
-    await private.buy_one.callback(click)
+    await press(private, "Buy 1 · $1,000", FakeInteraction(FakeUser(1)))
     assert len(cog.live[5].message.edits) == 1
 
 
@@ -152,15 +157,15 @@ async def test_idle_panels_close_and_stop_updating(setup, monkeypatch):
     await cog.close_idle_panels.coro(cog)
     assert not cog.live
     [edit] = panel.edits
-    assert edit["view"] is None
-    assert "stopped updating" in edit["embed"].footer.text
+    assert "stopped updating" in shown(edit)
+    assert not edit["view"].is_dispatchable()  # no buttons left
 
 
 async def test_buy_from_the_public_panel_opens_a_form_with_your_limits(setup):
     cog, service, _ = setup
     await service.buy(1, 10)
     panel = public_panel(cog)
-    await panel.buy_some.callback(opened := FakeInteraction(FakeUser(1)))
+    await press(panel, "Buy amount…", opened := FakeInteraction(FakeUser(1)))
     [modal] = opened.modals
     [about] = labels(modal).values()
     assert about.startswith("You can buy 90 more today")
@@ -168,4 +173,4 @@ async def test_buy_from_the_public_panel_opens_a_form_with_your_limits(setup):
     await modal.on_submit(i := FakeInteraction(FakeUser(1)))
     [reply] = i.sent
     assert reply["ephemeral"]
-    assert "You've bought **14** ticket(s)" in reply["embed"].description
+    assert "You've bought **14 tickets**" in layout_text(reply["view"])

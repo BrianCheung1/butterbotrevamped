@@ -37,4 +37,4 @@ def make_lottery(db):
 
 def public_panel(cog: Lottery) -> PublicPanel:
     """A public panel wired to the cog, as /lottery posts it."""
-    return cog._public_panel()
+    return cog._buttons()

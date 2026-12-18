@@ -25,9 +25,17 @@ from butterbot.features.lottery.views import (
     draw_embed,
     how_it_works,
     last_draw_text,
-    public_embed,
+    public_card,
 )
-from tests.fakes import FakeInteraction, FakeUser, fill, labels
+from tests.fakes import (
+    FakeInteraction,
+    FakeUser,
+    fill,
+    items,
+    labels,
+    layout_text,
+    press,
+)
 
 DAY = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
 USER = SimpleNamespace(
@@ -210,8 +218,8 @@ async def test_most_nights_nobody_hits_and_the_jackpot_rolls_over(setup):
         5_000,
         True,
     )
-    fields = {f.name: f.value for f in public_embed(status, []).fields}
-    assert "$65,000 rolled over\n+ $5,000 from 10 ticket(s)" in fields["💎 Jackpot"]
+    shown = layout_text(public_card(status, []))
+    assert "$65,000 rolled over + $5,000 from 10 bought tickets tonight" in shown
     assert "Nobody hit the **$65,000** jackpot" in draw_embed(result).description
     assert "rolled over" in last_draw_text(status.last)
 
@@ -261,38 +269,36 @@ async def test_draws_missed_while_offline_are_held_later(setup):
 # ---------------- The panel ----------------
 
 
+def button(panel, label: str):
+    return next(c for c in items(panel) if getattr(c, "label", None) == label)
+
+
 async def test_panel_buys_and_updates(setup):
     service, _, _ = setup
-    user = SimpleNamespace(
-        id=1, display_name="Tester", display_avatar=SimpleNamespace(url="https://x")
-    )
     await service.daily_ticket(1)
-    panel = LotteryPanel(service, user, await service.status(1))
-    assert not panel.use_one.disabled and panel.use_all.disabled  # only 1 saved
-    await panel.use_one.callback(i := FakeInteraction())
-    assert i.edits[-1]["embed"].description.startswith("✅ You've put **1** free")
-    assert panel.use_one.disabled  # none left
-    await panel.buy_ten.callback(i := FakeInteraction())
-    embed = i.edits[-1]["embed"]
-    assert embed.description.startswith("✅ You've bought **10** ticket(s)")
-    assert embed.color == Color.SUCCESS
-    fields = {f.name: f.value for f in embed.fields}
+    panel = LotteryPanel(service, FakeUser(1), await service.status(1))
+    panel.redraw()
+    assert button(panel, "Buy 10 · $10,000").emoji.name == "🎟️"
+    assert not button(panel, "Use 1 free").disabled
+    assert button(panel, "Use all free").disabled  # only 1 saved
+    await press(panel, "Use 1 free", i := FakeInteraction())
+    assert i.edits[-1]["view"] is panel
+    assert "✅ You've put **1 free ticket** into" in layout_text(panel)
+    assert button(panel, "Use 1 free").disabled  # none left
+    await press(panel, "Buy 10 · $10,000", FakeInteraction())
+    shown = layout_text(panel)
+    assert "✅ You've bought **10 tickets**" in shown
+    assert panel.children[0].accent_colour == Color.SUCCESS
     # Only the player's own numbers: the jackpot is on the public panel.
-    assert list(fields) == [
-        "🎯 Tonight",
-        "🛒 Bought today",
-        "🎫 Saved free tickets",
-        "💰 Wallet",
-    ]
-    assert fields["🎯 Tonight"] == "**11** ticket(s) (1 free)\n2.18% chance to hit"
-    assert fields["🛒 Bought today"].startswith("**10** / 100")
-    assert fields["🎫 Saved free tickets"].startswith("None")
-    assert fields["💰 Wallet"] == "**$190,000**"
+    assert "Jackpot" not in shown
+    assert "🎯 Tonight: **11 tickets** (1 free) • 2.18% chance to hit" in shown
+    assert "🛒 Bought today: **10** / 100" in shown
+    assert "🎫 Saved free tickets: None" in shown
+    assert "💰 Wallet: **$190,000**" in shown
 
-    await panel.buy(i := FakeInteraction(), 0)
-    embed = i.edits[-1]["embed"]
-    assert embed.description.startswith("❌ Type a number")
-    assert embed.color == Color.FAILURE
+    await panel.buy(FakeInteraction(), 0)
+    assert "❌ Type a number" in layout_text(panel)
+    assert panel.children[0].accent_colour == Color.FAILURE
 
 
 async def test_daily_line_when_already_claimed(setup):
@@ -321,7 +327,8 @@ async def test_the_buy_form_says_how_many_you_can_buy(make_lottery):
     await service.buy(1, 3)
     status = await service.status(1)
     panel = LotteryPanel(service, FakeUser(1), status)
-    await panel.buy_some.callback(opened := FakeInteraction())
+    panel.redraw()
+    await press(panel, "Buy amount…", opened := FakeInteraction())
     [modal] = opened.modals
     left = rules.MAX_TICKETS - 3
     afford = status.wallet // rules.TICKET_PRICE
@@ -331,4 +338,5 @@ async def test_the_buy_form_says_how_many_you_can_buy(make_lottery):
     }
     fill(modal, "count", "2")
     await modal.on_submit(i := FakeInteraction())
-    assert "You've bought **5** ticket(s)" in i.edits[-1]["embed"].description
+    assert i.edits[-1]["view"] is panel
+    assert "You've bought **5 tickets**" in layout_text(panel)
