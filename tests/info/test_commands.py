@@ -66,9 +66,10 @@ async def test_bot_stats_has_a_tab_for_each_page(info):
     bot.cogs, bot.get_cog = {"Info": info}, lambda name: None
     await info.stats.callback(info, i := FakeInteraction())
     [reply] = i.followups
-    assert "Overview" in reply["embed"].title
     view = reply["view"]
-    tabs = [b.label for b in view.children if not b.disabled]
+    assert "Overview" in layout_text(view).split("\n")[0]
+    tabs = [b.label for b in items(view) if isinstance(b, discord.ui.Button)]
+    tabs = [label for label in tabs if label != "Overview"]
     assert tabs
     for label in tabs:
         await press(view, label, p := FakeInteraction())

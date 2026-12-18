@@ -12,6 +12,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from butterbot.core import embeds
+from butterbot.core.layout import Still
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
 from butterbot.core.scheduling import keep_running, start_jobs
@@ -183,7 +184,7 @@ class Economy(EconomyRefusals, commands.Cog):
         bank = await self.economy.bank(user.id)
         if user.id != interaction.user.id:
             await interaction.response.send_message(
-                embed=views.bank_embed(user, wallet, bank)
+                view=Still(views.bank_card(user, wallet, bank))
             )
             return
         panel = views.BankPanel(
@@ -193,8 +194,7 @@ class Economy(EconomyRefusals, commands.Cog):
             bank,
             busy=lambda user_id: user_id in self.bot.active_blackjack_players,
         )
-        await interaction.response.send_message(embed=panel.embed(), view=panel)
-        panel.message = await interaction.original_response()
+        await panel.open(interaction)
 
     @tasks.loop(time=time(0, 0, tzinfo=UTC))
     @keep_running

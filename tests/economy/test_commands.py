@@ -3,12 +3,15 @@ database: who sees what, and that the money ledger matches every wallet."""
 
 import pytest
 
+from butterbot.core.layout import Still
 from butterbot.features.economy.cog import Economy
+from butterbot.features.economy.views import BankPanel
 from tests.fakes import (
     FakeBot,
     FakeInteraction,
     FakeUser,
     assert_books_balance,
+    layout_text,
     refused,
 )
 
@@ -108,13 +111,15 @@ async def test_no_titles_yet_is_private(cog):
 async def test_someone_elses_bank_is_read_only(cog):
     await cog.bank.callback(cog, i := FakeInteraction(ME), THEM)
     [reply] = i.sent
-    assert "view" not in reply
+    assert isinstance(reply["view"], Still) and "Bank • Them" in layout_text(
+        reply["view"]
+    )
 
 
 async def test_your_own_bank_opens_the_panel(cog):
     await cog.bank.callback(cog, i := FakeInteraction(ME))
     [reply] = i.sent
-    assert reply["view"] is not None
+    assert isinstance(reply["view"], BankPanel)
 
 
 # ---------------- Nightly interest ----------------

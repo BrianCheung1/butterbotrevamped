@@ -7,12 +7,12 @@ from butterbot.core import embeds
 from butterbot.core.embeds import Color
 from butterbot.features.economy.repository import BankAccount
 from butterbot.features.economy.service import DailyClaim
-from butterbot.features.economy.views import bank_embed, daily_embed, give_embed
+from butterbot.features.economy.views import bank_card, daily_embed, give_embed
 from butterbot.features.heist.service import Heist, HeistResult
 from butterbot.features.heist.views import lobby_embed, results_embed
 from butterbot.features.steal.repository import StealOutcome
 from butterbot.features.steal.views import steal_embed
-from tests.fakes import FakeUser
+from tests.fakes import FakeUser, layout_text
 
 
 def fields(embed):
@@ -67,10 +67,11 @@ def test_error_embed_drops_a_duplicate_cross():
 
 
 def test_deposit_shows_both_balances_before_and_after():
-    embed = bank_embed(FakeUser(), 300, BankAccount(700, 1000, 2), change=200)
-    values = fields(embed)
-    assert values["💰 Wallet"] == "**$300** (−$200)"
-    assert "(+$200)" in values["🏦 Bank (Level 2)"]
+    text = layout_text(
+        [bank_card(FakeUser(), 300, BankAccount(700, 1000, 2), change=200)]
+    )
+    assert "**💰 Wallet** **$300** (−$200)" in text
+    assert "**🏦 Bank (Level 2)** **$700** / $1,000 (+$200)" in text
 
 
 def test_give_shows_both_wallets():

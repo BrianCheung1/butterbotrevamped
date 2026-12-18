@@ -8,8 +8,6 @@ Check a slice against the code before starting it; this file can go stale.
 
 Components V2 and modals (decision 0005), in this order:
 
-- [ ] **V2 `/bank`, `/stats` and `/bot-stats`:** lines, not 3-across inline fields (they
-  crush on phones: "Bot / created", "62% / wins"); `/bot-stats` uptime said once.
 - [ ] **V2 `/movie list` and `/steal`:** no Previous/Next on a one-page list.
 - [ ] **Consistency pass:** "Butterbot" everywhere (not "ButterBot"); one W/L format
   ("1W-5L-0D"); a plural helper instead of "ticket(s)", "player(s)"; `/notifications` says
@@ -25,6 +23,7 @@ Components V2 and modals (decision 0005), in this order:
 
 ## Done
 
+- [x] #112 V2 `/bank`, `/stats` and `/bot-stats`: lines instead of boxes side by side, tabs under the card (1.51.0)
 - [x] #111 V2 `/valorant leaderboard` and `/tft leaderboard`: one-line rows, freshness in the footer, page buttons only with pages (1.50.0)
 - [x] #110 V2 `/profile`, blackjack and the lottery panels; prices on Buy buttons, matching ticket counts (1.49.0)
 - [x] #109 V2 `/tft stats`: a card per tab, Last game board, Refresh, tactics.tools as a button (1.48.0)

@@ -88,10 +88,7 @@ class Info(commands.Cog):
             ),
             "jobs": botstats.jobs_embed(bot),
         }
-        view = botstats.BotStatsView(interaction.user.id, pages)
-        view.message = await interaction.followup.send(
-            embed=view.embed(), view=view, wait=True
-        )
+        await botstats.BotStatsView(interaction.user.id, pages).open(interaction)
 
 
 async def setup(bot) -> None:

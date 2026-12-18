@@ -20,7 +20,7 @@ from butterbot.features.stats.views import (
     BOARD_KEY,
     OVERVIEW,
     LeaderboardView,
-    StatsView,
+    StatsScreen,
     game_stats_embed,
     heist_steal_embed,
     lasting_board,
@@ -96,9 +96,9 @@ class Stats(commands.Cog):
             return game_stats_embed(user, await self.repo.game_stats(user.id))
 
         show = page.value if page is not None else "game"
-        view = StatsView(interaction.user.id, show, build)
-        await interaction.response.send_message(embed=await build(show), view=view)
-        view.message = await interaction.original_response()
+        screen = StatsScreen(interaction.user.id, user, show, build)
+        await screen.load()
+        await screen.open(interaction)
 
     @app_commands.command(
         name="profile", description="See someone's profile card, or your own."

@@ -1,13 +1,15 @@
-"""Embeds for /stats and /leaderboard."""
+"""/stats pages (embeds, shared with /player; /stats shows them as V2) and
+/leaderboard."""
 
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 
 import discord
 
-from butterbot.core import embeds
+from butterbot.core import embeds, layout
 from butterbot.core.clock import from_db_time, utcnow
 from butterbot.core.embeds import Icon, money, money_short, signed
+from butterbot.core.layout import OwnedLayout
 from butterbot.core.pagination import (
     LastingChoice,
     PaginatedView,
@@ -15,7 +17,7 @@ from butterbot.core.pagination import (
     lasting_view,
     page_count,
 )
-from butterbot.core.views import UNTIL_RESTART, OwnedView, tab_button
+from butterbot.core.views import UNTIL_RESTART, tab_button
 from butterbot.features.economy import titles
 from butterbot.features.economy.rules import INTEREST_RATE
 from butterbot.features.gambling.rules import daily_nets
@@ -61,12 +63,11 @@ def game_stats_embed(user: discord.abc.User, stats: dict) -> discord.Embed:
         embed.add_field(
             name=f"{icon} {name}",
             value=(
-                f"**{played:,}** played • {rate} wins\n"
-                f"{won:,}W / {lost:,}L\n"
-                f"Won {money_short(winnings)} • Lost {money_short(losses)}\n"
+                f"**{played:,}** played • {won:,}W-{lost:,}L • {rate} won\n"
+                f"Won {money_short(winnings)} • Lost {money_short(losses)} • "
                 f"Net **{signed(net)}**"
             ),
-            inline=True,
+            inline=False,
         )
     embed.set_footer(text=f"Overall net: {signed(total_net)}")
     if not any(stats.get(f"{key}_played", 0) for _, _, key in GAMES):
@@ -98,13 +99,13 @@ def work_stats_embed(
         embed.add_field(
             name=f"{emoji} {title} • Level {level}",
             value=(
-                f"`{embeds.progress_bar(*level_progress(level, xp))}`\n"
+                f"`{embeds.progress_bar(*level_progress(level, xp))}` "
                 f"{xp:,} / {next_xp:,} XP\n"
-                f"Trips: **{stats.get(f'total_{key}', 0):,}**\n"
-                f"Earned: **{money(stats.get(f'total_{key}_value', 0))}**\n"
+                f"**{stats.get(f'total_{key}', 0):,}** trips • Earned "
+                f"**{money(stats.get(f'total_{key}_value', 0))}**\n"
                 f"{Icon.TOOL} {tool_text}"
             ),
-            inline=True,
+            inline=False,
         )
     return embed
 
@@ -402,40 +403,27 @@ def records_embed(
         ),
         inline=False,
     )
+    current = streak_text(records.get("streak", 0))
     embed.add_field(
-        name="Best streak",
-        value=f"{Icon.STREAK} **{records.get('best_win_streak', 0)}** wins",
-        inline=True,
+        name=f"{Icon.STREAK} Streaks",
+        value=f"Best **{embeds.plural(records.get('best_win_streak', 0), 'win')}** • "
+        f"Worst **{embeds.plural(records.get('worst_loss_streak', 0), 'loss', 'losses')}**"
+        + (f"\nNow: {current}" if current else ""),
+        inline=False,
     )
-    embed.add_field(
-        name="Worst streak",
-        value=f"🧊 **{records.get('worst_loss_streak', 0)}** losses",
-        inline=True,
+    played = (
+        f"Wagered **{money_short(records.get('wagered', 0))}** over "
+        f"{embeds.plural(records.get('games', 0), 'game')}"
     )
-    embed.add_field(
-        name="Current", value=streak_text(records.get("streak", 0)) or "–", inline=True
-    )
-    embed.add_field(
-        name="Wagered",
-        value=f"**{money_short(records.get('wagered', 0))}** over "
-        f"{records.get('games', 0):,} games",
-        inline=True,
-    )
-    fav = favourite_game(game_stats, heist_stats)
-    if fav:
-        embed.add_field(
-            name="Favourite game", value=f"{GAME_NAMES[fav[0]]} ({fav[1]:.0%})"
-        )
+    if fav := favourite_game(game_stats, heist_stats):
+        played += f"\nFavourite: {GAME_NAMES[fav[0]]} ({fav[1]:.0%} of games)"
     nets = daily_nets(records.get("recent", []), now or utcnow())
     running, total = [], 0
     for net in nets:
         total += net
         running.append(total)
-    embed.add_field(
-        name=f"Last {len(nets)} days",
-        value=f"**{signed(total)}** `{sparkline(running)}`",
-        inline=True,
-    )
+    played += f"\nLast {len(nets)} days: **{signed(total)}** `{sparkline(running)}`"
+    embed.add_field(name=f"{Icon.DICE} Play", value=played, inline=False)
     return embed
 
 
@@ -487,8 +475,9 @@ def lottery_stats_embed(user: discord.abc.User, stats: dict) -> discord.Embed:
         name="🎟️ Tickets",
         value=(
             f"**{bought:,}** bought • {free:,} free\n"
-            f"In {stats['draws_entered']:,} draw(s)"
+            f"In {embeds.plural(stats['draws_entered'], 'draw')}"
         ),
+        inline=False,
     )
     jackpots = stats["jackpots_won"]
     last = stats.get("last_win_date")
@@ -500,6 +489,7 @@ def lottery_stats_embed(user: discord.abc.User, stats: dict) -> discord.Embed:
             if jackpots
             else "None yet"
         ),
+        inline=False,
     )
     won, spent = stats["total_won"], stats["spent"]
     embed.add_field(
@@ -521,35 +511,42 @@ STATS_TABS = {
 }
 
 
-class StatsView(OwnedView):
-    """Games / Records / Heists & steals / Work buttons on a /stats message."""
+class StatsScreen(OwnedLayout):
+    """/stats (V2): one page in a card, with whose stats they are and their
+    avatar at the top, and a tab per page under it."""
 
     def __init__(
         self,
         owner_id: int,
+        user: discord.abc.User,
         show: str,
         build: Callable[[str], Awaitable[discord.Embed]],
     ) -> None:
         super().__init__(
             owner_id, hint="Run `/stats` to look for yourself.", timeout=UNTIL_RESTART
         )
-        self.owner_id, self.show, self.build = owner_id, show, build
-        self.message: discord.Message | None = None
-        self._build()
+        self.user, self.tab, self.build = user, show, build
+        self.page: discord.Embed | None = None
 
-    def _build(self) -> None:
-        self.clear_items()
-        for key, (label, emoji) in STATS_TABS.items():
-            self.add_item(
-                tab_button(label, emoji, key == self.show, self._flipper(key))
-            )
+    async def load(self) -> None:
+        """Build the open tab's page (before the first draw, and on a tab)."""
+        page = await self.build(self.tab)
+        page.title = f"{page.title} • {self.user.display_name}"
+        page.set_thumbnail(url=self.user.display_avatar.url)
+        self.page = page
+
+    def draw(self) -> None:
+        self.add_item(layout.card(*layout.from_embed(self.page), color=self.page.color))
+        tabs = [
+            tab_button(label, emoji, key == self.tab, self._flipper(key))
+            for key, (label, emoji) in STATS_TABS.items()
+        ]
+        self.add_item(layout.row(*tabs))
 
     def _flipper(self, key: str):
         async def flip(interaction: discord.Interaction) -> None:
-            self.show = key
-            self._build()
-            await interaction.response.edit_message(
-                embed=await self.build(key), view=self
-            )
+            self.tab = key
+            await self.load()
+            await self.show(interaction)
 
         return flip

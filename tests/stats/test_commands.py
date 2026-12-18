@@ -11,6 +11,8 @@ from tests.fakes import (
     FakeInteraction,
     FakeUser,
     http_error,
+    items,
+    layout_text,
     press,
 )
 
@@ -33,12 +35,12 @@ async def test_stats_opens_on_games_and_flips_through_every_tab(bot):
     stats = Stats(bot)
     await stats.stats.callback(stats, i := FakeInteraction(ALICE), None, None)
     [reply] = i.sent
-    assert reply["embed"].author.name == "Alice"
     view = reply["view"]
+    assert layout_text(view).startswith("## 📊 Game stats • Alice")
     for label in ["Records", "Heists & steals", "Lottery", "Work", "Games"]:
         await press(view, label, p := FakeInteraction(ALICE))
         assert p.edits, label
-        flipped = next(c for c in view.children if c.label == label)
+        flipped = next(c for c in items(view) if getattr(c, "label", 0) == label)
         assert flipped.disabled
 
 
@@ -47,8 +49,8 @@ async def test_stats_can_open_on_another_page_for_someone_else(bot):
     page = discord.app_commands.Choice(name="Work", value="work")
     await stats.stats.callback(stats, i := FakeInteraction(ALICE), BOB, page)
     view = i.sent[0]["view"]
-    assert i.sent[0]["embed"].author.name == "Bob"
-    assert next(c for c in view.children if c.label == "Work").disabled
+    assert layout_text(view).startswith("## 📊 Work stats • Bob")
+    assert next(c for c in items(view) if getattr(c, "label", 0) == "Work").disabled
 
 
 def test_human_ids_leaves_out_bots():
