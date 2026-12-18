@@ -180,11 +180,8 @@ class Tft(commands.Cog):
     @group.command(name="leaderboard", description="See the TFT ranked leaderboard.")
     async def leaderboard(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
-        view = views.LeaderboardView(await self.service.leaderboard(), interaction)
-        # Kept, so it can grey out on a restart once the token has run out.
-        view.message = await interaction.followup.send(
-            embed=view.generate_embed(), view=view, wait=True
-        )
+        board = await self.service.leaderboard()
+        await views.LeaderboardScreen(board, interaction).open(interaction)
 
     # ---------------- Jobs ----------------
 

@@ -8,11 +8,9 @@ Check a slice against the code before starting it; this file can go stale.
 
 Components V2 and modals (decision 0005), in this order:
 
-- [ ] **V2 for the remaining embed screens:** `/valorant leaderboard`, `/tft leaderboard`,
-  `/bank`, `/stats`, `/bot-stats`, `/movie list`, `/steal`. Lines, not 3-across inline
-  fields (they crush on phones: "Bot / created", "62% / wins"); leaderboard rows short
-  enough not to wrap (drop "updated", freshness in the footer); no Previous/Next on a
-  one-page list; `/bot-stats` uptime said once.
+- [ ] **V2 `/bank`, `/stats` and `/bot-stats`:** lines, not 3-across inline fields (they
+  crush on phones: "Bot / created", "62% / wins"); `/bot-stats` uptime said once.
+- [ ] **V2 `/movie list` and `/steal`:** no Previous/Next on a one-page list.
 - [ ] **Consistency pass:** "Butterbot" everywhere (not "ButterBot"); one W/L format
   ("1W-5L-0D"); a plural helper instead of "ticket(s)", "player(s)"; `/notifications` says
   "On · #channel" / "Off" with grey Change buttons, not a 🟢 dot and green buttons; the
@@ -27,6 +25,7 @@ Components V2 and modals (decision 0005), in this order:
 
 ## Done
 
+- [x] #111 V2 `/valorant leaderboard` and `/tft leaderboard`: one-line rows, freshness in the footer, page buttons only with pages (1.50.0)
 - [x] #110 V2 `/profile`, blackjack and the lottery panels; prices on Buy buttons, matching ticket counts (1.49.0)
 - [x] #109 V2 `/tft stats`: a card per tab, Last game board, Refresh, tactics.tools as a button (1.48.0)
 - [x] #103 V2 `/valorant stats`: a card per tab, a card per team on scoreboards, Refresh (1.45.0)

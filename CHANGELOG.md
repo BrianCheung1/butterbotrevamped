@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.50.0 - 2026-12-18
+
+`/valorant leaderboard` and `/tft leaderboard` get the new look.
+
+### Changed
+- `/valorant leaderboard` and `/tft leaderboard` are cards. Each row is one short line (name, rank, RR or LP) that no longer wraps on phones, and the footer says when ranks were last updated.
+- Previous and Next only show when the leaderboard has more than one page.
+- The nightly leaderboard posts use the same shorter rows.
+
 ## 1.49.0 - 2026-12-18
 
 `/profile`, blackjack and the lottery panels get the new look.

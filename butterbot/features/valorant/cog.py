@@ -498,11 +498,7 @@ class Valorant(commands.Cog):
                 "Not on the leaderboard",
             )
             return
-        view = views.LeaderboardView(board, interaction)
-        # Kept, so it can grey out on a restart once the token has run out.
-        view.message = await interaction.followup.send(
-            embed=view.generate_embed(), view=view, wait=True
-        )
+        await views.LeaderboardScreen(board, interaction).open(interaction)
 
     @app_commands.command(
         name="valorant-remove",

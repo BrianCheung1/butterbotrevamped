@@ -335,7 +335,7 @@ async def test_mmr_errors_are_private(cog, error, title):
 async def test_the_leaderboard(cog):
     cog.service = Service()
     await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
-    assert "BoB" in i.followups[0]["embed"].description
+    assert "BoB" in layout_text(i.followups[0]["view"])
 
 
 async def test_finding_one_player_on_the_leaderboard(cog):

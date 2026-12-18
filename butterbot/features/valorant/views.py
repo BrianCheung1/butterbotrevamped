@@ -21,7 +21,7 @@ from butterbot.core.embeds import (
 )
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
-from butterbot.core.pagination import PaginatedView, page_buttons
+from butterbot.core.pagination import page_buttons
 from butterbot.core.replies import refuse
 from butterbot.core.views import UNTIL_RESTART, tab_button
 from butterbot.features.valorant import breakdowns, chart, rules
@@ -995,46 +995,58 @@ class MMRScreen(OwnedLayout):
 # ---------------- /valorant leaderboard ----------------
 
 
-def _updated(row: dict) -> str:
-    moment = rules.saved_at(row.get("last_updated"))
-    return f" • updated {relative(moment)}" if moment else ""
-
-
 BOARD_KEY = "valorant_board"  # its lasting pages (the daily post)
+BOARD_TITLE = f"{Icon.WIN} Valorant Leaderboard"
+BOARD_EMPTY = "No ranked players yet. Use `/valorant mmr` to add one."
+
+
+def board_lines(players: list[dict], start: int) -> str:
+    """One short line per player (no update time: it would wrap on phones),
+    numbered from `start` (0-based)."""
+    lines = []
+    for i, p in enumerate(players, start=start + 1):
+        medal = Icon.MEDALS[i - 1] if i <= len(Icon.MEDALS) else f"`{i:>2}.`"
+        lines.append(
+            f"{medal} **{player(p['name'], p['tag'])}** • {p['rank']} • {p['elo']} RR"
+        )
+    return "\n".join(lines) or BOARD_EMPTY
 
 
 def leaderboard_embed(players: list[dict], page: int, pages: int) -> discord.Embed:
+    """A page of the daily post (an embed: posts go out with lasting buttons)."""
     start = page * PER_PAGE
-    lines = []
-    for i, p in enumerate(players[start : start + PER_PAGE], start=start + 1):
-        medal = Icon.MEDALS[i - 1] if i <= 3 else f"`{i:>2}.`"
-        lines.append(
-            f"{medal} **{player(p['name'], p['tag'])}** • {p['rank']} • "
-            f"{p['elo']} RR{_updated(p)}"
-        )
     return make(
-        f"{Icon.WIN} Valorant Leaderboard",
-        description="\n".join(lines)
-        or "No ranked players yet. Use `/valorant mmr` to add one.",
+        BOARD_TITLE,
+        description=board_lines(players[start : start + PER_PAGE], start),
         color=Color.INFO,
         footer=f"Page {page + 1}/{pages} • "
         f"{len(players)} players • Ranks refresh every 6 hours",
     )
 
 
-class LeaderboardView(PaginatedView):
+class LeaderboardScreen(layout.PagedList):
     """/valorant leaderboard in pages of 10, for the person who asked."""
 
     def __init__(self, players: list[dict], interaction) -> None:
         super().__init__(
+            interaction.user.id,
             players,
-            interaction,
-            entries_per_page=PER_PAGE,
-            owner_hint="Run `/valorant leaderboard` to get your own.",
+            PER_PAGE,
+            hint="Run `/valorant leaderboard` to get your own.",
+            origin=interaction,
+        )
+        self.updated = layout.newest(
+            rules.saved_at(p.get("last_updated")) for p in players
         )
 
-    def generate_embed(self) -> discord.Embed:
-        return leaderboard_embed(self.data, self.page, self.max_page + 1)
+    def page_items(self, rows: list[dict], start: int) -> list[discord.ui.Item]:
+        return [
+            layout.heading(BOARD_TITLE),
+            layout.text(board_lines(rows, start)),
+            self.footer(
+                f"{len(self.rows)} players", layout.ranks_updated(self.updated)
+            ),
+        ]
 
 
 def placement_embed(entry: dict, position: int, total: int) -> discord.Embed:

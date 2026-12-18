@@ -8,7 +8,7 @@ import pytest
 from butterbot.features.valorant import rules, views
 from butterbot.features.valorant.api import RateLimited
 from butterbot.features.valorant.service import MMRReport, NoMatches, ValorantService
-from tests.fakes import layout_text
+from tests.fakes import FakeInteraction, layout_text
 from tests.valorant.test_rules import NOW, iso, stored_match
 from tests.valorant.test_tabs import controls
 
@@ -259,10 +259,16 @@ def test_mmr_card_with_no_matches():
     assert "No ranked matches" in mmr_text(report)
 
 
-async def test_leaderboard_rows_show_when_they_were_updated():
+async def test_leaderboard_rows_are_short_and_the_footer_says_when():
     rows = [{"name": "bob", "tag": "na1", "rank": "Gold 3", "elo": 40,
              "last_updated": "2026-01-10 12:00:00"}]  # fmt: skip
     embed = views.leaderboard_embed(rows, 0, 1)
-    assert "updated <t:" in embed.description
+    assert embed.description == "🥇 **bob#na1** • Gold 3 • 40 RR"
     assert embed.color == views.Color.INFO
+    screen = views.LeaderboardScreen(rows, FakeInteraction())
+    screen.redraw()
+    text = layout_text(screen)
+    assert "🥇 **bob#na1** • Gold 3 • 40 RR" in text
+    assert "players • Ranks updated <t:" in text and "Page" not in text
+    assert not [c for c in screen.walk_children() if isinstance(c, discord.ui.Button)]
     assert "Updated" in views.placement_embed(rows[0], 1, 1).description
