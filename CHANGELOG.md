@@ -13,6 +13,18 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.48.0 - 2026-12-18
+
+`/tft stats` gets the new look, a Last game button and a Refresh button.
+
+### New
+- **Last game** on `/tft stats` opens your newest game's board: every player's place, comp and units with items. The card is green for a top 4 finish and red below it.
+- **Refresh** looks the player up again for new games and their rank, without running the command again. One player can be refreshed every 2 minutes.
+
+### Changed
+- `/tft stats` shows each tab as a card with its buttons under it, like `/valorant stats`. The tactics.tools link is its own button instead of the heading.
+- A game's board (from **Matches** or **Last game**) puts each player's units in smaller text under their comp, so the board is easier to read on a phone.
+
 ## 1.47.0 - 2026-12-18
 
 The `/valorant stats` Weapons tab shows your total kills and each gun's rounds won and lost.

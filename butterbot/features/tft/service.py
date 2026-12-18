@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from butterbot.core.clock import to_db_time, utcnow
+from butterbot.core.cooldown import Cooldown
 from butterbot.core.logger import setup_logger
 from butterbot.features.tft import rules
 from butterbot.features.tft.api import (
@@ -24,6 +25,7 @@ from butterbot.features.tft.repository import TftRepository
 logger = setup_logger("Tft")
 
 MATCHES_LOOKED_AT = 30  # newest games read per lookup (each new one costs a request)
+REFRESH_EVERY = 120  # seconds between Refresh lookups of one player, whoever asks
 PROJECT = Path(__file__).resolve().parents[3]
 
 
@@ -61,6 +63,7 @@ class TftService:
         self.api = api
         self.repo = repo
         self._names: dict[str, str] | None = None
+        self.refreshes = Cooldown(REFRESH_EVERY)  # keyed by TftStatsScreen.key
 
     async def names(self) -> dict[str, str]:
         if self._names is None:

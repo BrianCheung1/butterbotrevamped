@@ -17,7 +17,7 @@ from butterbot.features.tft.api import (
 )
 from butterbot.features.tft.repository import TftRepository
 from butterbot.features.tft.service import NoGames, TftService, _build_names
-from tests.fakes import FakeInteraction, pick, press
+from tests.fakes import FakeInteraction, items, layout_text, pick, press
 
 T0 = datetime(2026, 12, 1, 20, 0, tzinfo=UTC)
 NAMES = {
@@ -302,50 +302,96 @@ async def test_overview_shows_placements_and_the_best_comp(service):
     assert fields["⭐ Best comp"] == (
         "**Bruiser • Sniper**\n└ 4 games │ Avg **4.5** │ Top 4 **50%** │ Wins **1**"
     )
-    assert embed.url.startswith("https://tactics.tools/player/na/Me/NA1")
+    assert embed.url is None  # the link is a button, not in the heading
+
+
+def menus(view) -> list[discord.ui.Select]:
+    return [c for c in items(view) if isinstance(c, discord.ui.Select)]
+
+
+def buttons(view) -> list[str]:
+    return [c.label for c in items(view) if isinstance(c, discord.ui.Button)]
+
+
+def screen(report, service, **kw) -> views.TftStatsScreen:
+    view = views.TftStatsScreen(
+        report, owner_id=None, load_game=service.saved_game, **kw
+    )
+    view.redraw()
+    return view
 
 
 async def test_matches_open_a_games_board(service):
     report = await service.stats("me", "na1", "na", "ranked")
-    view = views.TftStatsView(report, owner_id=None, load_game=service.saved_game)
+    view = screen(report, service)
     await press(view, "Matches", FakeInteraction())
-    page = view.embed().description
-    assert page.startswith("🥇 **1st** │ 6 Bruiser • 2 Sniper │ Level 8 │ <t:")
+    page = layout_text(view)
+    assert page.startswith("## 📜 Me#NA1 • Matches")
+    assert "🥇 **1st** │ 6 Bruiser • 2 Sniper │ Level 8 │ <t:" in page
     assert "└ Jinx ⭐⭐⭐ • Vi ⭐⭐" in page
-    menu = next(c for c in view.children if isinstance(c, discord.ui.Select))
+    [menu] = menus(view)
     assert [o.value for o in menu.options] == ["m1", "m2", "m4", "m5"]
 
     hit = FakeInteraction(values=["m2"])
     await pick(view, "m2", hit)
-    board = hit.edits[-1]["embed"]
-    assert board.title == "🎮 Ranked • 33 min" and len(board.fields) == 8
-    mine = next(f for f in board.fields if "➤" in f.name)
-    assert mine.name == "🥉 ➤ 3rd │ Me#NA1 │ Level 8"
-    assert "Jinx ⭐⭐⭐ (Infinity Edge)" in mine.value
+    assert hit.edits[-1]["embed"] is None  # a V2 board, not an embed
+    board = layout_text(view)
+    assert board.startswith("## 🎮 Ranked • 33 min\n🥉 **3rd place**")
+    assert "🥉 **➤ 3rd │ Me#NA1** │ Level 8" in board
+    assert "Jinx ⭐⭐⭐ (Infinity Edge)" in board
+    assert board.count("Level ") == 8
 
     back = FakeInteraction()
     await press(view, "Matches", back)
-    assert view.picked is None and back.edits[-1]["embed"].title.endswith("Matches")
+    assert view.picked is None and "• Matches" in layout_text(view)
+
+
+async def test_last_game_shows_the_newest_board(service):
+    report = await service.stats("me", "na1", "na", "ranked")
+    view = screen(report, service)
+    assert buttons(view) == [
+        "Overview", "Comps", "Units", "Matches", "Last game", "tactics.tools",
+    ]  # fmt: skip
+    await press(view, "Last game", FakeInteraction())
+    text = layout_text(view)
+    assert text.startswith("## 🎮 Ranked") and "🥇 **1st place**" in text
+    assert "**➤ 1st │ Me#NA1**" in text
+    [card] = [c for c in view.children if isinstance(c, discord.ui.Container)]
+    assert card.accent_colour == views.Color.SUCCESS  # a top 4 finish
+
+
+async def test_refresh_redraws_with_the_new_report(service):
+    report = await service.stats("me", "na1", "na", "ranked")
+    calls = []
+
+    async def refresh(view, interaction):
+        calls.append(view.key)
+        view.update_report(await service.stats("me", "na1", "na", "ranked"))
+        await view.show(interaction)
+
+    view = screen(report, service, refresh=refresh)
+    view.tab, view.picked = "comps", "0"
+    await press(view, "Refresh", FakeInteraction())
+    assert calls == [("tft", "me", "na1", "na")]
+    assert view.tab == "comps" and view.picked is None
 
 
 async def test_comps_and_units_tabs(service):
     report = await service.stats("me", "na1", "na", "all")
-    view = views.TftStatsView(report, owner_id=None, load_game=service.saved_game)
-    labels = [c.label for c in view.children if isinstance(c, discord.ui.Button)]
-    assert labels == ["Overview", "Comps", "Units", "Matches", "tactics.tools"]
+    view = screen(report, service)
 
     await press(view, "Comps", FakeInteraction())
-    page = view.embed()
-    assert page.title == "🧩 Me#NA1 • Comps"
-    assert page.description.startswith(
+    page = layout_text(view)
+    assert page.startswith("## 🧩 Me#NA1 • Comps")
+    assert (
         "**Bruiser • Sniper**\n└ 4 games │ Avg **4.5** │ Top 4 **50%** │ Wins **1**"
+        in page
     )
-    menu = next(c for c in view.children if isinstance(c, discord.ui.Select))
+    [menu] = menus(view)
     assert [o.label for o in menu.options] == ["Bruiser • Sniper", "Mage • Sniper"]
 
-    hit = FakeInteraction(values=["0"])
-    await pick(view, "0", hit)
-    comp = hit.edits[-1]["embed"]
+    await pick(view, "0", FakeInteraction(values=["0"]))
+    comp = view.embed()
     fields = {f.name: f.value for f in comp.fields}
     assert comp.title == "🧩 Bruiser • Sniper"
     assert fields["🛡️ Core units"].startswith(
@@ -356,9 +402,8 @@ async def test_comps_and_units_tabs(service):
     )
     assert "`1st` 🟦 **1**" in fields["📊 Every place"]
 
-    back = FakeInteraction()
-    await press(view, "Comps", back)
-    assert view.picked is None and back.edits[-1]["embed"].title.endswith("Comps")
+    await press(view, "Comps", FakeInteraction())
+    assert view.picked is None and "• Comps" in layout_text(view)
 
     await press(view, "Units", FakeInteraction())
     units = view.embed()
@@ -367,7 +412,7 @@ async def test_comps_and_units_tabs(service):
         "**Jinx**  ⭐⭐⭐ ×5\n└ 5 games │ Avg **4.0** │ Top 4 **60%** │ Wins **1**\n"
         "-# Infinity Edge ×5\n**Vi**\n"
     )
-    assert not any(isinstance(c, discord.ui.Select) for c in view.children)
+    assert not menus(view)
 
 
 async def test_a_game_that_isnt_saved_is_refused(service):
@@ -376,9 +421,9 @@ async def test_a_game_that_isnt_saved_is_refused(service):
     async def nothing(match_id):
         return None
 
-    view = views.TftStatsView(report, owner_id=None, load_game=nothing)
+    view = views.TftStatsScreen(report, owner_id=None, load_game=nothing)
     view.tab = "matches"
-    view._build()
+    view.redraw()
     hit = FakeInteraction(values=["m1"])
     await pick(view, "m1", hit)
     assert not hit.edits and "isn't saved" in hit.sent[-1]["embed"].description
@@ -499,3 +544,22 @@ def test_the_place_chart_has_a_box_per_game_up_to_ten():
     assert rows[0] == "`1st` " + "🟦" * 10 + " **25**"
     assert rows[1] == "`2nd` " + "🟦" * 2 + "⬛" * 8 + " **5**"
     assert rows[7] == "`8th` 🟦" + "⬛" * 9 + " **1**"  # one game still shows
+
+
+def test_a_crowded_board_fits_on_one_message():
+    long_units = [[f"Unit{i}" * 4, 3, ["Item" * 8] * 3, 5] for i in range(10)]
+    game = {
+        "queue": 1100,
+        "length": 2000,
+        "players": [
+            {"puuid": f"p{n}", "name": f"Player{n}", "tag": "NA1", "place": n,
+             "level": 9, "traits": [], "units": long_units}
+            for n in range(1, 9)
+        ],
+    }  # fmt: skip
+    card = views.board_card(game, "p3", {})
+    shown = [i for i in card.walk_children() if isinstance(i, discord.ui.TextDisplay)]
+    assert (
+        sum(len(i.content) for i in shown) <= views.layout.MAX_TEXT
+    )  # as Discord counts
+    assert layout_text([card]).count("Level 9") == 8  # every player still shows

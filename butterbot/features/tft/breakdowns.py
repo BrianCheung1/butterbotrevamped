@@ -1,5 +1,5 @@
 """The /tft stats Comps and Units tabs, and one comp's page. Built from a
-TftReport; views.TftStatsView shows them."""
+TftReport; views.TftStatsScreen shows them."""
 
 import discord
 

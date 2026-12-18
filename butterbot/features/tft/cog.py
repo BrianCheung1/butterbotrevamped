@@ -8,6 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from butterbot.core.layout import begin_refresh
 from butterbot.core.logger import setup_logger
 from butterbot.core.pagination import forget, lasting, lasting_list
 from butterbot.core.replies import refuse
@@ -145,12 +146,36 @@ class Tft(commands.Cog):
             f"[TFT] stats {report.name}#{report.tag} {report.queue}: "
             f"{report.totals.games} games, {report.missing} missing"
         )
-        view = views.TftStatsView(
-            report, interaction.user.id, load_game=self.service.saved_game
+        screen = views.TftStatsScreen(
+            report,
+            interaction.user.id,
+            load_game=self.service.saved_game,
+            refresh=self._refresh_stats,
         )
-        view.message = await interaction.followup.send(
-            embed=view.embed(), view=view, wait=True
-        )
+        await screen.open(interaction)
+
+    async def _refresh_stats(
+        self, screen: views.TftStatsScreen, interaction: discord.Interaction
+    ) -> None:
+        """The stats screen's Refresh: look the player up again (new games and
+        rank), at most every REFRESH_EVERY seconds per player, whoever asks."""
+        report = screen.report
+        name, tag = report.name, report.tag
+        cooldown = self.service.refreshes
+        if not await begin_refresh(
+            interaction, cooldown, screen.key, f"**{name}#{tag}**"
+        ):
+            return
+        try:
+            fresh = await self.service.stats(name, tag, report.region, report.queue)
+        except TftError as e:
+            logger.info(f"[TFT] refresh {name}#{tag}: {type(e).__name__}: {e}")
+            if not isinstance(e, RateLimited):  # the API asked us to wait
+                cooldown.clear(screen.key)  # nothing was looked up: try again
+            await refuse(interaction, error_text(e, name, tag), error_title(e))
+            return
+        screen.update_report(fresh)
+        await screen.show(interaction)
 
     @group.command(name="leaderboard", description="See the TFT ranked leaderboard.")
     async def leaderboard(self, interaction: discord.Interaction) -> None:
