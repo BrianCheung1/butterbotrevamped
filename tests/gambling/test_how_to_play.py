@@ -83,15 +83,20 @@ async def test_steal_protected_list_explains_itself():
     from datetime import UTC, datetime
     from types import SimpleNamespace
 
-    from butterbot.features.steal.views import StealStatusView
+    from butterbot.features.steal.views import ProtectedScreen
+    from tests.fakes import FakeInteraction, layout_text
 
-    empty = StealStatusView([], None).generate_embed()
-    assert empty.title == "🛡️ Protected players"
-    assert empty.description.startswith("Nobody is protected right now.")
-    assert "/steal player:" in empty.description
+    def drawn(rows) -> str:
+        screen = ProtectedScreen(rows, FakeInteraction())
+        screen.redraw()
+        return layout_text(screen)
+
+    empty = drawn([])
+    assert "## 🛡️ Protected players\nNobody is protected right now." in empty
+    assert "/steal user:" in empty and "Page" not in empty
     member = SimpleNamespace(mention="<@5>")
-    page = StealStatusView([(member, datetime.now(UTC))], None).generate_embed()
-    assert "1. <@5> • safe until <t:" in page.description
+    page = drawn([(member, datetime.now(UTC))])
+    assert "1. <@5> • safe <t:" in page
 
 
 def test_every_game_calls_its_button_how_to_play():

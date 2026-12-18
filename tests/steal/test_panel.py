@@ -10,7 +10,7 @@ from butterbot.features.steal import config, rules
 from butterbot.features.steal.panel import StealPanel, how_it_works, target_label
 from butterbot.features.steal.repository import StealRepository
 from butterbot.features.steal.service import StealService
-from tests.fakes import FakeGuild
+from tests.fakes import FakeGuild, FakeInteraction, FakeUser, layout_text, pick, press
 
 THIEF, RICH, POOR, BOT = 1, 2, 3, 4
 
@@ -25,21 +25,6 @@ def member(user_id, bot=False):
         display_avatar=SimpleNamespace(url="https://example.com/a.png"),
         accent_color=None,
     )  # fmt: skip
-
-
-class Click:
-    def __init__(self):
-        self.user = SimpleNamespace(id=THIEF)
-        self.edits, self.sent = [], []
-        self.response = SimpleNamespace(edit_message=self._edit)
-        self.followup = SimpleNamespace(send=self._send)
-
-    async def _edit(self, **kwargs):
-        self.edits.append(kwargs)
-
-    async def _send(self, **kwargs):
-        self.sent.append(kwargs)
-        return SimpleNamespace()
 
 
 @pytest.fixture
@@ -80,19 +65,36 @@ async def test_menu_lists_only_players_you_can_rob(setup):
     assert option.description.startswith("48% • usually $55K–$82.5K • risk up to")
 
 
-async def test_preview_then_steal_posts_the_result(setup, monkeypatch):
-    panel, economy = setup
-    # What Discord sends when the thief picks someone.
-    monkeypatch.setattr(type(panel.menu), "values", property(lambda s: [str(RICH)]))
-    await panel._choose(click := Click())
-    preview = click.edits[0]["embed"]
-    assert preview.title.endswith("Steal from them?")
-    assert [c.label for c in panel.children] == ["Steal", "Back"]
+def click() -> FakeInteraction:
+    return FakeInteraction(FakeUser(THIEF))
 
+
+async def test_the_panel_shows_rules_wallet_and_who_is_protected(setup):
+    panel, _ = setup
+    text = layout_text(panel)
+    assert "## 🕵️ Steal" in text and "✅ Ready to steal" in text
+    assert "$500,000" in text and "1 player you can rob" in text
+
+
+async def test_preview_then_steal_posts_the_result(setup):
+    panel, economy = setup
+    await pick(panel, str(RICH), c := click())
+    preview = layout_text(c.edits[0]["view"])
+    assert "## Steal from them?" in preview and "**🎯 Chance** 48%" in preview
+    assert [b.label for b in panel.walk_children() if hasattr(b, "label")] == [
+        "Steal",
+        "Back",
+    ]
+    await press(panel, "Back", c := click())
+    assert "## 🕵️ Steal" in layout_text(c.edits[0]["view"])
+
+    await pick(panel, str(RICH), click())
     before = await economy.wallet(RICH)
-    await panel._steal(click := Click())
+    await press(panel, "Steal", c := click())
     assert await economy.wallet(RICH) != before
-    assert len(click.sent) == 1  # the public result
+    assert len(c.followups) == 1  # the public result
+    assert panel.notice.startswith(("✅ You stole", "🚨 Caught!"))
+    assert panel.notice in layout_text(c.edits[0]["view"])
     assert panel.ready_at is not None and "steal again" in panel.blocked
     assert panel.menu.disabled
 

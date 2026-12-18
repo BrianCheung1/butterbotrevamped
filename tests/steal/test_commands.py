@@ -10,6 +10,8 @@ from tests.fakes import (
     FakeInteraction,
     FakeUser,
     assert_books_balance,
+    layout_text,
+    press,
     refused,
 )
 
@@ -70,3 +72,13 @@ async def test_no_target_opens_the_private_panel(cog):
     await cog.steal.callback(cog, i, None)
     [panel] = i.sent
     assert panel["ephemeral"] and panel["view"] is not None
+
+
+async def test_the_result_opens_the_protected_list_privately(cog, bot):
+    await cog.steal.callback(cog, i := FakeInteraction(THIEF), TARGET)
+    button = i.original_edits[-1]["view"]
+    click = FakeInteraction(FakeUser(3, "Anyone"))
+    click.guild = FakeGuild(TARGET)
+    await press(button, "Protected players", click)
+    [screen] = click.sent
+    assert screen["ephemeral"] and "<@2> • safe <t:" in layout_text(screen["view"])

@@ -6,10 +6,10 @@ from datetime import datetime
 
 import discord
 
-from butterbot.core import embeds
-from butterbot.core.embeds import Icon, money, money_short
+from butterbot.core import embeds, layout
+from butterbot.core.embeds import Color, Icon, money, money_short
+from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
-from butterbot.core.views import OwnedView
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.hints import explain, money_hint_for
 from butterbot.features.economy.rules import IN_BLACKJACK
@@ -57,7 +57,7 @@ def target_label(target: Target) -> str:
     )
 
 
-class StealPanel(OwnedView):
+class StealPanel(OwnedLayout):
     """Private to the thief. The result of a steal is posted in the channel."""
 
     def __init__(
@@ -77,6 +77,8 @@ class StealPanel(OwnedView):
         self.protected: list[tuple[discord.Member, datetime]] = []
         self.chosen: Target | None = None
         self.blocked: str | None = None  # why the thief can't steal right now
+        self.notice: str | None = None  # the last steal's result
+        self.menu: discord.ui.Select | None = None
 
     # ---------------- State ----------------
 
@@ -101,7 +103,7 @@ class StealPanel(OwnedView):
         ]
         self.blocked = await self._blocked()
         self.chosen = None
-        self._build()
+        self.redraw()
 
     async def _blocked(self) -> str | None:
         if self.busy(self.thief.id):
@@ -118,22 +120,47 @@ class StealPanel(OwnedView):
             return "Nobody here can be robbed right now."
         return None
 
-    # ---------------- Components ----------------
+    # ---------------- Screen ----------------
 
-    def _build(self) -> None:
-        self.clear_items()
+    def draw(self) -> None:
         if self.chosen is not None:
-            steal = discord.ui.Button(
-                label="Steal", emoji=Icon.STEAL, style=discord.ButtonStyle.danger
-            )
-            steal.callback = self._steal
-            cancel = discord.ui.Button(
-                label="Back", style=discord.ButtonStyle.secondary
-            )
-            cancel.callback = self._back
-            self.add_item(steal)
-            self.add_item(cancel)
+            self._draw_preview()
             return
+        items: list[discord.ui.Item] = [layout.heading(f"{Icon.STEAL} Steal")]
+        if self.notice:
+            items.append(layout.text(self.notice))
+        status = "✅ Ready to steal" if self.blocked is None else f"⛔ {self.blocked}"
+        items += [
+            layout.text(how_it_works()),
+            layout.divider(),
+            layout.text(f"**You**\n{Icon.WALLET} {money(self.wallet)}\n{status}"),
+        ]
+        if self.protected:
+            shown = self.protected[:PROTECTED_SHOWN]
+            lines = [
+                f"{member.display_name} • safe {embeds.relative(ready)}"
+                for member, ready in shown
+            ]
+            more = len(self.protected) - len(shown)
+            if more:
+                lines.append(f"…and {more} more")
+            items.append(
+                layout.text(
+                    f"**🛡️ Protected ({len(self.protected)})**\n" + "\n".join(lines)
+                )
+            )
+        # Choosing a target changes the card, so the menu goes inside it.
+        self.menu = self._target_menu()
+        items += [
+            layout.row(self.menu),
+            layout.small(
+                f"{embeds.plural(len(self.targets), 'player')} you can rob "
+                "• richest first"
+            ),
+        ]
+        self.add_item(layout.card(*items))
+
+    def _target_menu(self) -> discord.ui.Select:
         options = []
         for target in self.targets:
             member = self._member(target.user_id)
@@ -151,78 +178,54 @@ class StealPanel(OwnedView):
             disabled=self.blocked is not None or not options,
         )
         menu.callback = self._choose
-        self.menu = menu
-        self.add_item(menu)
+        return menu
 
-    # ---------------- Embeds ----------------
-
-    def embed(self, notice: str | None = None) -> discord.Embed:
-        if self.chosen is not None:
-            return self._preview()
-        embed = embeds.info(
-            f"{Icon.STEAL} Steal",
-            description=(f"{notice}\n\n" if notice else "") + how_it_works(),
-        )
-        status = "✅ Ready to steal" if self.blocked is None else f"⛔ {self.blocked}"
-        embed.add_field(
-            name="You",
-            value=f"{Icon.WALLET} {money(self.wallet)}\n{status}",
-            inline=False,
-        )
-        if self.protected:
-            shown = self.protected[:PROTECTED_SHOWN]
-            lines = [
-                f"{member.display_name} • safe {embeds.relative(ready)}"
-                for member, ready in shown
-            ]
-            more = len(self.protected) - len(shown)
-            if more:
-                lines.append(f"…and {more} more")
-            embed.add_field(
-                name=f"🛡️ Protected ({len(self.protected)})",
-                value="\n".join(lines),
-                inline=False,
-            )
-        embed.set_footer(
-            text=f"{len(self.targets)} player(s) you can rob • richest first"
-        )
-        return embed
-
-    def _preview(self) -> discord.Embed:
+    def _draw_preview(self) -> None:
         target = self.chosen
         member = self._member(target.user_id)
         name = member.mention if member else f"<@{target.user_id}>"
         low, high = target.usual
-        embed = embeds.warning(
-            "Steal from them?",
-            description=f"{Icon.STEAL} {name} has **{money(target.wallet)}** in their wallet.",
+        self.add_item(
+            layout.card(
+                layout.heading("Steal from them?"),
+                layout.text(
+                    f"{Icon.STEAL} {name} has **{money(target.wallet)}** "
+                    "in their wallet."
+                ),
+                layout.text(
+                    f"**🎯 Chance** {target.chance:.0%}\n"
+                    f"**💰 If it works** usually {money(low)}–{money(high)}, "
+                    f"up to {money(target.most)}\n"
+                    f"**🚨 If you're caught** you pay them "
+                    f"{config.FAIL_PENALTY:g}× what you tried for, "
+                    f"up to {money(target.risk)}"
+                ),
+                color=Color.WARNING,
+            )
         )
-        embed.add_field(name="🎯 Chance", value=f"**{target.chance:.0%}**")
-        embed.add_field(
-            name="💰 If it works",
-            value=f"Usually {money(low)}–{money(high)}\nUp to {money(target.most)}",
+        self.add_item(
+            layout.row(
+                layout.button(
+                    "Steal",
+                    self._steal,
+                    emoji=Icon.STEAL,
+                    style=discord.ButtonStyle.danger,
+                ),
+                layout.button("Back", self._back),
+            )
         )
-        embed.add_field(
-            name="🚨 If you're caught",
-            value=(
-                f"You pay them {config.FAIL_PENALTY:g}× what you tried for\n"
-                f"Up to {money(target.risk)}"
-            ),
-        )
-        return embed
 
     # ---------------- Actions ----------------
 
     async def _choose(self, interaction: discord.Interaction) -> None:
         user_id = int(self.menu.values[0])
+        self.notice = None  # the last steal's result is old news
         self.chosen = next((t for t in self.targets if t.user_id == user_id), None)
-        self._build()
-        await interaction.response.edit_message(embed=self.embed(), view=self)
+        await self.show(interaction)
 
     async def _back(self, interaction: discord.Interaction) -> None:
         self.chosen = None
-        self._build()
-        await interaction.response.edit_message(embed=self.embed(), view=self)
+        await self.show(interaction)
 
     async def _steal(self, interaction: discord.Interaction) -> None:
         target = self.chosen
@@ -249,8 +252,9 @@ class StealPanel(OwnedView):
                 if outcome.success
                 else f"🚨 Caught! You paid {member.mention} **{money(outcome.amount)}**."
             )
+        self.notice = notice
         await self.refresh()
-        await interaction.response.edit_message(embed=self.embed(notice), view=self)
+        await self.show(interaction)
         if outcome is not None:
             view = ProtectedButton(self.service)
             view.message = await interaction.followup.send(

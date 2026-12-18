@@ -236,7 +236,8 @@ class PagedList(OwnedLayout):
     """A list in pages of `per_page` rows (a leaderboard) for one person: a
     card per page, Previous/Next under it only when there's more than one.
     Each screen draws a page's card items in `page_items(rows, start)`
-    (`start`: the first row's 0-based place in the whole list)."""
+    (`start`: the first row's 0-based place in the whole list). A private
+    list passes `timeout` (it can only be edited for 15 minutes)."""
 
     def __init__(
         self,
@@ -246,8 +247,9 @@ class PagedList(OwnedLayout):
         *,
         hint: str = "",
         origin: discord.Interaction | None = None,
+        timeout: float | None = UNTIL_RESTART,
     ) -> None:
-        super().__init__(owner_id, hint=hint, timeout=UNTIL_RESTART, origin=origin)
+        super().__init__(owner_id, hint=hint, timeout=timeout, origin=origin)
         self.rows, self.per_page, self.page = rows, per_page, 0
 
     @property

@@ -13,6 +13,18 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.52.0 - 2026-12-18
+
+`/movie list` and `/steal` get the new look.
+
+### Changed
+- `/movie list` is a card. A list that fits on one page has no Previous/Next buttons.
+- `/steal` (with nobody picked) is a card: the rules, your wallet and who's protected, with the target menu inside it. Picking someone shows the odds as three short lines, with Steal and Back under the card.
+- The "Protected players" list under a steal result is a card too.
+
+### Fixed
+- The protected players list now names the right option: `/steal user:`.
+
 ## 1.51.0 - 2026-12-18
 
 `/bank` and `/stats` get the new look.

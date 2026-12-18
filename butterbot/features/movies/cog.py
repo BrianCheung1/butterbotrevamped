@@ -17,7 +17,7 @@ from butterbot.features.movies.api import (
 )
 from butterbot.features.movies.repository import MovieRepository
 from butterbot.features.movies.views import (
-    MovieListView,
+    MovieListScreen,
     PickerView,
     results_embed,
 )
@@ -99,8 +99,9 @@ class Movies(commands.Cog):
     @group.command(name="list", description="List the server's movies.")
     async def list_movies(self, interaction: discord.Interaction) -> None:
         movies = await self.repo.for_guild(interaction.guild_id)
-        view = MovieListView(movies, interaction.guild.name, interaction)
-        await interaction.response.send_message(embed=view.generate_embed(), view=view)
+        await MovieListScreen(movies, interaction.guild.name, interaction).open(
+            interaction
+        )
 
     async def saved_autocomplete(
         self, interaction: discord.Interaction, current: str
