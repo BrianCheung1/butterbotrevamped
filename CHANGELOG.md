@@ -24,6 +24,9 @@ the rebuilt bot.
 - The lottery panel's ticket counts now match: the jackpot counts the tickets that were bought, and **Tonight** shows how many of the tickets were free. **Past jackpots** dates show in your own time zone.
 - `/player` (owner tool) shows "Level 10, 0% of the way to 11" and no longer shows the raw user id.
 
+### Fixed
+- Names and roles in the new-style cards no longer ping anyone.
+
 ## 1.48.0 - 2026-12-18
 
 `/tft stats` gets the new look, a Last game button and a Refresh button.

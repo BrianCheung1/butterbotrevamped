@@ -494,7 +494,8 @@ class BlackjackView(OwnedLayout):
             self.table.game.stand_all()
             try:
                 rnd = await self.service.settle_blackjack(self.table)
-            except BetAlreadySettled:
+            except BetAlreadySettled:  # settled elsewhere: nothing to show
+                await self.close()
                 return
             finally:
                 self.on_end()

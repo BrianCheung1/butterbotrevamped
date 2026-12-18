@@ -121,3 +121,12 @@ async def test_owner_tools_are_owner_only_and_hidden(tmp_path):
             assert is_owner_check not in dev[name].checks
     finally:
         await bot.close()
+
+
+def test_nothing_the_bot_posts_pings(tmp_path):
+    """Mentions in V2 card text ping like message content: the bot turns
+    every ping off (a mention still shows as a name)."""
+    bot = MyBot(db_path=str(tmp_path / "test.db"))
+    mentions = bot.allowed_mentions
+    assert not (mentions.everyone or mentions.users or mentions.roles)
+    assert not mentions.replied_user

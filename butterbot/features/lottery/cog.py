@@ -63,9 +63,9 @@ class Lottery(commands.Cog):
         )
 
     def _public_panel(self, data: tuple, closed: bool = False) -> PublicPanel:
-        """The public panel showing `data` (no buttons once closed). One per
-        post: a card belongs to one panel, and discord.py files each panel
-        under its message."""
+        """The public panel showing `data` (no buttons once closed). A live
+        one is one per post: discord.py files each panel with buttons under
+        its message. A closed one has none, so one can serve every post."""
         status, activity, winners = data
         card = public_card(status, activity, closed, winners)
         return PublicPanel(

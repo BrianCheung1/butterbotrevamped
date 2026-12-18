@@ -49,6 +49,9 @@ class MyBot(commands.Bot):
             command_prefix="`",
             intents=discord.Intents.all(),
             help_command=None,
+            # Nothing the bot posts should ping: an embed never does, but text
+            # in a V2 card (core.layout) pings like a message would.
+            allowed_mentions=discord.AllowedMentions.none(),
         )
         self.logger = logger
         self.db_path = db_path

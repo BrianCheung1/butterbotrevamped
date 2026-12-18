@@ -421,6 +421,26 @@ def test_layouts_build_on_core_layout():
     assert found == []
 
 
+def test_owned_panels_keep_the_owner_check():
+    """Owned panels never override interaction_check: a button anyone may press
+    (How to play) sets `button.anyone = True` instead, and core.views.Owned
+    lets it through."""
+    owned = ("OwnedView", "OwnedLayout", "PaginatedView", "Owned")
+    found = [
+        _where(path, node)
+        for path, tree in _files()
+        if path.parent != CORE
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef)
+        and any(ast.unparse(b).split(".")[-1] in owned for b in node.bases)
+        and any(
+            isinstance(f, ast.AsyncFunctionDef) and f.name == "interaction_check"
+            for f in node.body
+        )
+    ]
+    assert found == []
+
+
 # Lasting panels (never greyed out, buttons work after a restart), and why.
 LASTING = {
     "PublicPanel": "the lottery panel: its numbers update live for everyone",
