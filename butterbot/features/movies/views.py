@@ -1,14 +1,13 @@
-"""The /movie add picker, the movie card and the /movie list pages."""
+"""The /movie add picker, the movie card and the /movie list screen."""
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 import discord
 
-from butterbot.core import embeds
+from butterbot.core import embeds, layout
 from butterbot.core.embeds import Color, clip, make
 from butterbot.core.notice import Notice
-from butterbot.core.pagination import PaginatedView
 from butterbot.core.replies import refuse
 from butterbot.core.views import OwnedView
 from butterbot.features.movies.api import Movie, MoviesError, SearchResult
@@ -156,21 +155,29 @@ def _added(saved: SavedMovie) -> str:
     return f" {embeds.relative(moment)}"
 
 
-class MovieListView(PaginatedView):
+class MovieListScreen(layout.PagedList):
+    """/movie list in pages of five, for the person who asked."""
+
     def __init__(self, movies: list[SavedMovie], guild_name: str, interaction) -> None:
-        super().__init__(movies, interaction, entries_per_page=PER_PAGE)
+        super().__init__(
+            interaction.user.id,
+            movies,
+            PER_PAGE,
+            hint="Run `/movie list` to get your own.",
+            origin=interaction,
+        )
         self.guild_name = guild_name
 
-    def generate_embed(self) -> discord.Embed:
-        start = self.page * PER_PAGE
+    def page_items(self, rows: list[SavedMovie], start: int) -> list[discord.ui.Item]:
         lines = [
             f"`{i}.` **[{m.title}]({m.imdb_link})**\n"
             f"-# added by {m.added_by_name}{_added(m)}"
-            for i, m in enumerate(self.data[start : start + PER_PAGE], start + 1)
+            for i, m in enumerate(rows, start + 1)
         ]
-        return make(
-            f"🍿 {self.guild_name}'s movie list",
-            description="\n".join(lines) or "No movies yet. Add one with `/movie add`.",
-            color=Color.INFO,
-            footer=f"Page {self.page + 1}/{self.max_page + 1} • {len(self.data)} movies",
-        )
+        return [
+            layout.heading(f"🍿 {self.guild_name}'s movie list"),
+            layout.text(
+                "\n".join(lines) or "No movies yet. Add one with `/movie add`."
+            ),
+            self.footer(embeds.plural(len(self.rows), "movie")),
+        ]

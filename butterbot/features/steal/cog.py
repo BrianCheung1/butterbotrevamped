@@ -65,9 +65,7 @@ class Steal(EconomyRefusals, commands.Cog):
             busy=lambda user_id: user_id in self.bot.active_blackjack_players,
         )
         await panel.refresh()
-        await interaction.response.send_message(
-            embed=panel.embed(), view=panel, ephemeral=True
-        )
+        await panel.open(interaction, ephemeral=True)
 
 
 async def setup(bot) -> None:

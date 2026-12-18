@@ -8,7 +8,7 @@ import pytest
 from butterbot.features.movies.api import Movie, MovieNotFound, OmdbUnavailable
 from butterbot.features.movies.api import SearchResult as Result
 from butterbot.features.movies.cog import Movies
-from tests.fakes import FakeBot, FakeInteraction, FakeUser, pick, press
+from tests.fakes import FakeBot, FakeInteraction, FakeUser, layout_text, pick, press
 
 RESULTS = [Result("tt1", "Alien", "1979"), Result("tt2", "Aliens", "1986")]
 
@@ -146,19 +146,24 @@ async def save(cog, n: int) -> None:
 
 async def test_an_empty_list_says_how_to_add_one(cog):
     await cog.list_movies.callback(cog, i := in_server())
-    assert "`/movie add`" in i.sent[0]["embed"].description
+    screen = i.sent[0]["view"]
+    assert "`/movie add`" in layout_text(screen)
+    assert "0 movies" in layout_text(screen)
+    assert not [c for c in screen.walk_children() if hasattr(c, "label")]
+    assert screen.is_finished()  # nothing to press: it holds no panel slot
 
 
 async def test_the_list_pages_five_at_a_time(cog):
     await save(cog, 7)
     await cog.list_movies.callback(cog, i := in_server())
     [reply] = i.sent
-    assert reply["embed"].title == "🍿 Nostromo's movie list"
-    assert "Movie 00" in reply["embed"].description
-    assert "Page 1/2 • 7 movies" in reply["embed"].footer.text
-    await press(reply["view"], "Next", n := in_server())
-    assert "Movie 05" in n.edits[0]["embed"].description
-    assert "added by Ripley" in n.edits[0]["embed"].description
+    text = layout_text(screen := reply["view"])
+    assert "## 🍿 Nostromo's movie list" in text and "Movie 00" in text
+    assert "Page 1/2 • 7 movies" in text
+    assert not screen.is_finished()
+    await press(screen, "Next", n := in_server())
+    text = layout_text(n.edits[0]["view"])
+    assert "Movie 05" in text and "added by Ripley" in text
 
 
 async def test_autocomplete_suggests_saved_movies(cog):

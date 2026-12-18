@@ -8,7 +8,6 @@ Check a slice against the code before starting it; this file can go stale.
 
 Components V2 and modals (decision 0005), in this order:
 
-- [ ] **V2 `/movie list` and `/steal`:** no Previous/Next on a one-page list.
 - [ ] **Consistency pass:** "Butterbot" everywhere (not "ButterBot"); one W/L format
   ("1W-5L-0D"); a plural helper instead of "ticket(s)", "player(s)"; `/notifications` says
   "On · #channel" / "Off" with grey Change buttons, not a 🟢 dot and green buttons; the
@@ -23,6 +22,7 @@ Components V2 and modals (decision 0005), in this order:
 
 ## Done
 
+- [x] #113 V2 `/movie list` and `/steal`: cards, the target menu inside, no page buttons on one page (1.52.0)
 - [x] #112 V2 `/bank`, `/stats` and `/bot-stats`: lines instead of boxes side by side, tabs under the card (1.51.0)
 - [x] #111 V2 `/valorant leaderboard` and `/tft leaderboard`: one-line rows, freshness in the footer, page buttons only with pages (1.50.0)
 - [x] #110 V2 `/profile`, blackjack and the lottery panels; prices on Buy buttons, matching ticket counts (1.49.0)
