@@ -13,6 +13,20 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.49.0 - 2026-12-18
+
+`/profile`, blackjack and the lottery panels get the new look.
+
+### Changed
+- `/profile` is one card with your avatar beside your name. Each work level says how far you are to the next one, and the card no longer shows your user id.
+- Blackjack shows the table as a card with the moves on two rows under it. A move you can't make right now is grey. The result card keeps your hands, the dealer's hand and your wallet together, with no gap.
+- The lottery panels are cards. The Buy buttons show the price ("Buy 10 · $10,000"), and **Buy…** is now **Buy amount…**.
+- The lottery panel's ticket counts now match: the jackpot counts the tickets that were bought, and **Tonight** shows how many of the tickets were free. **Past jackpots** dates show in your own time zone.
+- `/player` (owner tool) shows "Level 10, 0% of the way to 11" and no longer shows the raw user id.
+
+### Fixed
+- Names and roles in the new-style cards no longer ping anyone.
+
 ## 1.48.0 - 2026-12-18
 
 `/tft stats` gets the new look, a Last game button and a Refresh button.

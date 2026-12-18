@@ -52,7 +52,11 @@ def section(body: str, accessory: discord.ui.Item) -> discord.ui.Section:
 
 
 def button(label: str, callback=None, **kwargs) -> discord.ui.Button:
-    """A button that runs `callback(interaction)`; none for a greyed-out one."""
+    """A button that runs `callback(interaction)`; none for a greyed-out one,
+    which is grey whatever its style (a dimmed blue or green still looks
+    pressable). A link button (url=) needs no callback."""
+    if callback is None and "url" not in kwargs:
+        kwargs["style"] = discord.ButtonStyle.secondary
     made = discord.ui.Button(label=label, disabled=callback is None, **kwargs)
     if callback is not None:
         made.callback = callback
@@ -112,7 +116,47 @@ def from_embed(embed: discord.Embed) -> list[discord.ui.Item]:
     return found
 
 
-class OwnedLayout(Owned, discord.ui.LayoutView):
+class Still(discord.ui.LayoutView):  # nothing to redraw: no draw()
+    """A V2 card with nothing to press (e.g. /profile): no owner, no timer,
+    nothing to grey out, so it isn't a panel. Send it with view=Still(...)."""
+
+    def __init__(self, *items: discord.ui.Item) -> None:
+        super().__init__(timeout=None)
+        for item in items:
+            self.add_item(item)
+        if self.is_dispatchable():
+            raise ValueError("Still has nothing to press: use OwnedLayout")
+        if self.content_length() > MAX_TEXT:
+            raise ValueError("Still has too much text for Discord")
+
+
+class Drawn(discord.ui.LayoutView):
+    """A layout built in `draw()` and rebuilt by `redraw()`, which checks
+    Discord's text limit. Features extend OwnedLayout or LastingLayout."""
+
+    def draw(self) -> None:
+        """Add this screen's items; overridden by each screen."""
+
+    def redraw(self) -> None:
+        self.clear_items()
+        self.draw()  # add_item already refuses a 41st component
+        if self.content_length() > MAX_TEXT:
+            raise ValueError(f"{type(self).__name__} has too much text for Discord")
+
+
+class LastingLayout(Drawn):
+    """A V2 panel for everyone that keeps working after a restart (the lottery
+    panel): no owner, no timer, and not in PANELS, so a restart doesn't grey
+    it out. Every button needs a fixed custom_id, and the cog registers one
+    instance with `bot.add_view` in cog_load so old posts' clicks still
+    arrive. Its post is edited with `view=` and `embed=None` (an old embed
+    post becomes V2)."""
+
+    def __init__(self) -> None:
+        super().__init__(timeout=None)
+
+
+class OwnedLayout(Owned, Drawn):
     """A V2 screen that belongs to one person, like OwnedView: anyone else is
     told so, and its buttons grey out when it times out. Build it in `draw()`
     (called again by `redraw` after a change)."""
@@ -128,28 +172,24 @@ class OwnedLayout(Owned, discord.ui.LayoutView):
         super().__init__(timeout=timeout)
         self.own(owner_id, hint, origin)
 
-    def draw(self) -> None:
-        """Add this screen's items; overridden by each screen."""
-
-    def redraw(self) -> None:
-        self.clear_items()
-        self.draw()  # add_item already refuses a 41st component
-        if self.content_length() > MAX_TEXT:
-            raise ValueError(f"{type(self).__name__} has too much text for Discord")
-
     async def show(self, interaction: discord.Interaction, **edit) -> None:
         """Redraw onto the message this interaction came from (a click, answered
-        or deferred), clearing any old embed. Attachments stay unless `edit`
-        replaces them (e.g. attachments=[a new chart file])."""
+        or deferred, or a deferred command's reply), clearing any old embed.
+        Attachments stay unless `edit` replaces them (e.g. attachments=[a new
+        chart file])."""
         self.redraw()
         # The newest click's token lasts longest: close() edits through it
         # when there's no message (a private screen, or one switched in).
         self.origin = interaction
         clear = {"content": None, "embed": None, **edit}
-        if interaction.response.is_done():
-            await interaction.edit_original_response(view=self, **clear)
-        else:
+        if not interaction.response.is_done():
             await interaction.response.edit_message(view=self, **clear)
+            return
+        message = await interaction.edit_original_response(view=self, **clear)
+        # Keep a public message to edit later, like open() (a private one is
+        # only editable through the newest click's token).
+        if self.message is None and not message.flags.ephemeral:
+            self.message = message
 
     async def update(self) -> None:
         """Redraw onto `self.message` outside a click (background work, e.g.

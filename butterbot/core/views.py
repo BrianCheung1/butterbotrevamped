@@ -14,6 +14,7 @@ the user sees), so the timeout can update it.
 import asyncio
 import weakref
 from datetime import timedelta
+from functools import partial
 
 import discord
 
@@ -56,6 +57,13 @@ class Owned:
         if self.owner_id is None or interaction.user.id == self.owner_id:
             PANELS.track(self)  # used: the last to grey out past the limit
             return True
+        pressed = (interaction.data or {}).get("custom_id")
+        if any(
+            getattr(item, "anyone", False)
+            and getattr(item, "custom_id", None) == pressed
+            for item in self.walk_children()
+        ):
+            return True  # a button for anyone, e.g. How to play
         note = f"These buttons aren't yours. {self.hint}".strip()
         await refuse(interaction, note)
         return False
@@ -68,35 +76,36 @@ class Owned:
             if hasattr(child, "disabled") and not getattr(child, "url", None):
                 child.disabled = True  # link buttons keep working
 
-    def _token_too_old(self) -> bool:
-        """The command's token has surely run out: go straight to the channel
-        (one request instead of a refused one first). Only for an interaction
-        message: a channel message (fetched by the bot) needs no token."""
-        if self.message is not None:
-            if not isinstance(
-                self.message, discord.WebhookMessage | discord.InteractionMessage
-            ):
-                return False  # a channel message: edited as the bot anyway
-            sent = self.message.created_at
-        elif self.origin is not None:
-            sent = self.origin.created_at
-        else:
-            return False
-        return utcnow() - sent > TOKEN_LIFE
-
     async def close(self, **edit) -> None:
         """Grey out (or remove) the buttons and update the message; extra
         keyword arguments go to the edit, e.g. content=None."""
         self.grey_out()
         # A layout is the whole message: it can only grey out, never come off.
         remove = self.remove_on_timeout and isinstance(self, discord.ui.View)
-        view = None if remove else self
-        if not self._token_too_old():
+        await self.edit_panel(None if remove else self, **edit)
+
+    async def edit_panel(self, view, **edit) -> None:
+        """Put `view` on this panel's message outside a click: through its
+        message or newest click while the token lasts, else as the bot through
+        the channel. Failures are dropped (deleted, or a private message)."""
+        # A channel message is edited as the bot; an interaction's message or
+        # reply only through a token, each lasting 15 minutes from its own
+        # interaction: try the newest one that can still work.
+        tries = []
+        message = self.message
+        if message is not None and not _by_token(message):
+            tries.append(partial(message.edit, view=view, **edit))
+        tokens = []
+        if self.origin is not None:
+            tokens.append((self.origin.created_at, self.origin.edit_original_response))
+        if message is not None and _by_token(message):
+            tokens.append((message.created_at, message.edit))
+        for sent, edit_via in sorted(tokens, key=lambda t: t[0], reverse=True):
+            if utcnow() - sent <= TOKEN_LIFE:
+                tries.append(partial(edit_via, view=view, **edit))
+        for attempt in tries:
             try:
-                if self.message is not None:
-                    await self.message.edit(view=view, **edit)
-                elif self.origin is not None:
-                    await self.origin.edit_original_response(view=view, **edit)
+                await attempt()
                 return
             except discord.HTTPException as e:
                 if not token_ran_out(e):
@@ -117,6 +126,11 @@ class Owned:
             await channel.get_partial_message(message_id).edit(view=view, **edit)
         except discord.HTTPException:
             pass  # deleted, private (ephemeral), or a channel the bot isn't in
+
+
+def _by_token(message: discord.Message) -> bool:
+    """A message sent through an interaction, editable only with its token."""
+    return isinstance(message, discord.WebhookMessage | discord.InteractionMessage)
 
 
 def token_ran_out(error: discord.HTTPException) -> bool:

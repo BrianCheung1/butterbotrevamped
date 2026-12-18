@@ -407,8 +407,9 @@ def test_tabs_use_tab_button():
 
 
 def test_layouts_build_on_core_layout():
-    """V2 screens extend core.layout.OwnedLayout, which clears an old embed on
-    every redraw and checks Discord's limits; never LayoutView directly."""
+    """V2 screens extend core.layout.OwnedLayout (or LastingLayout, or send a
+    Still card), which check Discord's limits and clear an old embed; never
+    LayoutView directly."""
     found = [
         _where(path, node)
         for path, tree in _files()
@@ -420,10 +421,49 @@ def test_layouts_build_on_core_layout():
     assert found == []
 
 
+def test_owned_panels_keep_the_owner_check():
+    """Owned panels never override interaction_check: a button anyone may press
+    (How to play) sets `button.anyone = True` instead, and core.views.Owned
+    lets it through."""
+    owned = ("OwnedView", "OwnedLayout", "PaginatedView", "Owned")
+    found = [
+        _where(path, node)
+        for path, tree in _files()
+        if path.parent != CORE
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef)
+        and any(ast.unparse(b).split(".")[-1] in owned for b in node.bases)
+        and any(
+            isinstance(f, ast.AsyncFunctionDef) and f.name == "interaction_check"
+            for f in node.body
+        )
+    ]
+    assert found == []
+
+
+# Lasting panels (never greyed out, buttons work after a restart), and why.
+LASTING = {
+    "PublicPanel": "the lottery panel: its numbers update live for everyone",
+}
+
+
+def test_lasting_layouts_are_few():
+    """A LastingLayout is outside PANELS: a restart leaves its buttons live, so
+    each needs fixed custom_ids and a bot.add_view in cog_load. Most panels
+    should be Owned instead; a new one needs a reason here."""
+    found = {
+        node.name
+        for _, tree in _files()
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef)
+        and any(ast.unparse(b).endswith("LastingLayout") for b in node.bases)
+    }
+    assert found == set(LASTING)
+
+
 # Views that aren't Owned panels, and why (decision 0006: Owned panels grey out
 # when the bot stops; these don't).
 NOT_OWNED = {
-    "PublicPanel": "the lottery panel: persistent, its buttons work after a restart",
     "HeistView": "the heist lobby: anyone joins; its bets are refunded on a restart",
     "ApprovalView": "emote requests: any mod answers, within a day",
     "TitlePicker": "/title's private picker: only its user sees it (could be Owned)",

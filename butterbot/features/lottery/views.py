@@ -1,15 +1,18 @@
-"""The lottery's embeds (the panel, the draw announcement and the /daily
-line) and its panels: the public one everyone sees and each player's private one."""
+"""The lottery's panels (V2: the public one everyone sees and each player's
+private one), the draw announcement and the /daily line."""
 
 from collections.abc import Awaitable, Callable
+from datetime import datetime, timedelta
+from functools import partial
 
 import discord
 
-from butterbot.core import embeds
-from butterbot.core.embeds import Color, Icon, money
+from butterbot.core import embeds, layout
+from butterbot.core.clock import parse_stored_time
+from butterbot.core.embeds import Color, Icon, money, plural
+from butterbot.core.layout import LastingLayout, OwnedLayout
 from butterbot.core.logger import setup_logger
 from butterbot.core.notice import Notice
-from butterbot.core.views import OwnedView
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.hints import explain
 from butterbot.features.economy.rules import IN_BLACKJACK
@@ -40,7 +43,7 @@ def how_it_works() -> str:
 
 def tickets_text(entry) -> str:
     free = f" ({entry.free} free)" if entry.free else ""
-    return f"**{entry.tickets}** ticket(s){free}"
+    return f"**{plural(entry.tickets, 'ticket')}**{free}"
 
 
 def percent(chance: float) -> str:
@@ -49,20 +52,32 @@ def percent(chance: float) -> str:
 
 def jackpot_text(status: LotteryStatus) -> str:
     """The jackpot, and how it's made up: what it started tonight at, plus what
-    tonight's tickets added."""
+    tonight's bought tickets added (free ones add nothing)."""
     start = "rolled over" if status.rolled_over else "to start"
     return (
-        f"**{money(status.jackpot)}**\n"
-        f"{money(status.carried)} {start}\n"
-        f"+ {money(status.from_tickets)} from {status.paid_tickets:,} ticket(s) tonight\n"
+        f"**{JACKPOT} Jackpot {money(status.jackpot)}**\n"
+        f"{money(status.carried)} {start} + {money(status.from_tickets)} from "
+        f"{plural(status.paid_tickets, 'bought ticket')} tonight\n"
         f"-# Each ticket bought adds {money(rules.jackpot_cut(1))}"
+    )
+
+
+def tonight_text(status: LotteryStatus) -> str:
+    """Every ticket in tonight's draw: the bought ones above plus free ones."""
+    free = status.tickets - status.paid_tickets
+    extra = f" ({free:,} free)" if free else ""
+    return (
+        f"**{TICKET} Tonight** {plural(status.tickets, 'ticket')}{extra} from "
+        f"{plural(status.players, 'player')} • "
+        f"{percent(status.chance_anyone)} chance someone hits\n"
+        f"**{Icon.TIME} Draw** {embeds.when(status.draws_at)}"
     )
 
 
 def saved_text(status: LotteryStatus) -> str:
     if status.saved:
-        return f"**{status.saved}**\n-# Use them with the buttons below"
-    return "None\n-# Claim `/daily` to save one a day"
+        return f"**{status.saved}** • use them with the buttons below"
+    return "None • claim `/daily` to save one a day"
 
 
 def winners_text(draw: Draw) -> str:
@@ -77,35 +92,36 @@ def last_draw_text(last: Draw) -> str:
     return f"Nobody hit the {money(last.jackpot)} jackpot, so it rolled over."
 
 
-def lottery_embed(
-    user: discord.abc.User, status: LotteryStatus, notice: Notice | None = None
-) -> discord.Embed:
+def drawn_on(draw_date: str) -> datetime:
+    """When a draw happened: the midnight (UTC) that ends its day."""
+    return parse_stored_time(draw_date) + timedelta(days=1)
+
+
+def ticket_card(
+    status: LotteryStatus, notice: Notice | None = None
+) -> discord.ui.Container:
     """A player's private panel: what just happened, their tickets, chance,
     saved free tickets and wallet. The jackpot and the rest are on the public
     panel."""
-    embed = embeds.make(
-        f"{TICKET} Your lottery tickets",
-        description=notice.text if notice else None,
-        color=notice.color if notice else Color.INFO,
-        user=user,
-    )
     mine = status.mine
-    embed.add_field(
-        name="🎯 Tonight",
-        value=(
-            f"{tickets_text(mine)}\n{percent(status.chance)} chance to hit"
-            if mine.tickets
-            else "No tickets yet.\nBuy one, or use a free one!"
+    tonight = (
+        f"{tickets_text(mine)} • {percent(status.chance)} chance to hit"
+        if mine.tickets
+        else "No tickets yet: buy one, or use a free one!"
+    )
+    items: list[discord.ui.Item] = [layout.heading(f"{TICKET} Your lottery tickets")]
+    if notice:
+        items.append(layout.text(notice.text))
+    items += [
+        layout.divider(),
+        layout.text(
+            f"🎯 Tonight: {tonight}\n"
+            f"🛒 Bought today: **{mine.paid}** / {rules.MAX_TICKETS}\n"
+            f"{FREE} Saved free tickets: {saved_text(status)}\n"
+            f"{Icon.WALLET} Wallet: **{money(status.wallet)}**"
         ),
-    )
-    embed.add_field(
-        name="🛒 Bought today",
-        value=f"**{mine.paid}** / {rules.MAX_TICKETS}\n"
-        f"-# {money(rules.TICKET_PRICE)} each",
-    )
-    embed.add_field(name=f"{FREE} Saved free tickets", value=saved_text(status))
-    embed.add_field(name=f"{Icon.WALLET} Wallet", value=f"**{money(status.wallet)}**")
-    return embed
+    ]
+    return layout.card(*items, color=notice.color if notice else Color.INFO)
 
 
 def activity_line(a: Activity) -> str:
@@ -113,65 +129,58 @@ def activity_line(a: Activity) -> str:
     when = embeds.relative(a.at)
     parts = []
     if a.paid:
-        parts.append(f"{TICKET} Someone bought **{a.paid}** ticket(s)")
+        parts.append(f"{TICKET} Someone bought **{plural(a.paid, 'ticket')}**")
     if a.free:
-        parts.append(f"{FREE} Someone used **{a.free}** free ticket(s)")
+        parts.append(f"{FREE} Someone used **{plural(a.free, 'free ticket')}**")
     return f"{' and '.join(parts)} • {when}"
 
 
 def winners_list(winners: list[tuple[str, int, int]]) -> str:
     return "\n".join(
-        f"<@{user_id}> won **{money(amount)}** • {date}"
+        f"<@{user_id}> won **{money(amount)}** • {embeds.date(drawn_on(date))}"
         for date, user_id, amount in winners
     )
 
 
-def public_embed(
+def public_card(
     status: LotteryStatus,
     activity: list[Activity],
     closed: bool = False,
     winners: list[tuple[str, int, int]] = (),
-) -> discord.Embed:
+) -> discord.ui.Container:
     """The panel everyone in the channel sees."""
-    embed = embeds.info(
-        f"{TICKET} Daily lottery",
-        description=(
+    items: list[discord.ui.Item] = [
+        layout.heading(f"{TICKET} Daily lottery"),
+        layout.text(
             f"Each ticket has a **1 in {rules.WIN_ODDS}** chance to hit the "
             f"{JACKPOT} jackpot {embeds.nightly()}. Most nights nobody hits and it "
             "rolls over, growing with every ticket bought.\n"
             "-# Press a button below: only you see your tickets and purchases."
         ),
-    )
-    embed.add_field(name=f"{JACKPOT} Jackpot", value=jackpot_text(status))
-    embed.add_field(
-        name=f"{TICKET} Tonight",
-        value=(
-            f"{status.tickets:,} ticket(s) from {status.players} player(s)\n"
-            f"{percent(status.chance_anyone)} chance someone hits"
+        layout.divider(),
+        layout.text(jackpot_text(status)),
+        layout.text(tonight_text(status)),
+        layout.divider(),
+        layout.text(
+            "**📣 Recent activity**\n"
+            + (
+                "\n".join(activity_line(a) for a in activity)
+                or "Nobody has joined tonight's draw yet. Be the first!"
+            )
         ),
-    )
-    embed.add_field(name=f"{Icon.TIME} Draw", value=embeds.relative(status.draws_at))
-    embed.add_field(
-        name="📣 Recent activity",
-        value="\n".join(activity_line(a) for a in activity)
-        or "Nobody has joined tonight's draw yet. Be the first!",
-        inline=False,
-    )
+    ]
     if status.last:
-        embed.add_field(
-            name="🗓️ Last draw", value=last_draw_text(status.last), inline=False
-        )
+        items.append(layout.text(f"**🗓️ Last draw**\n{last_draw_text(status.last)}"))
     if winners:
-        embed.add_field(
-            name="🏆 Past jackpots", value=winners_list(winners), inline=False
+        items.append(layout.text(f"**🏆 Past jackpots**\n{winners_list(winners)}"))
+    items.append(
+        layout.small(
+            "This panel has stopped updating. Run /lottery for the latest."
+            if closed
+            else "Updates live as people buy"
         )
-    if closed:
-        embed.set_footer(
-            text="This panel has stopped updating. Run /lottery for the latest."
-        )
-    else:
-        embed.set_footer(text="Updates live as people buy")
-    return embed
+    )
+    return layout.card(*items)
 
 
 def draw_embed(result: DrawResult) -> discord.Embed:
@@ -260,7 +269,9 @@ async def buy_notice(
     except EconomyError as e:
         return Notice.failure(await explain(service.repo.economy, user_id, e))
     logger.info(f"[LOTTERY] {user_id} bought {count}, now {bought}")
-    return Notice.success(f"You've bought **{bought}** ticket(s) for tonight's draw.")
+    return Notice.success(
+        f"You've bought **{plural(bought, 'ticket')}** for tonight's draw."
+    )
 
 
 async def free_notice(service: LotteryService, user_id: int, count: int) -> Notice:
@@ -270,7 +281,9 @@ async def free_notice(service: LotteryService, user_id: int, count: int) -> Noti
     except EconomyError as e:
         return Notice.failure(str(e))
     logger.info(f"[LOTTERY] {user_id} used {used} free ticket(s)")
-    return Notice.success(f"You've put **{used}** free ticket(s) into tonight's draw.")
+    return Notice.success(
+        f"You've put **{plural(used, 'free ticket')}** into tonight's draw."
+    )
 
 
 def can_buy_line(status: LotteryStatus) -> str:
@@ -302,7 +315,15 @@ class TicketModal(discord.ui.Modal, title="Buy lottery tickets"):
         await self.on_count(interaction, int(text) if text.isdigit() else 0)
 
 
-class LotteryPanel(OwnedView):
+def buy_label(count: int) -> str:
+    """'Buy 10 · $10,000': the button says what it costs."""
+    return f"Buy {count} · {money(count * rules.TICKET_PRICE)}"
+
+
+BUY_SOME = "Buy amount…"
+
+
+class LotteryPanel(OwnedLayout):
     """One player's private panel: their tickets, chance and saved tickets."""
 
     def __init__(
@@ -312,35 +333,50 @@ class LotteryPanel(OwnedView):
         status: LotteryStatus,
         busy=lambda user_id: False,
         on_change: Changed = nothing_changed,
+        notice: Notice | None = None,
     ) -> None:
         super().__init__(
             user.id, hint="Run `/lottery` to buy your own tickets.", timeout=300
         )
         self.service, self.user, self.status, self.busy = service, user, status, busy
-        self.on_change = on_change
-        self._sync()
+        self.on_change, self.notice = on_change, notice
 
-    def _sync(self) -> None:
+    def draw(self) -> None:
         left, afford = rules.room(self.status.mine.paid, self.status.wallet)
-        self.buy_one.disabled = left < 1 or afford < 1
-        self.buy_ten.disabled = left < 10 or afford < 10
-        self.buy_some.disabled = left < 1 or afford < 1
+        can = min(left, afford)
         free_left = rules.can_use_free(
             self.status.saved, self.status.mine.free, rules.MAX_FREE_PER_DRAW
         )
-        self.use_one.disabled = free_left < 1
-        self.use_all.disabled = free_left < 2
-        self.use_all.label = (
-            f"Use {free_left} free" if free_left > 1 else "Use all free"
-        )
+        buy, use = partial(partial, self.buy), partial(partial, self.use_free)
 
-    def embed(self, notice: Notice | None = None) -> discord.Embed:
-        return lottery_embed(self.user, self.status, notice)
+        primary, green = discord.ButtonStyle.primary, discord.ButtonStyle.success
+        self.add_item(ticket_card(self.status, self.notice))
+        self.add_item(
+            layout.row(
+                layout.button(buy_label(1), buy(count=1) if can >= 1 else None,
+                              emoji=TICKET, style=primary),
+                layout.button(buy_label(10), buy(count=10) if can >= 10 else None,
+                              emoji=TICKET, style=primary),
+                layout.button(BUY_SOME, self.ask if can >= 1 else None),
+            )
+        )  # fmt: skip
+        many = f"Use {free_left} free" if free_left > 1 else "Use all free"
+        self.add_item(
+            layout.row(
+                layout.button("Use 1 free", use(count=1) if free_left >= 1 else None,
+                              emoji=FREE, style=green),
+                layout.button(many, use(count=free_left) if free_left >= 2 else None,
+                              emoji=FREE, style=green),
+            )
+        )  # fmt: skip
+
+    async def ask(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_modal(TicketModal(self.buy, self.status))
 
     async def _show(self, interaction: discord.Interaction, notice: Notice) -> None:
         self.status = await self.service.status(self.user.id)
-        self._sync()
-        await interaction.response.edit_message(embed=self.embed(notice), view=self)
+        self.notice = notice
+        await self.show(interaction)
         if notice.succeeded:
             await self.on_change()
 
@@ -355,34 +391,12 @@ class LotteryPanel(OwnedView):
             interaction, await free_notice(self.service, self.user.id, count)
         )
 
-    @discord.ui.button(label="Buy 1", emoji=TICKET, style=discord.ButtonStyle.primary)
-    async def buy_one(self, interaction: discord.Interaction, button) -> None:
-        await self.buy(interaction, 1)
 
-    @discord.ui.button(label="Buy 10", emoji=TICKET, style=discord.ButtonStyle.primary)
-    async def buy_ten(self, interaction: discord.Interaction, button) -> None:
-        await self.buy(interaction, 10)
-
-    @discord.ui.button(label="Buy…", style=discord.ButtonStyle.secondary)
-    async def buy_some(self, interaction: discord.Interaction, button) -> None:
-        await interaction.response.send_modal(TicketModal(self.buy, self.status))
-
-    @discord.ui.button(
-        label="Use 1 free", emoji=FREE, style=discord.ButtonStyle.success, row=1
-    )
-    async def use_one(self, interaction: discord.Interaction, button) -> None:
-        await self.use_free(interaction, 1)
-
-    @discord.ui.button(
-        label="Use all free", emoji=FREE, style=discord.ButtonStyle.success, row=1
-    )
-    async def use_all(self, interaction: discord.Interaction, button) -> None:
-        await self.use_free(interaction, rules.MAX_FREE_PER_DRAW)
-
-
-class PublicPanel(discord.ui.View):
+class PublicPanel(LastingLayout):
     """The panel everyone sees. Its buttons work for anyone, and answer only
-    the person who pressed them. Persistent, so it still works after a restart."""
+    the person who pressed them. Lasting, so it still works after a restart.
+    Without a card (`card=None`) it's only the buttons: the copy cog_load
+    registers so old posts' clicks arrive. Closed: the card, no buttons."""
 
     def __init__(
         self,
@@ -390,13 +404,43 @@ class PublicPanel(discord.ui.View):
         busy: Callable[[int], bool] = lambda user_id: False,
         on_change: Changed = nothing_changed,
         adopt: Callable[[discord.Interaction], None] = adopt_nothing,
+        card: discord.ui.Container | None = None,
+        closed: bool = False,
     ) -> None:
         """`adopt(interaction)` runs on every click, before anything changes:
         the cog then updates the clicked panel too (one posted before a
         restart is otherwise forgotten)."""
-        super().__init__(timeout=None)
+        super().__init__()
         self.service, self.busy, self.on_change = service, busy, on_change
-        self.adopt = adopt
+        self.adopt, self.card, self.closed = adopt, card, closed
+        self.redraw()
+
+    def draw(self) -> None:
+        if self.card is not None:
+            self.add_item(self.card)
+        if self.closed:
+            return
+        act = partial(partial, self.act)
+
+        primary = discord.ButtonStyle.primary
+        self.add_item(
+            layout.row(
+                layout.button(buy_label(1), act(buy=1), emoji=TICKET,
+                              style=primary, custom_id="lottery:buy1"),
+                layout.button(buy_label(10), act(buy=10), emoji=TICKET,
+                              style=primary, custom_id="lottery:buy10"),
+                layout.button(BUY_SOME, self.buy_some, custom_id="lottery:buy"),
+            )
+        )  # fmt: skip
+        self.add_item(
+            layout.row(
+                layout.button("Use free tickets", act(free=rules.MAX_FREE_PER_DRAW),
+                              emoji=FREE, style=discord.ButtonStyle.success,
+                              custom_id="lottery:free"),
+                layout.button("My tickets", act(), emoji="🎯",
+                              custom_id="lottery:mine"),
+            )
+        )  # fmt: skip
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         self.adopt(interaction)  # every button, the private panel's buys too
@@ -422,55 +466,15 @@ class PublicPanel(discord.ui.View):
             await self.service.status(user.id),
             busy=self.busy,
             on_change=self.on_change,
+            notice=notice,
         )
-        await interaction.response.send_message(
-            embed=panel.embed(notice), view=panel, ephemeral=True
-        )
+        await panel.open(interaction, ephemeral=True)
         if notice and notice.succeeded:
             await self.on_change()
 
-    @discord.ui.button(
-        label="Buy 1",
-        emoji=TICKET,
-        style=discord.ButtonStyle.primary,
-        custom_id="lottery:buy1",
-    )
-    async def buy_one(self, interaction: discord.Interaction, button) -> None:
-        await self.act(interaction, buy=1)
-
-    @discord.ui.button(
-        label="Buy 10",
-        emoji=TICKET,
-        style=discord.ButtonStyle.primary,
-        custom_id="lottery:buy10",
-    )
-    async def buy_ten(self, interaction: discord.Interaction, button) -> None:
-        await self.act(interaction, buy=10)
-
-    @discord.ui.button(
-        label="Buy…", style=discord.ButtonStyle.secondary, custom_id="lottery:buy"
-    )
-    async def buy_some(self, interaction: discord.Interaction, button) -> None:
+    async def buy_some(self, interaction: discord.Interaction) -> None:
         async def bought(modal_interaction, count: int) -> None:
             await self.act(modal_interaction, buy=max(count, 0) or -1)
 
         status = await self.service.status(interaction.user.id)
         await interaction.response.send_modal(TicketModal(bought, status))
-
-    @discord.ui.button(
-        label="Use free tickets",
-        emoji=FREE,
-        style=discord.ButtonStyle.success,
-        custom_id="lottery:free",
-    )
-    async def use_free(self, interaction: discord.Interaction, button) -> None:
-        await self.act(interaction, free=rules.MAX_FREE_PER_DRAW)
-
-    @discord.ui.button(
-        label="My tickets",
-        emoji="🎯",
-        style=discord.ButtonStyle.secondary,
-        custom_id="lottery:mine",
-    )
-    async def mine(self, interaction: discord.Interaction, button) -> None:
-        await self.act(interaction)

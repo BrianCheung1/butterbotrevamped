@@ -9,13 +9,15 @@ from butterbot.features.economy.errors import EconomyError
 from butterbot.features.gambling import service as service_module
 from butterbot.features.gambling.blackjack import BlackjackGame
 from butterbot.features.gambling.cog import Gambling
-from butterbot.features.gambling.views import BlackjackView, PlayAgainView
+from butterbot.features.gambling.views import BlackjackResult, BlackjackView
 from tests.fakes import (
     FakeBot,
     FakeInteraction,
     FakeMessage,
     assert_books_balance,
     http_error,
+    items,
+    layout_text,
     press,
 )
 
@@ -71,7 +73,7 @@ async def test_hit_draws_a_card_and_busting_loses_the_bet(cog, bot, deal):
     [shown] = i.edits
     assert shown["view"] is view and not view.table.game.done
     await press(view, "Hit", i := FakeInteraction())  # 23: bust
-    assert isinstance(i.edits[0]["view"], PlayAgainView)
+    assert isinstance(i.edits[0]["view"], BlackjackResult)
     await finished(bot, -BET)
 
 
@@ -108,7 +110,7 @@ async def test_fold_gives_back_half_the_bet(cog, bot, deal):
     deal("10", "6", "10", "7")
     _, view = await start(cog)
     await press(view, "Fold", i := FakeInteraction())
-    assert isinstance(i.edits[0]["view"], PlayAgainView)
+    assert isinstance(i.edits[0]["view"], BlackjackResult)
     await finished(bot, -BET // 2)
 
 
@@ -117,8 +119,8 @@ async def test_a_move_no_longer_allowed_is_refused(cog, bot, deal):
     deal("5", "6", "10", "7", "2")
     _, view = await start(cog)
     await press(view, "Hit", FakeInteraction())
-    assert next(c for c in view.children if c.label == "Fold").disabled
-    await view.fold.callback(i := FakeInteraction())
+    assert next(c for c in items(view) if getattr(c, "label", "") == "Fold").disabled
+    await view._move(i := FakeInteraction(), "fold")
     [refusal] = i.sent
     assert refusal["ephemeral"] and "can't do that" in refusal["embed"].description
     assert not view.table.game.done
@@ -133,13 +135,15 @@ async def test_a_press_after_the_game_ended_changes_nothing(cog, bot, deal):
     await finished(bot, BET)
 
 
-async def test_a_bet_already_refunded_just_clears_the_buttons(cog, bot, deal):
+async def test_a_bet_already_refunded_just_greys_the_buttons(cog, bot, deal):
     # A restart refunds open bets; the old game's last click must not pay again.
     deal("10", "9", "10", "7")
     _, view = await start(cog)
     assert await bot.gambling.refund_open_bets() == 1
     await press(view, "Stand", i := FakeInteraction())
-    assert i.edits == [{"view": None}]
+    [shown] = i.edits
+    assert shown["view"] is view
+    assert all(c.disabled for c in items(view) if isinstance(c, discord.ui.Button))
     await finished(bot, 0)
 
 
@@ -149,10 +153,8 @@ async def test_a_bet_already_refunded_just_clears_the_buttons(cog, bot, deal):
 async def test_an_opening_blackjack_pays_at_once(cog, bot, deal):
     deal("A", "K", "10", "7")
     i, view = await start(cog)
-    assert isinstance(view, PlayAgainView)
-    assert (
-        view.message is not None and "Blackjack" in i.original_edits[0]["embed"].title
-    )
+    assert isinstance(view, BlackjackResult) and view.message is not None
+    assert "Blackjack" in layout_text(view) and i.original_edits[0]["embed"] is None
     await finished(bot, BET * 3 // 2)
 
 
@@ -186,24 +188,25 @@ async def test_a_failed_deal_frees_the_player(cog, bot, monkeypatch):
 # ---------------- Timeout ----------------
 
 
-async def test_a_timeout_shows_the_result_on_the_last_click(cog, bot, deal):
+async def test_a_timeout_shows_the_result_on_the_games_message(cog, bot, deal):
     deal("5", "6", "10", "7", "2", "10")
     _, view = await start(cog)
-    await press(view, "Hit", last := FakeInteraction())  # 13 against 17
-    assert await view.interaction_check(last)
+    await press(view, "Hit", FakeInteraction())  # 13 against 17
+    view.message = message = FakeMessage(5)  # kept from the command's reply
     await view.on_timeout()
-    [shown] = last.original_edits
-    assert shown["view"] is None and "Blackjack" in shown["embed"].title
+    [shown] = message.edits
+    assert isinstance(shown["view"], BlackjackResult)
+    assert "Out of time" in layout_text(shown["view"])
     await finished(bot, -BET)
 
 
 async def test_a_timeout_without_a_click_edits_the_message(cog, bot, deal):
     deal("10", "9", "10", "7")
     _, view = await start(cog)
-    view.message = message = FakeMessage(5)
+    view.origin, view.message = None, (message := FakeMessage(5))
     await view.on_timeout()
     [shown] = message.edits
-    assert shown["view"] is None and shown["content"] is None
+    assert isinstance(shown["view"], BlackjackResult)
     await finished(bot, BET)
 
 
@@ -214,7 +217,7 @@ async def test_a_timeout_survives_a_deleted_message(cog, bot, deal):
     async def gone(**kwargs):
         raise http_error("Unknown Message", 404, discord.NotFound)
 
-    view.message = FakeMessage(5)
+    view.origin, view.message = None, FakeMessage(5)
     view.message.edit = gone
     await view.on_timeout()  # logged, not raised
     await finished(bot, BET)

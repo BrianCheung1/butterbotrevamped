@@ -6,13 +6,14 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from butterbot.core.layout import Still
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import LOOKUP_ERRORS, find_postable
 from butterbot.core.pagination import forget, lasting
 from butterbot.core.replies import refuse
 from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.channels import rules as channel_rules
-from butterbot.features.stats.profile import ProfileData, profile_embed
+from butterbot.features.stats.profile import ProfileData, profile_card
 from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.stats.views import (
     BOARD_CHOICES,
@@ -132,7 +133,7 @@ class Stats(commands.Cog):
             boards=await load_all(board),
         )
         await interaction.followup.send(
-            embed=profile_embed(user, data, in_server=members is not None)
+            view=Still(profile_card(user, data, in_server=members is not None))
         )
 
 

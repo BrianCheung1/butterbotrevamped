@@ -8,9 +8,10 @@ from types import SimpleNamespace
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.lottery.repository import LotteryRepository
 from butterbot.features.lottery.service import LotteryService
-from butterbot.features.lottery.views import public_embed
+from butterbot.features.lottery.views import public_card
 from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.stats.views import lottery_stats_embed
+from tests.fakes import layout_text
 
 DAY = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
 USER = SimpleNamespace(
@@ -88,6 +89,7 @@ async def test_lottery_stats_and_boards(db):
 
     winners = await lottery.jackpot_winners()
     assert winners == [("2026-12-10", 1, 65_000)]
-    panel = public_embed(await lottery.status(0), [], winners=winners)
-    past = {f.name: f.value for f in panel.fields}["🏆 Past jackpots"]
-    assert past == "<@1> won **$65,000** • 2026-12-10"
+    panel = layout_text(public_card(await lottery.status(0), [], winners=winners))
+    # A Discord date: the midnight (UTC) that ended the draw's day.
+    when = int(datetime(2026, 12, 11, tzinfo=UTC).timestamp())
+    assert f"**🏆 Past jackpots**\n<@1> won **$65,000** • <t:{when}:D>" in panel

@@ -5,7 +5,11 @@ by exactly the result, and no bet left open."""
 import pytest
 
 from butterbot.features.gambling.cog import Gambling
-from butterbot.features.gambling.views import BlackjackView, PlayAgainView
+from butterbot.features.gambling.views import (
+    BlackjackResult,
+    BlackjackView,
+    PlayAgainView,
+)
 from tests.fakes import (
     FakeBot,
     FakeInteraction,
@@ -65,7 +69,8 @@ async def test_play_again_without_the_money_is_refused_privately(cog, bot):
     await press(again, "Roll again", i := FakeInteraction())
     [refusal] = i.followups
     assert refusal["ephemeral"]
-    assert i.original_edits == [{"view": None}]  # the last result stays
+    [shown] = i.original_edits  # the last result stays, its buttons greyed
+    assert shown == {"view": again} and all(c.disabled for c in again.children)
 
 
 async def test_someone_else_cant_play_again(cog):
@@ -109,7 +114,7 @@ async def test_standing_settles_the_game(cog, bot):
     await press(view, "Stand", i := FakeInteraction())
     assert view.table.game.done
     [result] = i.edits
-    assert isinstance(result["view"], PlayAgainView)
+    assert isinstance(result["view"], BlackjackResult)
     assert 1 not in bot.active_blackjack_players
     await assert_books_balance(bot, 1)
 
@@ -161,7 +166,8 @@ async def test_change_bet_too_big_is_refused_privately(cog, bot):
     await modal.on_submit(i := FakeInteraction())
     [refusal] = i.followups
     assert refusal["ephemeral"]
-    assert i.original_edits == [{"view": None}]  # the last result stays
+    [shown] = i.original_edits  # the last result stays, its buttons greyed
+    assert shown == {"view": again} and all(c.disabled for c in again.children)
     await assert_books_balance(bot, 1)
 
 

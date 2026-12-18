@@ -299,3 +299,39 @@ async def test_an_old_panel_goes_straight_to_the_channel():
     view.origin, view._cache_key = origin, 12
     await view.close()
     assert channel_message.edits[-1]["view"] is view
+
+
+async def test_an_old_reply_is_edited_through_the_newest_click(monkeypatch):
+    """A panel kept the command's reply (its token gone after 15 minutes) but
+    was clicked since: the click's token still works, so it's used."""
+    from datetime import timedelta
+
+    from butterbot.core import views
+    from butterbot.core.clock import utcnow
+    from tests.fakes import FakeMessage
+
+    monkeypatch.setattr(views, "_by_token", lambda message: True)
+    reply = FakeMessage(12)
+    reply.created_at = utcnow() - timedelta(minutes=20)
+
+    async def expired(**kwargs):
+        raise AssertionError("the old reply's token was tried")
+
+    reply.edit = expired
+    click = FakeInteraction()
+    click.created_at = utcnow() - timedelta(minutes=1)
+    view = Demo()
+    view.redraw()
+    view.message, view.origin = reply, click
+    await view.close()
+    assert click.original_edits[-1]["view"] is view
+
+
+def test_a_button_that_cant_be_pressed_is_grey():
+    """A dimmed blue or green button still looks pressable: greyed out is grey."""
+    from butterbot.core import layout
+
+    off = layout.button("Split", None, style=discord.ButtonStyle.primary)
+    on = layout.button("Hit", Demo().draw, style=discord.ButtonStyle.primary)
+    assert off.disabled and off.style == discord.ButtonStyle.secondary
+    assert not on.disabled and on.style == discord.ButtonStyle.primary

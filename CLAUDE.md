@@ -65,7 +65,15 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
   characters), and background work redraws it with `update()` (it stays greyed out after a
   timeout); the first edit also clears the embed, so a loading embed can become the screen.
   `from_embed` is a bridge for those pages: a new screen builds its items directly.
-  Never subclass `LayoutView` directly. Tests read a screen with `layout_text(view)`;
+  Two other bases: `layout.Still(*items)` for a card with nothing to press
+  (`/profile`: not a panel, so never greyed out), and `layout.LastingLayout` for a
+  public panel whose buttons must work after a restart (the lottery panel: fixed
+  `custom_id`s, one copy registered with `bot.add_view` in `cog_load`, each post
+  redrawn with `edit(view=..., embed=None)`). Never subclass `LayoutView` directly.
+  A button anyone may press on an owned panel (How to play) sets `button.anyone = True`;
+  don't override `interaction_check` for it. To put a different screen on a panel's
+  message outside a click (a game that timed out), call `panel.edit_panel(new_view)`: it
+  picks the message, the newest click's token or the channel, like `close()`. Tests read a screen with `layout_text(view)`;
   `press` and `pick` reach buttons and menus inside cards. A Refresh button that calls a
   rate-limited API starts with `layout.begin_refresh(interaction, cooldown, key, what)`:
   one `core.cooldown.Cooldown` per thing looked up, shared by everyone. A finished panel

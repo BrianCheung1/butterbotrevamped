@@ -82,6 +82,11 @@ def signed(n: int) -> str:
     return "±$0"
 
 
+def plural(n: int, word: str, many: str | None = None) -> str:
+    """'1 ticket', '3 tickets', '1,200 tickets'; `many` for an odd plural."""
+    return f"{n:,} {word if n == 1 else many or word + 's'}"
+
+
 def progress_bar(current: int | float, total: int | float, width: int = 10) -> str:
     """▰▰▰▰▱▱▱▱▱▱ 40%. Clamped to 0–100%; an empty total counts as full."""
     ratio = 1.0 if total <= 0 else max(0.0, min(1.0, current / total))
