@@ -129,11 +129,12 @@ async def test_weapons_tab(games_repo):
     view = views.StatsScreen(await report_for(games_repo), owner_id=1)
     view.tab = "weapons"
     lines = view.embed().description.splitlines()
-    assert (
-        lines[0]
-        == "**Phantom** • **5** kills (50%) • main gun in 5 rounds, **60%** won"
-    )
-    assert lines[1].startswith("**Vandal** • **5** kills")
+    assert lines[0] == "**10** kills in all • the % is each gun's share"
+    assert lines[2:4] == [
+        "**Phantom** • **5** kills (50%)",
+        "-# Main gun in 5 rounds • 3W-2L (60% won)",
+    ]
+    assert lines[4].startswith("**Vandal** • **5** kills")
 
 
 async def test_switching_tabs_closes_the_open_map(games_repo):
@@ -248,11 +249,15 @@ def test_gun_lines_keep_abilities_and_show_tiny_shares():
         "Abilities": [4, 0, 0], "Melee": [1, 0, 0],
     }})  # fmt: skip
     lines = breakdowns.guns(t, n=1)
-    assert lines[0].startswith("**Vandal** • **300** kills (98%)")
+    assert lines[0] == (
+        "**Vandal** • **300** kills (98%)"
+        "\n-# Main gun in 200 rounds • 100W-100L (50% won)"
+    )
     assert lines[1:] == [
         "**Abilities** • **4** kills (1%)",
-        "**Melee** • **1** kills (<1%)",
+        "**Melee** • **1** kill (<1%)",
     ]
+    assert breakdowns.guns_heading(t).startswith("**306** kills in all")
     assert not any("Classic" in line for line in breakdowns.guns(t))  # 1 round
 
 
