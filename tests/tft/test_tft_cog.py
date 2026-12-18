@@ -220,8 +220,9 @@ async def test_leaderboard_command_shows_saved_ranks(cog):
     i = FakeInteraction()
     await cog.leaderboard.callback(cog, i)
     [reply] = i.followups
-    assert reply["embed"].title == "🧩 TFT Leaderboard"
-    assert "**Me#NA1** • Gold II • 45 LP" in reply["embed"].description
+    text = layout_text(reply["view"])
+    assert "## 🧩 TFT Leaderboard" in text
+    assert "🥇 **Me#NA1** • Gold II • 45 LP" in text
 
 
 async def test_the_daily_post_names_its_event(cog, monkeypatch):

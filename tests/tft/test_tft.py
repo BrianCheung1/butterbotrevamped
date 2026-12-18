@@ -493,17 +493,25 @@ async def test_the_leaderboard_and_the_rank_refresh(db):
     assert (await service.refresh_ranks()).stopped
 
 
-async def test_the_leaderboard_view_pages_and_medals(db):
+async def test_the_leaderboard_pages_and_medals(db):
     players = [
         {"name": f"P{i}", "tag": "NA1", "rank": "Gold I", "lp": 99 - i,
          "updated_at": "2026-12-01 20:00:00"}
         for i in range(12)
     ]  # fmt: skip
     embed = views.leaderboard_embed(players, 0, 2)
-    assert embed.description.startswith("🥇 **P0#NA1** • Gold I • 99 LP • <t:")
+    assert embed.description.startswith("🥇 **P0#NA1** • Gold I • 99 LP\n")
     assert "`10.` **P9#NA1**" in embed.description
     assert embed.footer.text.startswith("Page 1/2 • 12 players")
     assert "No ranked players" in views.leaderboard_embed([], 0, 1).description
+
+    screen = views.LeaderboardScreen(players, i := FakeInteraction())
+    await screen.open(i)
+    assert "-# Page 1/2 • 12 players • Ranks updated <t:" in layout_text(screen)
+    await press(screen, "Next", i)
+    text = layout_text(screen)
+    assert "`11.` **P10#NA1**" in text and "P0#" not in text
+    assert "Page 2/2" in text
 
 
 async def test_a_wrong_region_keeps_the_saved_rank_and_region(db):

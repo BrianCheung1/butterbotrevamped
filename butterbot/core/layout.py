@@ -10,12 +10,15 @@ into an embed message: `show` clears both whenever it puts a layout on a
 message, so a screen that started as an embed can switch to a layout.
 """
 
+from datetime import datetime
+
 import discord
 
 from butterbot.core.cooldown import Cooldown, wait_text
-from butterbot.core.embeds import Color, clip
+from butterbot.core.embeds import Color, clip, relative
+from butterbot.core.pagination import page_buttons, page_count
 from butterbot.core.replies import refuse
-from butterbot.core.views import PANELS, Owned
+from butterbot.core.views import PANELS, UNTIL_RESTART, Owned
 
 MAX_TEXT = 4000  # Discord's limit for all text on one V2 message
 
@@ -214,6 +217,63 @@ class OwnedLayout(Owned, Drawn):
         # which expires: close() then uses the newest click (see show).
         self.message = None if send.get("ephemeral") else message
         PANELS.track(self)  # on a message now: it counts toward the limit
+
+
+def newest(times) -> datetime | None:
+    """The latest of these times, skipping None; None if there are none."""
+    return max(filter(None, times), default=None)
+
+
+def ranks_updated(when: datetime | None) -> str:
+    """A ranked leaderboard's freshness for its footer (Discord timestamps
+    render in V2 text, unlike an embed footer)."""
+    if when is None:
+        return "Ranks refresh every 6 hours"
+    return f"Ranks updated {relative(when)}, every 6 hours"
+
+
+class PagedList(OwnedLayout):
+    """A list in pages of `per_page` rows (a leaderboard) for one person: a
+    card per page, Previous/Next under it only when there's more than one.
+    Each screen draws a page's card items in `page_items(rows, start)`
+    (`start`: the first row's 0-based place in the whole list)."""
+
+    def __init__(
+        self,
+        owner_id: int | None,
+        rows: list,
+        per_page: int,
+        *,
+        hint: str = "",
+        origin: discord.Interaction | None = None,
+    ) -> None:
+        super().__init__(owner_id, hint=hint, timeout=UNTIL_RESTART, origin=origin)
+        self.rows, self.per_page, self.page = rows, per_page, 0
+
+    @property
+    def pages(self) -> int:
+        return page_count(len(self.rows), self.per_page)
+
+    def page_items(self, rows: list, start: int) -> list[discord.ui.Item]:
+        """This page's card items; overridden by each list."""
+        raise NotImplementedError
+
+    def footer(self, *parts: str) -> discord.ui.TextDisplay:
+        """The card's grey footnote: "Page 2/3" first when there are pages."""
+        if self.pages > 1:
+            parts = (f"Page {self.page + 1}/{self.pages}", *parts)
+        return small(" • ".join(parts))
+
+    def draw(self) -> None:
+        start = self.page * self.per_page
+        rows = self.rows[start : start + self.per_page]
+        self.add_item(card(*self.page_items(rows, start)))
+        if self.pages > 1:
+            self.add_item(row(*page_buttons(self.page, self.pages, self._turn)))
+
+    async def _turn(self, interaction: discord.Interaction, page: int) -> None:
+        self.page = page
+        await self.show(interaction)
 
 
 async def begin_refresh(

@@ -60,6 +60,9 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
   `small`/`divider`, `section(text, button)` (a row with its button beside it) and
   `row(...)` items, buttons made with `layout.button(label, callback)`; `open(interaction)` sends it (also after a defer), `show(interaction)`
   redraws it on a click (clearing any old embed, so an embed message can switch to it).
+  A plain list in pages (a leaderboard) extends `layout.PagedList`: it draws
+  `page_items(rows, start)` in a card, `footer(...)` adds "Page 2/3" when there are pages,
+  and Previous/Next show only with more than one page.
   A screen whose pages were built as embeds before V2 shows each one with
   `layout.from_embed(embed)` (title, fields as lines, footer; cut to fit Discord's 4000
   characters), and background work redraws it with `update()` (it stays greyed out after a
