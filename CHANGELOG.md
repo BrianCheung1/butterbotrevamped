@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.47.0 - 2026-12-18
+
+The `/valorant stats` Weapons tab shows your total kills and each gun's rounds won and lost.
+
+### Changed
+- The **Weapons** tab starts with your total kills, so each gun's % reads as its share of them. A map's **Top guns** shows that map's total too.
+- Under each gun, a small line shows the rounds it was your main gun and how they went: "Main gun in 200 rounds • 104W-96L (52% won)".
+- Each gun takes two short lines instead of one long one, so the tab is easier to read on a phone.
+
 ## 1.46.3 - 2026-12-16
 
 Charts and scoreboards are easier to read, in light mode and on phones.

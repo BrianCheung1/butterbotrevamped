@@ -202,9 +202,12 @@ def most_played(
 
 
 def guns(t: rules.Totals, n: int = LINES_SHOWN) -> list[str]:
-    """One line per gun, most kills first; ability and melee kills last."""
+    """One entry per gun, most kills first; ability and melee kills last.
+    Each is short enough for a phone: kills and their share on the first
+    line, the rounds it was the main gun and how they went in small text
+    under it."""
     rows = (t.extras.get("guns") or {}).items()
-    total = sum(kills for kills, _, _ in (v for _, v in rows)) or 1
+    total = gun_kills(t) or 1
     shown = [
         (name, v) for name, v in rows
         if v[0] or v[1] >= MIN_ROUNDS_HELD
@@ -219,11 +222,28 @@ def guns(t: rules.Totals, n: int = LINES_SHOWN) -> list[str]:
     for name, (kills, held, won) in shown:
         share = kills / total * 100
         tiny = kills and share < 0.5
-        line = f"**{name}** • **{kills}** kills ({'<1' if tiny else f'{share:.0f}'}%)"
+        noun = "kill" if kills == 1 else "kills"
+        line = f"**{name}** • **{kills}** {noun} ({'<1' if tiny else f'{share:.0f}'}%)"
         if held:
-            line += f" • main gun in {held} rounds, **{won / held * 100:.0f}%** won"
+            lost = held - won
+            line += (
+                f"\n-# Main gun in {held} rounds • {won}W-{lost}L "
+                f"({won / held * 100:.0f}% won)"
+            )
         lines.append(line)
     return lines
+
+
+def gun_kills(t: rules.Totals) -> int:
+    """All kills with a gun, ability or melee: what each gun's % is out of."""
+    return sum(v[0] for v in (t.extras.get("guns") or {}).values())
+
+
+def guns_heading(t: rules.Totals) -> str:
+    """ "**312** kills in all • % is each one's share" above a gun list."""
+    total = gun_kills(t)
+    noun = "kill" if total == 1 else "kills"
+    return f"**{total}** {noun} in all • the % is each gun's share"
 
 
 # ---------------- Tabs ----------------
@@ -274,6 +294,8 @@ def agents_embed(report: StatsReport, who: str) -> discord.Embed:
 def weapons_embed(report: StatsReport, who: str) -> discord.Embed:
     lines = guns(report.totals)
     embed = _tab(report, f"🔫 {who} • Weapons", None)
+    if lines:
+        lines.insert(0, guns_heading(report.totals) + "\n")
     embed.description = clip(
         "\n".join(lines) if lines else "No gun data in this period yet.", 4096
     )
@@ -317,7 +339,7 @@ def detail_embed(report: StatsReport, who: str, kind: str, key: str) -> discord.
     if kind == "map" and (top := guns(t, 3)):
         embed.add_field(
             name="🔫 Top guns" + from_games(t.extras_games, t.matches),
-            value="\n".join(top),
+            value="\n".join([f"-# {guns_heading(t)}", *top]),
             inline=False,
         )
     return embed
