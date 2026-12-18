@@ -13,8 +13,8 @@ from butterbot.features.tft.api import (
 )
 from butterbot.features.tft.cog import Tft, error_text, error_title
 from butterbot.features.tft.service import NoGames, TftService
-from butterbot.features.tft.views import TftStatsView
-from tests.fakes import FakeBot, FakeInteraction
+from butterbot.features.tft.views import TftStatsScreen
+from tests.fakes import FakeBot, FakeInteraction, layout_text, press
 from tests.tft.test_tft import GAMES, GOLD, NAMES, FakeApi
 
 
@@ -138,11 +138,41 @@ async def test_stats_posts_the_overview_with_tabs(cog):
     i = FakeInteraction()
     await cog.stats.callback(cog, i, " Me ", "#NA1", None, None)
     [reply] = i.followups
-    assert isinstance(reply["view"], TftStatsView)
-    assert reply["embed"].title == "🧩 Me#NA1"
+    assert isinstance(reply["view"], TftStatsScreen)
+    assert layout_text(reply["view"]).startswith("## 🧩 Me#NA1")
     assert (
         reply["view"].report.queue == "ranked" and reply["view"].report.region == "na"
     )
+
+
+async def test_refresh_looks_up_again_once_per_cooldown(cog):
+    i = FakeInteraction()
+    await cog.stats.callback(cog, i, "Me", "NA1", None, None)
+    screen = i.followups[0]["view"]
+    first = FakeInteraction()
+    await press(screen, "Refresh", first)
+    assert first.original_edits and not first.sent  # redrawn, nothing refused
+    again = FakeInteraction()
+    await press(screen, "Refresh", again)
+    [refused] = again.sent
+    assert refused["ephemeral"] and "looked up moments ago" in (
+        refused["embed"].description
+    )
+
+
+async def test_a_failed_refresh_can_be_tried_again(cog):
+    i = FakeInteraction()
+    await cog.stats.callback(cog, i, "Me", "NA1", None, None)
+    screen = i.followups[0]["view"]
+    cog.service.api.account = _fail
+    hit = FakeInteraction()
+    await press(screen, "Refresh", hit)
+    assert "Riot's API" in hit.followups[-1]["embed"].description
+    assert not cog.service.refreshes.left(screen.key)
+
+
+async def _fail(*args):
+    raise ApiUnavailable()
 
 
 async def test_stats_errors_are_private(cog):

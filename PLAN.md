@@ -8,9 +8,6 @@ Check a slice against the code before starting it; this file can go stale.
 
 Components V2 and modals (decision 0005), in this order:
 
-- [ ] **V2 `/tft stats`** (the TFT board) and a Refresh button. From the UI review: no
-  link in the heading (give tactics.tools its button only); the Last 10 squares keep their
-  place text.
 - [ ] **V2 `/profile`, blackjack and the lottery panel.** From the UI review: blackjack
   buttons on two rows, a grey (not blurple) disabled Split, no blank gap in the result card;
   lottery Buy buttons show the price, "Buy amount…" not "Buy…", the ticket count and the
@@ -35,6 +32,7 @@ Components V2 and modals (decision 0005), in this order:
 
 ## Done
 
+- [x] #109 V2 `/tft stats`: a card per tab, Last game board, Refresh, tactics.tools as a button (1.48.0)
 - [x] #103 V2 `/valorant stats`: a card per tab, a card per team on scoreboards, Refresh (1.45.0)
 - [x] #102 V2 `/valorant mmr`: one card with its chart, a time menu and Refresh (1.44.0)
 - [x] #101 V2 `/notifications` and `/shop`: a button beside each row (1.43.0)

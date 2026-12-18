@@ -59,7 +59,7 @@ def button(label: str, callback=None, **kwargs) -> discord.ui.Button:
     return made
 
 
-def _fit(parts: list[str], budget: int) -> list[str]:
+def fit(parts: list[str], budget: int) -> list[str]:
     """Cut the longest parts to one length, as long as possible, so all of
     them fit in `budget` characters."""
     if sum(map(len, parts)) <= budget:
@@ -98,7 +98,7 @@ def from_embed(embed: discord.Embed) -> list[discord.ui.Item]:
         else:
             parts.append(line)
     footer = small(embed.footer.text).content if embed.footer.text else ""
-    parts = _fit(parts, MAX_TEXT - len(footer))
+    parts = fit(parts, MAX_TEXT - len(footer))
     head, *fields = parts
     picture = embed.thumbnail.url
     found: list[discord.ui.Item] = []

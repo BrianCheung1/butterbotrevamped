@@ -1,15 +1,18 @@
-"""TFT embeds: the /tft stats Overview and Matches tabs, one game's board, and the
-view with every tab (Comps and Units come from breakdowns.py)."""
+"""TFT screens: the /tft stats Overview and Matches pages, one game's board, and the
+V2 screen with every tab (Comps and Units come from breakdowns.py)."""
 
 from collections.abc import Awaitable, Callable
+from functools import partial
 
 import discord
 
+from butterbot.core import layout
 from butterbot.core.clock import from_db_time
-from butterbot.core.embeds import Color, Icon, clip, make, relative
+from butterbot.core.embeds import Color, Icon, clip, full, make, relative
+from butterbot.core.layout import OwnedLayout
 from butterbot.core.pagination import PaginatedView, page_buttons
 from butterbot.core.replies import refuse
-from butterbot.core.views import UNTIL_RESTART, OwnedView, tab_button
+from butterbot.core.views import UNTIL_RESTART, tab_button
 from butterbot.features.tft import breakdowns, rules
 from butterbot.features.tft.breakdowns import (
     SEP,
@@ -27,8 +30,6 @@ ICON = "🧩"
 MATCHES_PER_PAGE = 8
 LAST_N = 10
 UNITS_ON_LINE = 3  # units on a match line
-# A board has 8 players; Discord allows 6,000 characters in one embed.
-FIELD_SHOWN = 650
 
 
 def stars(tier: int) -> str:
@@ -63,11 +64,6 @@ def _footer(report: TftReport) -> str:
     return " · ".join(parts)
 
 
-def _decorate(embed: discord.Embed, report: TftReport) -> discord.Embed:
-    embed.url = rules.tracker_link(report.name, report.tag, report.region)
-    return embed
-
-
 def overview_embed(report: TftReport, comps: list[rules.CompStats]) -> discord.Embed:
     t = report.totals
     embed = make(
@@ -90,7 +86,7 @@ def overview_embed(report: TftReport, comps: list[rules.CompStats]) -> discord.E
             f"└ {summary(best.totals)}",
             inline=False,
         )
-    return _decorate(embed, report)
+    return embed
 
 
 def _match_line(game: dict, report: TftReport) -> str:
@@ -120,34 +116,43 @@ def match_pages(report: TftReport) -> list[discord.Embed]:
             color=Color.INFO,
             footer=f"Page {i + 1}/{total} · {_footer(report)}",
         )
-        pages.append(_decorate(embed, report))
+        pages.append(embed)
     return pages
 
 
-def board_embed(game: dict, puuid: str | None, names: dict[str, str]) -> discord.Embed:
-    """One game: all 8 players by place, with traits and units (with items)."""
+def board_card(game: dict, puuid: str | None, names: dict[str, str]):
+    """One game as a card: how it went, then all 8 players by place with
+    their traits and units (with items), the player looked up marked ➤. The
+    card is green for a top 4 finish, red below it."""
     minutes = game.get("length", 0) // 60
-    embed = make(
-        f"🎮 {rules.queue_name(game.get('queue'))} • {minutes} min",
-        color=Color.INFO,
-        footer="➤ = the player looked up • ⭐ = unit stars",
-    )
+    me = rules.player_in(game, puuid) if puuid else None
+    head = f"## 🎮 {rules.queue_name(game.get('queue'))} • {minutes} min"
+    color = Color.INFO
+    if me:
+        head += f"\n{place_icon(me['place'])} **{ordinal(me['place'])} place**"
+        color = Color.SUCCESS if me["place"] <= rules.TOP_FOUR else Color.FAILURE
     if when := from_db_time(game.get("started_at")):
-        embed.timestamp = when
+        head += f"\n-# Played {full(when)}"
+    key = layout.small("➤ = the player looked up • ⭐ = unit stars")
+    players = []
     for p in game["players"]:
         who = player(p["name"], p["tag"]) if p["name"] else "Unknown player"
         mark = "➤ " if p["puuid"] == puuid else ""
-        lines = [
-            f"🧩 {rules.comp(p, names, 3)}",
-            _units(p, names, items=True),
-        ]
-        embed.add_field(
-            name=f"{place_icon(p['place'])} {mark}{ordinal(p['place'])}{SEP}{who}"
-            f"{SEP}Level {p['level']}",
-            value=clip("\n".join(lines), FIELD_SHOWN),
-            inline=False,
+        players.append(
+            f"{place_icon(p['place'])} **{mark}{ordinal(p['place'])}{SEP}{who}**"
+            f"{SEP}Level {p['level']}\n"
+            f"🧩 {rules.comp(p, names, 3)}\n"
+            f"-# {_units(p, names, items=True)}"
         )
-    return embed
+    # Only the longest players are cut, and only if the board needs it.
+    players = layout.fit(players, layout.MAX_TEXT - len(head) - len(key.content))
+    return layout.card(
+        layout.text(head),
+        layout.divider(),
+        *map(layout.text, players),
+        key,
+        color=color,
+    )
 
 
 def _match_option(game: dict, report: TftReport) -> tuple[str, str]:
@@ -158,33 +163,53 @@ def _match_option(game: dict, report: TftReport) -> tuple[str, str]:
     return label[:100], f"Level {me['level']}{SEP}{_units(me, report.names, 3)}"[:100]
 
 
-class TftStatsView(OwnedView):
-    """Overview, Comps, Units and Matches tabs on one /tft stats message. Comps can
-    open any comp's page and Matches any listed game's board."""
+class TftStatsScreen(OwnedLayout):
+    """Overview, Comps, Units, Matches and Last game on one /tft stats message
+    (V2): each page is a card with its buttons under it. Comps can open any
+    comp's page and Matches any listed game's board.
+
+    `load_game` reads one saved game by id; `refresh(screen, interaction)`
+    looks the player up again (the Refresh button)."""
 
     def __init__(
         self,
         report: TftReport,
         owner_id: int | None,
         load_game: Callable[[str], Awaitable[dict | None]] | None = None,
+        refresh: Callable[["TftStatsScreen", discord.Interaction], Awaitable[None]]
+        | None = None,
     ) -> None:
         super().__init__(
             owner_id,
             hint="Run `/tft stats` to look for yourself.",
             timeout=UNTIL_RESTART,
         )
-        self.report = report
         self.load_game = load_game
+        self.refresh = refresh
         self.tab = "overview"
         self.page = 0
         self.picked: str | None = None  # the game open on Matches, or comp on Comps
-        self.board: discord.Embed | None = None
+        self.board: discord.ui.Container | None = None  # the picked game's
+        self.update_report(report)
+
+    @property
+    def key(self) -> tuple[str, str, str, str]:
+        """Who this screen shows, for the shared Refresh cooldown."""
+        r = self.report
+        return ("tft", r.name.lower(), r.tag.lower(), r.region)
+
+    def update_report(self, report: TftReport) -> None:
+        """New games and rank (a Refresh); keeps the tab, closes a comp or
+        game that was open (its place in the lists may have moved)."""
+        self.report = report
         self.pages = match_pages(report)
         self.comps = rules.comps(report.games, report.puuid)
         self.units: list[rules.UnitStats] | None = None  # worked out on first view
-        self._build()
+        self.page = min(self.page, len(self.pages) - 1)
+        self.picked = self.board = None
 
     def embed(self) -> discord.Embed:
+        """The open tab's page, unless it's a board (open_board)."""
         if self.tab == "comps":
             if self.picked:
                 return breakdowns.comp_embed(self.report, self.comps[int(self.picked)])
@@ -194,47 +219,69 @@ class TftStatsView(OwnedView):
                 self.units = rules.units(self.report.games, self.report.puuid)
             return breakdowns.units_embed(self.report, self.units)
         if self.tab == "matches":
-            if self.picked and self.board:
-                return self.board
             return self.pages[self.page]
         return overview_embed(self.report, self.comps)
 
-    def _tab_button(self, label: str, emoji: str, tab: str) -> discord.ui.Button:
+    def open_board(self) -> discord.ui.Container | None:
+        """A game's board when the open tab shows one: Last game, or a game
+        picked on Matches."""
+        if self.tab == "matches" and self.picked:
+            return self.board
+        if self.tab == "last" and self.report.games:
+            r = self.report
+            return board_card(r.games[0], r.puuid, r.names)
+        return None
+
+    def draw(self) -> None:
+        card = self.open_board()
+        if card is None:
+            page = self.embed()
+            card = layout.card(*layout.from_embed(page), color=page.color)
+        for item in [card, *self._controls()]:  # the buttons under the card
+            self.add_item(item)
+
+    def _controls(self) -> list[discord.ui.Item]:
+        """The rows under the card: tabs, then Last game, Refresh and the
+        link, then page buttons and a menu where the tab has them."""
+        tabs = [
+            self._tab("Overview", ICON, "overview"),
+            self._tab("Comps", "🧬", "comps"),
+            self._tab("Units", "🛡️", "units"),
+            self._tab("Matches", "📜", "matches"),
+        ]
+        second = [self._tab("Last game", "🎮", "last")] if self.report.games else []
+        if self.refresh is not None:
+            second.append(
+                layout.button("Refresh", partial(self.refresh, self), emoji="🔄")
+            )
+        r = self.report
+        second.append(
+            discord.ui.Button(
+                label="tactics.tools", url=rules.tracker_link(r.name, r.tag, r.region)
+            )
+        )
+        rows = [layout.row(*tabs), layout.row(*second)]
+        if self.tab == "comps" and self.comps:
+            rows.append(layout.row(self._comp_picker()))
+        if self.tab != "matches":
+            return rows
+        if len(self.pages) > 1 and not self.picked:
+            rows.append(
+                layout.row(*page_buttons(self.page, len(self.pages), self._turn))
+            )
+        if self.load_game and self._page_games():
+            rows.append(layout.row(self._game_picker()))
+        return rows
+
+    def _tab(self, label: str, emoji: str, tab: str) -> discord.ui.Button:
         async def show(interaction: discord.Interaction) -> None:
             if tab != self.tab:
                 self.tab, self.page = tab, 0
-            self.picked = self.board = None
-            await self._redraw(interaction)
+            self.picked = self.board = None  # back to the list (same page)
+            await self.show(interaction)
 
         # On a game or a comp, its tab button goes back to the list.
-        return tab_button(
-            label, emoji, self.tab == tab, show, row=0, reopen=bool(self.picked)
-        )
-
-    def _build(self) -> None:
-        self.clear_items()
-        self.add_item(self._tab_button("Overview", ICON, "overview"))
-        self.add_item(self._tab_button("Comps", "🧬", "comps"))
-        self.add_item(self._tab_button("Units", "🛡️", "units"))
-        self.add_item(self._tab_button("Matches", "📜", "matches"))
-        self.add_item(
-            discord.ui.Button(
-                label="tactics.tools",
-                url=rules.tracker_link(
-                    self.report.name, self.report.tag, self.report.region
-                ),
-                row=0,
-            )
-        )
-        if self.tab == "comps" and self.comps:
-            self.add_item(self._comp_picker())
-        if self.tab != "matches":
-            return
-        if len(self.pages) > 1:
-            for button in page_buttons(self.page, len(self.pages), self._turn, row=1):
-                self.add_item(button)
-        if self.load_game and self._page_games():
-            self.add_item(self._game_picker())
+        return tab_button(label, emoji, self.tab == tab, show, reopen=bool(self.picked))
 
     def _page_games(self) -> list[dict]:
         start = self.page * MATCHES_PER_PAGE
@@ -253,7 +300,7 @@ class TftStatsView(OwnedView):
                 )
             )
         select = discord.ui.Select(
-            placeholder="Pick a game for its board…", options=options, row=2
+            placeholder="Pick a game for its board…", options=options
         )
 
         async def pick(interaction: discord.Interaction) -> None:
@@ -266,9 +313,9 @@ class TftStatsView(OwnedView):
                     "Run `/tft stats` again to download it.",
                 )
                 return
-            self.board = board_embed(game, self.report.puuid, self.report.names)
+            self.board = board_card(game, self.report.puuid, self.report.names)
             self.picked = match_id
-            await self._redraw(interaction)
+            await self.show(interaction)
 
         select.callback = pick
         return select
@@ -287,23 +334,19 @@ class TftStatsView(OwnedView):
                 )
             )
         select = discord.ui.Select(
-            placeholder="Pick a comp for its units and games…", options=options, row=1
+            placeholder="Pick a comp for its units and games…", options=options
         )
 
         async def pick(interaction: discord.Interaction) -> None:
             self.picked = select.values[0]
-            await self._redraw(interaction)
+            await self.show(interaction)
 
         select.callback = pick
         return select
 
     async def _turn(self, interaction: discord.Interaction, page: int) -> None:
-        self.page, self.picked, self.board = page, None, None
-        await self._redraw(interaction)
-
-    async def _redraw(self, interaction: discord.Interaction) -> None:
-        self._build()
-        await interaction.response.edit_message(embed=self.embed(), view=self)
+        self.page = page  # page buttons only show with no game open
+        await self.show(interaction)
 
 
 # ---------------- Leaderboard ----------------
