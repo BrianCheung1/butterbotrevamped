@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from functools import partial
 
 import discord
 
@@ -60,20 +61,24 @@ def progress_lines(p: Progress) -> str:
     return "\n".join(x for x in lines if x)
 
 
+def outcome(rnd: Round, detail: str) -> tuple[str, discord.Color]:
+    """A result's heading ('## 🏆 You win! +$500'), the detail and any streak
+    or records under it, and its colour."""
+    text, color, icon = OUTCOME[rnd.win]
+    lines = [
+        f"## {icon} {text} {signed(rnd.net)}",
+        detail,
+        progress_lines(rnd.progress),
+    ]
+    return "\n".join(x for x in lines if x), color
+
+
 def _round_embed(
     title: str, rnd: Round, user: discord.abc.User | None, detail: str
 ) -> discord.Embed:
     """Result first, then the board, then the money block."""
-    text, color, icon = OUTCOME[rnd.win]
-    extra = progress_lines(rnd.progress)
-    if extra:
-        detail = f"{detail}\n{extra}" if detail else extra
-    embed = embeds.make(
-        title,
-        description=f"## {icon} {text} {signed(rnd.net)}\n{detail}",
-        color=color,
-        user=user,
-    )
+    head, color = outcome(rnd, detail)
+    embed = embeds.make(title, description=head, color=color, user=user)
     embed.add_field(name="🎟️ Bet", value=f"**{money(rnd.bet)}**", inline=True)
     return embeds.add_balance(embed, wallet=rnd.balance, before=rnd.prev_balance)
 
@@ -157,6 +162,7 @@ def rules_button(
         await interaction.response.send_message(embed=info(), ephemeral=True)
 
     button.callback = show
+    button.anyone = True  # Owned panels let anyone press it
     return button
 
 
@@ -214,13 +220,6 @@ class Replays:
         self.user_id, self.game, self.amount = user_id, game, amount
         self.play, self.service, self.bet = play, service, bet
         self.rules = rules_button(info) if info is not None else None
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if self.rules is not None and (
-            (interaction.data or {}).get("custom_id") == self.rules.custom_id
-        ):
-            return True
-        return await super().interaction_check(interaction)
 
     async def replay(self, interaction: discord.Interaction, amount: str | None):
         """Play the same game again with `amount` as typed."""
@@ -339,15 +338,9 @@ def blackjack_result_card(
         detail = f"Split into {len(game.hands)} hands."
     else:
         detail = ""
-    lines = [
-        f"{Icon.TIME} Out of time: your hands stood." if timed_out else "",
-        detail,
-        progress_lines(rnd.progress),
-    ]
-    text, color, icon = OUTCOME[rnd.win]
-    head = f"## {icon} {text} {signed(rnd.net)}"
-    if body := "\n".join(x for x in lines if x):
-        head += f"\n{body}"
+    if timed_out:
+        detail = f"{Icon.TIME} Out of time: your hands stood.\n{detail}".strip()
+    head, color = outcome(rnd, detail)
     hands = [_hand(_hand_name(game, i), r.hand) for i, r in enumerate(game.results)]
     s = rnd.stats
     return layout.card(
@@ -404,6 +397,7 @@ class BlackjackResult(Replays, OwnedLayout):
 
 
 # Each move's button: (label, move, its colour while it can be pressed, costs).
+# A move can be made while the game's can_<move>() says so (Stand always).
 MOVES = (
     ("Hit", "hit", discord.ButtonStyle.primary, False),
     ("Stand", "stand", discord.ButtonStyle.secondary, False),
@@ -434,25 +428,14 @@ class BlackjackView(OwnedLayout):
 
     def _allowed(self, move: str) -> bool:
         game = self.table.game
-        return (
-            not game.done
-            and {
-                "hit": game.can_hit,
-                "stand": lambda: True,
-                "double": game.can_double,
-                "split": game.can_split,
-                "fold": game.can_fold,
-            }[move]()
-        )
+        can = getattr(game, f"can_{move}", None)
+        return not game.done and (can is None or can())
 
     def _button(self, label, move, style, costs) -> discord.ui.Button:
-        async def pressed(interaction: discord.Interaction) -> None:
-            await self._move(interaction, move, costs)
-
         allowed = self._allowed(move)
         return layout.button(
             label,
-            pressed if allowed else None,
+            partial(self._move, move=move, costs=costs) if allowed else None,
             style=style if allowed else discord.ButtonStyle.secondary,
         )
 
@@ -461,11 +444,6 @@ class BlackjackView(OwnedLayout):
         hit, stand, double, split, fold = (self._button(*m) for m in MOVES)
         self.add_item(layout.row(hit, stand, double))
         self.add_item(layout.row(split, fold, self.rules))
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if (interaction.data or {}).get("custom_id") == self.rules.custom_id:
-            return True  # How to play works for anyone
-        return await super().interaction_check(interaction)
 
     async def _move(
         self, interaction: discord.Interaction, move: str, costs: bool = False
@@ -523,10 +501,4 @@ class BlackjackView(OwnedLayout):
         result = self.result(rnd, True)
         result.redraw()
         result.message, result.origin = self.message, self.origin
-        try:
-            if self.origin is not None:  # the newest click's token lasts longest
-                await self.origin.edit_original_response(view=result)
-            elif self.message is not None:
-                await self.message.edit(view=result)
-        except discord.HTTPException as e:
-            logger.warning(f"Could not show blackjack timeout: {e}")
+        await self.edit_panel(result)  # onto this game's message

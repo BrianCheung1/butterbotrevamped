@@ -168,22 +168,24 @@ class OwnedLayout(Owned, Drawn):
         super().__init__(timeout=timeout)
         self.own(owner_id, hint, origin)
 
-    async def show(
-        self, interaction: discord.Interaction, **edit
-    ) -> discord.Message | None:
+    async def show(self, interaction: discord.Interaction, **edit) -> None:
         """Redraw onto the message this interaction came from (a click, answered
         or deferred, or a deferred command's reply), clearing any old embed.
         Attachments stay unless `edit` replaces them (e.g. attachments=[a new
-        chart file]). Returns the message when the interaction was deferred."""
+        chart file])."""
         self.redraw()
         # The newest click's token lasts longest: close() edits through it
         # when there's no message (a private screen, or one switched in).
         self.origin = interaction
         clear = {"content": None, "embed": None, **edit}
-        if interaction.response.is_done():
-            return await interaction.edit_original_response(view=self, **clear)
-        await interaction.response.edit_message(view=self, **clear)
-        return None
+        if not interaction.response.is_done():
+            await interaction.response.edit_message(view=self, **clear)
+            return
+        message = await interaction.edit_original_response(view=self, **clear)
+        # Keep a public message to edit later, like open() (a private one is
+        # only editable through the newest click's token).
+        if self.message is None and not message.flags.ephemeral:
+            self.message = message
 
     async def update(self) -> None:
         """Redraw onto `self.message` outside a click (background work, e.g.

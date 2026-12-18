@@ -43,7 +43,7 @@ class FakeMessage:
         self.edits: list[dict] = []
         self.deleted = False
         self.replies: list[dict] = []
-        self.flags = SimpleNamespace(loading=False)
+        self.flags = SimpleNamespace(loading=False, ephemeral=False)
         self.jump_url = f"https://discord.com/channels/1/1/{message_id}"
 
     async def edit(self, **kwargs) -> None:

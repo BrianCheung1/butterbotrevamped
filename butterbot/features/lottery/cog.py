@@ -54,14 +54,20 @@ class Lottery(commands.Cog):
         """The public panel's buttons only, to register for old posts."""
         return PublicPanel(self.service, self._busy, self.refresh, self.adopt)
 
-    async def _public_panel(self, closed: bool = False) -> PublicPanel:
-        """The public panel with the latest numbers (no buttons once closed)."""
-        card = public_card(
+    async def _public_data(self) -> tuple:
+        """What the public panels show: status, activity and past winners."""
+        return (
             await self.service.status(0),
             await self.service.activity(),
-            closed,
             await self.service.jackpot_winners(),
         )
+
+    def _public_panel(self, data: tuple, closed: bool = False) -> PublicPanel:
+        """The public panel showing `data` (no buttons once closed). One per
+        post: a card belongs to one panel, and discord.py files each panel
+        under its message."""
+        status, activity, winners = data
+        card = public_card(status, activity, closed, winners)
         return PublicPanel(
             self.service, self._busy, self.refresh, self.adopt, card, closed
         )
@@ -70,7 +76,8 @@ class Lottery(commands.Cog):
         name="lottery", description="See tonight's jackpot and buy tickets."
     )
     async def lottery(self, interaction: discord.Interaction) -> None:
-        await interaction.response.send_message(view=await self._public_panel())
+        panel = self._public_panel(await self._public_data())
+        await interaction.response.send_message(view=panel)
         sent = await interaction.original_response()
         channel_id = interaction.channel_id or 0
         old = self.live.pop(channel_id, None)
@@ -95,12 +102,11 @@ class Lottery(commands.Cog):
         self.last_change = utcnow()
         if not self.live:
             return
+        data = await self._public_data()
         for channel_id, live in list(self.live.items()):
-            # A fresh panel per post: discord.py files each under its message.
             # embed=None: a post from before V2 becomes the V2 panel.
-            panel = await self._public_panel()
             try:
-                await live.message.edit(view=panel, embed=None)
+                await live.message.edit(view=self._public_panel(data), embed=None)
             except discord.HTTPException as e:
                 logger.warning(f"Lottery panel in {channel_id} can't update: {e}")
                 self.live.pop(channel_id, None)
@@ -120,8 +126,8 @@ class Lottery(commands.Cog):
         buttons off."""
         if not self.live:
             return
-        panel = await self._public_panel(closed=True)
-        for live in self.live.values():
+        panel = self._public_panel(await self._public_data(), closed=True)
+        for live in self.live.values():  # no buttons: one panel serves them all
             try:
                 await live.message.edit(view=panel, embed=None)
             except discord.HTTPException:

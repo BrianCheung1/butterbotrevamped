@@ -144,7 +144,7 @@ class Gambling(EconomyRefusals, commands.Cog):
             screen = BlackjackView(table, self.service, end, result)
         # Deferred: this edits the command's reply, or the result whose Play
         # again was pressed.
-        screen.message = await screen.show(interaction)
+        await screen.show(interaction)
 
 
 async def setup(bot) -> None:

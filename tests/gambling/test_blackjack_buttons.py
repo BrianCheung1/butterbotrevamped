@@ -188,13 +188,13 @@ async def test_a_failed_deal_frees_the_player(cog, bot, monkeypatch):
 # ---------------- Timeout ----------------
 
 
-async def test_a_timeout_shows_the_result_on_the_last_click(cog, bot, deal):
+async def test_a_timeout_shows_the_result_on_the_games_message(cog, bot, deal):
     deal("5", "6", "10", "7", "2", "10")
     _, view = await start(cog)
-    await press(view, "Hit", last := FakeInteraction())  # 13 against 17
-    assert await view.interaction_check(last)
+    await press(view, "Hit", FakeInteraction())  # 13 against 17
+    view.message = message = FakeMessage(5)  # kept from the command's reply
     await view.on_timeout()
-    [shown] = last.original_edits
+    [shown] = message.edits
     assert isinstance(shown["view"], BlackjackResult)
     assert "Out of time" in layout_text(shown["view"])
     await finished(bot, -BET)

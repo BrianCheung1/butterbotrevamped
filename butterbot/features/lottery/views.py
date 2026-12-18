@@ -2,11 +2,13 @@
 private one), the draw announcement and the /daily line."""
 
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
+from functools import partial
 
 import discord
 
 from butterbot.core import embeds, layout
+from butterbot.core.clock import parse_stored_time
 from butterbot.core.embeds import Color, Icon, money, plural
 from butterbot.core.layout import LastingLayout, OwnedLayout
 from butterbot.core.logger import setup_logger
@@ -92,8 +94,7 @@ def last_draw_text(last: Draw) -> str:
 
 def drawn_on(draw_date: str) -> datetime:
     """When a draw happened: the midnight (UTC) that ends its day."""
-    day = datetime.fromisoformat(draw_date).replace(tzinfo=UTC)
-    return day + timedelta(days=1)
+    return parse_stored_time(draw_date) + timedelta(days=1)
 
 
 def ticket_card(
@@ -346,42 +347,31 @@ class LotteryPanel(OwnedLayout):
         free_left = rules.can_use_free(
             self.status.saved, self.status.mine.free, rules.MAX_FREE_PER_DRAW
         )
-
-        def buy(count: int):
-            async def pressed(interaction: discord.Interaction) -> None:
-                await self.buy(interaction, count)
-
-            return pressed
-
-        def use(count: int):
-            async def pressed(interaction: discord.Interaction) -> None:
-                await self.use_free(interaction, count)
-
-            return pressed
-
-        async def ask(interaction: discord.Interaction) -> None:
-            await interaction.response.send_modal(TicketModal(self.buy, self.status))
+        buy, use = partial(partial, self.buy), partial(partial, self.use_free)
 
         primary, green = discord.ButtonStyle.primary, discord.ButtonStyle.success
         self.add_item(ticket_card(self.status, self.notice))
         self.add_item(
             layout.row(
-                layout.button(buy_label(1), buy(1) if can >= 1 else None,
+                layout.button(buy_label(1), buy(count=1) if can >= 1 else None,
                               emoji=TICKET, style=primary),
-                layout.button(buy_label(10), buy(10) if can >= 10 else None,
+                layout.button(buy_label(10), buy(count=10) if can >= 10 else None,
                               emoji=TICKET, style=primary),
-                layout.button(BUY_SOME, ask if can >= 1 else None),
+                layout.button(BUY_SOME, self.ask if can >= 1 else None),
             )
         )  # fmt: skip
         many = f"Use {free_left} free" if free_left > 1 else "Use all free"
         self.add_item(
             layout.row(
-                layout.button("Use 1 free", use(1) if free_left >= 1 else None,
+                layout.button("Use 1 free", use(count=1) if free_left >= 1 else None,
                               emoji=FREE, style=green),
-                layout.button(many, use(free_left) if free_left >= 2 else None,
+                layout.button(many, use(count=free_left) if free_left >= 2 else None,
                               emoji=FREE, style=green),
             )
         )  # fmt: skip
+
+    async def ask(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_modal(TicketModal(self.buy, self.status))
 
     async def _show(self, interaction: discord.Interaction, notice: Notice) -> None:
         self.status = await self.service.status(self.user.id)
@@ -430,12 +420,7 @@ class PublicPanel(LastingLayout):
             self.add_item(self.card)
         if self.closed:
             return
-
-        def act(**move):
-            async def pressed(interaction: discord.Interaction) -> None:
-                await self.act(interaction, **move)
-
-            return pressed
+        act = partial(partial, self.act)
 
         primary = discord.ButtonStyle.primary
         self.add_item(

@@ -56,6 +56,13 @@ class Owned:
         if self.owner_id is None or interaction.user.id == self.owner_id:
             PANELS.track(self)  # used: the last to grey out past the limit
             return True
+        pressed = (interaction.data or {}).get("custom_id")
+        if any(
+            getattr(item, "anyone", False)
+            and getattr(item, "custom_id", None) == pressed
+            for item in self.walk_children()
+        ):
+            return True  # a button for anyone, e.g. How to play
         note = f"These buttons aren't yours. {self.hint}".strip()
         await refuse(interaction, note)
         return False
@@ -90,7 +97,12 @@ class Owned:
         self.grey_out()
         # A layout is the whole message: it can only grey out, never come off.
         remove = self.remove_on_timeout and isinstance(self, discord.ui.View)
-        view = None if remove else self
+        await self.edit_panel(None if remove else self, **edit)
+
+    async def edit_panel(self, view, **edit) -> None:
+        """Put `view` on this panel's message outside a click: through its
+        message or newest click while the token lasts, else as the bot through
+        the channel. Failures are dropped (deleted, or a private message)."""
         if not self._token_too_old():
             try:
                 if self.message is not None:
