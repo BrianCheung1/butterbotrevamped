@@ -1,11 +1,11 @@
 """The /profile card: who someone is, their money, progress and bragging rights,
-in one public embed. The details stay in /stats, /balance and /leaderboard."""
+in one public V2 card. The details stay in /stats, /balance and /leaderboard."""
 
 from dataclasses import dataclass
 
 import discord
 
-from butterbot.core import embeds
+from butterbot.core import embeds, layout
 from butterbot.core.embeds import Color, Icon, money
 from butterbot.features.economy import titles
 from butterbot.features.economy.service import Profile
@@ -45,7 +45,7 @@ def placings(
 
 
 def _account(user: discord.abc.User) -> str:
-    lines = [f"{user.mention} • `{user.id}`"]
+    lines = [user.mention]
     if created := getattr(user, "created_at", None):
         lines.append(
             f"Joined Discord {embeds.date(created)} ({embeds.relative(created)})"
@@ -63,9 +63,9 @@ def _work(stats: dict) -> str:
     lines = []
     for emoji, name, key, _ in WORK:
         level, xp = stats.get(f"{key}_level", 1), stats.get(f"{key}_xp", 0)
+        bar = embeds.progress_bar(*level_progress(level, xp))
         lines.append(
-            f"{emoji} {name} **Level {level}**\n"
-            f"`{embeds.progress_bar(*level_progress(level, xp))}`"
+            f"{emoji} {name} **Level {level}** `{bar}` of the way to {level + 1}"
         )
     return "\n".join(lines)
 
@@ -106,45 +106,43 @@ def _roles(member_roles: list[discord.Role]) -> tuple[str, str] | None:
     return f"🎭 Roles ({len(roles)})", embeds.clip(shown)
 
 
-def profile_embed(
+def _money(profile: Profile) -> str:
+    best = f" (best {profile.best})" if profile.best > profile.streak else ""
+    return (
+        f"Wallet **{money(profile.wallet)}** • "
+        f"Bank **{money(profile.bank.balance)}** (level {profile.bank.level})\n"
+        f"Net worth **{money(profile.net_worth)}**\n"
+        f"{Icon.STREAK} Daily streak **{embeds.plural(profile.streak, 'day')}**{best}"
+    )
+
+
+def profile_card(
     user: discord.abc.User, data: ProfileData, in_server: bool
-) -> discord.Embed:
+) -> discord.ui.Container:
+    """The whole profile: a heading with the avatar beside it, then a block
+    per topic, the details commands in grey at the bottom."""
     shown = titles.title(data.money.title)
     color = getattr(user, "color", None)
-    embed = embeds.make(
-        f"👤 {user.display_name}" + (f" • {shown.label}" if shown else ""),
-        description=_account(user),
-        color=color if color and color.value else Color.INFO,
-        footer="Details: /stats • /balance" + (" • /leaderboard" if in_server else ""),
-    )
-    embed.set_thumbnail(url=user.display_avatar.url)
-    profile = data.money
-    embed.add_field(
-        name=f"{Icon.WALLET} Money",
-        value=(
-            f"Wallet **{money(profile.wallet)}**\n"
-            f"Bank **{money(profile.bank.balance)}** (Level {profile.bank.level})\n"
-            f"Net worth **{money(profile.net_worth)}**"
+    head = f"## 👤 {user.display_name}" + (f" • {shown.label}" if shown else "")
+    items: list[discord.ui.Item] = [
+        layout.section(
+            f"{head}\n{_account(user)}",
+            discord.ui.Thumbnail(user.display_avatar.url),
         ),
-        inline=True,
-    )
-    embed.add_field(name="⚒️ Work", value=_work(data.work), inline=True)
-    best = f" (best {profile.best})" if profile.best > profile.streak else ""
-    embed.add_field(
-        name=f"{Icon.STREAK} Daily streak",
-        value=f"**{profile.streak}** day(s){best}",
-        inline=True,
-    )
-    embed.add_field(
-        name="🏆 Leaderboards",
-        value=_leaderboards(placings(data.boards, user.id), in_server),
-        inline=False,
-    )
-    embed.add_field(
-        name="🏷️ Titles",
-        value=_titles(data.titles_owned, profile.title),
-        inline=False,
-    )
+        layout.divider(),
+        layout.text(f"**{Icon.WALLET} Money**\n{_money(data.money)}"),
+        layout.text(f"**⚒️ Work**\n{_work(data.work)}"),
+        layout.text(
+            "**🏆 Leaderboards**\n"
+            + _leaderboards(placings(data.boards, user.id), in_server)
+        ),
+        layout.text(f"**🏷️ Titles**\n{_titles(data.titles_owned, data.money.title)}"),
+    ]
     if roles := _roles(getattr(user, "roles", [])):  # only a server member has them
-        embed.add_field(name=roles[0], value=roles[1], inline=False)
-    return embed
+        items.append(layout.text(f"**{roles[0]}**\n{roles[1]}"))
+    items.append(
+        layout.small(
+            "Details: /stats • /balance" + (" • /leaderboard" if in_server else "")
+        )
+    )
+    return layout.card(*items, color=color if color and color.value else Color.INFO)

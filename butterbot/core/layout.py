@@ -112,6 +112,20 @@ def from_embed(embed: discord.Embed) -> list[discord.ui.Item]:
     return found
 
 
+class Still(discord.ui.LayoutView):
+    """A V2 card with nothing to press (e.g. /profile): no owner, no timer,
+    nothing to grey out, so it isn't a panel. Send it with view=Still(...)."""
+
+    def __init__(self, *items: discord.ui.Item) -> None:
+        super().__init__(timeout=None)
+        for item in items:
+            self.add_item(item)
+        if self.is_dispatchable():
+            raise ValueError("Still has nothing to press: use OwnedLayout")
+        if self.content_length() > MAX_TEXT:
+            raise ValueError("Still has too much text for Discord")
+
+
 class OwnedLayout(Owned, discord.ui.LayoutView):
     """A V2 screen that belongs to one person, like OwnedView: anyone else is
     told so, and its buttons grey out when it times out. Build it in `draw()`

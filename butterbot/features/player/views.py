@@ -50,7 +50,10 @@ def _level_line(state: PlayerState, kind: str, slot: str) -> str:
     done = (work.xp - start) / span
     tool = state.equipped.get(slot)
     held = work_rules.tool_display_name(tool) if tool else "no tool"
-    return f"Level {work.level} ({max(done, 0):.0%} to {work.level + 1}) • {held}"
+    return (
+        f"Level {work.level}, {max(done, 0):.0%} of the way to {work.level + 1}"
+        f" • {held}"
+    )
 
 
 def _steal_line(state: PlayerState, now: datetime) -> str:
@@ -72,7 +75,7 @@ def overview_embed(
 ) -> discord.Embed:
     now = now or utcnow()
     embed = embeds.info(f"👤 Player: {user.display_name}", user=user)
-    embed.description = f"{user.mention} • `{user.id}`"
+    embed.description = user.mention
     embed.add_field(name=f"{Icon.WALLET} Wallet", value=money(state.wallet))
     embed.add_field(
         name=f"{Icon.BANK} Bank",

@@ -6,11 +6,19 @@ from datetime import UTC, datetime
 import discord
 
 from butterbot.core.embeds import Color
+from butterbot.core.layout import Still
 from butterbot.features.economy import titles
 from butterbot.features.stats.cog import Stats
 from butterbot.features.stats.profile import MAX_ROLES, placings
 from butterbot.features.work.rules import level_progress, next_level_xp, xp_for_level
-from tests.fakes import FakeBot, FakeGuild, FakeInteraction, FakeUser, set_stat
+from tests.fakes import (
+    FakeBot,
+    FakeGuild,
+    FakeInteraction,
+    FakeUser,
+    layout_text,
+    set_stat,
+)
 
 
 class Role:
@@ -32,13 +40,13 @@ def member(user_id=1, name="Ripley", roles=("Crew", "Captain")):
     return person
 
 
-async def profile(bot, viewer, user=None, guild=None) -> discord.Embed:
+async def profile(bot, viewer, user=None, guild=None) -> Still:
     """Run /profile in `guild` (one the bot is in), or outside a server."""
     if guild is not None:
         bot.guilds.append(guild)
     reply = await run(bot, viewer, user, guild)
-    assert not reply.get("ephemeral")
-    return reply["embed"]
+    assert not reply.get("ephemeral") and "embed" not in reply
+    return reply["view"]
 
 
 async def run(bot, viewer, user=None, guild=None) -> dict:
@@ -50,8 +58,19 @@ async def run(bot, viewer, user=None, guild=None) -> dict:
     return reply
 
 
-def fields(embed: discord.Embed) -> dict[str, str]:
-    return {f.name: f.value for f in embed.fields}
+def fields(card: Still) -> dict[str, str]:
+    """Each block's first line (its heading, bold marks dropped) -> the rest."""
+    found = {}
+    for item in card.walk_children():
+        if not isinstance(item, discord.ui.TextDisplay):
+            continue
+        head, _, body = item.content.partition("\n")
+        found[head.strip("*")] = body
+    return found
+
+
+def color(card: Still) -> discord.Color:
+    return card.children[0].accent_colour
 
 
 async def test_a_full_profile_in_a_server(db):
@@ -62,14 +81,15 @@ async def test_a_full_profile_in_a_server(db):
     await set_stat(db, 1, "mining_level", 12)
     await bot.economy.repo.buy_title(1, "big_shot", 1_000_000)
 
-    embed = await profile(bot, ripley, guild=FakeGuild(ripley, bob))
-    assert embed.title == "👤 Ripley • 🥈 Big Shot"
-    assert embed.color == discord.Color.red()
-    assert "Joined Discord <t:" in embed.description
-    assert "Joined this server <t:" in embed.description
-    shown = fields(embed)
+    card = await profile(bot, ripley, guild=FakeGuild(ripley, bob))
+    shown = fields(card)
+    account = shown["## 👤 Ripley • 🥈 Big Shot"]
+    assert color(card) == discord.Color.red()
+    assert "Joined Discord <t:" in account and "Joined this server <t:" in account
+    assert "`1`" not in account  # no raw user id
     assert "Wallet **$1,550,000**" in shown["💰 Money"]
-    assert "⛏️ Mining **Level 12**" in shown["⚒️ Work"]
+    assert "⛏️ Mining **Level 12** `" in shown["⚒️ Work"]
+    assert "of the way to 13" in shown["⚒️ Work"]
     assert shown["🏆 Leaderboards"].startswith("🥇 Balance — **$1,550,000**")
     assert "🥇 Mining level" in shown["🏆 Leaderboards"]
     owns = f"Owns 1/{len(titles.TITLES)}: 🥈"
@@ -81,21 +101,20 @@ async def test_someone_new_outside_a_server(db):
     bot = FakeBot(db)
     stranger = FakeUser(5, "Newbie")
     stranger.created_at = datetime(2024, 1, 1, tzinfo=UTC)
-    embed = await profile(bot, FakeUser(1), stranger)
-    assert embed.title == "👤 Newbie"
-    assert "this server" not in embed.description
-    shown = fields(embed)
+    card = await profile(bot, FakeUser(1), stranger)
+    shown = fields(card)
+    assert "this server" not in shown["## 👤 Newbie"]
     assert shown["🏆 Leaderboards"].startswith("Not in a top 10 yet")
     assert shown["🏷️ Titles"].startswith("None yet")
-    assert shown["🔥 Daily streak"] == "**0** day(s)"
+    assert shown["💰 Money"].endswith("Daily streak **0 days**")
     assert not any(name.startswith("🎭") for name in shown)
 
 
 async def test_placings_outside_a_server_say_so(db):
     bot = FakeBot(db)
     await bot.economy.repo.set_wallet(1, 500)
-    embed = await profile(bot, FakeUser(1))
-    assert "Across every server" in fields(embed)["🏆 Leaderboards"]
+    card = await profile(bot, FakeUser(1))
+    assert "Across every server" in fields(card)["🏆 Leaderboards"]
 
 
 def test_placings_keep_only_the_top_ten_best_first():
@@ -113,16 +132,16 @@ def test_placings_keep_only_the_top_ten_best_first():
 
 async def test_a_long_role_list_is_cut_short(db):
     many = member(roles=[f"r{n}" for n in range(MAX_ROLES + 5)])
-    embed = await profile(FakeBot(db), many, guild=FakeGuild(many))
-    roles = fields(embed)[f"🎭 Roles ({MAX_ROLES + 5})"]
+    card = await profile(FakeBot(db), many, guild=FakeGuild(many))
+    roles = fields(card)[f"🎭 Roles ({MAX_ROLES + 5})"]
     assert roles.endswith("+5 more") and roles.count("<@&") == MAX_ROLES
 
 
 async def test_the_default_color_falls_back_to_the_bots(db):
     plain = member()
     plain.color = discord.Color.default()
-    embed = await profile(FakeBot(db), plain, guild=FakeGuild(plain))
-    assert embed.color == Color.INFO
+    card = await profile(FakeBot(db), plain, guild=FakeGuild(plain))
+    assert color(card) == Color.INFO
 
 
 async def test_bots_have_no_profile(db):
@@ -139,10 +158,10 @@ async def test_a_server_the_bot_isnt_in_ranks_against_everyone(db):
     bot = FakeBot(db)
     await bot.economy.repo.set_wallet(1, 500)
     reply = await run(bot, member(), guild=FakeGuild(guild_id=77))
-    shown = fields(reply["embed"])
+    shown = fields(reply["view"])
     assert shown["🏆 Leaderboards"].startswith("🥇 Balance")
     assert "Across every server" in shown["🏆 Leaderboards"]
-    assert "/leaderboard" not in reply["embed"].footer.text
+    assert "/leaderboard" not in layout_text(reply["view"])
 
 
 def test_the_level_bar_starts_where_the_level_started():
