@@ -121,7 +121,7 @@ def version() -> Version:
 
 
 def _header(bot, title: str) -> discord.Embed:
-    embed = embeds.info(f"{Icon.STATS} {bot.user.display_name} • {title}")
+    embed = embeds.info(f"{Icon.STATS} Butterbot • {title}")
     embed.set_thumbnail(url=bot.user.display_avatar.url)
     if version := getattr(bot, "version", None):
         embed.set_footer(text=f"Butterbot v{version}")

@@ -116,10 +116,12 @@ def test_an_embed_becomes_card_items():
     embed.add_field(name="K/D", value="1.2")
     embed.add_field(name="Averages", value="ACS 250\nADR 160", inline=False)
     embed.set_footer(text="Saved games")
-    head, field, wide, footer = layout.from_embed(embed)
-    assert isinstance(head, discord.ui.Section)  # the picture beside the title
+    head, footer = layout.from_embed(embed)
+    # The picture beside the title, and the fields beside it too, so they
+    # don't start below the picture.
+    assert isinstance(head, discord.ui.Section) and len(head.children) == 3
     assert head.accessory.media.url == "https://x.gg/rank.png"
-    assert layout_text([head, field, wide, footer]) == (
+    assert layout_text([head, footer]) == (
         "## Bob\nGold 2\n"  # no link: Discord showed it raw in a heading
         "**Record** 5W-3L • 62%\n**K/D** 1.2\n"  # inline fields: a line each
         "**Averages**\nACS 250\nADR 160\n-# Saved games"

@@ -24,6 +24,10 @@ Records, counts and `/notifications` read the same way everywhere.
 - `/valorant stats` shows your record under the Last 10 squares, so you don't have to count them.
 - Valorant scoreboards show the key (➤, #, 🩸, 💀) and the rounds played at the top, next to the result.
 
+### Fixed
+- Cards with a picture (`/stats`, `/bot-stats`, `/valorant stats`) no longer leave a gap under a short title: the first lines sit beside the picture.
+- `/bot-stats` titles say "Butterbot".
+
 ## 1.52.0 - 2026-12-18
 
 `/movie list` and `/steal` get the new look.
