@@ -12,6 +12,7 @@ from butterbot.core.cooldown import Cooldown
 from butterbot.core.logger import setup_logger
 from butterbot.features.tft import rules
 from butterbot.features.tft.api import (
+    DEFAULT_REGION,
     LATER,
     NOW,
     ApiUnavailable,
@@ -64,6 +65,9 @@ class TftService:
         self.repo = repo
         self._names: dict[str, str] | None = None
         self.refreshes = Cooldown(REFRESH_EVERY)  # keyed by TftStatsScreen.key
+        # One download per player at a time: two lookups of the same player
+        # share the games instead of both spending Riot's limit on them.
+        self._locks: dict[str, asyncio.Lock] = {}
 
     async def names(self) -> dict[str, str]:
         if self._names is None:
@@ -80,9 +84,13 @@ class TftService:
             self._names = names
         return len(names)
 
-    async def stats(self, name: str, tag: str, region: str, queue: str) -> TftReport:
-        account = await self.api.account(name, tag, region)
+    async def stats(
+        self, name: str, tag: str, region: str | None, queue: str
+    ) -> TftReport:
+        """No region: the one the player was saved with, or NA."""
+        account = await self.api.account(name, tag, region or DEFAULT_REGION)
         puuid = account["puuid"]
+        region = region or await self.repo.region_of(puuid) or DEFAULT_REGION
         ids = await self.api.match_ids(puuid, region, MATCHES_LOOKED_AT)
         shown = (account.get("gameName") or name, account.get("tagLine") or tag)
         who = f"**{shown[0]}#{shown[1]}**"
@@ -91,8 +99,11 @@ class TftService:
                 f"{who} has no TFT games in {region.upper()}. If they play in another "
                 "region, pick it with the `region` option."
             )
-        saved = await self.repo.games(ids)
-        new, missing = await self._download([i for i in ids if i not in saved], region)
+        async with self._locks.setdefault(puuid, asyncio.Lock()):
+            saved = await self.repo.games(ids)
+            new, missing = await self._download(
+                [i for i in ids if i not in saved], region
+            )
         saved.update({g["id"]: g for g in new})
         games = [g for i in ids if (g := saved.get(i)) and rules.in_queue(g, queue)]
         totals = rules.totals(games, puuid)

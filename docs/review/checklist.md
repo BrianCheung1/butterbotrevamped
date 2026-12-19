@@ -79,3 +79,23 @@ Read in code; each stats tab rendered as text from the test games.
 ✅ fine · ⚠️ fix proposed · 💬 your call
 
 Decided 2026-12-19: keep the Overview as it is (the full summary; the tabs hold the detail) and the mod tools' embeds. Fixed in PR review/valorant: menus inside the card, the Matches icon, the leaderboard lookup card and `@name` (also in autocomplete), and the screen race.
+
+## Pass 4: TFT, 2026-12-19
+
+Read in code; each tab rendered as text from the test games.
+
+| Where | Check | Result |
+|---|---|---|
+| Two people, same player at once | concurrency | ⚠️ both download the same new games (up to 30 requests each) on a Riot dev key of 100 per 2 minutes; Valorant shares one download per player |
+| Refresh | concurrency | ✅ one cooldown per player, whoever asks; no background redraws, so no click race |
+| Rank job / daily board | self-updating | ✅ every 6 hours at low priority, stops at Riot's limit; board shows "Ranks updated"; skipped when empty |
+| Comps / Matches menus | card UI | ⚠️ the comp and game pickers sit under the card (Valorant's are inside now) |
+| `region` option | commands | ⚠️ defaults to NA even for a saved player from another region, who then gets "no TFT games in NA"; Valorant uses the player's own |
+| Name/tag autocomplete | commands | ⚠️ a typed `@` or `#` finds nothing (fixed in Valorant) |
+| Overview | readability | ✅ short; "42 ranked games this set" (Riot's count) beside "last 4 games" (the ones looked at) both labelled |
+| `/tft leaderboard` | commands | 💬 no name/tag lookup of one player's place, which Valorant has |
+| Separators | card UI | 💬 TFT uses `│` and `·`, Valorant `•` |
+
+✅ fine · ⚠️ fix proposed · 💬 your call
+
+Decided 2026-12-19: no `/tft leaderboard` lookup, separators stay. Fixed in PR review/tft: one download per player, the saved region, menus in the card, autocomplete `@`/`#`.

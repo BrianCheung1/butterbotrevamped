@@ -203,6 +203,9 @@ async def test_autocomplete_offers_saved_players(cog):
     assert [c.value for c in await cog.name_autocomplete(i, "m")] == ["Me"]
     i.namespace = type("N", (), {"name": "me"})()
     assert [c.value for c in await cog.tag_autocomplete(i, "")] == ["NA1"]
+    assert [c.value for c in await cog.name_autocomplete(i, "@m")] == ["Me"]
+    i.namespace.name = "@me"
+    assert [c.value for c in await cog.tag_autocomplete(i, "#n")] == ["NA1"]
 
 
 async def test_the_name_job_keeps_the_names(cog, monkeypatch):

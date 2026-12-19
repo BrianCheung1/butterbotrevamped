@@ -16,7 +16,6 @@ from butterbot.core.scheduling import is_live, keep_running, note, start_jobs
 from butterbot.features.channels import rules as channel_rules
 from butterbot.features.tft import rules, views
 from butterbot.features.tft.api import (
-    DEFAULT_REGION,
     REGIONS,
     ApiUnavailable,
     PlayerNotFound,
@@ -87,7 +86,7 @@ class Tft(commands.Cog):
 
     async def name_autocomplete(self, interaction: discord.Interaction, current: str):
         try:
-            names = await self.repo.search_names(current)
+            names = await self.repo.search_names(current.strip().lstrip("@"))
         except Exception as e:  # autocomplete must never raise
             logger.warning(f"Name autocomplete failed: {e}")
             return []
@@ -98,7 +97,9 @@ class Tft(commands.Cog):
         if not name:
             return []
         try:
-            tags = await self.repo.search_tags(name, current)
+            tags = await self.repo.search_tags(
+                name.strip().lstrip("@"), current.strip().lstrip("#")
+            )
         except Exception as e:
             logger.warning(f"Tag autocomplete failed: {e}")
             return []
@@ -111,7 +112,7 @@ class Tft(commands.Cog):
         name="Riot name (without the #tag)",
         tag="Riot tag (the part after #)",
         queue="Which games to count (default: Ranked)",
-        region="The player's region (default: NA)",
+        region="The player's region (default: where they were last found, else NA)",
     )
     @app_commands.choices(
         queue=[
@@ -135,7 +136,7 @@ class Tft(commands.Cog):
             report = await self.service.stats(
                 name,
                 tag,
-                region.value if region else DEFAULT_REGION,
+                region.value if region else None,  # the player's saved one
                 queue.value if queue else rules.DEFAULT_QUEUE,
             )
         except TftError as e:

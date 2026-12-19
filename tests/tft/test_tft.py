@@ -1,6 +1,7 @@
 """TFT: saved games, totals, ranks, names, lookups and the /tft stats screens,
 on sample matches in the shape of Riot's tft-match-v1."""
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -340,6 +341,9 @@ async def test_matches_open_a_games_board(service):
     assert "🥉 **➤ 3rd │ Me#NA1** │ Level 8" in board
     assert "Jinx ⭐⭐⭐ (Infinity Edge)" in board
     assert board.count("Level ") == 8
+    [card] = [c for c in view.children if isinstance(c, discord.ui.Container)]
+    [inside] = [c for c in card.walk_children() if isinstance(c, discord.ui.Select)]
+    assert [o.value for o in inside.options if o.default] == ["m2"]  # in the card
 
     back = FakeInteraction()
     await press(view, "Matches", back)
@@ -571,3 +575,34 @@ def test_a_crowded_board_fits_on_one_message():
         sum(len(i.content) for i in shown) <= views.layout.MAX_TEXT
     )  # as Discord counts
     assert layout_text([card]).count("Level 9") == 8  # every player still shows
+
+
+async def test_the_comp_menu_is_inside_the_card(service):
+    view = screen(await service.stats("me", "na1", "na", "ranked"), service)
+    await press(view, "Comps", FakeInteraction())
+    [card] = [c for c in view.children if isinstance(c, discord.ui.Container)]
+    assert any(isinstance(c, discord.ui.Select) for c in card.walk_children())
+
+
+async def test_two_lookups_of_one_player_download_each_game_once(service):
+    await asyncio.gather(
+        service.stats("me", "na1", "na", "ranked"),
+        service.stats("me", "na1", "na", "ranked"),
+    )
+    assert sorted(service.api.asked) == ["m1", "m2", "m3", "m4", "m5"]
+
+
+async def test_no_region_uses_the_players_saved_one(service):
+    report = await service.stats("me", "na1", None, "ranked")
+    assert report.region == "na"  # never seen: NA
+    await service.repo.save_player("Me", "NA1", "euw", "me", "Gold II", 45)
+    regions = []
+    ids = service.api.match_ids
+
+    async def match_ids(puuid, region, *args, **kwargs):
+        regions.append(region)
+        return await ids(puuid, region, *args, **kwargs)
+
+    service.api.match_ids = match_ids
+    await service.stats("me", "na1", None, "ranked")
+    assert regions == ["euw"]
