@@ -118,6 +118,23 @@ async def test_leaderboard_overview_then_a_board_and_back():
     await press(view, "Next", FakeInteraction(FakeUser(7)))
     assert "Page 2/3" in layout_text(view)
 
+    import asyncio
+
+    gate = asyncio.Event()
+
+    async def slow(kind):
+        await gate.wait()
+        return boards.get(kind, [])
+
+    view.load = slow  # a Next click while another board loads
+    switching = asyncio.create_task(pick(view, "balance", FakeInteraction(FakeUser(7))))
+    await asyncio.sleep(0)
+    await press(view, "Next", FakeInteraction(FakeUser(7)))
+    assert "Top miners" in layout_text(view)  # the board that's loaded
+    gate.set()
+    await switching
+    assert "Richest wallets" in layout_text(view)
+
     await pick(view, OVERVIEW, FakeInteraction(FakeUser(7)))
     assert layout_text(view).startswith("## 🏆 Leaderboards")
     assert "Next" not in [getattr(c, "label", None) for c in items(view)]

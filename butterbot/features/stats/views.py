@@ -2,7 +2,7 @@
 /leaderboard."""
 
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 import discord
 
@@ -70,7 +70,10 @@ def game_stats_embed(user: discord.abc.User, stats: dict) -> discord.Embed:
             ),
             inline=False,
         )
-    embed.set_footer(text=f"Overall net: {signed(total_net)}")
+    embed.set_footer(
+        text=f"Games net: {signed(total_net)} • Gambling profit on /leaderboard "
+        "also counts heists and the lottery"
+    )
     if not any(stats.get(f"{key}_played", 0) for _, _, key in GAMES):
         embed.description = NEW_PLAYER
     return embed
@@ -341,11 +344,13 @@ class LeaderboardScreen(OwnedLayout):
         await self.show(interaction)
 
     async def _switch(self, interaction: discord.Interaction) -> None:
-        self.kind, self.page = interaction.data["values"][0], 0
-        if self.kind == OVERVIEW:
+        kind = interaction.data["values"][0]
+        # Loaded first: a click meanwhile still draws the board that's there.
+        if kind == OVERVIEW:
             self.boards = await load_all(self.load)
         else:
-            self.boards[self.kind] = await self.load(self.kind)
+            self.boards = self.boards | {kind: await self.load(kind)}
+        self.kind, self.page = kind, 0
         await self.show(interaction)
 
 
@@ -511,6 +516,10 @@ def lottery_stats_embed(user: discord.abc.User, stats: dict) -> discord.Embed:
     )
     jackpots = stats["jackpots_won"]
     last = stats.get("last_win_date")
+    if last:  # a draw's date: it's drawn at the next midnight UTC
+        last = embeds.date(
+            datetime.fromisoformat(last).replace(tzinfo=UTC) + timedelta(days=1)
+        )
     embed.add_field(
         name="💎 Jackpots",
         value=(
@@ -558,12 +567,15 @@ class StatsScreen(OwnedLayout):
         self.user, self.tab, self.build = user, show, build
         self.page: discord.Embed | None = None
 
-    async def load(self) -> None:
-        """Build the open tab's page (before the first draw, and on a tab)."""
-        page = await self.build(self.tab)
+    async def load(self, tab: str | None = None) -> None:
+        """Build a tab's page (the open one before the first draw), then open
+        it: tab and page change together, so a slow page can't end up under
+        another tab."""
+        tab = tab or self.tab
+        page = await self.build(tab)
         page.title = f"{page.title} • {self.user.display_name}"
         page.set_thumbnail(url=self.user.display_avatar.url)
-        self.page = page
+        self.tab, self.page = tab, page
 
     def draw(self) -> None:
         self.add_item(layout.card(*layout.from_embed(self.page), color=self.page.color))
@@ -575,8 +587,7 @@ class StatsScreen(OwnedLayout):
 
     def _flipper(self, key: str):
         async def flip(interaction: discord.Interaction) -> None:
-            self.tab = key
-            await self.load()
+            await self.load(key)
             await self.show(interaction)
 
         return flip

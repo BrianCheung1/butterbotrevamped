@@ -195,3 +195,44 @@ def test_the_gambling_board_says_when_nobody_is_up():
         lasting_board("gambling_profit", {"gambling_profit": up}, None, 0)
     )
     assert NOBODY_UP not in board
+
+
+async def test_stats_refuses_a_bot(bot):
+    stats = Stats(bot)
+    await stats.stats.callback(stats, i := FakeInteraction(ALICE), ROBOT, None)
+    [refusal] = i.sent
+    assert refusal["ephemeral"] and "Bots don't have stats" in (
+        refusal["embed"].description
+    )
+
+
+async def test_a_slow_tab_never_shows_under_another_tab(bot):
+    """Two quick clicks: the first one's page loads last. The tab that's lit
+    always matches the page shown."""
+    import asyncio
+
+    stats = Stats(bot)
+    await stats.stats.callback(stats, i := FakeInteraction(ALICE), None, None)
+    view = i.sent[0]["view"]
+    build, gate = view.build, asyncio.Event()
+
+    async def slow_records(tab):
+        if tab == "records":
+            await gate.wait()
+        return await build(tab)
+
+    view.build = slow_records
+    first = asyncio.create_task(press(view, "Records", FakeInteraction(ALICE)))
+    await asyncio.sleep(0)
+    await press(view, "Work", FakeInteraction(ALICE))
+    gate.set()
+    await first
+    lit = next(c for c in items(view) if getattr(c, "disabled", False))
+    assert lit.label == "Records" and "Records" in layout_text(view)
+
+
+async def test_games_net_says_what_gambling_profit_adds(bot):
+    stats = Stats(bot)
+    await stats.stats.callback(stats, i := FakeInteraction(ALICE), None, None)
+    assert "Games net: ±$0 • Gambling profit on /leaderboard also counts heists " \
+        "and the lottery" in layout_text(i.sent[0]["view"])  # fmt: skip
