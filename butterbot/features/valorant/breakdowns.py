@@ -3,6 +3,7 @@ agent's page. Built from a StatsReport; views.StatsView shows them."""
 
 import discord
 
+from butterbot.core import embeds
 from butterbot.core.embeds import Color, clip, make
 from butterbot.features.valorant import rounds, rules
 from butterbot.features.valorant.service import StatsReport
@@ -22,10 +23,7 @@ def games(n: int) -> str:
 
 
 def record(t: rules.Totals) -> str:
-    text = f"**{t.wins}W-{t.losses}L**"
-    if t.draws:
-        text = f"**{t.wins}W-{t.losses}L-{t.draws}D**"
-    return f"{text} ({t.win_rate:.0f}%)"
+    return f"**{embeds.record(t.wins, t.losses, t.draws)}** ({t.win_rate:.0f}%)"
 
 
 def kda(t: rules.Totals) -> str:
@@ -227,7 +225,7 @@ def guns(t: rules.Totals, n: int = LINES_SHOWN) -> list[str]:
         if held:
             lost = held - won
             line += (
-                f"\n-# Main gun in {held} rounds • {won}W-{lost}L "
+                f"\n-# Main gun in {held} rounds • {embeds.record(won, lost)} "
                 f"({won / held * 100:.0f}% won)"
             )
         lines.append(line)

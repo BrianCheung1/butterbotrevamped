@@ -102,25 +102,25 @@ def test_the_overview_has_one_short_line_each():
     panel = Panel(None, guild, here, settings, 7)
     lines = overview_lines(panel)
     assert lines == {
-        "Patch notes": "🟢 here",
-        "Daily leaderboards": "🟢 in <#20>",
+        "Patch notes": "On · <#10>",
+        "Daily leaderboards": "On · <#20>",
         "Bank interest": "❌ Channel deleted",
-        "Mod log": "🟢 in <#20> · ⚠️ public",
+        "Mod log": "On · <#20> · ⚠️ public",
     }
     panel.events = {rules.MOD_LOG: frozenset({rules.EDITS, rules.BANS})}
     panel.settings["mod_log_channel_id"] = 10
-    assert overview_lines(panel)["Mod log"] == "🟢 here · 2 of 7 events"
+    assert overview_lines(panel)["Mod log"] == "On · <#10> · 2 of 7 events"
     panel.settings = settings_with()
-    assert set(overview_lines(panel).values()) == {"⚪ Off"}
+    assert set(overview_lines(panel).values()) == {"Off"}
 
 
-async def test_overview_buttons_are_coloured_by_state():
+async def test_overview_buttons_are_grey_unless_broken():
     here = FakeChannel(10)
     settings = settings_with(patchnotes_channel_id=10, interest_channel_id=99)
     view = NotificationsPanel(Panel(None, FakeGuild(here), here, settings, 7))
     view.redraw()
     rows = {k: (b.label, b.style) for k, b in row_buttons(view).items()}
-    assert rows["Patch notes"] == ("Change", discord.ButtonStyle.success)
+    assert rows["Patch notes"] == ("Change", discord.ButtonStyle.secondary)
     assert rows["Bank interest"] == ("Fix", discord.ButtonStyle.danger)
     assert rows["Mod log"] == ("Set up", discord.ButtonStyle.secondary)
 
@@ -132,11 +132,11 @@ def test_the_page_says_what_it_posts_and_where():
     page = layout_text(page_items(panel, mod_log))
     assert page.startswith("## 🔨 Mod log")
     assert mod_log.description in page
-    assert "**Status**\n⚪ Off" in page
+    assert "**Status**\nOff" in page
     assert "**Events**\nAll events" in page
     panel.settings["mod_log_channel_id"] = 20
     page = layout_text(page_items(panel, mod_log))
-    assert "**Status**\n🟢 Posting in <#20>" in page
+    assert "**Status**\nOn · posting in <#20>" in page
     assert "⚠️ Everyone can see this channel" in page
     interest = rules.channel_type("interest_channel_id")
     assert "**Events**" not in layout_text(page_items(panel, interest))
@@ -279,7 +279,7 @@ async def test_an_archived_thread_isnt_called_deleted():
     assert fetched == {40: thread}
     panel = Panel(None, guild, here, settings, 7, fetched=fetched)
     lines = overview_lines(panel)
-    assert lines["Patch notes"] == "🟢 in <#40>"
+    assert lines["Patch notes"] == "On · <#40>"
     assert lines["Bank interest"] == "❌ Channel deleted"
     # A channel the bot already knows was deleted isn't asked about again.
     asked = []
@@ -360,7 +360,7 @@ async def test_back_returns_to_a_fresh_overview(setup):
     page = i.edits[0]["view"]
     await press(page, "Back", i := FakeInteraction(FakeUser(7)))
     assert i.edits[0]["view"] is page and page.kind is None
-    assert row_buttons(page)["Patch notes"].style == discord.ButtonStyle.success
+    assert row_buttons(page)["Patch notes"].style == discord.ButtonStyle.secondary
     assert layout_text(page).startswith("## 📋 Notifications")
     assert i.edits[0]["embed"] is None  # one V2 message throughout
 

@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.53.0 - 2026-12-18
+
+Records, counts and `/notifications` read the same way everywhere.
+
+### Changed
+- Every win/loss record is written one way: `5W-3L`, with `-1D` added only when there were draws (Valorant, `/stats`, roll, slots, blackjack).
+- Counts say "1 ticket" or "3 tickets" instead of "ticket(s)", across streaks, lottery, leaderboards and `/player`.
+- `/notifications` says "On · #channel" or "Off", with grey buttons; only a notification whose channel was deleted stays red.
+- `/valorant stats` shows your record under the Last 10 squares, so you don't have to count them.
+- Valorant scoreboards show the key (➤, #, 🩸, 💀) and the rounds played at the top, next to the result.
+
 ## 1.52.0 - 2026-12-18
 
 `/movie list` and `/steal` get the new look.

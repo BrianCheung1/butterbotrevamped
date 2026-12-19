@@ -48,7 +48,7 @@ class Logs(commands.Cog):
         """Deletes saved messages older than 30 days."""
         dropped = await self.repo.prune(utcnow() - KEEP_SAVED_MESSAGES)
         if dropped:
-            logger.info(f"Forgot {dropped} saved message(s) older than 30 days")
+            logger.info(f"Forgot {dropped:,} saved messages older than 30 days")
 
     async def _post(self, guild: discord.Guild | None, event: str, build) -> None:
         """Post `build()`'s embed if the server logs `event` (see

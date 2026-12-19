@@ -230,7 +230,7 @@ async def test_errors_are_posted_to_every_error_log_channel(db):
     titles = [m["embed"].title for m in channel.sent]
     assert titles[0] == "⚠️ Error in test.errorlog (×3)"
     assert len(titles) == 6  # five reports, then how many were left out
-    assert titles[-1] == "⚠️ 3 more error(s) not shown"
+    assert titles[-1] == "⚠️ 3 more errors not shown"
 
     await cog.post_errors.coro(cog)  # nothing new: nothing posted
     assert len(channel.sent) == 6

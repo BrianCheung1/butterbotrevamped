@@ -484,3 +484,17 @@ def test_panels_are_owned_so_they_grey_out_on_a_restart():
     ]
     assert sorted(set(found) - set(NOT_OWNED)) == []
     assert set(NOT_OWNED) <= set(found), "an allowlisted view is gone: drop it"
+
+
+def test_counts_and_records_use_the_shared_formats():
+    """embeds.plural for counted words ("3 tickets", not "ticket(s)") and
+    embeds.record for win/loss records ("5W-3L-1D", not "5W - 3L")."""
+    odd = re.compile(r"\w\(s\)\W|\}W[ /-]+\{")
+    found = [
+        f"{path.relative_to(ROOT)}:{n}"
+        for path, _ in _parsed()
+        if path != CORE / "embeds.py"  # where record() is written
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if odd.search(line) and "record(s)" not in line and "result(s)" not in line
+    ]
+    assert not found, found

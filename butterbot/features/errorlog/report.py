@@ -171,7 +171,7 @@ def changes_text(changes: list[Change], repo_url: str | None = None) -> str:
 
 def overflow_embed(skipped: int) -> discord.Embed:
     return embeds.make(
-        f"⚠️ {skipped} more error(s) not shown",
+        f"⚠️ {embeds.plural(skipped, 'more error', 'more errors')} not shown",
         description="Too many at once. The rest are in the bot's log file.",
         color=Color.WARNING,
     )

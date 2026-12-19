@@ -206,7 +206,7 @@ def draw_embed(result: DrawResult) -> discord.Embed:
         next_line = f"Tonight's jackpot: **{money(result.jackpot_now)}**."
     embed.add_field(
         name=f"{TICKET} Tickets",
-        value=f"{draw.tickets:,} from {draw.players} player(s)",
+        value=f"{draw.tickets:,} from {embeds.plural(draw.players, 'player')}",
     )
     embed.add_field(
         name="Tonight's draw",
@@ -280,7 +280,7 @@ async def free_notice(service: LotteryService, user_id: int, count: int) -> Noti
         used = await service.use_free(user_id, count)
     except EconomyError as e:
         return Notice.failure(str(e))
-    logger.info(f"[LOTTERY] {user_id} used {used} free ticket(s)")
+    logger.info(f"[LOTTERY] {user_id} used {plural(used, 'free ticket')}")
     return Notice.success(
         f"You've put **{plural(used, 'free ticket')}** into tonight's draw."
     )

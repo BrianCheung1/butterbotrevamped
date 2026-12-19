@@ -27,7 +27,7 @@ def test_already_claimed_shows_when_to_come_back_and_the_streak():
     assert f"<t:{int(NEXT.timestamp())}:R>" in embed.description
     fields = {f.name: f.value for f in embed.fields}
     base, bonus = rules.daily_reward(4)
-    assert f"Tomorrow: **${base + bonus:,}**" in fields["🔥 Streak: 4 day(s)"]
+    assert f"Tomorrow: **${base + bonus:,}**" in fields["🔥 Streak: 4 days"]
     assert fields["💰 Wallet"] == "**$12,345**"
 
 
@@ -39,7 +39,7 @@ def test_already_claimed_at_the_max_streak():
 def test_the_best_streak_shows_once_the_streak_is_below_it():
     embed = discord.Embed()
     views.streak_field(embed, 2, best=9)
-    assert "Best: 9 day(s)" in embed.fields[0].value
+    assert "Best: 9 days" in embed.fields[0].value
     current = discord.Embed()
     views.streak_field(current, 9, best=9)
     assert "Best" not in current.fields[0].value

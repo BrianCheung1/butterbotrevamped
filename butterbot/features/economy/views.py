@@ -44,7 +44,7 @@ def profile_embed(user: discord.abc.User, profile: Profile) -> discord.Embed:
     )
     embed.add_field(
         name=f"{Icon.STREAK} Daily Streak",
-        value=f"{profile.streak} day(s)"
+        value=embeds.plural(profile.streak, "day")
         + (f"\n-# Best: {profile.best}" if profile.best > profile.streak else ""),
         inline=True,
     )
@@ -112,7 +112,7 @@ def streak_field(embed: discord.Embed, streak: int, best: int = 0) -> None:
     """The streak bar, what tomorrow's claim pays, and the best streak."""
     base, next_bonus = rules.daily_reward(streak)
     embed.add_field(
-        name=f"{Icon.STREAK} Streak: {streak} day(s)",
+        name=f"{Icon.STREAK} Streak: {embeds.plural(streak, 'day')}",
         value=(
             f"`{embeds.progress_bar(min(streak, STREAK_GOAL), STREAK_GOAL)}`\n"
             + (
@@ -120,7 +120,7 @@ def streak_field(embed: discord.Embed, streak: int, best: int = 0) -> None:
                 if streak > STREAK_GOAL
                 else f"Tomorrow: **{money(base + next_bonus)}**"
             )
-            + (f"\n-# Best: {best} day(s)" if best > streak else "")
+            + (f"\n-# Best: {embeds.plural(best, 'day')}" if best > streak else "")
         ),
         inline=True,
     )
@@ -148,7 +148,7 @@ def already_claimed_embed(
 def interest_embed(count: int) -> discord.Embed:
     return embeds.success(
         f"{Icon.BANK} Daily interest paid",
-        description=f"**{count}** bank account(s) earned interest today.",
+        description=f"{embeds.plural(count, 'bank account')} earned interest today.",
     )
 
 
