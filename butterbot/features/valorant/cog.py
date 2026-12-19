@@ -145,7 +145,7 @@ class Valorant(commands.Cog):
 
     async def name_autocomplete(self, interaction: discord.Interaction, current: str):
         try:
-            names = await self.repo.search_names(current)
+            names = await self.repo.search_names(current.strip().lstrip("@"))
         except Exception as e:  # autocomplete must never raise
             logger.warning(f"Name autocomplete failed: {e}")
             return []
@@ -156,6 +156,7 @@ class Valorant(commands.Cog):
         if not name:
             return []
         try:
+            name, current, _ = _clean(name, current, None)
             tags = await self.repo.search_tags(name, current)
         except Exception as e:
             logger.warning(f"Tag autocomplete failed: {e}")
