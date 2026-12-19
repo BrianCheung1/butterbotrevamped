@@ -66,9 +66,10 @@ async def test_the_leaderboard_overview_ranks_the_servers_members(bot):
     await boards.leaderboard.callback(boards, i, None)
     assert i.deferred
     [reply] = i.followups
-    assert reply["embed"].title == "🏆 Leaderboards"
-    balance = next(f for f in reply["embed"].fields if "Balance" in f.name)
-    assert "Bob" in balance.value and "10,000" not in balance.value
+    text = layout_text(reply["view"])
+    assert text.startswith("## 🏆 Leaderboards") and "Updated <t:" in text
+    balance = text.split("**💰 Balance**")[1].split("\n\n")[0]
+    assert "Bob" in balance and "10,000" not in balance
 
 
 async def test_one_board_can_be_opened_directly(bot):
@@ -78,7 +79,7 @@ async def test_one_board_can_be_opened_directly(bot):
     i.guild = FakeGuild(ALICE, BOB)
     board = discord.app_commands.Choice(name="Balance", value="balance")
     await boards.leaderboard.callback(boards, i, board)
-    text = i.followups[0]["embed"].description
+    text = layout_text(i.followups[0]["view"])
     assert text.index("Bob") < text.index("Alice")
 
 
@@ -176,20 +177,21 @@ def lasting(view) -> list:
 
 
 def test_the_gambling_board_says_when_nobody_is_up():
-    from butterbot.features.stats.views import (
-        NOBODY_UP,
-        board_embed,
-        overview_embed,
-    )
+    from butterbot.features.stats.views import NOBODY_UP, lasting_board
 
     down = [{"user_id": 1, "profit": -6_000}, {"user_id": 2, "profit": -80_000}]
-    assert NOBODY_UP in board_embed(down, "gambling_profit", 0, 1, None).description
-    [field] = [
-        f
-        for f in overview_embed({"gambling_profit": down}, None).fields
-        if "Gambling" in f.name
-    ]
-    assert NOBODY_UP in field.value and "🥇" not in field.value
+    board = layout_text(
+        lasting_board("gambling_profit", {"gambling_profit": down}, None, 0)
+    )
+    assert NOBODY_UP in board
+    overview = layout_text(
+        lasting_board("overview", {"gambling_profit": down}, None, 0)
+    )
+    gambling = overview.split("Gambling profit**")[1].split("\n\n")[0]
+    assert NOBODY_UP in gambling and "🥇" not in gambling
 
     up = [{"user_id": 1, "profit": 500}, *down]
-    assert NOBODY_UP not in board_embed(up, "gambling_profit", 0, 1, None).description
+    board = layout_text(
+        lasting_board("gambling_profit", {"gambling_profit": up}, None, 0)
+    )
+    assert NOBODY_UP not in board

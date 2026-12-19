@@ -5,7 +5,14 @@ import discord
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.stats.views import game_stats_embed, work_stats_embed
-from tests.fakes import FakeInteraction, FakeUser
+from tests.fakes import (
+    FakeInteraction,
+    FakeUser,
+    items,
+    layout_text,
+    pick,
+    press,
+)
 
 
 async def test_work_stats_with_no_tools_dont_crash(db):
@@ -78,7 +85,7 @@ async def test_leaderboard_overview_then_a_board_and_back():
     from butterbot.features.stats.views import (
         BOARD_CHOICES,
         OVERVIEW,
-        LeaderboardView,
+        LeaderboardScreen,
         load_all,
     )
 
@@ -91,27 +98,29 @@ async def test_leaderboard_overview_then_a_board_and_back():
         return boards.get(kind, [])
 
     me = FakeInteraction(FakeUser(7))
-    view = LeaderboardView(await load_all(load), OVERVIEW, FakeGuild(), load, me)
-    options = [o.value for o in view.board_select.options]
-    assert options == [OVERVIEW, *BOARD_CHOICES]
+    view = LeaderboardScreen(await load_all(load), OVERVIEW, FakeGuild(), load, me)
+    await view.open(me)
+    [menu] = [c for c in items(view) if isinstance(c, discord.ui.Select)]
+    assert [o.value for o in menu.options] == [OVERVIEW, *BOARD_CHOICES]
 
-    overview = view.generate_embed()
-    fields = {f.name: f.value for f in overview.fields}
-    assert len(fields) == len(BOARD_CHOICES)
-    assert "Cash in your wallet" in fields["💰 Balance"]
-    assert "🥇 P1 — **$50** • You: #2" in fields["💰 Balance"]
-    assert "No one yet" in fields["🏦 Bank balance"]
-    assert view.first_button not in view.children  # no pages on the overview
+    overview = layout_text(view)
+    assert overview.startswith("## 🏆 Leaderboards")
+    assert "Cash in your wallet" in overview
+    assert "🥇 P1 — **$50** • You: #2" in overview
+    assert "No one yet" in overview and "Updated <t:" in overview
+    assert "Next" not in [getattr(c, "label", None) for c in items(view)]
 
-    await view._switch(pick := FakeInteraction(values=["mining_level"]))
-    embed = pick.edits[0]["embed"]
-    assert "Top miners" in embed.title and "Level **9**" in embed.description
-    assert embed.description.startswith("-# Level up with /mine")
-    assert view.max_page == 2 and view.first_button in view.children
+    await pick(view, "mining_level", FakeInteraction(FakeUser(7)))
+    text = layout_text(view)
+    assert "Top miners" in text and "Level **9**" in text
+    assert "-# Level up with /mine" in text
+    assert "Page 1/3 • 25 players • You're not ranked • Updated <t:" in text
+    await press(view, "Next", FakeInteraction(FakeUser(7)))
+    assert "Page 2/3" in layout_text(view)
 
-    await view._switch(pick := FakeInteraction(values=[OVERVIEW]))
-    assert pick.edits[0]["embed"].title == "🏆 Leaderboards"
-    assert view.first_button not in view.children
+    await pick(view, OVERVIEW, FakeInteraction(FakeUser(7)))
+    assert layout_text(view).startswith("## 🏆 Leaderboards")
+    assert "Next" not in [getattr(c, "label", None) for c in items(view)]
 
 
 async def test_stats_view_disables_the_page_on_screen():

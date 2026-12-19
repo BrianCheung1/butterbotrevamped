@@ -20,6 +20,7 @@ The nightly posts look like the rest of the bot.
 ### Changed
 - The nightly leaderboards, the Valorant and TFT boards, the lottery draw and the interest post are cards now, like `/leaderboard` and the other commands.
 - The Valorant and TFT boards say when their ranks were last updated.
+- `/leaderboard` shows the same cards as the nightly post, with your rank and when it was updated.
 - Picking a board or a page on an older leaderboard post turns it into the new card.
 - `/notifications` examples show these posts as they'll look.
 
