@@ -20,6 +20,7 @@ Small Valorant fixes.
 ### Fixed
 - `/valorant stats`: the map, agent and game menus sit inside the card, like `/valorant mmr`'s, and the Matches tab has its own icon.
 - `/valorant leaderboard` with a name and tag shows a card like the rest of Valorant, and finds the player when you type `@name`.
+- A `/valorant stats` screen no longer stops answering when you click a tab just as its games finish loading.
 
 ## 1.54.0 - 2026-12-19
 

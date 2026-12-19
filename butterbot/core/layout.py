@@ -10,6 +10,7 @@ into an embed message: `show` clears both whenever it puts a layout on a
 message, so a screen that started as an embed can switch to a layout.
 """
 
+import asyncio
 from collections.abc import Callable
 from datetime import datetime
 
@@ -224,33 +225,39 @@ class OwnedLayout(Owned, Drawn):
     ) -> None:
         super().__init__(timeout=timeout)
         self.own(owner_id, hint, origin)
+        # A click and background work (update) take turns to redraw and edit:
+        # otherwise Discord can keep one edit's buttons while the bot listens
+        # for the other's, and every later click goes unanswered.
+        self._editing = asyncio.Lock()
 
     async def show(self, interaction: discord.Interaction, **edit) -> None:
         """Redraw onto the message this interaction came from (a click, answered
         or deferred, or a deferred command's reply), clearing any old embed.
         Attachments stay unless `edit` replaces them (e.g. attachments=[a new
         chart file])."""
-        self.redraw()
-        # The newest click's token lasts longest: close() edits through it
-        # when there's no message (a private screen, or one switched in).
-        self.origin = interaction
-        clear = {"content": None, "embed": None, **edit}
-        if not interaction.response.is_done():
-            await interaction.response.edit_message(view=self, **clear)
-            return
-        message = await interaction.edit_original_response(view=self, **clear)
-        # Keep a public message to edit later, like open() (a private one is
-        # only editable through the newest click's token).
-        if self.message is None and not message.flags.ephemeral:
-            self.message = message
+        async with self._editing:
+            self.redraw()
+            # The newest click's token lasts longest: close() edits through it
+            # when there's no message (a private screen, or one switched in).
+            self.origin = interaction
+            clear = {"content": None, "embed": None, **edit}
+            if not interaction.response.is_done():
+                await interaction.response.edit_message(view=self, **clear)
+                return
+            message = await interaction.edit_original_response(view=self, **clear)
+            # Keep a public message to edit later, like open() (a private one is
+            # only editable through the newest click's token).
+            if self.message is None and not message.flags.ephemeral:
+                self.message = message
 
     async def update(self) -> None:
         """Redraw onto `self.message` outside a click (background work, e.g.
         more games loaded), staying greyed out if the screen timed out."""
-        self.redraw()
-        if self.is_finished():
-            self.grey_out()
-        await self.message.edit(view=self, content=None, embed=None)
+        async with self._editing:
+            self.redraw()
+            if self.is_finished():
+                self.grey_out()
+            await self.message.edit(view=self, content=None, embed=None)
         PANELS.track(self)
 
     async def open(self, interaction: discord.Interaction, **send) -> None:
