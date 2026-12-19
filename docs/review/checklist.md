@@ -75,3 +75,5 @@ Read in code; each stats tab rendered as text from the test games.
 | `/valorant-remove`, bulk remove | card UI | 💬 mod-only tools still reply with an embed (only mods see them) |
 
 ✅ fine · ⚠️ fix proposed · 💬 your call
+
+Decided 2026-12-19: keep the Overview as it is (the full summary; the tabs hold the detail) and the mod tools' embeds. Fixed in PR review/valorant: menus inside the card, the Matches icon, the leaderboard lookup card and `@name`.

@@ -101,8 +101,9 @@ async def test_maps_tab_and_one_maps_page(games_repo):
     assert ascent.startswith("**2W-1L** (67%) • K/D/A **20.0/10.0/4.0**")
     assert ascent.endswith("Placement **#1.0**")
     assert "Attack **" in ascent and "First bloods **" in ascent
-    picker = controls(view)[-1]
-    assert [o.label for o in picker.options] == ["Ascent", "Bind"]
+    [card] = [c for c in view.children if isinstance(c, discord.ui.Container)]
+    [picker] = [c for c in card.walk_children() if isinstance(c, discord.ui.Select)]
+    assert [o.label for o in picker.options] == ["Ascent", "Bind"]  # in the card
 
     view.picked = "Ascent"
     view.redraw()
@@ -111,7 +112,7 @@ async def test_maps_tab_and_one_maps_page(games_repo):
     agents = next(f.value for f in page.fields if f.name == "🧑‍🚀 Agents")
     assert agents.splitlines()[0].startswith("**Jett** 2 games • 100% wins")
     assert "Vandal" in next(f.value for f in page.fields if f.name == "🔫 Top guns")
-    maps_button = next(c for c in controls(view) if c.label == "Maps")
+    maps_button = next(c for c in controls(view) if getattr(c, "label", 0) == "Maps")
     assert not maps_button.disabled  # back to the list
 
 
@@ -311,11 +312,13 @@ async def test_matches_open_any_saved_games_scoreboard(games_repo):
     assert [c.accent_colour for c in cards[1:3]] == [views.RED, views.BLUE]
     assert "**🔴 Red Team (5)" in layout_text(cards[1])
     assert "Matches" in labels(view)  # the controls sit under the cards
+    menus = [c for c in cards[0].walk_children() if isinstance(c, discord.ui.Select)]
+    assert [o.value for o in menus[0].options if o.default] == ["c"]  # game menu
     assert view.picked == "c"
 
     back = FakeInteraction()
     await press(view, "Matches", back)  # enabled while a game is open
-    assert view.picked is None and "• Matches" in layout_text(view)
+    assert view.picked is None and "📜 me#NA1 • Matches" in layout_text(view)
 
 
 async def test_a_game_that_isnt_saved_is_refused(games_repo):

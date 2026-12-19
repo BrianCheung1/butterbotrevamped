@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.54.1 - 2026-12-19
+
+Small Valorant fixes.
+
+### Fixed
+- `/valorant stats`: the map, agent and game menus sit inside the card, like `/valorant mmr`'s, and the Matches tab has its own icon.
+- `/valorant leaderboard` with a name and tag shows a card like the rest of Valorant, and finds the player when you type `@name`.
+
 ## 1.54.0 - 2026-12-19
 
 The nightly posts look like the rest of the bot.

@@ -484,11 +484,12 @@ class Valorant(commands.Cog):
         await interaction.response.defer()
         board = await self.service.leaderboard()
         if name and tag:
-            key = (name.strip().lower(), tag.strip().lstrip("#").lower())
+            name, tag, _ = _clean(name, tag, None)
+            key = (name.lower(), tag.lower())
             for position, entry in enumerate(board, 1):
                 if (entry["name"].lower(), entry["tag"].lower()) == key:
                     await interaction.followup.send(
-                        embed=views.placement_embed(entry, position, len(board))
+                        view=views.placement_card(entry, position, len(board))
                     )
                     return
             await refuse(
