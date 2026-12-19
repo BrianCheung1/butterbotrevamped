@@ -189,7 +189,7 @@ class TftStatsScreen(OwnedLayout):
         self.tab = "overview"
         self.page = 0
         self.picked: str | None = None  # the game open on Matches, or comp on Comps
-        self.board: discord.ui.Container | None = None  # the picked game's
+        self.game: dict | None = None  # the game picked on Matches
         self.update_report(report)
 
     @property
@@ -206,7 +206,7 @@ class TftStatsScreen(OwnedLayout):
         self.comps = rules.comps(report.games, report.puuid)
         self.units: list[rules.UnitStats] | None = None  # worked out on first view
         self.page = min(self.page, len(self.pages) - 1)
-        self.picked = self.board = None
+        self.picked = self.game = None
 
     def embed(self) -> discord.Embed:
         """The open tab's page, unless it's a board (open_board)."""
@@ -225,8 +225,8 @@ class TftStatsScreen(OwnedLayout):
     def open_board(self) -> discord.ui.Container | None:
         """A game's board when the open tab shows one: Last game, or a game
         picked on Matches."""
-        if self.tab == "matches" and self.picked:
-            return self.board
+        if self.tab == "matches" and self.game:
+            return board_card(self.game, self.report.puuid, self.report.names)
         if self.tab == "last" and self.report.games:
             r = self.report
             return board_card(r.games[0], r.puuid, r.names)
@@ -237,12 +237,14 @@ class TftStatsScreen(OwnedLayout):
         if card is None:
             page = self.embed()
             card = layout.card(*layout.from_embed(page), color=page.color)
+        for menu in self._menus():  # it changes what the card shows: inside it
+            card.add_item(menu)
         for item in [card, *self._controls()]:  # the buttons under the card
             self.add_item(item)
 
     def _controls(self) -> list[discord.ui.Item]:
         """The rows under the card: tabs, then Last game, Refresh and the
-        link, then page buttons and a menu where the tab has them."""
+        link, then page buttons on Matches."""
         tabs = [
             self._tab("Overview", ICON, "overview"),
             self._tab("Comps", "🧬", "comps"),
@@ -261,23 +263,25 @@ class TftStatsScreen(OwnedLayout):
             )
         )
         rows = [layout.row(*tabs), layout.row(*second)]
-        if self.tab == "comps" and self.comps:
-            rows.append(layout.row(self._comp_picker()))
-        if self.tab != "matches":
-            return rows
-        if len(self.pages) > 1 and not self.picked:
+        if self.tab == "matches" and len(self.pages) > 1 and not self.picked:
             rows.append(
                 layout.row(*page_buttons(self.page, len(self.pages), self._turn))
             )
-        if self.load_game and self._page_games():
-            rows.append(layout.row(self._game_picker()))
         return rows
+
+    def _menus(self) -> list[discord.ui.ActionRow]:
+        """The open tab's menu: a comp on Comps, a game on Matches."""
+        if self.tab == "comps" and self.comps:
+            return [layout.row(self._comp_picker())]
+        if self.tab == "matches" and self.load_game and self._page_games():
+            return [layout.row(self._game_picker())]
+        return []
 
     def _tab(self, label: str, emoji: str, tab: str) -> discord.ui.Button:
         async def show(interaction: discord.Interaction) -> None:
             if tab != self.tab:
                 self.tab, self.page = tab, 0
-            self.picked = self.board = None  # back to the list (same page)
+            self.picked = self.game = None  # back to the list (same page)
             await self.show(interaction)
 
         # On a game or a comp, its tab button goes back to the list.
@@ -313,8 +317,7 @@ class TftStatsScreen(OwnedLayout):
                     "Run `/tft stats` again to download it.",
                 )
                 return
-            self.board = board_card(game, self.report.puuid, self.report.names)
-            self.picked = match_id
+            self.game, self.picked = game, match_id
             await self.show(interaction)
 
         select.callback = pick

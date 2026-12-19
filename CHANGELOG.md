@@ -13,6 +13,16 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.54.2 - 2026-12-19
+
+Small TFT fixes.
+
+### Fixed
+- `/tft stats` without a region looks in the player's own region once they've been looked up, instead of always NA.
+- `/tft stats`: the comp and game menus sit inside the card, like Valorant's.
+- Two people looking up the same TFT player at once no longer download the same games twice.
+- TFT name and tag suggestions work when you type `@` or `#` first.
+
 ## 1.54.1 - 2026-12-19
 
 Small Valorant fixes.

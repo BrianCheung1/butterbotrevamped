@@ -97,3 +97,5 @@ Read in code; each tab rendered as text from the test games.
 | Separators | card UI | 💬 TFT uses `│` and `·`, Valorant `•` |
 
 ✅ fine · ⚠️ fix proposed · 💬 your call
+
+Decided 2026-12-19: no `/tft leaderboard` lookup, separators stay. Fixed in PR review/tft: one download per player, the saved region, menus in the card, autocomplete `@`/`#`.
