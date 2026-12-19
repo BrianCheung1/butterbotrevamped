@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.53.1 - 2026-12-18
+
+Fixes for commands and buttons pressed twice at once.
+
+### Fixed
+- Sending `/mine` or `/fish` twice quickly no longer opens two work sessions.
+- Double-clicking Roll again or Spin again plays one game, not two on the same message.
+
 ## 1.53.0 - 2026-12-18
 
 Records, counts and `/notifications` read the same way everywhere.

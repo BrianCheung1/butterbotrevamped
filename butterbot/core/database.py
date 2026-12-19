@@ -87,14 +87,22 @@ class DatabaseManager:
 
     async def create_user(self, user_id: int) -> None:
         """Create a new user with all related tables."""
+        # OR IGNORE: a player's first commands can arrive together, and every
+        # one of them sees no row yet. The first creates it; the rest skip.
         queries = [
-            ("INSERT INTO users (user_id, balance) VALUES (?, ?)", (user_id, 0)),
-            ("INSERT INTO user_game_stats (user_id) VALUES (?)", (user_id,)),
-            ("INSERT INTO user_heist_stats (user_id) VALUES (?)", (user_id,)),
-            ("INSERT INTO user_steal_stats (user_id) VALUES (?)", (user_id,)),
-            ("INSERT INTO user_bank_stats (user_id) VALUES (?)", (user_id,)),
-            ("INSERT INTO user_work_stats (user_id) VALUES (?)", (user_id,)),
-            ("INSERT INTO user_equipped_tools (user_id) VALUES (?)", (user_id,)),
+            (
+                "INSERT OR IGNORE INTO users (user_id, balance) VALUES (?, ?)",
+                (user_id, 0),
+            ),
+            ("INSERT OR IGNORE INTO user_game_stats (user_id) VALUES (?)", (user_id,)),
+            ("INSERT OR IGNORE INTO user_heist_stats (user_id) VALUES (?)", (user_id,)),
+            ("INSERT OR IGNORE INTO user_steal_stats (user_id) VALUES (?)", (user_id,)),
+            ("INSERT OR IGNORE INTO user_bank_stats (user_id) VALUES (?)", (user_id,)),
+            ("INSERT OR IGNORE INTO user_work_stats (user_id) VALUES (?)", (user_id,)),
+            (
+                "INSERT OR IGNORE INTO user_equipped_tools (user_id) VALUES (?)",
+                (user_id,),
+            ),
         ]
         try:
             async with self.transaction():

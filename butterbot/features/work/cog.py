@@ -42,12 +42,14 @@ class Work(EconomyRefusals, commands.Cog):
     async def _work(self, interaction: discord.Interaction, kind: WorkType) -> None:
         user_id = interaction.user.id
         session = self.sessions.open[kind].get(user_id)
-        if session is not None:
+        if session is not None or (kind, user_id) in self.sessions.starting:
+            where = (
+                f"[Jump to your session]({session.jump_url})"
+                if session is not None
+                else "Your session is starting."
+            )
             await interaction.response.send_message(
-                embed=embeds.warning(
-                    f"You're already {kind.value}",
-                    description=f"[Jump to your session]({session.jump_url})",
-                ),
+                embed=embeds.warning(f"You're already {kind.value}", description=where),
                 ephemeral=True,
             )
             return
@@ -64,15 +66,21 @@ class Work(EconomyRefusals, commands.Cog):
             )
             return
 
-        await interaction.response.defer()
-        result = await self.service.work(user_id, kind)
-        view = WorkAgainView(self.service, self.sessions, user_id, kind)
-        # The result first: the first follow-up replaces the public "thinking...",
-        # so a private level-up sent first would be public.
-        view.message = await interaction.followup.send(
-            embed=work_embed(interaction.user, result), view=view, wait=True
-        )
-        self.sessions.open[kind][user_id] = view.message
+        # Held from here until the session is open, so a second /mine sent
+        # while this one waits on Discord can't open a second session.
+        self.sessions.starting.add((kind, user_id))
+        try:
+            await interaction.response.defer()
+            result = await self.service.work(user_id, kind)
+            view = WorkAgainView(self.service, self.sessions, user_id, kind)
+            # The result first: the first follow-up replaces the public
+            # "thinking...", so a private level-up sent first would be public.
+            view.message = await interaction.followup.send(
+                embed=work_embed(interaction.user, result), view=view, wait=True
+            )
+            self.sessions.open[kind][user_id] = view.message
+        finally:
+            self.sessions.starting.discard((kind, user_id))
         if result.record.leveled_up:
             await interaction.followup.send(
                 embed=level_up_embed(interaction.user, result), ephemeral=True
