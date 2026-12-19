@@ -125,8 +125,37 @@ async def test_your_own_bank_opens_the_panel(cog):
 # ---------------- Nightly interest ----------------
 
 
-async def test_nightly_interest_pays_banks_and_records_it(cog, bot):
+@pytest.fixture
+def posts(bot, monkeypatch) -> list:
+    """What the nightly interest posted."""
+    sent = []
+
+    async def broadcast(bot, key, embed, view=None, event=None):
+        sent.append(embed)
+
+    monkeypatch.setattr(bot.channels, "broadcast", broadcast)
+    return sent
+
+
+async def test_nightly_interest_pays_banks_and_records_it(cog, bot, posts):
     await bot.economy.deposit(1, "10000")
     await cog.daily_interest.coro(cog)
-    assert (await bot.economy.bank(1)).balance > 10_000
+    assert (await bot.economy.bank(1)).balance == 10_050
+    [post] = posts
+    assert "$50" in post.description and "1 bank account" in post.description
     await assert_books_balance(bot, 1)
+
+
+async def test_interest_is_paid_once_a_day(cog, bot, posts):
+    """The start-up catch-up after a midnight run (or a second run) pays nothing."""
+    await bot.economy.deposit(1, "10000")
+    await cog.daily_interest.coro(cog)
+    await cog.close_the_day()  # e.g. a restart later the same day
+    assert (await bot.economy.bank(1)).balance == 10_050
+    assert len(posts) == 1
+    await assert_books_balance(bot, 1)
+
+
+async def test_no_post_on_a_night_no_bank_earned(cog, posts):
+    await cog.daily_interest.coro(cog)
+    assert posts == []

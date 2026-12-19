@@ -60,6 +60,16 @@ class Snapshot:
 
 
 @dataclass(frozen=True)
+class InterestPaid:
+    """A night's interest: how many banks got some, how much, and who most."""
+
+    accounts: int = 0
+    total: int = 0
+    top_id: int | None = None
+    top_amount: int = 0
+
+
+@dataclass(frozen=True)
 class Moved:
     """Result of a deposit or withdrawal."""
 
@@ -361,16 +371,15 @@ class EconomyRepository:
                 )
         return len(grown)
 
-    async def apply_interest(self) -> int:
-        """Add a day's interest to every bank account, never past its cap.
-        Returns how many got some."""
+    async def apply_interest(self) -> InterestPaid:
+        """Add a day's interest to every bank account, never past its cap."""
         async with self.db.transaction():
             async with self._conn.execute(
                 "SELECT user_id, bank_balance, bank_cap FROM user_bank_stats "
                 "WHERE bank_balance > 0"
             ) as cursor:
                 rows = await cursor.fetchall()
-            paid = 0
+            paid = InterestPaid()
             for user_id, balance, cap in rows:
                 new = balance + rules.interest(balance)
                 if cap is not None:  # no cap set: no limit
@@ -384,8 +393,31 @@ class EconomyRepository:
                 await self.record(
                     user_id, new - balance, new, Reason.INTEREST, account=BANK
                 )
-                paid += 1
+                top = new - balance > paid.top_amount
+                paid = InterestPaid(
+                    paid.accounts + 1,
+                    paid.total + new - balance,
+                    user_id if top else paid.top_id,
+                    new - balance if top else paid.top_amount,
+                )
         return paid
+
+    async def close_day(
+        self, now: datetime, forget_before: datetime
+    ) -> tuple[InterestPaid, Snapshot] | None:
+        """The night's work, once a day: pay interest, forget old ledger rows
+        and save the totals, all in one transaction. The saved snapshot marks
+        the day as done, so a catch-up after a restart can't pay twice. None
+        if today's is done already."""
+        async with self.db.transaction():
+            if await self._one(
+                "SELECT 1 FROM economy_snapshots WHERE day = ?",
+                (now.date().isoformat(),),
+            ):
+                return None
+            paid = await self.apply_interest()
+            await self.prune_ledger(forget_before)
+            return paid, await self.take_snapshot(now)
 
     # ---------------- Titles ----------------
 

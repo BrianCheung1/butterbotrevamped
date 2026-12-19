@@ -90,7 +90,7 @@ async def test_concurrent_daily_claims_pay_once(repo):
 async def test_interest_stops_at_the_bank_cap(repo, db):
     await set_bank(db, 1, 999_500, cap=1_000_000)  # would get 999
     await set_bank(db, 2, 1_000_000, cap=1_000_000)  # already full
-    assert await repo.apply_interest() == 1
+    assert (await repo.apply_interest()).accounts == 1
     assert (await repo.bank(1)).balance == 1_000_000
     assert (await repo.bank(2)).balance == 1_000_000
 
@@ -99,6 +99,6 @@ async def test_interest_in_one_pass(repo, db):
     await set_bank(db, 1, 10_000)
     await set_bank(db, 2, 199)  # 0.5% rounds down to 0: no interest
     await set_bank(db, 3, 0)
-    assert await repo.apply_interest() == 1
+    assert (await repo.apply_interest()).accounts == 1
     assert (await repo.bank(1)).balance == 10_050
     assert (await repo.bank(2)).balance == 199

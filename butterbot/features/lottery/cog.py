@@ -1,6 +1,7 @@
 """/lottery: a public panel showing the jackpot and who's playing, private
 panels to buy tickets (views.py), and the draw at midnight UTC."""
 
+import asyncio
 import datetime
 from dataclasses import dataclass
 
@@ -38,6 +39,9 @@ class Lottery(commands.Cog):
         self.service: LotteryService = bot.lottery
         self.live: dict[int, Live] = {}  # channel id -> its public panel
         self.last_change = utcnow()
+        self._redrawing = False  # a refresh() is editing the panels
+        self._stale = False  # something changed since its numbers were read
+        self._tasks: set[asyncio.Task] = set()
 
     async def cog_load(self) -> None:
         self.bot.add_view(self._buttons())  # old panels' buttons keep working
@@ -98,18 +102,34 @@ class Lottery(commands.Cog):
         self.last_change = utcnow()
 
     async def refresh(self) -> None:
-        """Show the latest numbers on every live public panel."""
+        """Show the latest numbers on every live public panel.
+
+        One redraw at a time: changes during it make it go round once more
+        with fresh numbers, so a slow redraw never puts older numbers over
+        newer ones, and a burst of buys edits each panel a few times, not
+        once per buy."""
         self.last_change = utcnow()
-        if not self.live:
+        self._stale = True
+        if self._redrawing:
             return
-        data = await self._public_data()
-        for channel_id, live in list(self.live.items()):
-            # embed=None: a post from before V2 becomes the V2 panel.
-            try:
-                await live.message.edit(view=self._public_panel(data), embed=None)
-            except discord.HTTPException as e:
-                logger.warning(f"Lottery panel in {channel_id} can't update: {e}")
-                self.live.pop(channel_id, None)
+        self._redrawing = True
+        try:
+            while self._stale and self.live:
+                self._stale = False
+                data = await self._public_data()
+                for channel_id, live in list(self.live.items()):
+                    # embed=None: a post from before V2 becomes the V2 panel.
+                    try:
+                        await live.message.edit(
+                            view=self._public_panel(data), embed=None
+                        )
+                    except discord.HTTPException as e:
+                        logger.warning(
+                            f"Lottery panel in {channel_id} can't update: {e}"
+                        )
+                        self.live.pop(channel_id, None)
+        finally:
+            self._redrawing = False
 
     def adopt(self, pressed: discord.Interaction) -> None:
         """A click on a public panel this bot isn't updating (it was posted
@@ -119,7 +139,11 @@ class Lottery(commands.Cog):
         channel_id = pressed.channel_id or 0
         if pressed.message is not None and channel_id not in self.live:
             self.live[channel_id] = Live(pressed.message)
-            self.last_change = utcnow()
+            # Its numbers are from before the restart (maybe before a draw):
+            # redraw it now, without holding up the click's answer.
+            task = asyncio.create_task(self.refresh())
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
 
     async def close_all(self) -> None:
         """Stop updating the public panels: freeze their numbers and take the

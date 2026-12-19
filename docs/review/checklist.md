@@ -30,3 +30,27 @@ Tests for the concurrency pass: `tests/review/test_concurrency.py`.
    second click sees the view finished and is refused.
 3. **New player:** `INSERT OR IGNORE` in `DatabaseManager.create_user` (and
    don't log a lost race as an error).
+
+## Pass 2: live boards, 2026-12-18
+
+Rendered from a read-only copy of the live database, and read in code.
+
+| Board | Check | Result |
+|---|---|---|
+| Lottery panel | updates on a buy | ⚠️ every buy edits every live panel with no batching; two buys close together can finish out of order and leave a panel showing the **older** numbers |
+| Lottery panel | after a restart | ⚠️ old panels' buttons work, but their numbers stay stale (even yesterday's draw) until someone **buys**; a click alone doesn't redraw |
+| Lottery panel | idle | ✅ stops updating after 15 quiet minutes, buttons removed |
+| Lottery draw | missed while offline | ✅ caught up on start |
+| Daily interest | missed while offline | ⚠️ a `time=` loop skips a day the bot was down at midnight: no interest, no snapshot (none missed since 12-12) |
+| Interest post | content | ⚠️ only "N bank accounts earned interest today"; posts even when N is 0 (tonight it will: no bank holds money) |
+| Interest post | can be turned off | ⚠️ the only nightly post with no on/off event in `/notifications` |
+| Server leaderboard | lasting buttons | ✅ survive restarts, draw fresh each click |
+| Server leaderboard | shared post | 💬 paging or switching board changes the public post for everyone looking at it |
+| Server leaderboard | "Best gamblers" | 💬 with everyone down, the 🥇 shows **−$6,000** under "Best gamblers" |
+| Server leaderboard | deleted channel | ⚠️ skipped silently (other posts log a warning) |
+| Valorant / TFT boards | content | 💬 no movement since yesterday (↑2 / ↓1); "refresh every 6 hours" but no "updated at" |
+| All nightly posts | style | 💬 still embeds (known; the V2 plan lists them) |
+
+✅ fine · ⚠️ fix proposed · 💬 your call
+
+Decided 2026-12-19: keep the shared post; "Nobody's up yet"; Valorant/TFT show "Updated at" (no movement arrows); nightly posts move to V2 (next PR). The interest post already has its own on/off (its channel), so no event was added. Fixed in PR review/live-boards: the lottery redraws, restart redraw, interest catch-up, interest post, deleted-channel warning.

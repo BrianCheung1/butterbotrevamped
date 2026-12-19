@@ -15,6 +15,7 @@ from butterbot.features.economy.errors import AlreadyClaimed
 from butterbot.features.economy.repository import (
     BankAccount,
     EconomyRepository,
+    InterestPaid,
     Moved,
     Snapshot,
 )
@@ -146,15 +147,12 @@ class EconomyService:
     async def resize_banks(self) -> int:
         return await self.repo.resize_banks()
 
-    async def apply_interest(self) -> int:
-        return await self.repo.apply_interest()
-
-    async def close_the_day(self) -> Snapshot:
-        """After interest: save the night's economy totals, and forget ledger
-        rows older than ledger.KEEP_FOR."""
+    async def close_the_day(self) -> tuple[InterestPaid, Snapshot] | None:
+        """Pay the night's bank interest, save its economy totals and forget
+        ledger rows older than ledger.KEEP_FOR, once a day. None if today's
+        was done already (a restart's catch-up after the midnight run)."""
         now = self.clock()
-        await self.repo.prune_ledger(now - ledger.KEEP_FOR)
-        return await self.repo.take_snapshot(now)
+        return await self.repo.close_day(now, now - ledger.KEEP_FOR)
 
     async def record_best_streaks(self) -> int:
         return await self.repo.record_best_streaks()
