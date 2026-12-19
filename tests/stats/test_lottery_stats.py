@@ -68,6 +68,7 @@ async def test_lottery_stats_and_boards(db):
     fields = {f.name: f.value for f in embed.fields}
     assert fields["🎟️ Tickets"].startswith("**15** bought • 1 free")
     assert "**1** won" in fields["💎 Jackpots"]
+    assert fields["💎 Jackpots"].endswith("Last on <t:1796947200:D>")  # 12-11 00:00
     assert fields["💰 Money"].endswith("Net **+$50,000**")
 
     assert (await stats.lottery_stats(2))["jackpots_won"] == 0

@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.54.3 - 2026-12-19
+
+Small `/stats` and `/leaderboard` fixes.
+
+### Fixed
+- `/stats`: clicking two tabs quickly always shows the page of the tab that's lit.
+- `/leaderboard`: picking another board and pressing Next right away no longer fails.
+- `/stats` Games page says "Games net", and that Gambling profit on `/leaderboard` also counts heists and the lottery, so the two numbers no longer look like they disagree.
+- `/stats` Lottery page shows your last jackpot's date in your own time zone.
+- `/stats` on a bot says bots don't have stats, like `/profile`.
+
 ## 1.54.2 - 2026-12-19
 
 Small TFT fixes.

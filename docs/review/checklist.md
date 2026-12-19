@@ -118,3 +118,5 @@ Rendered from a copy of the live database (the richest player), and read in code
 | Command texts | commands | ✅ every option described; `page` opens a tab directly |
 
 ✅ fine · ⚠️ fix proposed · 💬 your call
+
+Decided 2026-12-19: all five fixed in PR review/profile-stats ("Games net" with a note on what Gambling profit adds).

@@ -70,6 +70,9 @@ class Stats(commands.Cog):
         page: app_commands.Choice[str] | None = None,
     ) -> None:
         user = user or interaction.user
+        if user.bot:
+            await refuse(interaction, "Bots don't have stats. Try a player.")
+            return
 
         async def build(show: str) -> discord.Embed:
             if show == "records":
