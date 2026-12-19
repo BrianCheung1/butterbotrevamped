@@ -10,7 +10,7 @@ from discord.ext import commands, tasks
 
 from butterbot.core.layout import begin_refresh
 from butterbot.core.logger import setup_logger
-from butterbot.core.pagination import forget, lasting, lasting_list
+from butterbot.core.pagination import forget, lasting
 from butterbot.core.replies import refuse
 from butterbot.core.scheduling import is_live, keep_running, note, start_jobs
 from butterbot.features.channels import rules as channel_rules
@@ -203,23 +203,16 @@ class Tft(commands.Cog):
         board = await self.service.leaderboard()
         if not board:
             return
-        embed, view = lasting_list(
-            views.BOARD_KEY, board, views.BOARD_PER_PAGE, views.leaderboard_embed, 0
-        )
         await self.bot.channels.broadcast(
             self.bot,
             channel_rules.LEADERBOARDS,
-            embed,
-            view=view,  # lasting items only: one view can go on every post
+            views.board_post(board, 0),  # lasting items only
             event=channel_rules.TFT_BOARD,
         )
 
     async def _board_page(self, interaction, arg: str, page: int):
         """A page of the daily post, drawn from the leaderboard as it is now."""
-        board = await self.service.leaderboard()
-        return lasting_list(
-            views.BOARD_KEY, board, views.BOARD_PER_PAGE, views.leaderboard_embed, page
-        )
+        return views.board_post(await self.service.leaderboard(), page)
 
     @tasks.loop(time=NAMES_AT)
     @keep_running

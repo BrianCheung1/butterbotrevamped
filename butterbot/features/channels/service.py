@@ -69,14 +69,20 @@ class ChannelService:
         self,
         bot: discord.Client,
         key: str,
-        embed: discord.Embed,
+        post: discord.Embed | discord.ui.LayoutView,
         view: discord.ui.View | None = None,
         event: str | None = None,
     ) -> BroadcastStats:
-        """Send the embed to the chosen channel of every server that set one.
-
-        A `view` goes on every post, so it may only hold lasting items
-        (core.pagination): a stateful view can't be shared. With an `event`, servers that turned that event off are skipped."""
+        """Send the post to the chosen channel of every server that set one:
+        a V2 card (core.layout's Post or Still), or an embed with an optional
+        `view`. Either goes on every post, so it may only hold lasting items
+        (core.pagination): a stateful view can't be shared. With an `event`,
+        servers that turned that event off are skipped."""
+        send = (
+            {"view": post}
+            if isinstance(post, discord.ui.LayoutView)
+            else {"embed": post, "view": view}
+        )
         stats = BroadcastStats()
         for guild in bot.guilds:
             channel_id = await self.repo.get(guild.id, key)
@@ -88,7 +94,7 @@ class ChannelService:
                 continue
             try:
                 channel = await find_postable(bot, channel_id)
-                await channel.send(embed=embed, view=view)
+                await channel.send(**send)
                 stats.sent += 1
             except discord.NotFound:
                 logger.warning(f"{key} channel {channel_id} is gone in {guild.id}")

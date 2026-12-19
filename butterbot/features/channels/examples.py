@@ -11,10 +11,16 @@ import discord
 from butterbot.core.clock import utcnow
 from butterbot.features.channels.rules import channel_type
 
+Example = discord.Embed | discord.ui.LayoutView  # a V2 card, or an embed
 
-def _mark(embed: discord.Embed, name: str) -> discord.Embed:
-    embed.set_footer(text=f"📋 Example {name} notification")
-    return embed
+
+def _mark(post: Example, name: str) -> Example:
+    note = f"📋 Example {name} notification"
+    if isinstance(post, discord.ui.LayoutView):
+        post.add_item(discord.ui.TextDisplay(f"-# {note}"))
+    else:
+        post.set_footer(text=note)
+    return post
 
 
 def _patch_notes() -> list[discord.Embed]:
@@ -32,18 +38,17 @@ def _patch_notes() -> list[discord.Embed]:
     return [release_embed(release)]
 
 
-async def _leaderboards(bot, guild) -> list[discord.Embed]:
+async def _leaderboards(bot, guild) -> list[Example]:
     from butterbot.features.lottery.repository import Draw
     from butterbot.features.lottery.service import DrawResult
-    from butterbot.features.lottery.views import draw_embed
+    from butterbot.features.lottery.views import draw_card
 
     found = []
     board = bot.get_cog("Leaderboard") if bot is not None else None
     if board is not None:
         from butterbot.features.stats.views import OVERVIEW
 
-        embed, _ = await board._lasting_page(guild, OVERVIEW, 0)  # today's boards
-        found.append(embed)
+        found.append(await board._lasting_page(guild, OVERVIEW, 0))  # today's
     draw = Draw(
         "2026-12-10",
         jackpot=185_000,
@@ -52,15 +57,15 @@ async def _leaderboards(bot, guild) -> list[discord.Embed]:
         players=9,
         drawn_at=utcnow(),
     )
-    found.append(draw_embed(DrawResult(draw, jackpot_now=185_000)))
+    found.append(draw_card(DrawResult(draw, jackpot_now=185_000)))
     return found
 
 
-def _interest() -> list[discord.Embed]:
+def _interest() -> list[Example]:
     from butterbot.features.economy.repository import InterestPaid
-    from butterbot.features.economy.views import interest_embed
+    from butterbot.features.economy.views import interest_card
 
-    return [interest_embed(InterestPaid(12, 48_210, None, 9_500))]
+    return [interest_card(InterestPaid(12, 48_210, None, 9_500))]
 
 
 def _mod_log(guild) -> list[discord.Embed]:
@@ -115,7 +120,7 @@ def _backups() -> list[discord.Embed]:
     return [backup_embed(snap)]
 
 
-async def example_embeds(key: str, bot=None, guild=None) -> list[discord.Embed]:
+async def example_posts(key: str, bot=None, guild=None) -> list[Example]:
     """Example posts for a channel type, each marked as an example."""
     if key == "patchnotes_channel_id":
         found = _patch_notes()

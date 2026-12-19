@@ -10,13 +10,14 @@ into an embed message: `show` clears both whenever it puts a layout on a
 message, so a screen that started as an embed can switch to a layout.
 """
 
+from collections.abc import Callable
 from datetime import datetime
 
 import discord
 
 from butterbot.core.cooldown import Cooldown, wait_text
 from butterbot.core.embeds import Color, clip, relative
-from butterbot.core.pagination import page_buttons, page_count
+from butterbot.core.pagination import clamp, lasting_nav, page_buttons, page_count
 from butterbot.core.replies import refuse
 from butterbot.core.views import PANELS, UNTIL_RESTART, Owned
 
@@ -140,6 +141,46 @@ class Still(discord.ui.LayoutView):  # nothing to redraw: no draw()
             raise ValueError("Still has nothing to press: use OwnedLayout")
         if self.content_length() > MAX_TEXT:
             raise ValueError("Still has too much text for Discord")
+
+
+class Post(discord.ui.LayoutView):
+    """A public post that stays usable for good (the nightly leaderboards):
+    no owner, no timer, and only lasting items (core.pagination's LastingPage
+    and LastingChoice) or links to press, so its buttons work after a restart
+    and one Post can go to every server. Send it with view=Post(...)."""
+
+    def __init__(self, *items: discord.ui.Item) -> None:
+        super().__init__(timeout=None)
+        for item in items:
+            self.add_item(item)
+        for child in self.walk_children():
+            pressable = isinstance(child, (discord.ui.Button, discord.ui.Select))
+            if pressable and not getattr(child, "url", None):
+                raise ValueError("A Post only holds lasting items and links")
+        if self.content_length() > MAX_TEXT:
+            raise ValueError("Post has too much text for Discord")
+
+
+def lasting_list(
+    key: str,
+    rows: list,
+    per_page: int,
+    page_items: Callable[[list, int], list[discord.ui.Item]],
+    page: int,
+    *footer: str,
+) -> Post:
+    """One page of a plain list board as a lasting post: a card of
+    page_items(rows on the page, first row's place), its footnote ("Page 2/3"
+    first when there are pages), and Previous/Next under it. A page past the
+    end shows the last one."""
+    pages = page_count(len(rows), per_page)
+    page = clamp(page, pages)
+    start = page * per_page
+    parts = (f"Page {page + 1}/{pages}", *footer) if pages > 1 else footer
+    items = page_items(rows[start : start + per_page], start)
+    if parts:
+        items.append(small(" • ".join(parts)))
+    return Post(card(*items), *lasting_nav(key, "", page, pages))
 
 
 class Drawn(discord.ui.LayoutView):

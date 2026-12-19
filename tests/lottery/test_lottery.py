@@ -22,7 +22,7 @@ from butterbot.features.lottery.service import LotteryService
 from butterbot.features.lottery.views import (
     LotteryPanel,
     daily_line,
-    draw_embed,
+    draw_card,
     how_it_works,
     last_draw_text,
     public_card,
@@ -220,7 +220,7 @@ async def test_most_nights_nobody_hits_and_the_jackpot_rolls_over(setup):
     )
     shown = layout_text(public_card(status, []))
     assert "$65,000 rolled over + $5,000 from 10 bought tickets tonight" in shown
-    assert "Nobody hit the **$65,000** jackpot" in draw_embed(result).description
+    assert "Nobody hit the **$65,000** jackpot" in layout_text(draw_card(result))
     assert "rolled over" in last_draw_text(status.last)
 
 
@@ -236,8 +236,8 @@ async def test_hitting_the_jackpot_pays_it_and_resets_it(setup, db):
     assert result.draw.winners == ((1, 60_000),)  # roll 3 is player 1's ticket
     assert await economy.wallet(1) == 190_000 + 60_000
     assert result.jackpot_now == rules.JACKPOT_START
-    embed = draw_embed(result)
-    assert "JACKPOT" in embed.title and "**$60,000**" in embed.description
+    text = layout_text(draw_card(result))
+    assert "## 💎 JACKPOT!" in text and "**$60,000**" in text
     last = (await service.status(1)).last
     assert last.winners == ((1, 60_000),) and "<@1>" in last_draw_text(last)
 
@@ -252,7 +252,7 @@ async def test_several_hits_split_the_jackpot(setup, db):
     now[0] = DAY + timedelta(days=1)
     [result] = await service.draw_due()
     assert result.draw.winners == ((1, 40_000), (2, 20_000))
-    assert "split" in draw_embed(result).description
+    assert "split" in layout_text(draw_card(result))
 
 
 async def test_draws_missed_while_offline_are_held_later(setup):

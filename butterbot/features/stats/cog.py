@@ -219,9 +219,9 @@ class Leaderboard(commands.Cog):
                 )
                 continue
             # One message; anyone can switch boards and pages, for good.
-            embed, view = await self._lasting_page(guild, OVERVIEW, 0)
+            post = await self._lasting_page(guild, OVERVIEW, 0)
             try:
-                await channel.send(embed=embed, view=view)
+                await channel.send(view=post)
             except discord.HTTPException as e:
                 logger.error(
                     f"Failed to send leaderboard to channel {channel_id} "

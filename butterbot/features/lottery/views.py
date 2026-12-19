@@ -183,7 +183,8 @@ def public_card(
     return layout.card(*items)
 
 
-def draw_embed(result: DrawResult) -> discord.Embed:
+def draw_card(result: DrawResult) -> layout.Still:
+    """The nightly draw: posted to each server and sent to each winner."""
     draw = result.draw
     if draw.winners:
         if len(draw.winners) == 1:
@@ -194,30 +195,31 @@ def draw_embed(result: DrawResult) -> discord.Embed:
                 f"{len(draw.winners)} tickets hit and split the "
                 f"**{money(draw.jackpot)}** jackpot: {winners_text(draw)}"
             )
-        embed = embeds.success(f"{JACKPOT} JACKPOT!", description=won)
+        title, color = f"{JACKPOT} JACKPOT!", Color.SUCCESS
         next_line = f"The jackpot starts again at **{money(result.jackpot_now)}**."
     else:
-        embed = embeds.info(
-            f"{TICKET} No jackpot tonight",
-            description=(
-                f"Nobody hit the **{money(draw.jackpot)}** jackpot, so it rolls over."
-            ),
-        )
+        title, color = f"{TICKET} No jackpot tonight", Color.INFO
+        won = f"Nobody hit the **{money(draw.jackpot)}** jackpot, so it rolls over."
         next_line = f"Tonight's jackpot: **{money(result.jackpot_now)}**."
-    embed.add_field(
-        name=f"{TICKET} Tickets",
-        value=f"{draw.tickets:,} from {embeds.plural(draw.players, 'player')}",
+    return layout.Still(
+        layout.card(
+            layout.heading(title),
+            layout.text(won),
+            layout.text(
+                f"**{TICKET} Tickets** {draw.tickets:,} from "
+                f"{embeds.plural(draw.players, 'player')}"
+            ),
+            layout.divider(),
+            layout.text(
+                f"**Tonight's draw**\n{JACKPOT} {next_line}\n"
+                f"Every ticket bought adds {money(rules.jackpot_cut(1))} to it."
+            ),
+            layout.small(
+                "Use your free tickets from `/daily`, or buy more with `/lottery`"
+            ),
+            color=color,
+        )
     )
-    embed.add_field(
-        name="Tonight's draw",
-        value=(
-            f"{JACKPOT} {next_line}\n"
-            f"Every ticket bought adds {money(rules.jackpot_cut(1))} to it.\n"
-            "-# Use your free tickets from `/daily`, or buy more with `/lottery`"
-        ),
-        inline=False,
-    )
-    return embed
 
 
 def daily_line(status: LotteryStatus, new: bool = True) -> str:

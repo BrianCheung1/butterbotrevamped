@@ -142,7 +142,8 @@ async def test_nightly_interest_pays_banks_and_records_it(cog, bot, posts):
     await cog.daily_interest.coro(cog)
     assert (await bot.economy.bank(1)).balance == 10_050
     [post] = posts
-    assert "$50" in post.description and "1 bank account" in post.description
+    text = layout_text(post)
+    assert "**$50** paid to 1 bank account" in text and "<@1>" in text
     await assert_books_balance(bot, 1)
 
 

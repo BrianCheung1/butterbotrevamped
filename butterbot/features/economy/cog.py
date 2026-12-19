@@ -214,7 +214,7 @@ class Economy(EconomyRefusals, commands.Cog):
         )
         if paid.accounts:  # nothing to announce on a night no bank earned
             await self.bot.channels.broadcast(
-                self.bot, "interest_channel_id", views.interest_embed(paid)
+                self.bot, "interest_channel_id", views.interest_card(paid)
             )
 
     @daily_interest.before_loop

@@ -228,8 +228,8 @@ async def test_leaderboard_command_shows_saved_ranks(cog):
 async def test_the_daily_post_names_its_event(cog, monkeypatch):
     sent = []
 
-    async def broadcast(bot, column, embed, view=None, event=None):
-        sent.append((column, embed.title, event))
+    async def broadcast(bot, column, post, view=None, event=None):
+        sent.append((column, layout_text(post).split("\n")[0], event))
 
     monkeypatch.setattr(cog.bot.channels, "broadcast", broadcast)
     await cog.daily_leaderboard.coro(cog)
@@ -237,7 +237,7 @@ async def test_the_daily_post_names_its_event(cog, monkeypatch):
     await cog.stats.callback(cog, FakeInteraction(), "Me", "NA1", None, None)
     await cog.daily_leaderboard.coro(cog)
     assert sent == [
-        ("leaderboard_announcements_channel_id", "🧩 TFT Leaderboard", "tft")
+        ("leaderboard_announcements_channel_id", "## 🧩 TFT Leaderboard", "tft")
     ]
 
 
@@ -253,6 +253,7 @@ async def test_the_daily_posts_pages_are_drawn_from_the_board_now(cog):
     await cog.cog_load()  # registers the post's lasting buttons
     assert cog.bot.dynamic_items
     await cog.stats.callback(cog, FakeInteraction(), "Me", "NA1", None, None)
-    embed, view = await cog._board_page(None, "", 3)  # past the end: the last page
-    assert embed.title == "🧩 TFT Leaderboard"
-    assert embed.footer.text.startswith("Page 1/1") and view.timeout is None
+    post = await cog._board_page(None, "", 3)  # past the end: the last page
+    assert layout_text(post).startswith("## 🧩 TFT Leaderboard")
+    assert "Page 1/1" not in layout_text(post)  # one page: no page count
+    assert post.timeout is None

@@ -14,7 +14,7 @@ from butterbot.core.pagination import (
     LastingChoice,
     PaginatedView,
     clamp,
-    lasting_view,
+    lasting_nav,
     page_count,
 )
 from butterbot.core.views import UNTIL_RESTART, tab_button
@@ -46,6 +46,7 @@ LEADERBOARD_TITLES = {
     "gambling_profit": f"{Icon.DICE} Best gamblers",
     "biggest_win": f"{Icon.WIN} Biggest wins",
     "best_win_streak": f"{Icon.STREAK} Longest win streaks",
+    "lottery_winnings": "🎟️ Lottery winners",
 }
 
 
@@ -206,15 +207,12 @@ def member_name(guild: discord.Guild | None, user_id: int) -> str:
     return member.display_name if member is not None else "*someone who left*"
 
 
-def overview_embed(
+def overview_leads(
     boards: dict[str, list[dict]], guild, viewer_id: int | None = None
-) -> discord.Embed:
-    """Every board's leader (and the viewer's rank, if someone is looking)."""
-    embed = embeds.info(
-        "🏆 Leaderboards",
-        description="Choose a board from the menu to see the full ranking.",
-        footer="Updated live • Also posted daily if the server has a channel set",
-    )
+) -> list[tuple[str, str, str]]:
+    """(name, what it ranks, its leader) for every board, with the viewer's
+    rank if someone is looking."""
+    found = []
     for key, (label, emoji, about) in BOARD_CHOICES.items():
         rows = boards.get(key, [])
         if nobody_up(key, rows):
@@ -228,10 +226,38 @@ def overview_embed(
         if viewer_id is not None and rows:
             rank = rank_of(rows, viewer_id)
             lead += f" • You: #{rank}" if rank else " • You: not ranked"
-        embed.add_field(
-            name=f"{emoji} {label}", value=f"-# {about}\n{lead}", inline=False
-        )
+        found.append((f"{emoji} {label}", about, lead))
+    return found
+
+
+OVERVIEW_TITLE = "🏆 Leaderboards"
+
+
+def overview_embed(
+    boards: dict[str, list[dict]], guild, viewer_id: int | None = None
+) -> discord.Embed:
+    """Every board's leader (and the viewer's rank, if someone is looking)."""
+    embed = embeds.info(
+        OVERVIEW_TITLE,
+        description="Choose a board from the menu to see the full ranking.",
+        footer="Updated live • Also posted daily if the server has a channel set",
+    )
+    for name, about, lead in overview_leads(boards, guild, viewer_id):
+        embed.add_field(name=name, value=f"-# {about}\n{lead}", inline=False)
     return embed
+
+
+def board_body(rows: list[dict], kind: str, page: int, guild) -> str:
+    """One page of one board's ranking."""
+    start = page * PER_PAGE
+    lines = [
+        _line(i, member_name(guild, row["user_id"]), kind, row)
+        for i, row in enumerate(rows[start : start + PER_PAGE], start=start + 1)
+    ]
+    body = "\n".join(lines) if lines else "No one yet. Be the first!"
+    if nobody_up(kind, rows):
+        body = f"**{NOBODY_UP}**\n\n{body}"
+    return body
 
 
 def board_embed(
@@ -243,37 +269,53 @@ def board_embed(
     viewer_id: int | None = None,
 ) -> discord.Embed:
     """One page of one board."""
-    start = page * PER_PAGE
-    lines = [
-        _line(i, member_name(guild, row["user_id"]), kind, row)
-        for i, row in enumerate(rows[start : start + PER_PAGE], start=start + 1)
-    ]
     footer = f"Page {page + 1}/{pages} • {embeds.plural(len(rows), 'player')}"
     if viewer_id is not None:
         rank = rank_of(rows, viewer_id)
         footer += f" • Your rank: #{rank}" if rank else " • You're not ranked"
-    body = "\n".join(lines) if lines else "No one yet. Be the first!"
-    if nobody_up(kind, rows):
-        body = f"**{NOBODY_UP}**\n\n{body}"
     return embeds.info(
         LEADERBOARD_TITLES.get(kind, "Leaderboard"),
-        description=f"-# {BOARD_CHOICES[kind][2]}\n\n{body}",
+        description=f"-# {BOARD_CHOICES[kind][2]}\n\n{board_body(rows, kind, page, guild)}",
         footer=footer,
     )
 
 
 def lasting_board(
     kind: str, boards: dict[str, list[dict]], guild, page: int
-) -> tuple[discord.Embed, discord.ui.View]:
-    """The daily post's page: its menu and pages work for anyone, for good."""
-    menu = LastingChoice(BOARD_KEY, board_options(kind), PICK)
+) -> layout.Post:
+    """The nightly post's page: its menu and pages work for anyone, for good,
+    and each click draws the boards as they are then."""
+    menu = layout.row(LastingChoice(BOARD_KEY, board_options(kind), PICK))
+    updated = f"Updated {embeds.relative(utcnow())}"
     if kind == OVERVIEW:
-        return overview_embed(boards, guild), lasting_view(BOARD_KEY, kind, 0, 1, menu)
+        leads = "\n\n".join(
+            f"**{name}**\n-# {about}\n{lead}"
+            for name, about, lead in overview_leads(boards, guild)
+        )
+        return layout.Post(
+            layout.card(
+                layout.heading(OVERVIEW_TITLE),
+                layout.text(leads),
+                menu,
+                layout.small(f"{updated} • Pick a board to see its full ranking"),
+            )
+        )
     rows = boards[kind]
     pages = page_count(len(rows), PER_PAGE)
     page = clamp(page, pages)
-    view = lasting_view(BOARD_KEY, kind, page, pages, menu)
-    return board_embed(rows, kind, page, pages, guild), view
+    footer = [embeds.plural(len(rows), "player"), updated]
+    if pages > 1:
+        footer.insert(0, f"Page {page + 1}/{pages}")
+    return layout.Post(
+        layout.card(
+            layout.heading(LEADERBOARD_TITLES.get(kind, "Leaderboard")),
+            layout.small(BOARD_CHOICES[kind][2]),
+            layout.text(board_body(rows, kind, page, guild)),
+            menu,
+            layout.small(" • ".join(footer)),
+        ),
+        *lasting_nav(BOARD_KEY, kind, page, pages),
+    )
 
 
 class LeaderboardView(PaginatedView):

@@ -13,6 +13,19 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.54.0 - 2026-12-19
+
+The nightly posts look like the rest of the bot.
+
+### Changed
+- The nightly leaderboards, the Valorant and TFT boards, the lottery draw and the interest post are cards now, like `/leaderboard` and the other commands.
+- The Valorant and TFT boards say when their ranks were last updated.
+- Picking a board or a page on an older leaderboard post turns it into the new card.
+- `/notifications` examples show these posts as they'll look.
+
+### Fixed
+- The Lottery winnings board has its own title instead of "Leaderboard".
+
 ## 1.53.2 - 2026-12-19
 
 Live boards stay current, and the nightly interest post says more.
