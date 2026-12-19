@@ -119,6 +119,7 @@ class WorkSessions:
         self.open: dict[WorkType, dict[int, discord.Message]] = {
             k: {} for k in WorkType
         }
+        self.starting: set[tuple[WorkType, int]] = set()  # opening, no message yet
         self.cooldown_until: dict[int, float] = {}
         self.failures: dict[int, int] = {}
 

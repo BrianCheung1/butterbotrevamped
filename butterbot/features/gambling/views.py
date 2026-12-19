@@ -226,8 +226,8 @@ class Replays:
         if self.is_finished():  # a Change bet form sent after the game moved on
             await refuse(interaction, "That game is over. Use the newest result.")
             return
+        self.stop()  # before the defer's wait, so a second click is refused
         await interaction.response.defer()
-        self.stop()
         try:
             bet = await self.service.resolve_bet(self.user_id, amount, self.game)
             await self.play(interaction, bet, amount)
