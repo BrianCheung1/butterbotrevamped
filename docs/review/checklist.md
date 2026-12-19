@@ -54,3 +54,24 @@ Rendered from a read-only copy of the live database, and read in code.
 ✅ fine · ⚠️ fix proposed · 💬 your call
 
 Decided 2026-12-19: keep the shared post; "Nobody's up yet"; Valorant/TFT show "Updated at" (no movement arrows); nightly posts move to V2 (next PR). The interest post already has its own on/off (its channel), so no event was added. Fixed in PR review/live-boards: the lottery redraws, restart redraw, interest catch-up, interest post, deleted-channel warning.
+
+## Pass 3: Valorant, 2026-12-19
+
+Read in code; each stats tab rendered as text from the test games.
+
+| Where | Check | Result |
+|---|---|---|
+| Two people, same player | concurrency | ✅ per-player lock around the game sync; shared API requests deduped; one Refresh cooldown per player, whoever asks |
+| Refresh while games load | concurrency | ✅ Refresh is off until loading ends, so a screen never has two loaders |
+| `/valorant mmr` menu + Refresh | concurrency | ✅ take turns (lock), chart and card go out in one edit |
+| Stats loading screen | self-updating | ✅ edits itself after each pass; resumed or closed after a restart |
+| Valorant board | self-updating | ✅ ranks refreshed every 6 hours; "Ranks updated" shown |
+| Stats: Maps / Agents / Matches menus | card UI | ⚠️ the map, agent and game pickers sit **under** the card; the rule (and `/valorant mmr`) puts a menu that changes the card **inside** it |
+| Stats: Matches tab | card UI | ⚠️ its heading uses 🔫 (the Weapons icon); its tab button is 📜 |
+| `/valorant leaderboard name tag` | card UI | ⚠️ still an old embed (position, rank, updated); everything else in Valorant is a V2 card |
+| `/valorant leaderboard name tag` | commands | ⚠️ `@name` isn't cleaned like in `stats`/`mmr` (`_clean`), so `@Bob` isn't found |
+| Stats: Overview | readability | 💬 about 30 lines (record, K/D/A, form, averages, openers, party, rounds, most played, best); everything is there, but it's long on a phone |
+| Command texts, errors | commands | ✅ every option described, name/tag autocomplete, errors say what to do next |
+| `/valorant-remove`, bulk remove | card UI | 💬 mod-only tools still reply with an embed (only mods see them) |
+
+✅ fine · ⚠️ fix proposed · 💬 your call
