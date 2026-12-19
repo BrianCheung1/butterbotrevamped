@@ -499,11 +499,11 @@ async def test_the_leaderboard_pages_and_medals(db):
          "updated_at": "2026-12-01 20:00:00"}
         for i in range(12)
     ]  # fmt: skip
-    embed = views.leaderboard_embed(players, 0, 2)
-    assert embed.description.startswith("🥇 **P0#NA1** • Gold I • 99 LP\n")
-    assert "`10.` **P9#NA1**" in embed.description
-    assert embed.footer.text.startswith("Page 1/2 • 12 players")
-    assert "No ranked players" in views.leaderboard_embed([], 0, 1).description
+    post = layout_text(views.board_post(players, 0))  # the nightly post
+    assert "🥇 **P0#NA1** • Gold I • 99 LP\n" in post
+    assert "`10.` **P9#NA1**" in post
+    assert "-# Page 1/2 • 12 players • Ranks updated <t:" in post
+    assert "No ranked players" in layout_text(views.board_post([], 0))
 
     screen = views.LeaderboardScreen(players, i := FakeInteraction())
     await screen.open(i)

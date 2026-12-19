@@ -154,9 +154,9 @@ class PaginatedView(OwnedView):
 # board (`key`), which part of it (`arg`) and which page it opens, and a click
 # draws that page fresh from the board's renderer.
 
-Render = Callable[
-    [discord.Interaction, str, int], Awaitable[tuple[discord.Embed, discord.ui.View]]
-]
+# A renderer draws a page as a V2 post (core.layout.Post): a card, and the
+# lasting menu and Previous/Next.
+Render = Callable[[discord.Interaction, str, int], Awaitable[discord.ui.LayoutView]]
 _renderers: dict[str, Render] = {}
 GONE = "This board can't be opened any more. Run the command for the latest."
 BROKEN = "Couldn't load that page. Try again in a moment, or run the command."
@@ -186,12 +186,13 @@ async def show_lasting(
     # Answer within Discord's 3 seconds, then draw: the page reads the database.
     await interaction.response.defer()
     try:
-        embed, view = await render(interaction, arg, page)
+        view = await render(interaction, arg, page)
     except Exception:
         logger.exception(f"Couldn't draw {key} {arg!r} page {page}")
         await refuse(interaction, BROKEN)
         return
-    await interaction.edit_original_response(embed=embed, view=view)
+    # content and embed cleared: a post from before V2 becomes the card.
+    await interaction.edit_original_response(view=view, content=None, embed=None)
 
 
 class LastingPage(
@@ -243,36 +244,18 @@ class LastingChoice(
         await show_lasting(interaction, self.key, interaction.data["values"][0], 0)
 
 
-def lasting_view(
-    key: str, arg: str, page: int, pages: int, *items: discord.ui.Item
-) -> discord.ui.View:
-    """A board's buttons: `items` (e.g. a LastingChoice) then Previous/Next
-    when there's more than one page. Only lasting items, so discord.py keeps
-    nothing per message. `page` must be in range (see clamp)."""
-    view = discord.ui.View(timeout=None)
-    for item in items:
-        view.add_item(item)
-    if pages > 1:
-        view.add_item(LastingPage(key, arg, max(page - 1, 0), "p", page <= 0))
-        view.add_item(
-            LastingPage(key, arg, min(page + 1, pages - 1), "n", page >= pages - 1)
+def lasting_nav(key: str, arg: str, page: int, pages: int) -> list[discord.ui.Item]:
+    """A board's lasting Previous/Next, in a row to go under its card, when
+    there's more than one page. `page` must be in range (see clamp)."""
+    if pages <= 1:
+        return []
+    return [
+        discord.ui.ActionRow(
+            LastingPage(key, arg, max(page - 1, 0), "p", page <= 0),
+            LastingPage(key, arg, min(page + 1, pages - 1), "n", page >= pages - 1),
         )
-    return view
+    ]
 
 
 def clamp(page: int, pages: int) -> int:
     return min(max(page, 0), pages - 1)
-
-
-def lasting_list(
-    key: str,
-    rows: list,
-    per_page: int,
-    page_embed: Callable[[list, int, int], discord.Embed],
-    page: int,
-) -> tuple[discord.Embed, discord.ui.View]:
-    """One page of a plain list board: page_embed(rows, page, pages), and its
-    lasting Previous/Next. A page past the end shows the last one."""
-    pages = page_count(len(rows), per_page)
-    page = clamp(page, pages)
-    return page_embed(rows, page, pages), lasting_view(key, "", page, pages)

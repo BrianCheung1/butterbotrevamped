@@ -19,7 +19,7 @@ from butterbot.features.stats.views import (
     BOARD_CHOICES,
     BOARD_KEY,
     OVERVIEW,
-    LeaderboardView,
+    LeaderboardScreen,
     StatsScreen,
     game_stats_embed,
     heist_steal_embed,
@@ -182,10 +182,9 @@ class Leaderboard(commands.Cog):
         await interaction.response.defer()
         kind = board.value if board else OVERVIEW
         boards, load = await self._load(kind, interaction.guild)
-        view = LeaderboardView(boards, kind, interaction.guild, load, interaction)
-        view.message = await interaction.followup.send(
-            embed=view.generate_embed(), view=view, wait=True
-        )
+        await LeaderboardScreen(
+            boards, kind, interaction.guild, load, interaction
+        ).open(interaction)
 
     async def _load(self, kind: str, guild: discord.Guild | None):
         """(the boards `kind` shows, by key; a loader for more of this
@@ -219,9 +218,9 @@ class Leaderboard(commands.Cog):
                 )
                 continue
             # One message; anyone can switch boards and pages, for good.
-            embed, view = await self._lasting_page(guild, OVERVIEW, 0)
+            post = await self._lasting_page(guild, OVERVIEW, 0)
             try:
-                await channel.send(embed=embed, view=view)
+                await channel.send(view=post)
             except discord.HTTPException as e:
                 logger.error(
                     f"Failed to send leaderboard to channel {channel_id} "

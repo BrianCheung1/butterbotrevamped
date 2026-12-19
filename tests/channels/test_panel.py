@@ -251,21 +251,28 @@ async def test_the_example_button_shows_an_example_privately(setup, monkeypatch)
     await press(page, "Example", i)
     assert sent[0] == ("defer", {"ephemeral": True, "thinking": True})
     _, reply = sent[1]
-    [example] = reply["embeds"]
-    assert reply["ephemeral"]
-    assert example.footer.text == "📋 Example Bank interest notification"
+    assert reply["ephemeral"] and "embeds" not in reply  # a V2 card goes alone
+    assert layout_text(reply["view"]).endswith(
+        "-# 📋 Example Bank interest notification"
+    )
 
 
 async def test_every_type_has_an_example():
-    from butterbot.features.channels.examples import example_embeds
+    from butterbot.features.channels.examples import example_posts
 
     guild = SimpleNamespace(me=None)
     for kind in rules.TYPES:
         if kind.key == "mod_log_channel_id":
             continue  # needs the bot's member in a real server
-        found = await example_embeds(kind.key, None, guild)
+        found = await example_posts(kind.key, None, guild)
         assert found, kind.key
-        assert all(e.footer.text.startswith("📋 Example") for e in found)
+        for post in found:
+            marked = (
+                layout_text(post).split("\n")[-1]
+                if isinstance(post, discord.ui.LayoutView)
+                else f"-# {post.footer.text}"
+            )
+            assert marked.startswith("-# 📋 Example"), kind.key
 
 
 async def test_an_archived_thread_isnt_called_deleted():

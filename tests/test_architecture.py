@@ -498,3 +498,29 @@ def test_counts_and_records_use_the_shared_formats():
         if odd.search(line) and "record(s)" not in line and "result(s)" not in line
     ]
     assert not found, found
+
+
+# Posts that go out through channels.broadcast as embeds, and why (decision 0007:
+# the nightly posts are V2 cards).
+EMBED_BROADCASTS = {
+    "patchnotes": "patch notes aren't nightly; they move to V2 separately",
+}
+
+
+def test_nightly_posts_are_cards():
+    """channels.broadcast gets a layout.Post or Still, not an embed: a feature
+    passing one (an `embed` name or an `..._embed(...)` call) needs a reason here."""
+    found = set()
+    for path, tree in _files():
+        if path.parent.parent != ROOT / "features":
+            continue
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "broadcast"
+                and len(node.args) >= 3
+                and re.search(r"\bembed\b|_embed\(", ast.unparse(node.args[2]))
+            ):
+                found.add(path.parent.name)
+    assert found == set(EMBED_BROADCASTS)

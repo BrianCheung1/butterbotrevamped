@@ -14,7 +14,7 @@ from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import find_channel
 from butterbot.core.notice import Notice
 from butterbot.features.channels import rules
-from butterbot.features.channels.examples import example_embeds
+from butterbot.features.channels.examples import example_posts
 from butterbot.features.channels.rules import ChannelType, State
 from butterbot.features.channels.service import ChannelService
 
@@ -336,15 +336,18 @@ class NotificationsPanel(OwnedLayout):
         """This notification, as an example, only for you."""
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            found = await example_embeds(
-                self.kind.key, self.panel.bot, self.panel.guild
-            )
+            found = await example_posts(self.kind.key, self.panel.bot, self.panel.guild)
         except Exception:  # an example is never worth failing the panel over
             logger.exception(f"Couldn't build the {self.kind.key} examples")
             found = []
         if not found:
             found = [embeds.info(f"There's no example of {self.kind.name} yet.")]
-        await interaction.followup.send(embeds=found[:10], ephemeral=True)
+        # A V2 card can't share a message with embeds: each goes on its own.
+        cards = [f for f in found if isinstance(f, discord.ui.LayoutView)]
+        if found_embeds := [f for f in found if isinstance(f, discord.Embed)]:
+            await interaction.followup.send(embeds=found_embeds[:10], ephemeral=True)
+        for card in cards:
+            await interaction.followup.send(view=card, ephemeral=True)
 
     async def _choose_events(self, interaction: discord.Interaction) -> None:
         panel = self.panel

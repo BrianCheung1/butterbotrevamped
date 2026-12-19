@@ -262,9 +262,9 @@ def test_mmr_card_with_no_matches():
 async def test_leaderboard_rows_are_short_and_the_footer_says_when():
     rows = [{"name": "bob", "tag": "na1", "rank": "Gold 3", "elo": 40,
              "last_updated": "2026-01-10 12:00:00"}]  # fmt: skip
-    embed = views.leaderboard_embed(rows, 0, 1)
-    assert embed.description == "🥇 **bob#na1** • Gold 3 • 40 RR"
-    assert embed.color == views.Color.INFO
+    post = layout_text(views.board_post(rows, 0))  # the nightly post
+    assert "🥇 **bob#na1** • Gold 3 • 40 RR" in post
+    assert "1 player • Ranks updated <t:" in post and "Page" not in post
     screen = views.LeaderboardScreen(rows, FakeInteraction())
     screen.redraw()
     text = layout_text(screen)

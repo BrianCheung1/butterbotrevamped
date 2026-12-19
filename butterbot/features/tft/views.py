@@ -369,15 +369,25 @@ def board_lines(players: list[dict], start: int) -> str:
     return "\n".join(lines) or BOARD_EMPTY
 
 
-def leaderboard_embed(players: list[dict], page: int, pages: int) -> discord.Embed:
-    """A page of the daily post (an embed: posts go out with lasting buttons)."""
-    start = page * BOARD_PER_PAGE
-    return make(
-        BOARD_TITLE,
-        description=board_lines(players[start : start + BOARD_PER_PAGE], start),
-        color=Color.INFO,
-        footer=f"Page {page + 1}/{pages} • {embeds.plural(len(players), 'player')} "
-        "• Ranks refresh every 6 hours",
+def updated(players: list[dict]):
+    """When the board's newest rank was saved (None for an empty board)."""
+    return layout.newest(from_db_time(p.get("updated_at")) for p in players)
+
+
+def board_items(rows: list[dict], start: int) -> list[discord.ui.Item]:
+    return [layout.heading(BOARD_TITLE), layout.text(board_lines(rows, start))]
+
+
+def board_post(players: list[dict], page: int) -> layout.Post:
+    """A page of the nightly post: anyone can page through it, for good."""
+    return layout.lasting_list(
+        BOARD_KEY,
+        players,
+        BOARD_PER_PAGE,
+        board_items,
+        page,
+        embeds.plural(len(players), "player"),
+        layout.ranks_updated(updated(players)),
     )
 
 
@@ -392,12 +402,11 @@ class LeaderboardScreen(layout.PagedList):
             hint="Run `/tft leaderboard` to get your own.",
             origin=interaction,
         )
-        self.updated = layout.newest(from_db_time(p.get("updated_at")) for p in players)
+        self.updated = updated(players)
 
     def page_items(self, rows: list[dict], start: int) -> list[discord.ui.Item]:
         return [
-            layout.heading(BOARD_TITLE),
-            layout.text(board_lines(rows, start)),
+            *board_items(rows, start),
             self.footer(
                 embeds.plural(len(self.rows), "player"),
                 layout.ranks_updated(self.updated),

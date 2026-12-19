@@ -34,9 +34,9 @@ async def setup(make_lottery, monkeypatch):
     users = {1: DmUser(1), 2: DmUser(2, fail=True)}
     sent = []
 
-    async def broadcast(bot, key, embed, view=None, event=None):
+    async def broadcast(bot, key, post, view=None, event=None):
         assert event == "lottery"  # a server can turn the draw off
-        sent.append((key, embed))
+        sent.append((key, post))
 
     async def fetch_user(user_id):
         return users[user_id]
@@ -68,11 +68,11 @@ async def test_a_draw_is_announced_and_every_winner_told(setup):
     now[0] = DAY + timedelta(days=1)
 
     await cog.midnight_draw.coro(cog)
-    [(key, embed)] = sent
-    assert key == ANNOUNCE_IN
+    [(key, card)] = sent
+    assert key == ANNOUNCE_IN and "2 tickets" in layout_text(card)
     # Player 1 gets the announcement by DM; player 2's DMs are closed, which
     # is logged and doesn't stop the draw.
-    assert users[1].dms == [{"embed": embed}]
+    assert users[1].dms == [{"view": card}]
     assert users[2].dms == []
     [edit] = panel.edits  # the live panel moves on to the new day
     assert isinstance(edit["view"], PublicPanel) and edit["embed"] is None

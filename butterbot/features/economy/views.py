@@ -145,7 +145,8 @@ def already_claimed_embed(
     return embed
 
 
-def interest_embed(paid: InterestPaid) -> discord.Embed:
+def interest_card(paid: InterestPaid) -> layout.Still:
+    """The nightly interest post."""
     lines = [
         f"**{money(paid.total)}** paid to "
         f"{embeds.plural(paid.accounts, 'bank account')} at "
@@ -155,9 +156,13 @@ def interest_embed(paid: InterestPaid) -> discord.Embed:
         lines.append(
             f"{Icon.MEDALS[0]} Most: <@{paid.top_id}> • +{money(paid.top_amount)}"
         )
-    lines.append("-# Money in `/bank` earns interest every night, up to its cap.")
-    return embeds.success(
-        f"{Icon.BANK} Daily interest paid", description="\n".join(lines)
+    return layout.Still(
+        layout.card(
+            layout.heading(f"{Icon.BANK} Daily interest paid"),
+            layout.text("\n".join(lines)),
+            layout.small("Money in `/bank` earns interest every night, up to its cap."),
+            color=Color.SUCCESS,
+        )
     )
 
 

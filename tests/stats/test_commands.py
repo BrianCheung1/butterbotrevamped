@@ -66,9 +66,10 @@ async def test_the_leaderboard_overview_ranks_the_servers_members(bot):
     await boards.leaderboard.callback(boards, i, None)
     assert i.deferred
     [reply] = i.followups
-    assert reply["embed"].title == "🏆 Leaderboards"
-    balance = next(f for f in reply["embed"].fields if "Balance" in f.name)
-    assert "Bob" in balance.value and "10,000" not in balance.value
+    text = layout_text(reply["view"])
+    assert text.startswith("## 🏆 Leaderboards") and "Updated <t:" in text
+    balance = text.split("**💰 Balance**")[1].split("\n\n")[0]
+    assert "Bob" in balance and "10,000" not in balance
 
 
 async def test_one_board_can_be_opened_directly(bot):
@@ -78,7 +79,7 @@ async def test_one_board_can_be_opened_directly(bot):
     i.guild = FakeGuild(ALICE, BOB)
     board = discord.app_commands.Choice(name="Balance", value="balance")
     await boards.leaderboard.callback(boards, i, board)
-    text = i.followups[0]["embed"].description
+    text = layout_text(i.followups[0]["view"])
     assert text.index("Bob") < text.index("Alice")
 
 
@@ -103,8 +104,10 @@ async def test_the_daily_post_goes_to_each_server_that_set_a_channel(bot):
     await boards.daily_post.coro(boards)
     [post] = posted.sent  # after a server whose channel refused it
     assert broken.sent == []
-    assert post["embed"].title == "🏆 Leaderboards" and post["view"].timeout is None
-    [menu] = post["view"].children  # the overview has one page: just the menu
+    assert "embed" not in post  # a V2 card
+    assert layout_text(post["view"]).startswith("## 🏆 Leaderboards")
+    assert post["view"].timeout is None
+    [menu] = lasting(post["view"])  # the overview has one page: just the menu
     assert menu.custom_id == "lc:server_board"
 
 
@@ -128,61 +131,67 @@ async def test_the_daily_posts_menu_and_pages_keep_working_after_a_restart(bot):
     guild = FakeGuild(*users, guild_id=1)
     boards = Leaderboard(bot)
     await boards.cog_load()  # registers the board's lasting buttons, as at startup
-    _, view = await boards._lasting_page(guild, "overview", 0)
-    [menu] = view.children
+    [menu] = lasting(await boards._lasting_page(guild, "overview", 0))
 
-    # Anyone picks a board from the post's menu: it opens on page 1.
+    # Anyone picks a board from the post's menu: it opens on page 1, and an
+    # old embed post becomes the card.
     i = FakeInteraction(FakeUser(99), values=["balance"])
     i.guild = guild
     await menu.callback(i)
     shown = i.original_edits[-1]
-    assert shown["embed"].description.splitlines()[2].startswith("🥇 P11")
-    assert [o.value for o in shown["view"].children[0].item.options if o.default] == [
-        "balance"
-    ]
-    menu, previous, following = shown["view"].children
+    assert shown["embed"] is None and shown["content"] is None
+    assert "🥇 P11" in layout_text(shown["view"])
+    menu, previous, following = lasting(shown["view"])
+    assert [o.value for o in menu.item.options if o.default] == ["balance"]
     assert previous.item.disabled and not following.item.disabled
 
     i = FakeInteraction(FakeUser(98))
     i.guild = guild
     await following.callback(i)
-    assert "Page 2/2" in i.original_edits[-1]["embed"].footer.text
+    assert "Page 2/2" in layout_text(i.original_edits[-1]["view"])
 
     # A page past the end (the board shrank) shows the last one.
-    embed, _ = await boards._lasting_page(guild, "balance", 9)
-    assert "Page 2/2" in embed.footer.text
-    embed, _ = await boards._lasting_page(guild, "made_up", 0)
-    assert embed.title == "🏆 Leaderboards"
+    page = await boards._lasting_page(guild, "balance", 9)
+    assert "Page 2/2" in layout_text(page)
+    page = await boards._lasting_page(guild, "made_up", 0)
+    assert layout_text(page).startswith("## 🏆 Leaderboards")
 
 
 async def test_the_notifications_example_shows_todays_boards(bot):
-    from butterbot.features.channels.examples import example_embeds
+    from butterbot.features.channels.examples import example_posts
 
     await rich(bot, u1=500)
     boards = Leaderboard(bot)
     bot.get_cog = lambda name: boards if name == "Leaderboard" else None
-    found = await example_embeds(
+    found = await example_posts(
         "leaderboard_announcements_channel_id", bot, FakeGuild(ALICE, BOB)
     )
-    assert "Leaderboards" in found[0].title
-    assert "Alice" in found[0].fields[0].value  # today's richest wallet
+    text = layout_text(found[0])
+    assert "Leaderboards" in text and "Alice" in text  # today's richest wallet
+    assert "-# 📋 Example Daily leaderboards notification" in text
+
+
+def lasting(view) -> list:
+    """A post's lasting menu and Previous/Next, wherever they sit."""
+    return [c for c in items(view) if isinstance(c, discord.ui.DynamicItem)]
 
 
 def test_the_gambling_board_says_when_nobody_is_up():
-    from butterbot.features.stats.views import (
-        NOBODY_UP,
-        board_embed,
-        overview_embed,
-    )
+    from butterbot.features.stats.views import NOBODY_UP, lasting_board
 
     down = [{"user_id": 1, "profit": -6_000}, {"user_id": 2, "profit": -80_000}]
-    assert NOBODY_UP in board_embed(down, "gambling_profit", 0, 1, None).description
-    [field] = [
-        f
-        for f in overview_embed({"gambling_profit": down}, None).fields
-        if "Gambling" in f.name
-    ]
-    assert NOBODY_UP in field.value and "🥇" not in field.value
+    board = layout_text(
+        lasting_board("gambling_profit", {"gambling_profit": down}, None, 0)
+    )
+    assert NOBODY_UP in board
+    overview = layout_text(
+        lasting_board("overview", {"gambling_profit": down}, None, 0)
+    )
+    gambling = overview.split("Gambling profit**")[1].split("\n\n")[0]
+    assert NOBODY_UP in gambling and "🥇" not in gambling
 
     up = [{"user_id": 1, "profit": 500}, *down]
-    assert NOBODY_UP not in board_embed(up, "gambling_profit", 0, 1, None).description
+    board = layout_text(
+        lasting_board("gambling_profit", {"gambling_profit": up}, None, 0)
+    )
+    assert NOBODY_UP not in board

@@ -16,7 +16,7 @@ from butterbot.features.channels import rules as channel_rules
 from butterbot.features.lottery.service import LotteryService
 from butterbot.features.lottery.views import (
     PublicPanel,
-    draw_embed,
+    draw_card,
     public_card,
 )
 
@@ -172,19 +172,19 @@ class Lottery(commands.Cog):
                 f"[LOTTERY] {draw.draw_date}: jackpot {draw.jackpot}, "
                 f"winners {draw.winners} ({draw.tickets} tickets)"
             )
-            embed = draw_embed(result)
+            card = draw_card(result)
             await self.bot.channels.broadcast(
-                self.bot, ANNOUNCE_IN, embed, event=channel_rules.LOTTERY_DRAW
+                self.bot, ANNOUNCE_IN, card, event=channel_rules.LOTTERY_DRAW
             )
             for user_id, _ in draw.winners:
-                await self._tell_winner(user_id, embed)
+                await self._tell_winner(user_id, card)
             await self.refresh()  # a new day: fresh numbers on the panels
         await self.service.prune_activity()
 
-    async def _tell_winner(self, user_id: int, embed: discord.Embed) -> None:
+    async def _tell_winner(self, user_id: int, card: discord.ui.LayoutView) -> None:
         try:
             user = await self.bot.fetch_user(user_id)
-            await user.send(embed=embed)
+            await user.send(view=card)
         except discord.HTTPException as e:
             logger.warning(f"Couldn't DM the lottery winner {user_id}: {e}")
 
