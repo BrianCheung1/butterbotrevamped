@@ -99,3 +99,22 @@ Read in code; each tab rendered as text from the test games.
 ✅ fine · ⚠️ fix proposed · 💬 your call
 
 Decided 2026-12-19: no `/tft leaderboard` lookup, separators stay. Fixed in PR review/tft: one download per player, the saved region, menus in the card, autocomplete `@`/`#`.
+
+## Pass 5: profile and stats, 2026-12-19
+
+Rendered from a copy of the live database (the richest player), and read in code.
+
+| Where | Check | Result |
+|---|---|---|
+| Reads | concurrency | ✅ read-only, nothing to clash |
+| `/stats` tabs | concurrency | ⚠️ a tab sets itself before its page loads: two quick clicks can finish out of order and leave one tab lit over the other's page |
+| `/leaderboard board:x`, then the menu | concurrency | ⚠️ the menu sets the board before loading it; a Next click in that moment draws a board that isn't loaded yet (an error) |
+| `/stats` pages | self-updating | ✅ each tab loads fresh; the open tab can't be reloaded, but any other tab and back does it |
+| `/profile` | self-updating | ✅ a snapshot card (`Still`), as intended |
+| Games page vs Gambling profit | data | ⚠️ the Games page's "Overall net −$90,943" and the profile's "Gambling profit −$81,187" disagree without saying why (the board also counts heists and the lottery) |
+| Lottery page | data | ⚠️ "Last on 2026-12-16" is a plain date; every other time is a Discord timestamp in the reader's own time zone |
+| Records page | data | ✅ "Since …" explains why its game count is lower than the Games page's |
+| `/stats @bot` | commands | ⚠️ shows a bot's empty stats; `/profile` refuses bots |
+| Command texts | commands | ✅ every option described; `page` opens a tab directly |
+
+✅ fine · ⚠️ fix proposed · 💬 your call
