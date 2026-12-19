@@ -65,6 +65,8 @@ Read in code; each stats tab rendered as text from the test games.
 | Refresh while games load | concurrency | ✅ Refresh is off until loading ends, so a screen never has two loaders |
 | `/valorant mmr` menu + Refresh | concurrency | ✅ take turns (lock), chart and card go out in one edit |
 | Stats loading screen | self-updating | ✅ edits itself after each pass; resumed or closed after a restart |
+| Stats screen, tab click as loading ends | concurrency | ⚠️ found on the server: a click's redraw and the background redraw raced, Discord kept one's buttons while the bot listened for the other's, and the screen stopped answering (no error logged); fixed for every screen with a lock in `OwnedLayout` |
+| Name/tag autocomplete | commands | ⚠️ `@name` found nothing |
 | Valorant board | self-updating | ✅ ranks refreshed every 6 hours; "Ranks updated" shown |
 | Stats: Maps / Agents / Matches menus | card UI | ⚠️ the map, agent and game pickers sit **under** the card; the rule (and `/valorant mmr`) puts a menu that changes the card **inside** it |
 | Stats: Matches tab | card UI | ⚠️ its heading uses 🔫 (the Weapons icon); its tab button is 📜 |
@@ -76,4 +78,4 @@ Read in code; each stats tab rendered as text from the test games.
 
 ✅ fine · ⚠️ fix proposed · 💬 your call
 
-Decided 2026-12-19: keep the Overview as it is (the full summary; the tabs hold the detail) and the mod tools' embeds. Fixed in PR review/valorant: menus inside the card, the Matches icon, the leaderboard lookup card and `@name`.
+Decided 2026-12-19: keep the Overview as it is (the full summary; the tabs hold the detail) and the mod tools' embeds. Fixed in PR review/valorant: menus inside the card, the Matches icon, the leaderboard lookup card and `@name` (also in autocomplete), and the screen race.
