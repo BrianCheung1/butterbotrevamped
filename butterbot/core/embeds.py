@@ -87,6 +87,11 @@ def plural(n: int, word: str, many: str | None = None) -> str:
     return f"{n:,} {word if n == 1 else many or word + 's'}"
 
 
+def record(wins: int, losses: int, draws: int = 0) -> str:
+    """'5W-3L', or '5W-3L-1D' when there are draws: every win/loss record."""
+    return f"{wins:,}W-{losses:,}L" + (f"-{draws:,}D" if draws else "")
+
+
 def progress_bar(current: int | float, total: int | float, width: int = 10) -> str:
     """▰▰▰▰▱▱▱▱▱▱ 40%. Clamped to 0–100%; an empty total counts as full."""
     ratio = 1.0 if total <= 0 else max(0.0, min(1.0, current / total))

@@ -125,7 +125,7 @@ def test_no_ddelta_when_a_game_doesnt_say_damage_taken():
 def test_recent_form_newest_first():
     games = [stored_match(str(i), i, red=r, blue=b)
              for i, (r, b) in enumerate([(13, 5), (5, 13), (12, 12)])]  # fmt: skip
-    assert views.form_line(games) == "🟩🟥🟨"
+    assert views.form_line(games) == "🟩🟥🟨\n1W-1L-1D"
 
 
 # ---------------- Region and puuid ----------------
@@ -235,7 +235,7 @@ def test_placement_games_are_not_draws_and_move_no_rr():
     assert s.win_rate == 1.0  # of the games with a known result
     rank = rules.Rank("Unrated", 0, 3, 0)
     text = views._mmr_summary_text(s, rank)
-    assert text == "1W - 0L - 0D • 100% win rate • 2 games (2 placement)"
+    assert text == "1W-0L • 100% win rate • 2 games (2 placement)"
     assert views._rr_rows(s.matches) == ["✅ -  ➖ -"]
 
 

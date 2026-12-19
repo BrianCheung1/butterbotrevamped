@@ -51,7 +51,9 @@ class PatchNotes(commands.Cog):
                     self.bot, KEY, release_embed(release)
                 )
                 await self.service.announced(release)
-                logger.info(f"Announced v{release.version} in {stats.sent} server(s)")
+                logger.info(
+                    f"Announced v{release.version} in {embeds.plural(stats.sent, 'server')}"
+                )
         except Exception:
             logger.exception("Announcing a new release failed; trying at next start")
 

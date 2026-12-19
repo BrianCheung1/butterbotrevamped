@@ -8,12 +8,6 @@ Check a slice against the code before starting it; this file can go stale.
 
 Components V2 and modals (decision 0005), in this order:
 
-- [ ] **Consistency pass:** "Butterbot" everywhere (not "ButterBot"); one W/L format
-  ("1W-5L-0D"); a plural helper instead of "ticket(s)", "player(s)"; `/notifications` says
-  "On · #channel" / "Off" with grey Change buttons, not a 🟢 dot and green buttons; the
-  Valorant "Last 10" squares get text or a count beside them; the Valorant scoreboard key
-  moves up next to the teams.
-
 - [ ] **Valorant game-ended alerts:** post a short summary when a linked player finishes a
   Competitive game (poll the match lists, busier players more often). Needs a decision: it
   adds a table for who's watched and where to post.
@@ -22,6 +16,7 @@ Components V2 and modals (decision 0005), in this order:
 
 ## Done
 
+- [x] #114 Consistency pass: one record format, plurals, quieter `/notifications`, a count beside Last 10, scoreboard key on top (1.53.0)
 - [x] #113 V2 `/movie list` and `/steal`: cards, the target menu inside, no page buttons on one page (1.52.0)
 - [x] #112 V2 `/bank`, `/stats` and `/bot-stats`: lines instead of boxes side by side, tabs under the card (1.51.0)
 - [x] #111 V2 `/valorant leaderboard` and `/tft leaderboard`: one-line rows, freshness in the footer, page buttons only with pages (1.50.0)

@@ -68,7 +68,7 @@ class Backups(commands.Cog):
                 logger.error(f"Couldn't post the backup in {channel.id}: {e}")
         if snap.fits:
             logger.info(
-                f"Backup posted to {posted} channel(s): {size_text(snap.size)}"
+                f"Backup posted to {embeds.plural(posted, 'channel')}: {size_text(snap.size)}"
                 f"{f' in {snap.part_count} parts' if snap.part_count > 1 else ''}, "
                 f"{snap.players} players"
             )
@@ -99,7 +99,8 @@ class Backups(commands.Cog):
             )
             return
         embed = embeds.make(
-            f"🗄️ Backup posted to {posted} channel(s)", color=embeds.Color.SUCCESS
+            f"🗄️ Backup posted to {embeds.plural(posted, 'channel')}",
+            color=embeds.Color.SUCCESS,
         )
         await interaction.followup.send(embed=embed, ephemeral=True)
 

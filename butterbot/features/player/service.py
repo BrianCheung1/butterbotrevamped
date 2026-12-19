@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from butterbot.core.clock import to_db_time, utcnow
-from butterbot.core.embeds import money
+from butterbot.core.embeds import money, plural
 from butterbot.features.economy import rules as economy_rules
 from butterbot.features.economy import titles
 from butterbot.features.economy.ledger import WALLET
@@ -139,8 +139,8 @@ class PlayerService:
             user_id,
             by,
             "Set daily streak",
-            f"{old[0]} day(s)",
-            f"{streak} day(s)",
+            plural(old[0], "day"),
+            plural(streak, "day"),
             reason,
             run,
         )

@@ -86,7 +86,7 @@ def _round_embed(
 def _record(won: int, lost: int, played: int) -> str:
     tied = played - won - lost
     rate = f" • {won / played:.0%} win rate" if played else ""
-    return f"Record: {won}W / {lost}L / {tied}T{rate}"
+    return f"Record: {embeds.record(won, lost, tied)}{rate}"
 
 
 def roll_embed(rnd: RollRound, user: discord.abc.User | None = None) -> discord.Embed:

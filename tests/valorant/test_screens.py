@@ -269,6 +269,6 @@ async def test_leaderboard_rows_are_short_and_the_footer_says_when():
     screen.redraw()
     text = layout_text(screen)
     assert "🥇 **bob#na1** • Gold 3 • 40 RR" in text
-    assert "players • Ranks updated <t:" in text and "Page" not in text
+    assert "1 player • Ranks updated <t:" in text and "Page" not in text
     assert not [c for c in screen.walk_children() if isinstance(c, discord.ui.Button)]
     assert "Updated" in views.placement_embed(rows[0], 1, 1).description

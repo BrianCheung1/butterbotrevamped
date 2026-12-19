@@ -130,8 +130,9 @@ class Panel:
 
 
 PUBLIC_WARNING = "⚠️ Everyone can see this channel: keep it to mods."
+# Grey unless it needs fixing: the line beside it says whether it's on.
 STYLE = {
-    State.ON: discord.ButtonStyle.success,
+    State.ON: discord.ButtonStyle.secondary,
     State.OFF: discord.ButtonStyle.secondary,
     State.GONE: discord.ButtonStyle.danger,
 }
@@ -142,14 +143,17 @@ def status(panel: Panel, kind: ChannelType, short: bool = False) -> str:
     page's Status field."""
     state = panel.state(kind)
     if state is State.OFF:
-        return "⚪ Off"
+        return "Off"
     if state is State.GONE:
         return (
             "❌ Channel deleted"
             if short
             else "❌ Its channel was deleted: choose another below."
         )
-    line = f"🟢 {'' if short else 'Posting '}{panel.where(panel.settings[kind.key])}"
+    channel_id = panel.settings[kind.key]
+    line = (
+        f"On · <#{channel_id}>" if short else f"On · posting {panel.where(channel_id)}"
+    )
     chosen = panel.chosen(kind)
     if short and kind.events and chosen != rules.keys(kind.events):
         line += f" · {len(chosen)} of {len(kind.events)} events"

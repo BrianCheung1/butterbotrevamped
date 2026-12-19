@@ -81,10 +81,13 @@ def fit(parts: list[str], budget: int) -> list[str]:
     return [clip(p, low) for p in parts]
 
 
+SECTION_TEXTS = 3  # the most text items Discord allows in a section
+
+
 def from_embed(embed: discord.Embed) -> list[discord.ui.Item]:
     """An embed's title (without its link), description, fields and footer
-    as card items, the thumbnail beside the title, inline fields one line
-    each: for a screen whose pages were built as embeds before V2 (a new
+    as card items, the thumbnail beside the title and the first fields (so
+    the text doesn't wait below the picture), inline fields one line each: for a screen whose pages were built as embeds before V2 (a new
     screen builds its items directly). Text past Discord's limit is cut from
     the longest parts."""
     # The title's link is dropped: Discord shows a link in a heading as raw
@@ -109,10 +112,16 @@ def from_embed(embed: discord.Embed) -> list[discord.ui.Item]:
     head, *fields = parts
     picture = embed.thumbnail.url
     found: list[discord.ui.Item] = []
-    if head:
+    if head and picture:
+        # A row is as tall as its picture: fill it, up to Discord's 3 texts.
+        beside, fields = fields[: SECTION_TEXTS - 1], fields[SECTION_TEXTS - 1 :]
         found.append(
-            section(head, discord.ui.Thumbnail(picture)) if picture else text(head)
+            discord.ui.Section(
+                *map(text, [head, *beside]), accessory=discord.ui.Thumbnail(picture)
+            )
         )
+    elif head:
+        found.append(text(head))
     found += [text(f) for f in fields]
     if footer:
         found.append(text(footer))

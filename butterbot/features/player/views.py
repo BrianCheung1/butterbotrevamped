@@ -103,7 +103,7 @@ def overview_embed(
         )
     embed.add_field(
         name="🎟️ Lottery",
-        value=f"{state.tickets_today} ticket(s) tonight, {state.free_today} free • "
+        value=f"{embeds.plural(state.tickets_today, 'ticket')} tonight, {state.free_today} free • "
         f"{state.saved_tickets} saved",
     )
     embed.add_field(name="🕵️ Steal", value=_steal_line(state, now), inline=False)
@@ -127,7 +127,7 @@ def entry_line(entry: LedgerEntry) -> str:
             item_name(entry.note) if entry.reason == ledger.Reason.TOOL else entry.note
         )
     elif entry.note:
-        detail.append(f"{entry.note} ticket(s)")
+        detail.append(embeds.plural(int(entry.note), "ticket"))
     if entry.other_id:
         detail.append(f"<@{entry.other_id}>")
     where = " 🏦" if entry.account == BANK else ""

@@ -6,7 +6,7 @@ from functools import partial
 
 import discord
 
-from butterbot.core import layout
+from butterbot.core import embeds, layout
 from butterbot.core.clock import from_db_time
 from butterbot.core.embeds import Color, Icon, clip, full, make, relative
 from butterbot.core.layout import OwnedLayout
@@ -376,7 +376,7 @@ def leaderboard_embed(players: list[dict], page: int, pages: int) -> discord.Emb
         BOARD_TITLE,
         description=board_lines(players[start : start + BOARD_PER_PAGE], start),
         color=Color.INFO,
-        footer=f"Page {page + 1}/{pages} • {len(players)} players "
+        footer=f"Page {page + 1}/{pages} • {embeds.plural(len(players), 'player')} "
         "• Ranks refresh every 6 hours",
     )
 
@@ -399,6 +399,7 @@ class LeaderboardScreen(layout.PagedList):
             layout.heading(BOARD_TITLE),
             layout.text(board_lines(rows, start)),
             self.footer(
-                f"{len(self.rows)} players", layout.ranks_updated(self.updated)
+                embeds.plural(len(self.rows), "player"),
+                layout.ranks_updated(self.updated),
             ),
         ]

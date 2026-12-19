@@ -80,8 +80,14 @@ OUTCOME_WORD = {"win": "Victory", "loss": "Defeat", "draw": "Draw"}
 
 
 def form_line(matches: list[dict]) -> str:
-    """🟩🟩🟥🟩🟨 for the newest 10 matches, newest first."""
-    return "".join(FORM[r] for r in rules.recent_form(matches))
+    """🟩🟩🟥🟩🟨 for the newest 10 matches, newest first, then their
+    record ("3W-1L-1D") so the squares needn't be counted."""
+    form = rules.recent_form(matches)
+    if not form:
+        return ""
+    squares = "".join(FORM[r] for r in form)
+    record = embeds.record(*(form.count(r) for r in ("win", "loss", "draw")))
+    return f"{squares}\n{record}"
 
 
 def averages(t: rules.Totals) -> str:
@@ -254,7 +260,7 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
     )
     embed.add_field(
         name="🏆 Record",
-        value=f"**{t.wins}W - {t.losses}L - {t.draws}D**\n{t.win_rate:.1f}% wins",
+        value=f"**{embeds.record(t.wins, t.losses, t.draws)}**\n{t.win_rate:.1f}% wins",
         inline=True,
     )
     embed.add_field(
@@ -339,7 +345,7 @@ MIN_PARTNER_GAMES = 3
 def _wld(row: list[int]) -> str:
     """**5W-3L** (63%), with draws when there are any."""
     wins, losses, draws = row[:3]
-    text = f"**{wins}W-{losses}L" + (f"-{draws}D" if draws else "") + "**"
+    text = f"**{embeds.record(wins, losses, draws)}**"
     return f"{text} ({rules.ratio(wins, wins + losses + draws) * 100:.0f}%)"
 
 
@@ -676,8 +682,8 @@ def scoreboard_cards(
     you: str | None = None,
 ) -> list[discord.ui.Item] | None:
     """The full scoreboard of one match (v2 /match payload) as cards: the
-    result, a card per team in its colour, then `you` (breakdowns.game_summary),
-    with the key under the last."""
+    result with the key, a card per team in its colour, then `you`
+    (breakdowns.game_summary)."""
     if not details or not details.get("data"):
         return None
     data = details["data"]
@@ -708,7 +714,16 @@ def scoreboard_cards(
             head += f"\n-# Played {embeds.full(rules.parse_time(meta['started_at']))}"
         except ValueError:
             pass  # no time, then
-    cards = [layout.card(layout.text(head), color=color)]
+    cards = [
+        layout.card(
+            layout.text(head),
+            layout.small(
+                f"Rounds: {rounds} | ➤ = You | # = ACS placement (1-10) | "
+                "🩸 = First Bloods | 💀 = First Deaths"
+            ),
+            color=color,
+        )
+    ]
     players = rules.match_players(details)
 
     def line(p: dict) -> str:
@@ -748,12 +763,6 @@ def scoreboard_cards(
         cards.append(
             layout.card(layout.text(f"**📊 Your game**\n{clip(you, YOU_LIMIT)}"))
         )
-    cards[-1].add_item(
-        layout.small(
-            "➤ = You | # = ACS placement (1-10) | 🩸 = First Bloods | "
-            f"💀 = First Deaths | Rounds: {rounds}"
-        )
-    )
     return cards
 
 
@@ -825,7 +834,7 @@ def _mmr_summary_text(s: rules.MMRSummary, rank: rules.Rank) -> str:
     """RR change and record, where the RR went, and RR per win and loss.
     Placement games count in the record when their result is known, never
     in the RR."""
-    record = f"{s.wins}W - {s.losses}L - {s.draws}D"
+    record = embeds.record(s.wins, s.losses, s.draws)
     if s.wins + s.losses + s.draws:
         record += f" • {s.win_rate * 100:.0f}% win rate"
     games = breakdowns.games(len(s.matches))
@@ -1020,7 +1029,7 @@ def leaderboard_embed(players: list[dict], page: int, pages: int) -> discord.Emb
         description=board_lines(players[start : start + PER_PAGE], start),
         color=Color.INFO,
         footer=f"Page {page + 1}/{pages} • "
-        f"{len(players)} players • Ranks refresh every 6 hours",
+        f"{embeds.plural(len(players), 'player')} • Ranks refresh every 6 hours",
     )
 
 
@@ -1044,7 +1053,8 @@ class LeaderboardScreen(layout.PagedList):
             layout.heading(BOARD_TITLE),
             layout.text(board_lines(rows, start)),
             self.footer(
-                f"{len(self.rows)} players", layout.ranks_updated(self.updated)
+                embeds.plural(len(self.rows), "player"),
+                layout.ranks_updated(self.updated),
             ),
         ]
 

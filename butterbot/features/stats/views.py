@@ -63,7 +63,7 @@ def game_stats_embed(user: discord.abc.User, stats: dict) -> discord.Embed:
         embed.add_field(
             name=f"{icon} {name}",
             value=(
-                f"**{played:,}** played • {won:,}W-{lost:,}L • {rate} won\n"
+                f"**{played:,}** played • {embeds.record(won, lost)} • {rate} won\n"
                 f"Won {money_short(winnings)} • Lost {money_short(losses)} • "
                 f"Net **{signed(net)}**"
             ),
@@ -127,7 +127,7 @@ def board_value(kind: str, row: dict) -> str:
         game = GAME_NAMES.get(row["biggest_win_game"], "")
         return f"**{signed(row['biggest_win'])}** {game}".rstrip()
     if kind == "lottery_winnings":
-        return f"**{money(row['won'])}** • {row['jackpots']} jackpot(s)"
+        return f"**{money(row['won'])}** • {embeds.plural(row['jackpots'], 'jackpot')}"
     if kind == "best_win_streak":
         return f"**{row['best_win_streak']}** wins in a row"
     return f"**{money(row['bank_balance'])}**"
@@ -238,7 +238,7 @@ def board_embed(
         _line(i, member_name(guild, row["user_id"]), kind, row)
         for i, row in enumerate(rows[start : start + PER_PAGE], start=start + 1)
     ]
-    footer = f"Page {page + 1}/{pages} • {len(rows)} players"
+    footer = f"Page {page + 1}/{pages} • {embeds.plural(len(rows), 'player')}"
     if viewer_id is not None:
         rank = rank_of(rows, viewer_id)
         footer += f" • Your rank: #{rank}" if rank else " • You're not ranked"
