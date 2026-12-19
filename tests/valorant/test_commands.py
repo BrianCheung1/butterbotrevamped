@@ -340,8 +340,9 @@ async def test_the_leaderboard(cog):
 
 async def test_finding_one_player_on_the_leaderboard(cog):
     cog.service = Service()
-    await cog.leaderboard.callback(cog, i := FakeInteraction(), "AMY", "#eu2")
-    assert "#2" in i.followups[0]["embed"].description
+    await cog.leaderboard.callback(cog, i := FakeInteraction(), "@AMY ", "#eu2")
+    text = layout_text(i.followups[0]["view"])
+    assert "**#2** of 2 players\n**Gold 1** • 10 RR" in text
 
 
 @pytest.mark.parametrize(
@@ -412,3 +413,12 @@ async def test_the_daily_posts_pages_are_drawn_from_the_board_now(cog):
     post = await cog._board_page(None, "", 7)  # past the end: the last page
     assert "Valorant Leaderboard" in layout_text(post)
     assert "Ranks " in layout_text(post) and post.timeout is None
+
+
+async def test_autocomplete_ignores_a_typed_at_and_hash(cog):
+    await cog.repo.save("bob", "na1", "Gold 3", 40)
+    i = FakeInteraction()
+    names = await cog.name_autocomplete(i, "@bo")
+    assert [c.value for c in names] == ["bob"]
+    i.namespace = type("Namespace", (), {"name": "@bob"})()
+    assert [c.value for c in await cog.tag_autocomplete(i, "#n")] == ["na1"]

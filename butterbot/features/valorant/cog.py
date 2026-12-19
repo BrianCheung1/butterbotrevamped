@@ -145,7 +145,7 @@ class Valorant(commands.Cog):
 
     async def name_autocomplete(self, interaction: discord.Interaction, current: str):
         try:
-            names = await self.repo.search_names(current)
+            names = await self.repo.search_names(current.strip().lstrip("@"))
         except Exception as e:  # autocomplete must never raise
             logger.warning(f"Name autocomplete failed: {e}")
             return []
@@ -156,6 +156,7 @@ class Valorant(commands.Cog):
         if not name:
             return []
         try:
+            name, current, _ = _clean(name, current, None)
             tags = await self.repo.search_tags(name, current)
         except Exception as e:
             logger.warning(f"Tag autocomplete failed: {e}")
@@ -484,11 +485,12 @@ class Valorant(commands.Cog):
         await interaction.response.defer()
         board = await self.service.leaderboard()
         if name and tag:
-            key = (name.strip().lower(), tag.strip().lstrip("#").lower())
+            name, tag, _ = _clean(name, tag, None)
+            key = (name.lower(), tag.lower())
             for position, entry in enumerate(board, 1):
                 if (entry["name"].lower(), entry["tag"].lower()) == key:
                     await interaction.followup.send(
-                        embed=views.placement_embed(entry, position, len(board))
+                        view=views.placement_card(entry, position, len(board))
                     )
                     return
             await refuse(

@@ -3,6 +3,7 @@ leaderboard, removals."""
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from copy import copy
 from datetime import datetime, timedelta
 from functools import partial
 from io import BytesIO
@@ -429,7 +430,7 @@ def match_pages(report: StatsReport) -> list[discord.Embed]:
     for i in range(total):
         chunk = matches[i * MATCHES_PER_PAGE : (i + 1) * MATCHES_PER_PAGE]
         embed = make(
-            f"🔫 {player(report.name, report.tag)} • Matches",
+            f"📜 {player(report.name, report.tag)} • Matches",
             description=clip(
                 "\n".join(_match_line(m, report) for m in chunk) or "No matches.",
                 4096,
@@ -528,10 +529,19 @@ class StatsScreen(OwnedLayout):
         return self.board if self.tab == "last" else None
 
     def draw(self) -> None:
+        menus = self._menus()  # they change what the card shows: inside it
         cards = self.open_board()
         if cards is None:
             page = self.embed()
-            cards = [layout.card(*layout.from_embed(page), color=page.color)]
+            cards = [layout.card(*layout.from_embed(page), *menus, color=page.color)]
+        elif menus:  # a game's scoreboard: the game menu goes in its first card
+            first = cards[0]  # kept between draws: a copy holds the menu
+            cards = [
+                layout.card(
+                    *map(copy, first.children), *menus, color=first.accent_colour
+                ),
+                *cards[1:],
+            ]
         for item in [*cards, *self._controls()]:  # the buttons under the cards
             self.add_item(item)
 
@@ -543,7 +553,7 @@ class StatsScreen(OwnedLayout):
 
     def _controls(self) -> list[discord.ui.Item]:
         """The rows under the page: tabs, then Last game, Refresh and the
-        link, then page buttons and a menu where the tab has them."""
+        link, then page buttons where the tab has them."""
         if not self.report.totals_complete:  # loading screen: just the link
             return [layout.row(self._tracker())]
         tabs = [
@@ -568,11 +578,17 @@ class StatsScreen(OwnedLayout):
             rows.append(
                 layout.row(*page_buttons(self.page, len(self.matches), self._turn))
             )
-        if self.tab in TAB_KEY:
-            rows.append(layout.row(self._picker()))
-        if self.tab == "matches" and self.load_game and self._page_matches():
-            rows.append(layout.row(self._game_picker()))
         return rows
+
+    def _menus(self) -> list[discord.ui.ActionRow]:
+        """The open tab's menu: a map, an agent, or a game on Matches."""
+        if not self.report.totals_complete:
+            return []
+        if self.tab in TAB_KEY:
+            return [layout.row(self._picker())]
+        if self.tab == "matches" and self.load_game and self._page_matches():
+            return [layout.row(self._game_picker())]
+        return []
 
     def _tab(self, label, emoji, tab) -> discord.ui.Button:
         async def show(interaction: discord.Interaction) -> None:
@@ -1066,18 +1082,21 @@ class LeaderboardScreen(layout.PagedList):
         ]
 
 
-def placement_embed(entry: dict, position: int, total: int) -> discord.Embed:
+def placement_card(entry: dict, position: int, total: int) -> layout.Still:
+    """One player's place on the board (/valorant leaderboard name tag)."""
+    name, tag = entry["name"], entry["tag"]
     moment = rules.saved_at(entry.get("last_updated"))
-    return make(
-        f"{Icon.WIN} {player(entry['name'], entry['tag'])}",
-        description=(
-            f"**Position:** #{position} of {total}\n"
-            f"**Rank:** {entry['rank']} • {entry['elo']} RR"
-            + (f"\n**Updated:** {relative(moment)}" if moment else "")
+    items = [
+        layout.heading(f"{Icon.WIN} {player(name, tag)}"),
+        layout.text(
+            f"**#{position}** of {embeds.plural(total, 'player')}\n"
+            f"**{entry['rank']}** • {entry['elo']} RR"
         ),
-        color=Color.INFO,
-        url=rules.tracker_link(entry["name"], entry["tag"]),
-    )
+    ]
+    if moment:
+        items.append(layout.small(f"Rank updated {relative(moment)}"))
+    link = discord.ui.Button(label="Tracker.gg", url=rules.tracker_link(name, tag))
+    return layout.Still(layout.card(*items, layout.row(link)))
 
 
 # ---------------- Removals ----------------

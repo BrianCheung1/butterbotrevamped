@@ -337,3 +337,34 @@ def test_a_button_that_cant_be_pressed_is_grey():
     on = layout.button("Hit", Demo().draw, style=discord.ButtonStyle.primary)
     assert off.disabled and off.style == discord.ButtonStyle.secondary
     assert not on.disabled and on.style == discord.ButtonStyle.primary
+
+
+async def test_a_click_waits_for_a_background_redraw_to_reach_discord():
+    """Background work (update) and a click never redraw at once: Discord
+    would show one drawing's buttons while the bot listens for the other's,
+    and every later click would go unanswered."""
+    from tests.fakes import FakeMessage
+
+    order = []
+
+    class Slow(FakeMessage):
+        def __init__(self) -> None:
+            super().__init__()
+            self.go = asyncio.Event()
+
+        async def edit(self, **kwargs) -> None:
+            await self.go.wait()
+            order.append("update")
+
+    view = Demo()
+    view.message = slow = Slow()
+    background = asyncio.create_task(view.update())
+    await asyncio.sleep(0)  # drawn, its edit on the way
+    click = FakeInteraction()
+    clicked = asyncio.create_task(view.show(click))
+    await asyncio.sleep(0)
+    assert click.edits == []  # waits for the update to land
+    slow.go.set()
+    await asyncio.gather(background, clicked)
+    order.append("click" if click.edits else "missing")
+    assert order == ["update", "click"]
