@@ -200,20 +200,27 @@ class Economy(EconomyRefusals, commands.Cog):
     @keep_running
     async def daily_interest(self):
         """Pays bank interest and saves the day's economy snapshot."""
-        count = await self.economy.apply_interest()
-        logger.info(f"💸 Daily interest applied for {count} users.")
-        snap = await self.economy.close_the_day()
+        await self.close_the_day()
+
+    async def close_the_day(self) -> None:
+        night = await self.economy.close_the_day()
+        if night is None:
+            return  # done already today
+        paid, snap = night
         logger.info(
+            f"💸 Daily interest: {paid.total:,} to {paid.accounts} accounts. "
             f"Economy: {snap.players} players, {snap.wallets:,} in wallets, "
             f"{snap.banks:,} in banks, {snap.active} active today."
         )
-        await self.bot.channels.broadcast(
-            self.bot, "interest_channel_id", views.interest_embed(count)
-        )
+        if paid.accounts:  # nothing to announce on a night no bank earned
+            await self.bot.channels.broadcast(
+                self.bot, "interest_channel_id", views.interest_embed(paid)
+            )
 
     @daily_interest.before_loop
     async def _before_interest(self):
         await self.bot.wait_until_ready()
+        await self.close_the_day()  # catch up on a midnight missed while offline
 
 
 async def setup(bot) -> None:

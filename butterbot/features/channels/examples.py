@@ -57,9 +57,10 @@ async def _leaderboards(bot, guild) -> list[discord.Embed]:
 
 
 def _interest() -> list[discord.Embed]:
+    from butterbot.features.economy.repository import InterestPaid
     from butterbot.features.economy.views import interest_embed
 
-    return [interest_embed(12)]
+    return [interest_embed(InterestPaid(12, 48_210, None, 9_500))]
 
 
 def _mod_log(guild) -> list[discord.Embed]:

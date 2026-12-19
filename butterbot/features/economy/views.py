@@ -12,7 +12,7 @@ from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
 from butterbot.features.economy import rules, titles
 from butterbot.features.economy.errors import EconomyError, NothingAvailable
-from butterbot.features.economy.repository import BankAccount, Moved
+from butterbot.features.economy.repository import BankAccount, InterestPaid, Moved
 from butterbot.features.economy.rules import IN_BLACKJACK
 from butterbot.features.economy.service import DailyClaim, EconomyService, Profile
 
@@ -145,10 +145,19 @@ def already_claimed_embed(
     return embed
 
 
-def interest_embed(count: int) -> discord.Embed:
+def interest_embed(paid: InterestPaid) -> discord.Embed:
+    lines = [
+        f"**{money(paid.total)}** paid to "
+        f"{embeds.plural(paid.accounts, 'bank account')} at "
+        f"**{rules.INTEREST_RATE:.1%}** a day.",
+    ]
+    if paid.top_id is not None:
+        lines.append(
+            f"{Icon.MEDALS[0]} Most: <@{paid.top_id}> • +{money(paid.top_amount)}"
+        )
+    lines.append("-# Money in `/bank` earns interest every night, up to its cap.")
     return embeds.success(
-        f"{Icon.BANK} Daily interest paid",
-        description=f"{embeds.plural(count, 'bank account')} earned interest today.",
+        f"{Icon.BANK} Daily interest paid", description="\n".join(lines)
     )
 
 

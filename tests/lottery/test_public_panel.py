@@ -1,6 +1,7 @@
 """The public /lottery panel: what everyone sees, buttons that answer privately,
 live updates, one panel per channel, and panels closing when idle."""
 
+import asyncio
 from datetime import timedelta
 
 import pytest
@@ -106,15 +107,50 @@ async def test_a_panel_from_before_a_restart_updates_again_when_used(setup):
     panel = public_panel(cog)
     look = FakeInteraction(FakeUser(2), channel)
     look.message = old = FakeMessage(77)  # the panel posted before it
+    await service.buy(1, 1)  # a change it hasn't shown
     assert await panel.interaction_check(look)  # any button, e.g. My tickets
     await panel.act(look)
-    assert cog.live[5].message is old and old.edits == []  # nothing changed yet
+    await asyncio.gather(*cog._tasks)  # the redraw runs beside the answer
+    assert cog.live[5].message is old
+    [redrawn] = old.edits  # its old numbers replaced at once
+    assert "Someone bought **1 ticket**" in shown(redrawn)
 
     private = look.sent[0]["view"]  # buying from the private panel it opened
     await press(private, "Buy 1 · $1,000", FakeInteraction(FakeUser(2)))
     assert (await service.status(2)).mine.paid == 1
-    [edit] = old.edits
-    assert "Someone bought **1 ticket**" in shown(edit)
+    assert len(old.edits) == 2
+
+
+class SlowMessage(FakeMessage):
+    """A panel whose first edit waits until `go` is set, like a slow request."""
+
+    def __init__(self, message_id: int = 1) -> None:
+        super().__init__(message_id)
+        self.go = asyncio.Event()
+
+    async def edit(self, **kwargs) -> None:
+        if not self.edits:
+            await self.go.wait()
+        await super().edit(**kwargs)
+
+
+async def test_a_slow_redraw_never_leaves_older_numbers(setup):
+    """Buys during a redraw make it go round again with fresh numbers, so the
+    panel ends on the newest ones, with one edit per round, not per buy."""
+    cog, service, _ = setup
+    await cog.lottery.callback(cog, FakeInteraction(FakeUser(1), FakeChannel(5)))
+    cog.live[5].message = slow = SlowMessage(77)
+
+    first = asyncio.create_task(cog.refresh())  # reads the numbers, then waits
+    await asyncio.sleep(0.05)
+    for _ in range(3):  # buys while it waits: each asks for a redraw
+        await service.buy(2, 1)
+        await cog.refresh()
+    slow.go.set()
+    await first
+    assert len(slow.edits) == 2  # the slow round, then one with every buy
+    assert "Someone bought **1 ticket**" not in shown(slow.edits[0])
+    assert "3 tickets" in shown(slow.edits[-1])
 
 
 async def test_a_channels_newer_panel_keeps_its_place(setup):

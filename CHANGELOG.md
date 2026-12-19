@@ -13,6 +13,19 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.53.2 - 2026-12-19
+
+Live boards stay current, and the nightly interest post says more.
+
+### Fixed
+- The `/lottery` panel no longer shows older numbers when several people buy at once.
+- A `/lottery` panel posted before a restart shows the latest numbers as soon as anyone presses a button on it.
+- Bank interest is still paid on a night the bot was offline at midnight, once it's back.
+- The "Gambling profit" board says "Nobody's up yet" instead of giving first place to a loss.
+
+### Changed
+- The nightly interest post shows how much was paid, at what rate, and who earned the most, and is skipped on a night no bank earned.
+
 ## 1.53.1 - 2026-12-18
 
 Fixes for commands and buttons pressed twice at once.

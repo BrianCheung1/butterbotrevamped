@@ -212,8 +212,12 @@ class Leaderboard(commands.Cog):
                 continue
             try:
                 channel = await find_postable(guild, channel_id)
-            except LOOKUP_ERRORS:
-                continue  # deleted, or hidden from the bot
+            except LOOKUP_ERRORS as e:  # deleted, or hidden from the bot
+                logger.warning(
+                    f"Leaderboard channel {channel_id} in {guild.id} can't be "
+                    f"posted in: {e}"
+                )
+                continue
             # One message; anyone can switch boards and pages, for good.
             embed, view = await self._lasting_page(guild, OVERVIEW, 0)
             try:

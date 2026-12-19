@@ -133,6 +133,14 @@ def board_value(kind: str, row: dict) -> str:
     return f"**{money(row['bank_balance'])}**"
 
 
+NOBODY_UP = "Nobody's up yet: everyone has lost more than they've won."
+
+
+def nobody_up(kind: str, rows: list[dict]) -> bool:
+    """The gambling board with no one in profit: its 1st place is a loss."""
+    return kind == "gambling_profit" and bool(rows) and rows[0]["profit"] <= 0
+
+
 def _named(name: str, row: dict) -> str:
     """The name with its title's emoji, if the player shows one."""
     shown = titles.title(row.get("title"))
@@ -209,7 +217,9 @@ def overview_embed(
     )
     for key, (label, emoji, about) in BOARD_CHOICES.items():
         rows = boards.get(key, [])
-        if rows:
+        if nobody_up(key, rows):
+            lead = NOBODY_UP
+        elif rows:
             top = rows[0]
             name = _named(member_name(guild, top["user_id"]), top)
             lead = f"🥇 {name} — {board_value(key, top)}"
@@ -243,6 +253,8 @@ def board_embed(
         rank = rank_of(rows, viewer_id)
         footer += f" • Your rank: #{rank}" if rank else " • You're not ranked"
     body = "\n".join(lines) if lines else "No one yet. Be the first!"
+    if nobody_up(kind, rows):
+        body = f"**{NOBODY_UP}**\n\n{body}"
     return embeds.info(
         LEADERBOARD_TITLES.get(kind, "Leaderboard"),
         description=f"-# {BOARD_CHOICES[kind][2]}\n\n{body}",

@@ -166,3 +166,23 @@ async def test_the_notifications_example_shows_todays_boards(bot):
     )
     assert "Leaderboards" in found[0].title
     assert "Alice" in found[0].fields[0].value  # today's richest wallet
+
+
+def test_the_gambling_board_says_when_nobody_is_up():
+    from butterbot.features.stats.views import (
+        NOBODY_UP,
+        board_embed,
+        overview_embed,
+    )
+
+    down = [{"user_id": 1, "profit": -6_000}, {"user_id": 2, "profit": -80_000}]
+    assert NOBODY_UP in board_embed(down, "gambling_profit", 0, 1, None).description
+    [field] = [
+        f
+        for f in overview_embed({"gambling_profit": down}, None).fields
+        if "Gambling" in f.name
+    ]
+    assert NOBODY_UP in field.value and "🥇" not in field.value
+
+    up = [{"user_id": 1, "profit": 500}, *down]
+    assert NOBODY_UP not in board_embed(up, "gambling_profit", 0, 1, None).description
