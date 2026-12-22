@@ -8,36 +8,11 @@ from butterbot.core import embeds
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
-from butterbot.features.movies.api import (
-    MovieNotFound,
-    MoviesError,
-    MoviesNotConfigured,
-    OmdbClient,
-    imdb_link,
-)
+from butterbot.features.movies.api import MoviesError, OmdbClient, imdb_link
 from butterbot.features.movies.repository import MovieRepository
-from butterbot.features.movies.views import (
-    MovieListScreen,
-    PickerView,
-    results_embed,
-)
+from butterbot.features.movies.views import MovieListScreen, MoviePicker, error_text
 
 logger = setup_logger("Movies")
-
-
-def error_text(error: MoviesError, query: str = "") -> str:
-    if isinstance(error, MoviesNotConfigured):
-        return "Movie search isn't set up on this bot yet."
-    if isinstance(error, MovieNotFound):
-        return f"No movies found for **{query}**." if query else "Movie not found."
-    reason = str(error).lower()
-    if "limit" in reason:
-        return "The bot has used up today's movie searches. Try again tomorrow."
-    if "key" in reason:
-        return (
-            "Movie search is set up with an invalid key. Ask the bot owner to fix it."
-        )
-    return "The movie database isn't responding. Try again later."
 
 
 class Movies(commands.Cog):
@@ -89,12 +64,9 @@ class Movies(commands.Cog):
         if not results:
             await refuse(interaction, f"No movies found for **{title}**.")
             return
-        view = PickerView(
+        await MoviePicker(
             interaction.user.id, title, results, self.api.details, self._save
-        )
-        view.message = await interaction.followup.send(
-            embed=results_embed(title, results), view=view, wait=True
-        )
+        ).open(interaction)
 
     @group.command(name="list", description="List the server's movies.")
     async def list_movies(self, interaction: discord.Interaction) -> None:
@@ -142,7 +114,10 @@ class Movies(commands.Cog):
                 f"**{movie.title}**.",
             )
             return
-        await self.repo.remove(interaction.guild_id, movie.imdb_id)
+        if not await self.repo.remove(interaction.guild_id, movie.imdb_id):
+            # Someone else removed it a moment ago.
+            await refuse(interaction, f"**{movie.title}** is already off the list.")
+            return
         logger.info(f"[MOVIE] {interaction.user.id} removed {movie.imdb_id}")
         await interaction.response.send_message(
             embed=embeds.success(

@@ -3,6 +3,7 @@ run end to end with a fake movie database."""
 
 from types import SimpleNamespace
 
+import discord
 import pytest
 
 from butterbot.features.movies.api import Movie, MovieNotFound, OmdbUnavailable
@@ -69,30 +70,33 @@ async def test_searching_shows_results_to_pick_from(cog):
     i = await search(cog)
     assert i.deferred
     [reply] = i.followups
-    assert "**Alien** (1979)" in reply["embed"].description
-    assert reply["view"].owner_id == 7
+    view = reply["view"]
+    assert "**Alien** (1979)" in layout_text(view) and view.owner_id == 7
+    [card] = [c for c in view.children if isinstance(c, discord.ui.Container)]
+    assert any(isinstance(c, discord.ui.Select) for c in card.walk_children())
 
 
 async def test_pick_save_and_back(cog):
     view = (await search(cog)).followups[0]["view"]
     await pick(view, "tt1", p := in_server())
-    card = p.edits[0]["embed"]
-    assert card.title == "🎬 Alien" and card.thumbnail.url == "https://img/alien.jpg"
-    fields = {f.name: f.value for f in card.fields}
-    assert fields["⭐ IMDb"] == "8.5/10" and fields["🎥 Director"] == "Ridley Scott"
+    assert p.deferred  # OMDb can be slow: answered first
+    card = layout_text(view)
+    assert card.startswith("## 🎬 Alien")
+    assert "⭐ IMDb **8.5/10** • 🎥 Ridley Scott" in card
+    [thumb] = [c for c in view.walk_children() if isinstance(c, discord.ui.Thumbnail)]
+    assert thumb.media.url == "https://img/alien.jpg"
 
     await press(view, "Save to server list", s := in_server())
-    assert "Saved by" in {f.name: f.value for f in s.edits[0]["embed"].fields}["Status"]
+    assert "Saved by" in layout_text(view) and s.edits
     assert [m.title for m in await cog.repo.for_guild(1)] == ["Alien"]
-    saved = next(c for c in view.children if getattr(c, "label", "") == "Saved")
+    saved = next(c for c in view.walk_children() if getattr(c, "label", "") == "Saved")
     assert saved.disabled
 
-    await press(view, "Back to results", b := in_server())
-    assert b.edits[0]["embed"].title.startswith("🎬 Results for")
+    await press(view, "Back to results", in_server())
+    assert layout_text(view).startswith("## 🎬 Results for")
     await pick(view, "tt1", in_server())
-    await press(view, "Save to server list", again := in_server())
-    status = {f.name: f.value for f in again.edits[0]["embed"].fields}["Status"]
-    assert "Already on this server's list" in status
+    await press(view, "Save to server list", in_server())
+    assert "Already on this server's list" in layout_text(view)
     assert len(await cog.repo.for_guild(1)) == 1
 
 
@@ -101,9 +105,9 @@ async def test_a_movie_that_fails_to_load_is_refused_privately(cog):
     cog.api.error = OmdbUnavailable("down")
     await pick(view, "tt1", p := in_server())
     [refusal] = p.sent or p.followups
-    assert refusal["ephemeral"] and "Couldn't load that movie" in (
-        refusal["embed"].description
-    )
+    text = refusal["embed"].description
+    assert refusal["ephemeral"] and "Couldn't load that movie" in text
+    assert "isn't responding" in text and "down" not in text  # no raw error
 
 
 @pytest.mark.parametrize(
@@ -127,11 +131,11 @@ async def test_no_results_is_private(cog):
 
 
 def test_a_card_without_extras_still_reads_well():
-    from butterbot.features.movies.views import movie_embed
+    from butterbot.core.layout import Still
+    from butterbot.features.movies.views import movie_items
 
     bare = Movie("tt9", "Unknown", None, None, None, None, None, None, None, None)
-    embed = movie_embed(bare)
-    assert embed.description == "No plot available." and not embed.fields
+    assert layout_text(Still(*movie_items(bare))) == "## 🎬 Unknown\nNo plot available."
 
 
 # ---------------- /movie list and autocomplete ----------------

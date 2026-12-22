@@ -6,6 +6,7 @@ import platform
 import sys
 import time
 from collections import Counter
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -324,14 +325,21 @@ TABS = {
 
 
 class BotStatsView(OwnedLayout):
-    """The five tabs (V2): the open tab's page in a card, tabs under it. The
-    pages are built when the command runs."""
+    """The five tabs (V2): the open tab's page in a card, tabs and Refresh
+    under it. The pages are built when the command runs and again on Refresh
+    (uptime, memory and jobs go stale on a panel that stays open)."""
 
-    def __init__(self, owner_id: int, pages: dict[str, discord.Embed]) -> None:
+    def __init__(
+        self,
+        owner_id: int,
+        pages: dict[str, discord.Embed],
+        build: Callable[[], Awaitable[dict[str, discord.Embed]]] | None = None,
+    ) -> None:
         super().__init__(
             owner_id, hint="Run `/bot-stats` to open your own.", timeout=UNTIL_RESTART
         )
         self.pages = pages
+        self.build = build
         self.tab = "overview"
 
     def embed(self) -> discord.Embed:
@@ -345,6 +353,10 @@ class BotStatsView(OwnedLayout):
             for key, (label, emoji) in TABS.items()
         ]
         self.add_item(layout.row(*tabs))
+        if self.build is not None:
+            self.add_item(
+                layout.row(layout.button("Refresh", self._refresh, emoji="🔄"))
+            )
 
     def _open(self, key: str):
         async def open_tab(interaction: discord.Interaction) -> None:
@@ -352,3 +364,8 @@ class BotStatsView(OwnedLayout):
             await self.show(interaction)
 
         return open_tab
+
+    async def _refresh(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()  # reading the database takes a moment
+        self.pages = await self.build()
+        await self.show(interaction)

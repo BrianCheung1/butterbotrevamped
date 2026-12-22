@@ -13,6 +13,18 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.55.0 - 2026-12-22
+
+`/movie add` gets the new look.
+
+### Changed
+- `/movie add` shows its results and the movie you pick as cards, with the poster beside the title and the menu inside the card.
+
+### Fixed
+- Picking a movie no longer fails when the movie database is slow, and a failed lookup says why in plain words.
+- Two people removing the same movie at once: the second is told it's already off the list.
+- `/unmute` on someone who isn't muted says so.
+
 ## 1.54.3 - 2026-12-19
 
 Small `/stats` and `/leaderboard` fixes.

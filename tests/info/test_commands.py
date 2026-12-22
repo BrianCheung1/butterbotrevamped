@@ -69,8 +69,13 @@ async def test_bot_stats_has_a_tab_for_each_page(info):
     view = reply["view"]
     assert "Overview" in layout_text(view).split("\n")[0]
     tabs = [b.label for b in items(view) if isinstance(b, discord.ui.Button)]
-    tabs = [label for label in tabs if label != "Overview"]
+    tabs = [label for label in tabs if label not in ("Overview", "Refresh")]
     assert tabs
     for label in tabs:
         await press(view, label, p := FakeInteraction())
         assert p.edits, label
+
+    # Refresh builds every page again (uptime and jobs go stale).
+    old = view.pages
+    await press(view, "Refresh", r := FakeInteraction())
+    assert r.deferred and view.pages is not old

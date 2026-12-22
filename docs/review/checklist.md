@@ -120,3 +120,23 @@ Rendered from a copy of the live database (the richest player), and read in code
 ✅ fine · ⚠️ fix proposed · 💬 your call
 
 Decided 2026-12-19: all five fixed in PR review/profile-stats ("Games net" with a note on what Gambling profit adds).
+
+## Pass 6: movies, info, admin (and what's left), 2026-12-22
+
+| Where | Check | Result |
+|---|---|---|
+| `/movie add` | card UI | ⚠️ the search picker was the last old embed panel, menu outside a card → fixed: V2 screen, poster beside the title, menu inside the results card |
+| `/movie add`, picking a movie | commands | ⚠️ OMDb was asked before answering Discord (over 3 s fails the click) → fixed: answers first |
+| `/movie add`, a failed lookup | commands | ⚠️ showed the raw error → fixed: the same friendly texts as the search |
+| `/movie remove` twice at once | concurrency | ⚠️ both said "removed" → fixed: the second is told it's already off the list |
+| `/movie add` saving | concurrency | ✅ `ON CONFLICT DO NOTHING`: "Already on this server's list" |
+| `/help` | card UI | ✅ menu inside the card, sections built from the live commands |
+| `/bot-stats` | self-updating | ⚠️ pages built once on a panel open until a restart → fixed: Refresh |
+| `/invite` | commands | 💬 asks for Administrator; the bot needs far less |
+| Owner tools (`/reload`, `/sync`, `/restart`, `/player`) | commands | ✅ owner only, dev server only |
+| `/mute` | commands | 💬 no duration means 28 days (Discord's most), easy to do by mistake |
+| `/unmute` someone not muted | commands | ⚠️ said "can talk again" → fixed: "isn't muted" |
+| Old embed panels left | card UI | 💬 one-button results (Work again, Equip now, Protected) are fine as embeds; bigger ones could move to V2 later: patch notes pages, heist lobby, `/title` and `/equip` pickers, emote approval/delete, `/player` |
+| Money features' cards | card UI | ✅ converted and checked in #110–#114 (V2, consistency pass); concurrency in Pass 1 |
+
+✅ fine · ⚠️ fixed in this PR · 💬 your call
