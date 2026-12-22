@@ -9,7 +9,7 @@ import pytest
 
 from butterbot.core import checks
 from butterbot.features.moderation.cog import Moderation
-from butterbot.features.moderation.rules import MAX_MUTE
+from butterbot.features.moderation.rules import DEFAULT_MUTE
 from tests.fakes import FakeBot, FakeInteraction, http_error
 
 SERVER_OWNER = 50
@@ -82,7 +82,7 @@ async def test_muting_times_the_member_out(cog):
 async def test_no_duration_mutes_for_the_longest_discord_allows(cog):
     target = Member(20)
     await mute(cog, target)
-    assert target.timeouts == [(MAX_MUTE, "No reason provided")]
+    assert target.timeouts == [(DEFAULT_MUTE, "No reason provided")]
 
 
 @pytest.mark.parametrize(

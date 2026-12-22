@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.56.0 - 2026-12-22
+
+`/invite` works anywhere, and a quick `/mute` is an hour.
+
+### Changed
+- `/invite` works in DMs and from the Butterbot app too, not only in servers.
+- `/mute` without a duration mutes for 1 hour instead of 28 days. You can still give up to 28 days.
+
 ## 1.55.0 - 2026-12-22
 
 `/movie add` gets the new look.

@@ -4,7 +4,7 @@ from butterbot.features.moderation import rules
 
 
 def test_mute_length():
-    assert rules.mute_length(None) == timedelta(days=28)
+    assert rules.mute_length(None) == timedelta(hours=1)
     assert rules.mute_length(10) == timedelta(minutes=10)
     assert rules.mute_length(10**9) == timedelta(days=28)
 
