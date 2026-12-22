@@ -101,6 +101,9 @@ class Moderation(commands.Cog):
     ) -> None:
         if await self.refuse(interaction, member, "unmute"):
             return
+        if not member.is_timed_out():
+            await refuse(interaction, f"{member.mention} isn't muted.")
+            return
         reason = rules.clean_reason(reason)
         try:
             await member.timeout(None, reason=reason)

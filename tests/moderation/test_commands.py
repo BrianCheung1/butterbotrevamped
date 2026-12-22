@@ -27,6 +27,10 @@ class Member:
         self.top_role = rank
         self.timeouts: list[tuple] = []
         self.fail: Exception | None = None
+        self.muted = True  # unmute needs someone muted
+
+    def is_timed_out(self) -> bool:
+        return self.muted
 
     async def timeout(self, length, reason=None) -> None:
         if self.fail:
@@ -130,3 +134,11 @@ async def test_unmute_follows_the_same_rules(cog):
     target.fail = http_error(kind=discord.Forbidden)
     [refusal] = (await unmute(cog, target)).sent
     assert "permission to unmute" in refusal["embed"].description
+
+
+async def test_unmuting_someone_who_isnt_muted_says_so(cog):
+    target = Member(20)
+    target.muted = False
+    [refusal] = (await unmute(cog, target)).sent
+    assert refusal["ephemeral"] and "isn't muted" in refusal["embed"].description
+    assert target.timeouts == []
