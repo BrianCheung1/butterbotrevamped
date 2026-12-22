@@ -55,6 +55,8 @@ class Info(commands.Cog):
         )
 
     @app_commands.command(name="invite", description="Get the bot's invite link.")
+    @app_commands.allowed_installs(guilds=True, users=True)
+    @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
     async def invite(self, interaction: discord.Interaction) -> None:
         app = await self.bot.application_info()
         url = discord.utils.oauth_url(

@@ -48,7 +48,7 @@ class Moderation(commands.Cog):
     @app_commands.command(name="mute", description="Mute a member for a while.")
     @app_commands.describe(
         member="Who to mute",
-        duration="How many minutes; leave empty for the most (28 days)",
+        duration="How many minutes (up to 28 days); leave empty for 1 hour",
         reason="Why they're muted",
     )
     @app_commands.guild_only()

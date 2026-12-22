@@ -79,3 +79,11 @@ async def test_bot_stats_has_a_tab_for_each_page(info):
     old = view.pages
     await press(view, "Refresh", r := FakeInteraction())
     assert r.deferred and view.pages is not old
+
+
+def test_invite_works_everywhere_like_help(info):
+    """Anyone can get the link: in servers, in DMs, and from the user app."""
+    for command in (info.invite, info.help_command):
+        assert command.allowed_installs.guild and command.allowed_installs.user
+        contexts = command.allowed_contexts
+        assert contexts.guild and contexts.dm_channel and contexts.private_channel

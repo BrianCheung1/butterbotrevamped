@@ -4,13 +4,14 @@ from datetime import timedelta
 
 MAX_MUTE = timedelta(days=28)  # Discord's longest timeout
 MAX_MINUTES = int(MAX_MUTE.total_seconds() // 60)
+DEFAULT_MUTE = timedelta(hours=1)  # no duration given: short, so a slip is cheap
 MAX_REASON = 500
 
 
 def mute_length(minutes: int | None) -> timedelta:
-    """No duration means as long as Discord allows."""
+    """No duration means an hour."""
     if minutes is None:
-        return MAX_MUTE
+        return DEFAULT_MUTE
     return min(timedelta(minutes=minutes), MAX_MUTE)
 
 
