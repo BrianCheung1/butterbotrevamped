@@ -72,6 +72,13 @@ class Info(commands.Cog):
     @app_commands.command(name="bot-stats", description="Show the bot's stats.")
     async def stats(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
+        pages = await self._bot_stats_pages()
+        await botstats.BotStatsView(
+            interaction.user.id, pages, self._bot_stats_pages
+        ).open(interaction)
+
+    async def _bot_stats_pages(self) -> dict[str, discord.Embed]:
+        """Every /bot-stats tab, as things are now."""
         bot = self.bot
         version = await asyncio.to_thread(botstats.version)
         data = await repository.collect_data(
@@ -79,7 +86,7 @@ class Info(commands.Cog):
         )
         usage = getattr(bot, "command_usage", None)
         all_time = await usage.totals() if usage else None
-        pages = {
+        return {
             "overview": botstats.overview_embed(bot),
             "system": botstats.system_embed(bot, version),
             "data": botstats.data_embed(bot, data),
@@ -88,7 +95,6 @@ class Info(commands.Cog):
             ),
             "jobs": botstats.jobs_embed(bot),
         }
-        await botstats.BotStatsView(interaction.user.id, pages).open(interaction)
 
 
 async def setup(bot) -> None:
