@@ -201,3 +201,13 @@ async def test_only_the_adder_or_a_mod_can_remove_a_movie(db):
 async def test_adder_mod_and_bot_owner_can_remove(db, user_id, mod):
     _, left = await try_remove(db, user_id, mod)
     assert left == []
+
+
+async def test_a_movie_someone_just_removed_is_not_removed_twice(db, monkeypatch):
+    async def gone(self, guild_id, imdb_id):
+        return False  # another remove got there first
+
+    monkeypatch.setattr(MovieRepository, "remove", gone)
+    i, _ = await try_remove(db, user_id=7)
+    assert i.sent[-1]["ephemeral"]
+    assert "already off the list" in i.sent[-1]["embed"].description
