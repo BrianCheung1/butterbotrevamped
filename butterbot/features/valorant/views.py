@@ -287,9 +287,11 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
     )
     if t.log_games:  # replayed from round logs: games saved before them can't say
         # Its own line under K/D/A (each inline field is a line on the card).
+        pied = t.log.get("pi", 0)
         embed.add_field(
-            name=f"{PI_ICON} {PI} games".lstrip(),
-            value=str(t.log.get("pi", 0)),
+            name=f"{PI_ICON or PI} Games pied",
+            value=f"**{pied}**"
+            + (f"\n1 in {round(t.log_games / pied)} games" if pied else ""),
             inline=True,
         )
     form = form_line(report.matches) or "–"
