@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.69.2 - 2026-12-23
+
+Tied players share a place, and Games pied opens straight away.
+
+### Fixed
+
+- 🏅 On the Valorant, Games pied and TFT leaderboards, players with the same score share a place (🥇 🥈 🥈 🥉), and the next score takes the next number.
+- π The leaderboard's **Games pied** tab no longer pauses for a few seconds before showing the board.
+
 ## 1.69.1 - 2026-12-23
 
 Pick a title straight from `/equip`'s menu.

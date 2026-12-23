@@ -138,6 +138,15 @@ class Valorant(commands.Cog):
         )
         self._track(self._resume_loading())
         self._track(self._load_emojis())
+        self._track(self._read_pied())
+
+    async def _read_pied(self) -> None:
+        """Read every saved game for Games pied once at startup, so the
+        leaderboard's first Games pied click doesn't wait for it."""
+        try:
+            await self.service.pi_board()
+        except Exception:
+            logger.exception("[VALORANT] reading saved games for Games pied failed")
 
     async def _load_emojis(self) -> None:
         """Find the bot's Valorant emojis, uploading the ones it doesn't have
@@ -503,10 +512,10 @@ class Valorant(commands.Cog):
         if name and tag:
             name, tag, _ = _clean(name, tag, None)
             key = (name.lower(), tag.lower())
-            for position, entry in enumerate(board, 1):
+            for entry in board:
                 if (entry["name"].lower(), entry["tag"].lower()) == key:
                     await interaction.followup.send(
-                        view=views.placement_card(entry, position, len(board))
+                        view=views.placement_card(entry, entry["place"], len(board))
                     )
                     return
             await refuse(

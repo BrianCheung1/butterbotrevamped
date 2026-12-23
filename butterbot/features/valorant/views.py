@@ -1075,7 +1075,7 @@ def board_lines(players: list[dict], start: int) -> str:
     numbered from `start` (0-based)."""
     lines = []
     for i, p in enumerate(players, start=start + 1):
-        medal = Icon.MEDALS[i - 1] if i <= len(Icon.MEDALS) else f"`{i:>2}.`"
+        medal = embeds.place_label(p.get("place", i))
         badge = labelled(icons.rank(p["rank"]), f"**{player(p['name'], p['tag'])}**")
         lines.append(f"{medal} {badge} • {p['rank']} • {p['elo']} RR")
     return "\n".join(lines) or BOARD_EMPTY
@@ -1110,7 +1110,7 @@ def pi_lines(players: list[dict], start: int) -> str:
     """The Games pied tab: one line per player, most games pied first."""
     lines = []
     for i, p in enumerate(players, start=start + 1):
-        medal = Icon.MEDALS[i - 1] if i <= len(Icon.MEDALS) else f"`{i:>2}.`"
+        medal = embeds.place_label(p.get("place", i))
         pied = embeds.plural(p["pi"], "game")
         lines.append(f"{medal} **{player(p['name'], p['tag'])}** • {pied} pied")
     return "\n".join(lines) or PI_BOARD_EMPTY

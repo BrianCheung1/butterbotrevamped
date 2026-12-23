@@ -541,3 +541,32 @@ def test_the_pi_footer_says_when_every_game_is_read():
         pi_read(PiBoard([], 875, 901)) == "Read 875/901 games from leaderboard players"
     )
     assert pi_read(PiBoard([], 1, 1)) == "Read all 1 game from leaderboard players"
+
+
+async def test_the_pi_board_reads_each_saved_game_once(db, games_repo, monkeypatch):
+    named = [{**p, "name": p["puuid"].title(), "tag": "NA1"} for p in PLAYERS]
+    three_kills = [shot(0, 2, 100), shot(0, 3, 200), shot(0, 4, 300)]
+    pied = pi_log(three_kills, [shot(2, 0)])
+
+    def game(match_id):
+        return {"id": match_id, "started_at": "2026-12-01T00:00:00Z",
+                "season": "e1", "players": named, "r": pied}  # fmt: skip
+
+    players = PlayerRepository(db)
+    await players.save("Me", "NA1", "Gold 1", 10)
+    service = ValorantService(None, players, games_repo)
+    read = []
+    real = games_repo.logged_games
+
+    async def logged_games(ids):
+        read.append(ids)
+        return await real(ids)
+
+    monkeypatch.setattr(games_repo, "logged_games", logged_games)
+    await games_repo.save_games([game("a"), game("b")])
+    assert [p["pi"] for p in (await service.pi_board()).rows] == [2]
+    await games_repo.save_games([game("c")])
+    board = await service.pi_board()
+    assert [(p["pi"], p["place"]) for p in board.rows] == [(3, 1)]
+    assert read == [["a", "b"], ["c"]]  # only the new game the second time
+    assert (await service.pi_board()).read == 3 and len(read) == 2

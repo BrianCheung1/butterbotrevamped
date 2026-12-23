@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from butterbot.core.clock import utcnow
 from butterbot.core.cooldown import Cooldown
 from butterbot.core.logger import setup_logger
+from butterbot.core.places import placed
 from butterbot.features.valorant import rounds, rules
 from butterbot.features.valorant.api import (
     HISTORY_SIZE,
@@ -259,6 +260,10 @@ class ValorantService:
         # (until a restart: a few wasted requests then, no table for it)
         self._unservable: set[str] = set()
         self.refreshes = Cooldown(REFRESH_EVERY)  # keyed (screen, name, tag)
+        # Each saved game's rounds.pi_players by match id, so Games pied
+        # reads a game's JSON once, not on every board
+        self._pied: dict[str, tuple[rounds.PiPlayer, ...]] = {}
+        self._pied_lock = asyncio.Lock()
 
     async def locate(
         self, name: str, tag: str, region: str | None = None
@@ -876,10 +881,22 @@ class ValorantService:
         every saved game, with how many of their games are read out of the
         ones the bot knows of (no API calls)."""
         players = await self.repo.all()
-        rows = await self.games.logged_games() if self.games else []
-        board, counted = await asyncio.to_thread(_pi_board, players, rows)
+        board, counted = _pi_board(players, await self._pi_games())
         unread = await self.games.unsaved(sorted(counted.puuids)) if self.games else 0
         return PiBoard(board, counted.games, counted.games + unread)
+
+    async def _pi_games(self) -> list[tuple[rounds.PiPlayer, ...]]:
+        """Every saved game's pi_players, reading only games not read before
+        (all of them the first time, off the event loop: a few seconds)."""
+        if self.games is None:
+            return []
+        async with self._pied_lock:  # two boards at once read them once
+            ids = await self.games.logged_ids()
+            new = sorted(ids - self._pied.keys())
+            if new:
+                rows = await self.games.logged_games(new)
+                self._pied.update(await asyncio.to_thread(_read_pi, rows))
+            return [self._pied[i] for i in ids if i in self._pied]
 
     async def remove(self, players: list[tuple[str, str]]) -> list[tuple[str, str]]:
         removed = await self.repo.delete_many(players)
@@ -952,11 +969,18 @@ class ValorantService:
         return result
 
 
+def _read_pi(rows: list[tuple[str, str, str]]) -> dict:
+    return {
+        match_id: rounds.pi_players(json.loads(game), json.loads(log))
+        for match_id, game, log in rows
+    }
+
+
 def _pi_board(
-    players: list[dict], rows: list[tuple[str, str]]
+    players: list[dict], games: list[tuple[rounds.PiPlayer, ...]]
 ) -> tuple[list[dict], rounds.PiCounts]:
     tracked = {(p["name"].lower(), p["tag"].lower()): p for p in players}
-    games = ((json.loads(game), json.loads(log)) for game, log in rows)
     counted = rounds.pi_counts(games, set(tracked))
     board = [{**tracked[key], "pi": n} for key, n in counted.pied.items() if n]
-    return sorted(board, key=lambda p: (-p["pi"], p["name"].lower())), counted
+    board.sort(key=lambda p: (-p["pi"], p["name"].lower()))
+    return placed(board, lambda p: p["pi"]), counted

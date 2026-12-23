@@ -153,14 +153,27 @@ class GameRepository:
                     out[match_id] = json.loads(data)
         return out
 
-    async def logged_games(self) -> list[tuple[str, str]]:
-        """Every saved game that has a round log, as its JSON and the log's
-        JSON (left for the caller to read, off the event loop)."""
+    async def logged_ids(self) -> set[str]:
+        """The saved games that have a round log."""
         async with self._conn.execute(
-            "SELECT g.data, r.data FROM valorant_games g "
-            "JOIN valorant_rounds r USING (match_id)"
+            "SELECT match_id FROM valorant_games JOIN valorant_rounds USING (match_id)"
         ) as cursor:
-            return list(await cursor.fetchall())
+            return {row[0] for row in await cursor.fetchall()}
+
+    async def logged_games(self, ids: list[str]) -> list[tuple[str, str, str]]:
+        """These saved games with their round logs, as (match id, the game's
+        JSON, the log's JSON), left for the caller to read off the event loop."""
+        out: list[tuple[str, str, str]] = []
+        for start in range(0, len(ids), 500):  # SQLite variable limit
+            chunk = ids[start : start + 500]
+            async with self._conn.execute(
+                "SELECT g.match_id, g.data, r.data FROM valorant_games g "
+                "JOIN valorant_rounds r USING (match_id) "
+                f"WHERE g.match_id IN ({','.join('?' * len(chunk))})",
+                chunk,
+            ) as cursor:
+                out += await cursor.fetchall()
+        return out
 
     async def games(self, ids: list[str]) -> dict[str, dict]:
         out: dict[str, dict] = {}

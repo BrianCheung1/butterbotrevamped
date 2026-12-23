@@ -8,7 +8,7 @@ import discord
 
 from butterbot.core import embeds, layout
 from butterbot.core.clock import from_db_time
-from butterbot.core.embeds import Color, Icon, clip, full, make, relative
+from butterbot.core.embeds import Color, clip, full, make, relative
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.pagination import page_buttons
 from butterbot.core.replies import refuse
@@ -365,7 +365,7 @@ def board_lines(players: list[dict], start: int) -> str:
     numbered from `start` (0-based)."""
     lines = []
     for i, p in enumerate(players, start + 1):
-        medal = Icon.MEDALS[i - 1] if i <= len(Icon.MEDALS) else f"`{i:>2}.`"
+        medal = embeds.place_label(p.get("place", i))
         lines.append(
             f"{medal} **{player(p['name'], p['tag'])}** • {p['rank']} • {p['lp']} LP"
         )

@@ -7,7 +7,7 @@ import discord
 import pytest
 
 from butterbot.features.valorant import cog as cog_module
-from butterbot.features.valorant import views
+from butterbot.features.valorant import rules, views
 from butterbot.features.valorant.api import (
     ApiUnavailable,
     PlayerNotFound,
@@ -67,7 +67,7 @@ class Service:
         return self._mmr
 
     async def leaderboard(self):
-        return BOARD
+        return rules.sort_leaderboard([dict(p) for p in BOARD])
 
     async def pi_board(self):
         self.pi_reads = getattr(self, "pi_reads", 0) + 1
