@@ -6,9 +6,10 @@ from discord.ext import commands
 
 from butterbot.core import embeds
 from butterbot.core.replies import refuse
+from butterbot.features.economy import titles
 from butterbot.features.economy.hints import EconomyRefusals
 from butterbot.features.economy.rules import IN_BLACKJACK
-from butterbot.features.economy.views import TitleChooser
+from butterbot.features.economy.views import NO_TITLE, TitleChooser
 from butterbot.features.work import rules
 from butterbot.features.work.rules import WorkType
 from butterbot.features.work.service import WorkService
@@ -21,6 +22,8 @@ from butterbot.features.work.views import (
     purchase_embed,
     work_embed,
 )
+
+TITLE_PREFIX = "title:"  # /equip menu values that are titles
 
 
 class Work(EconomyRefusals, commands.Cog):
@@ -137,39 +140,88 @@ class Work(EconomyRefusals, commands.Cog):
     @app_commands.command(
         name="equip", description="Equip a tool, or choose the title next to your name."
     )
-    @app_commands.describe(tool="The tool to equip; leave empty to pick from a list")
+    @app_commands.describe(
+        item="A tool or a title; leave empty to pick from a list (Tools and Title tabs)"
+    )
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
     async def equip(
-        self, interaction: discord.Interaction, tool: str | None = None
+        self, interaction: discord.Interaction, item: str | None = None
     ) -> None:
         user_id = interaction.user.id
-        if tool:
-            key = await self.service.equip(user_id, tool)
-            await interaction.response.send_message(
-                embed=equip_embed(key), ephemeral=True
-            )
-            return
-        state = await self.service.shop_state(user_id)
         economy = self.bot.economy
         owned, shown = await economy.repo.titles(user_id)
         title = TitleChooser(economy, user_id, owned, shown)
+        if item:
+            key = title_key(item)
+            if key is None:  # not a title: a tool
+                key = await self.service.equip(user_id, item)
+                await interaction.response.send_message(
+                    embed=equip_embed(key), ephemeral=True
+                )
+                return
+            if key != NO_TITLE and key not in owned:
+                await refuse(
+                    interaction,
+                    "You don't own that title. Buy titles in `/shop` → Titles.",
+                )
+                return
+            notice = await title.pick(key)
+            await interaction.response.send_message(
+                embed=embeds.success("Title chosen", description=notice.text),
+                ephemeral=True,
+            )
+            return
+        state = await self.service.shop_state(user_id)
         # Nothing to do with tools (none, or all equipped) but a title to pick:
         # open on the Title tab.
         tab = "title" if owned and not state.owned else "tools"
         picker = EquipPickerView(self.service, user_id, state, title, tab)
         await picker.open(interaction, ephemeral=True)
 
-    @equip.autocomplete("tool")
-    async def tool_name_autocomplete(
+    @equip.autocomplete("item")
+    async def item_autocomplete(
         self, interaction: discord.Interaction, current: str
     ) -> list[app_commands.Choice[str]]:
-        tools = await self.service.owned_tools(interaction.user.id)
-        return [
-            app_commands.Choice(name=rules.tool_display_name(t), value=t)
+        """Your tools, then your titles (and No title)."""
+        user_id = interaction.user.id
+        typed = current.lower()
+        tools = await self.service.owned_tools(user_id)
+        owned, _ = await self.bot.economy.repo.titles(user_id)
+        choices = [
+            app_commands.Choice(name=f"🛠️ {rules.tool_display_name(t)}", value=t)
             for t in tools
-            if current.lower() in t.lower()
-        ][:25]
+            if typed in rules.tool_display_name(t).lower()
+        ]
+        choices += [
+            app_commands.Choice(
+                name=f"{t.emoji} {t.name} (title)", value=f"{TITLE_PREFIX}{t.key}"
+            )
+            for t in titles.TITLES.values()
+            if t.key in owned and typed in f"{t.name} title".lower()
+        ]
+        if owned and typed in "no title":
+            choices.append(
+                app_commands.Choice(
+                    name="🚫 No title", value=f"{TITLE_PREFIX}{NO_TITLE}"
+                )
+            )
+        return choices[:25]
+
+
+def title_key(item: str) -> str | None:
+    """The title (or NO_TITLE) an /equip item names: a menu pick
+    ("title:hustler") or a typed name ("Hustler", "no title"); None for a tool."""
+    text = item.strip()
+    if text.startswith(TITLE_PREFIX):
+        return text.removeprefix(TITLE_PREFIX)
+    plain = text.lower().removesuffix("(title)").strip()
+    if plain in ("no title", "none"):
+        return NO_TITLE
+    for t in titles.TITLES.values():
+        if plain in (t.key, t.name.lower()):
+            return t.key
+    return None
 
 
 async def setup(bot) -> None:
