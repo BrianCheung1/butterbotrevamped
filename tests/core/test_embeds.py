@@ -9,7 +9,7 @@ from butterbot.features.economy.repository import BankAccount
 from butterbot.features.economy.service import DailyClaim
 from butterbot.features.economy.views import bank_card, daily_embed, give_embed
 from butterbot.features.heist.service import Heist, HeistResult
-from butterbot.features.heist.views import lobby_embed, results_embed
+from butterbot.features.heist.views import lobby_items, results_card
 from butterbot.features.steal.repository import StealOutcome
 from butterbot.features.steal.views import steal_embed
 from tests.fakes import FakeUser, layout_text
@@ -120,19 +120,19 @@ def test_failed_steal_moves_money_the_other_way():
 def test_heist_lobby_lists_the_crew_and_pot():
     heist = Heist(creator_id=1)
     heist.bets = {1: (10, 500), 2: (11, 250)}
-    embed = lobby_embed(heist, datetime(2026, 12, 9, tzinfo=UTC))
-    values = fields(embed)
-    assert values["👥 Crew (2)"] == "<@1> • $500\n<@2> • $250"
-    assert values["💰 Total pot"] == "$750"
+    text = layout_text(lobby_items(heist, datetime(2026, 12, 9, tzinfo=UTC), False))
+    assert "**👥 Crew (2)**\n<@1> • $500\n<@2> • $250" in text
+    assert "Pot **$750**" in text
 
 
 def test_heist_results_split_winners_and_losers():
     results = [HeistResult(1, 500, True), HeistResult(2, 250, False)]
-    embed = results_embed(results, random.Random(0))
-    values = fields(embed)
-    assert "<@1> **+$500**" in values["🏆 Escaped (1)"]
-    assert "<@2> **−$250**" in values["🚔 Caught (1)"]
-    assert embed.footer.text == "Paid out $500 • Lost $250"
+    text = layout_text(results_card(results, random.Random(0)))
+    escaped, caught = text.index("Escaped (1)"), text.index("Caught (1)")
+    assert (
+        escaped < text.index("<@1> **+$500**") < caught < text.index("<@2> **−$250**")
+    )
+    assert text.endswith("-# Paid out $500 • Lost $250")
 
 
 def test_clip_fits_a_field():

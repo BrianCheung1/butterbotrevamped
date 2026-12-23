@@ -11,7 +11,6 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core import embeds
 from butterbot.core.layout import Still
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
@@ -73,13 +72,8 @@ class Economy(EconomyRefusals, commands.Cog):
                 embed=views.no_titles_embed(), ephemeral=True
             )
             return
-        await interaction.response.send_message(
-            embed=embeds.info(
-                "🏷️ Your title", description="Choose which title shows, or none."
-            ),
-            view=views.TitlePicker(self.economy, interaction.user.id, owned, shown),
-            ephemeral=True,
-        )
+        picker = views.TitlePicker(self.economy, interaction.user.id, owned, shown)
+        await picker.open(interaction, ephemeral=True)
 
     @app_commands.command(name="give", description="Give another player money.")
     @app_commands.describe(

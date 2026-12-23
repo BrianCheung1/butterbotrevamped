@@ -6,9 +6,10 @@ from functools import partial
 import discord
 
 from butterbot.core import layout
-from butterbot.core.embeds import Icon, money
+from butterbot.core.embeds import Color, Icon, money
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
+from butterbot.core.notice import Notice
 from butterbot.core.replies import refuse
 from butterbot.core.views import OwnedView
 from butterbot.features.economy import rules as economy_rules
@@ -17,7 +18,12 @@ from butterbot.features.economy.errors import EconomyError
 from butterbot.features.work import rules
 from butterbot.features.work.rules import ItemStatus, ShopState
 from butterbot.features.work.service import Purchase, WorkService
-from butterbot.features.work.views import equip_embed, purchase_embed
+from butterbot.features.work.views import (
+    equip_embed,
+    equipped_text,
+    purchase_embed,
+    tool_kind,
+)
 
 logger = setup_logger("Shop")
 
@@ -322,16 +328,42 @@ class ShopView(OwnedLayout):
             await interaction.followup.send(embed=embed)
 
 
-class EquipPickerView(discord.ui.View):
-    """/equip with no name: pick from the tools you own."""
+class EquipPickerView(OwnedLayout):
+    """/equip with no name: what's equipped, and a menu of the tools in your
+    inventory. It stays open after a pick, so you can equip the other kind."""
 
     def __init__(self, service: WorkService, user_id: int, state: ShopState) -> None:
-        super().__init__(timeout=TIMEOUT)
-        self.service, self.user_id = service, user_id
+        super().__init__(
+            user_id, hint="Run `/equip` to equip your own tools.", timeout=TIMEOUT
+        )
+        self.service, self.user_id, self.state = service, user_id, state
+        self.notice: Notice | None = None
+
+    def draw(self) -> None:
+        state = self.state
+        equipped = "\n".join(
+            f"{Icon.TOOL} {tool_kind(key).capitalize()}: **{rules.tool_display_name(key)}**"
+            for key in sorted(state.equipped)
+        )
+        items = [
+            layout.heading(f"{Icon.TOOL} Equip a tool"),
+            layout.text(equipped or "Nothing equipped yet."),
+        ]
+        if state.owned:
+            items.append(layout.row(self._menu()))
+        else:
+            items.append(layout.text("Every tool you own is equipped."))
+        if self.notice:
+            items.append(layout.text(self.notice.text))
+        items.append(layout.small("Buy more tools in /shop."))
+        color = self.notice.color if self.notice else Color.INFO
+        self.add_item(layout.card(*items, color=color))
+
+    def _menu(self) -> discord.ui.Select:
         options = []
-        for key in sorted(state.owned):
+        for key in sorted(self.state.owned):
             stat, level = rules.required_level(key) or ("", 0)
-            locked = stat and state.levels.get(stat, 0) < level
+            locked = stat and self.state.levels.get(stat, 0) < level
             bonus = rules.tool_bonus(key)
             options.append(
                 discord.SelectOption(
@@ -346,16 +378,17 @@ class EquipPickerView(discord.ui.View):
                 )
             )
         select = discord.ui.Select(
-            placeholder="Choose a tool to equip", options=options
+            placeholder="Choose a tool to equip", options=options[:25]
         )
         select.callback = self._pick
-        self.add_item(select)
+        return select
 
     async def _pick(self, interaction: discord.Interaction) -> None:
         try:
             key = await self.service.equip(self.user_id, interaction.data["values"][0])
         except EconomyError as e:
-            await refuse(interaction, e.message)
-            return
-        self.stop()
-        await interaction.response.edit_message(embed=equip_embed(key), view=None)
+            self.notice = Notice.failure(e.message.removeprefix("❌").strip())
+        else:
+            self.notice = Notice.success(equipped_text(key))
+        self.state = await self.service.shop_state(self.user_id)
+        await self.show(interaction)

@@ -10,6 +10,7 @@ from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Color, Icon, money, signed
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
+from butterbot.core.notice import Notice
 from butterbot.features.economy import rules, titles
 from butterbot.features.economy.errors import EconomyError, NothingAvailable
 from butterbot.features.economy.repository import BankAccount, InterestPaid, Moved
@@ -377,45 +378,67 @@ class BankPanel(OwnedLayout):
 NO_TITLE = "none"
 
 
-class TitlePicker(discord.ui.View):
-    """Choose which owned title shows next to your name, or none."""
+class TitlePicker(OwnedLayout):
+    """/title: choose which owned title shows next to your name, or none.
+    It stays open after a pick, so you can try another."""
 
     def __init__(
         self, service: EconomyService, user_id: int, owned: set[str], shown: str | None
     ) -> None:
-        super().__init__(timeout=180)
+        super().__init__(user_id, hint="Run `/title` to choose your own.", timeout=180)
         self.service, self.user_id = service, user_id
+        self.owned, self.shown = owned, shown
+        self.notice: Notice | None = None
+
+    def draw(self) -> None:
+        chosen = titles.title(self.shown)
         options = [
             discord.SelectOption(
-                label=t.name, value=t.key, emoji=t.emoji, default=t.key == shown
+                label=t.name, value=t.key, emoji=t.emoji, default=t.key == self.shown
             )
             for t in titles.TITLES.values()
-            if t.key in owned
+            if t.key in self.owned
         ]
         options.append(
             discord.SelectOption(
-                label="No title", value=NO_TITLE, emoji="🚫", default=shown is None
+                label="No title",
+                value=NO_TITLE,
+                emoji="🚫",
+                default=self.shown is None,
             )
         )
         select = discord.ui.Select(placeholder="Choose a title", options=options)
         select.callback = self._pick
-        self.add_item(select)
+        items = [
+            layout.heading("🏷️ Your title"),
+            layout.text(
+                f"**{chosen.label}** shows next to your name."
+                if chosen
+                else "No title shows next to your name."
+            ),
+            layout.row(select),
+        ]
+        if self.notice:
+            items.append(layout.text(self.notice.text))
+        items.append(
+            layout.small(
+                "Titles show next to your name on /balance and the leaderboards."
+            )
+        )
+        color = self.notice.color if self.notice else Color.INFO
+        self.add_item(layout.card(*items, color=color))
 
     async def _pick(self, interaction: discord.Interaction) -> None:
         key = interaction.data["values"][0]
         chosen = titles.title(None if key == NO_TITLE else key)
-        await self.service.repo.show_title(self.user_id, chosen.key if chosen else None)
-        self.stop()
-        await interaction.response.edit_message(embed=title_embed(chosen), view=None)
-
-
-def title_embed(chosen) -> discord.Embed:
-    if chosen is None:
-        return embeds.success("Title hidden", description="No title shows now.")
-    return embeds.success(
-        "Title chosen",
-        description=f"**{chosen.label}** now shows next to your name.",
-    )
+        self.shown = chosen.key if chosen else None
+        await self.service.repo.show_title(self.user_id, self.shown)
+        self.notice = Notice.success(
+            f"**{chosen.label}** now shows next to your name."
+            if chosen
+            else "Title hidden: no title shows now."
+        )
+        await self.show(interaction)
 
 
 def no_titles_embed() -> discord.Embed:

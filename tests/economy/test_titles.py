@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 
+import discord
 import pytest
 
 from butterbot.features.economy import titles
@@ -16,6 +17,7 @@ from butterbot.features.work.repository import WorkRepository
 from butterbot.features.work.rules import ItemStatus
 from butterbot.features.work.service import WorkService
 from butterbot.features.work.shop import status_text
+from tests.fakes import FakeInteraction, layout_text, pick
 
 
 @pytest.fixture
@@ -70,19 +72,19 @@ async def test_picker_switches_or_hides_the_title(shop):
     await service.buy(1, "title_hustler")
     owned, shown = await economy.titles(1)
     picker = TitlePicker(EconomyService(economy, None), 1, owned, shown)
-    assert [o.value for o in picker.children[0].options] == ["hustler", "none"]
+    await picker.open(FakeInteraction(), ephemeral=True)
+    assert "**🥉 Hustler** shows next to your name." in layout_text(picker)
+    [menu] = [c for c in picker.walk_children() if isinstance(c, discord.ui.Select)]
+    assert [o.value for o in menu.options] == ["hustler", "none"]
 
-    edits = []
-
-    async def edit(**kwargs):
-        edits.append(kwargs)
-
-    interaction = SimpleNamespace(
-        data={"values": ["none"]}, response=SimpleNamespace(edit_message=edit)
-    )
-    await picker.children[0].callback(interaction)
+    await pick(picker, "none", FakeInteraction())
     assert await economy.titles(1) == ({"hustler"}, None)
-    assert edits[-1]["embed"].title.endswith("Title hidden")
+    assert "Title hidden" in layout_text(picker)
+    assert "No title shows next to your name." in layout_text(picker)
+
+    await pick(picker, "hustler", FakeInteraction())  # still open: pick again
+    assert await economy.titles(1) == ({"hustler"}, "hustler")
+    assert "**🥉 Hustler** now shows next to your name." in layout_text(picker)
 
 
 async def test_title_shows_on_balance_and_leaderboards(shop, db):

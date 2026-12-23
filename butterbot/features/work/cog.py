@@ -5,7 +5,6 @@ from discord import app_commands
 from discord.ext import commands
 
 from butterbot.core import embeds
-from butterbot.core.embeds import Icon
 from butterbot.core.replies import refuse
 from butterbot.features.economy.hints import EconomyRefusals
 from butterbot.features.economy.rules import IN_BLACKJACK
@@ -157,14 +156,8 @@ class Work(EconomyRefusals, commands.Cog):
                 else "Your only tools are already equipped. Buy more in `/shop`.",
             )
             return
-        await interaction.response.send_message(
-            embed=embeds.info(
-                f"{Icon.TOOL} Equip a tool",
-                description="Pick a tool from your inventory.",
-            ),
-            view=EquipPickerView(self.service, user_id, state),
-            ephemeral=True,
-        )
+        picker = EquipPickerView(self.service, user_id, state)
+        await picker.open(interaction, ephemeral=True)
 
     @equip.autocomplete("tool")
     async def tool_name_autocomplete(

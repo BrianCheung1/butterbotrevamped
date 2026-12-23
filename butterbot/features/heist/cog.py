@@ -15,7 +15,7 @@ from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.rules import IN_BLACKJACK
 from butterbot.features.heist import rules
 from butterbot.features.heist.service import Heist, HeistService
-from butterbot.features.heist.views import HeistView, lobby_embed, results_embed
+from butterbot.features.heist.views import HeistView, results_card
 
 logger = setup_logger("Heist")
 
@@ -54,28 +54,21 @@ class HeistCog(commands.Cog, name="Heist"):
             ),
         )
         try:
-            await interaction.response.send_message(
-                embed=lobby_embed(heist, starts_at), view=view
-            )
-            message = await interaction.original_response()
+            await view.open(interaction)
         except Exception:
             await self.service.call_off(heist)
             raise
-        task = asyncio.create_task(self._run(heist, view, message))
+        task = asyncio.create_task(self._run(heist, view))
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
 
-    async def _run(
-        self, heist: Heist, view: HeistView, message: discord.Message
-    ) -> None:
+    async def _run(self, heist: Heist, view: HeistView) -> None:
         try:
             await self._countdown()
-            view.close()
-            await self._edit(
-                message,
-                embed=lobby_embed(heist, view.starts_at, started=True),
-                view=view,
-            )
+            try:
+                await view.begin()
+            except discord.HTTPException as e:
+                logger.warning(f"Couldn't update heist message: {e}")
         except asyncio.CancelledError:
             await self.service.call_off(heist)
             raise
@@ -84,7 +77,7 @@ class HeistCog(commands.Cog, name="Heist"):
         results = await self.service.finish(heist)
         if results:
             try:
-                await message.reply(embed=results_embed(results, random.Random()))
+                await view.message.reply(view=results_card(results, random.Random()))
             except discord.HTTPException:
                 logger.exception("Couldn't post heist results")
 
@@ -92,13 +85,6 @@ class HeistCog(commands.Cog, name="Heist"):
     async def _countdown() -> None:
         """The time players have to join."""
         await asyncio.sleep(rules.COUNTDOWN)
-
-    @staticmethod
-    async def _edit(message: discord.Message, **kwargs) -> None:
-        try:
-            await message.edit(**kwargs)
-        except discord.HTTPException as e:
-            logger.warning(f"Couldn't update heist message: {e}")
 
 
 async def setup(bot) -> None:
