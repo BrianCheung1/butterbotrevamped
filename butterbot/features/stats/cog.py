@@ -32,6 +32,12 @@ from butterbot.features.stats.views import (
 
 logger = setup_logger("Leaderboard")
 
+# Right-click menus work wherever /profile and /stats do.
+EVERYWHERE_INSTALLS = app_commands.AppInstallationType(guild=True, user=True)
+EVERYWHERE_CONTEXTS = app_commands.AppCommandContext(
+    guild=True, dm_channel=True, private_channel=True
+)
+
 
 def human_ids(guild: discord.Guild | None) -> set[int] | None:
     """The server's members who aren't bots, or None outside a server."""
@@ -44,6 +50,37 @@ class Stats(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.repo: StatsRepository = bot.stats
+        # Right-click a member, Apps: the same as /profile and /stats on them.
+        self.menus = [
+            app_commands.ContextMenu(
+                name="View profile",
+                callback=self.profile_menu,
+                allowed_installs=EVERYWHERE_INSTALLS,
+                allowed_contexts=EVERYWHERE_CONTEXTS,
+            ),
+            app_commands.ContextMenu(
+                name="Stats",
+                callback=self.stats_menu,
+                allowed_installs=EVERYWHERE_INSTALLS,
+                allowed_contexts=EVERYWHERE_CONTEXTS,
+            ),
+        ]
+
+    async def cog_load(self) -> None:
+        for menu in self.menus:
+            self.bot.tree.add_command(menu)
+
+    async def cog_unload(self) -> None:
+        for menu in self.menus:
+            self.bot.tree.remove_command(menu.name, type=menu.type)
+
+    async def profile_menu(
+        self, interaction: discord.Interaction, user: discord.User
+    ) -> None:
+        await self.profile.callback(self, interaction, user)
+
+    async def stats_menu(self, interaction: discord.Interaction, user: discord.User):
+        await self.stats.callback(self, interaction, user, None)
 
     @app_commands.command(
         name="stats", description="Check your stats or someone else's."

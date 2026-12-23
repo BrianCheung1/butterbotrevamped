@@ -11,14 +11,15 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from butterbot.core.embeds import money
 from butterbot.core.layout import Still
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
 from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.core.uptime import HEARTBEAT_EVERY
 from butterbot.features.economy import rules, views
-from butterbot.features.economy.errors import AlreadyClaimed
-from butterbot.features.economy.hints import EconomyRefusals
+from butterbot.features.economy.errors import AlreadyClaimed, EconomyError
+from butterbot.features.economy.hints import EconomyRefusals, refuse_economy_error
 from butterbot.features.economy.rules import IN_BLACKJACK
 from butterbot.features.economy.service import EconomyService, Profile
 from butterbot.features.lottery import views as lottery_views
@@ -30,11 +31,40 @@ class Economy(EconomyRefusals, commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.economy: EconomyService = bot.economy
+        # Right-click a member, Apps, Give money: a form for the amount, then /give.
+        self.give_menu_item = app_commands.ContextMenu(
+            name="Give money",
+            callback=self.give_menu,
+            allowed_contexts=app_commands.AppCommandContext(
+                guild=True, private_channel=True
+            ),
+        )
 
     async def cog_load(self) -> None:
+        self.bot.tree.add_command(self.give_menu_item)
         start_jobs(self.bot, self.heartbeat, self.streak_reminders, self.daily_interest)
 
+    async def give_menu(self, interaction: discord.Interaction, user: discord.User):
+        wallet = await self.economy.wallet(interaction.user.id)
+
+        async def give(submitted: discord.Interaction, text: str) -> None:
+            try:
+                await self.give.callback(self, submitted, user, text)
+            except EconomyError as e:  # a form's errors skip the cog's handler
+                await refuse_economy_error(self.economy.repo, submitted, e)
+
+        await interaction.response.send_modal(
+            views.AmountModal(
+                f"Give money to {user.display_name}"[:45],
+                f"In your wallet: {money(wallet)}",
+                give,
+            )
+        )
+
     async def cog_unload(self) -> None:
+        self.bot.tree.remove_command(
+            self.give_menu_item.name, type=self.give_menu_item.type
+        )
         self.heartbeat.cancel()
         self.streak_reminders.cancel()
         self.daily_interest.cancel()

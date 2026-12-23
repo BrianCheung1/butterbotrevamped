@@ -142,3 +142,25 @@ async def test_unmuting_someone_who_isnt_muted_says_so(cog):
     [refusal] = (await unmute(cog, target)).sent
     assert refusal["ephemeral"] and "isn't muted" in refusal["embed"].description
     assert target.timeouts == []
+
+
+async def test_the_right_click_mute_form_mutes_like_the_command(cog):
+    from tests.fakes import choose, fill, labels
+
+    target = Member(20)
+    opened = interaction(MOD, target)
+    await cog.mute_menu(opened, target)
+    form = opened.modals[0]
+    assert list(labels(form)) == ["How long", "Reason"]
+    assert [o.value for o in form.duration.options if o.default] == ["60"]
+    choose(form, "duration", "1440")
+    fill(form, "reason", "spam")
+    await form.on_submit(sent := interaction(MOD, target))
+    assert target.timeouts == [(timedelta(days=1), "spam")]
+    assert sent.sent[0]["embed"].title == "🔇 Member muted"
+
+
+async def test_the_right_click_mute_refuses_before_the_form(cog):
+    opened = interaction(MOD, MOD)
+    await cog.mute_menu(opened, MOD)  # themselves
+    assert not opened.modals and "yourself" in opened.sent[0]["embed"].description

@@ -236,3 +236,11 @@ async def test_games_net_says_what_gambling_profit_adds(bot):
     await stats.stats.callback(stats, i := FakeInteraction(ALICE), None, None)
     assert "Games net: ±$0 • Gambling profit on /leaderboard also counts heists " \
         "and the lottery" in layout_text(i.sent[0]["view"])  # fmt: skip
+
+
+async def test_right_click_menus_open_stats_and_the_profile(bot):
+    stats = Stats(bot)
+    await stats.stats_menu(i := FakeInteraction(ALICE), BOB)
+    assert layout_text(i.sent[0]["view"]).startswith("## 📊 Game stats • Bob")
+    await stats.profile_menu(p := FakeInteraction(ALICE), BOB)
+    assert p.deferred and p.followups  # the same public card as /profile

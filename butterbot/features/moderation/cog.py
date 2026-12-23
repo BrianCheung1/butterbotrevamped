@@ -8,7 +8,10 @@ from butterbot.core import embeds
 from butterbot.core.checks import is_owner, is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
+from butterbot.features.economy.views import FORM_TIMEOUT
 from butterbot.features.moderation import rules
+
+DEFAULT_MINUTES = int(rules.DEFAULT_MUTE.total_seconds() // 60)
 
 logger = setup_logger("Moderation")
 
@@ -25,9 +28,74 @@ def outranks(target: discord.Member, interaction: discord.Interaction) -> bool:
     return target.top_role >= moderator.top_role
 
 
+class MuteForm(discord.ui.Modal):
+    """Right-click a member, Apps, Mute: how long and why, then the same mute
+    as /mute."""
+
+    def __init__(self, member: discord.Member, on_submit) -> None:
+        super().__init__(title=f"Mute {member.display_name}"[:45], timeout=FORM_TIMEOUT)
+        self.submit = on_submit
+        self.duration = discord.ui.Select(
+            options=[
+                discord.SelectOption(
+                    label=name, value=str(minutes), default=minutes == DEFAULT_MINUTES
+                )
+                for name, minutes in rules.DURATIONS
+            ]
+        )
+        self.reason = discord.ui.TextInput(
+            placeholder="No reason provided",
+            required=False,
+            max_length=rules.MAX_REASON,
+        )
+        self.add_item(discord.ui.Label(text="How long", component=self.duration))
+        self.add_item(
+            discord.ui.Label(
+                text="Reason",
+                description="Optional; saved with the timeout in the audit log",
+                component=self.reason,
+            )
+        )
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        minutes = int(self.duration.values[0]) if self.duration.values else None
+        await self.submit(
+            interaction, minutes, self.reason.value or "No reason provided"
+        )
+
+
 class Moderation(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
+        # Right-click a member, Apps, Mute (mods only, like /mute).
+        self.mute_menu_item = app_commands.ContextMenu(
+            name="Mute",
+            callback=self.mute_menu,
+            allowed_contexts=app_commands.AppCommandContext(guild=True),
+        )
+        self.mute_menu_item.default_permissions = discord.Permissions(
+            moderate_members=True
+        )
+        self.mute_menu_item.add_check(is_owner_or_mod_check)
+
+    async def cog_load(self) -> None:
+        self.bot.tree.add_command(self.mute_menu_item)
+
+    async def cog_unload(self) -> None:
+        self.bot.tree.remove_command(
+            self.mute_menu_item.name, type=self.mute_menu_item.type
+        )
+
+    async def mute_menu(
+        self, interaction: discord.Interaction, member: discord.Member
+    ) -> None:
+        if await self.refuse(interaction, member, "mute"):
+            return
+
+        async def mute(submitted: discord.Interaction, minutes, reason) -> None:
+            await self._mute(submitted, member, minutes, reason)
+
+        await interaction.response.send_modal(MuteForm(member, mute))
 
     async def refuse(
         self, interaction: discord.Interaction, member: discord.Member, action: str
@@ -66,6 +134,15 @@ class Moderation(commands.Cog):
         member: discord.Member,
         duration: int | None = None,
         reason: str = "No reason provided",
+    ) -> None:
+        await self._mute(interaction, member, duration, reason)
+
+    async def _mute(
+        self,
+        interaction: discord.Interaction,
+        member: discord.Member,
+        duration: int | None,
+        reason: str,
     ) -> None:
         if await self.refuse(interaction, member, "mute"):
             return
