@@ -18,6 +18,7 @@ from functools import partial
 
 import discord
 
+from butterbot.core import activity
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
@@ -54,6 +55,7 @@ class Owned:
         PANELS.track(self)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        activity.start(activity.clicked(self, interaction))  # for the error log
         if self.owner_id is None or interaction.user.id == self.owner_id:
             PANELS.track(self)  # used: the last to grey out past the limit
             return True

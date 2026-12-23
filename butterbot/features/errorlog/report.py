@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import discord
 
 from butterbot.core import embeds, git
+from butterbot.core.activity import Activity
 from butterbot.core.embeds import Color, clip
 from butterbot.core.uptime import LastRun
 
@@ -33,6 +34,16 @@ def forwards(record: logging.LogRecord) -> bool:
     if record.levelno >= logging.ERROR:
         return True
     return record.levelno >= logging.WARNING and record.name == "discord.gateway"
+
+
+def add_activity(record: logging.LogRecord, doing: Activity | None) -> None:
+    """What the bot was doing when it logged this (a command, a click, a job),
+    unless the record already says (a failed command's own report)."""
+    if doing is None or getattr(record, "command", None):
+        return
+    for attr in ("during", "user", "where", "options"):
+        if getattr(record, attr, None) is None:
+            setattr(record, attr, getattr(doing, attr))
 
 
 def duration(delta: timedelta) -> str:
@@ -115,7 +126,9 @@ def report_embed(report: Report) -> discord.Embed:
         color=Color.WARNING if record.levelno < logging.ERROR else Color.FAILURE,
         timestamp=when,
     )
-    for name, attr in (("Who", "user"), ("Where", "where"), ("Options", "options")):
+    fields = (("During", "during"), ("Who", "user"), ("Where", "where"),
+              ("Options", "options"))  # fmt: skip
+    for name, attr in fields:
         value = getattr(record, attr, None)
         if value:
             embed.add_field(name=name, value=clip(value), inline=attr != "options")

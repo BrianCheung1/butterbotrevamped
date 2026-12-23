@@ -13,6 +13,7 @@ from discord.app_commands import (
 )
 from discord.ext import commands
 
+from butterbot.core import activity
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Color, Icon, make
 from butterbot.core.logger import setup_logger
@@ -89,6 +90,12 @@ class CommandEvents(commands.Cog):
     async def _count_use(self, interaction: discord.Interaction) -> bool:
         if interaction.type is discord.InteractionType.application_command:
             name = command_name(interaction.data or {})
+            # Anything logged while it runs says who ran it, where and how.
+            activity.start(
+                activity.from_interaction(
+                    interaction, f"/{name}", options_text(interaction.data or {})
+                )
+            )
             uses = getattr(self.bot, "command_uses", None)
             if uses is not None:
                 uses[name] += 1
@@ -137,7 +144,6 @@ class CommandEvents(commands.Cog):
         ):
             logger.warning(f"{where(interaction)} {interaction.user}: {name} — {error}")
         else:
-            channel = getattr(interaction.channel, "mention", None) or "DMs"
             logger.error(
                 f"{RED}{where(interaction)} {interaction.user}: ERROR in {name} — "
                 f"{error}{RESET}",
@@ -145,12 +151,8 @@ class CommandEvents(commands.Cog):
                 # For the error log's card.
                 extra={
                     "command": name,
-                    "user": f"{interaction.user.mention} ({interaction.user})",
-                    "where": (
-                        f"{channel} in {interaction.guild.name}"
-                        if interaction.guild
-                        else channel
-                    ),
+                    "user": activity.who(interaction),
+                    "where": activity.place(interaction),
                     "options": options_text(interaction.data or {}),
                 },
             )

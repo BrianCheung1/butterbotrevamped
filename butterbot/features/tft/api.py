@@ -158,7 +158,14 @@ class RiotClient:
                     self.limiter.pause(retry)
                     raise RateLimited(retry)
                 # 401/403: the key is wrong or has expired.
-                logger.error(f"Riot API {response.status} for {kind}")
+                logger.error(
+                    f"Riot API {response.status} for {kind}"
+                    + (
+                        ": RIOT_KEY has expired or is wrong (a dev key lasts a day)"
+                        if response.status in (401, 403)
+                        else ""
+                    )
+                )
                 raise ApiUnavailable(f"status {response.status}")
         except (aiohttp.ClientError, TimeoutError) as e:
             raise ApiUnavailable(str(e) or type(e).__name__) from e
