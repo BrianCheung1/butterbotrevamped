@@ -16,7 +16,6 @@ from butterbot.features.emotes.views import (
     ApprovalView,
     DeleteEmojiView,
     delete_emoji,
-    request_embed,
 )
 
 logger = setup_logger("Emotes")
@@ -78,10 +77,7 @@ class Emotes(commands.Cog):
             await refuse(interaction, "Couldn't download or read that image.")
             return
         expires = utcnow() + timedelta(seconds=REQUEST_TIMEOUT)
-        view = ApprovalView(image, source, interaction.user)
-        view.message = await interaction.followup.send(
-            embed=request_embed(interaction.user, source, expires), view=view, wait=True
-        )
+        await ApprovalView(image, source, interaction.user, expires).open(interaction)
 
     async def emoji_autocomplete(
         self, interaction: discord.Interaction, current: str
@@ -110,8 +106,7 @@ class Emotes(commands.Cog):
                 await refuse(interaction, "This server has no emojis.")
                 return
             view = DeleteEmojiView(interaction.user.id, list(interaction.guild.emojis))
-            await interaction.response.send_message(embed=view.embed(), view=view)
-            view.message = await interaction.original_response()
+            await view.open(interaction)
             return
         emoji = None
         if emote.isdigit():

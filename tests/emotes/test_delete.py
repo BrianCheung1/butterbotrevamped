@@ -4,6 +4,7 @@ import discord
 import pytest
 
 from butterbot.features.emotes import views
+from tests.fakes import layout_text
 
 
 def emoji(i: int, animated: bool = False) -> discord.PartialEmoji:
@@ -28,30 +29,34 @@ class FakeEmoji:
         self.deleted = True
 
 
+def labels(view) -> list[str]:
+    return [c.label for c in view.walk_children() if isinstance(c, discord.ui.Button)]
+
+
 class User:
     mention = "<@1>"
 
 
 async def test_picker_shows_emoji_images_in_pages():
     view = views.DeleteEmojiView(1, [emoji(i) for i in range(30)])
-    pick = view.children[0]
-    assert isinstance(pick, discord.ui.Select) and len(pick.options) == 25
+    view.redraw()
+    [pick] = [c for c in view.walk_children() if isinstance(c, discord.ui.Select)]
+    assert len(pick.options) == 25
     assert pick.options[0].emoji.id == 1000  # each option shows the emoji's image
-    assert [c.label for c in view.children[1:]] == ["Previous", "Next", "Done"]
-    assert "Page 1/2" in view.embed().footer.text
+    assert labels(view) == ["Previous", "Next", "Done"]
+    assert "Page 1/2 • 30 emojis" in layout_text(view)
 
 
 async def test_picking_shows_the_emoji_before_deleting():
     view = views.DeleteEmojiView(1, [emoji(1, animated=True)])
     view.chosen = view.emojis[0]
-    view._build()
-    embed = view.embed()
-    assert embed.title.endswith("Delete :e01:?")
+    view.redraw()
+    assert "Delete :e01:?" in layout_text(view)
+    [picture] = [c for c in view.walk_children() if isinstance(c, discord.ui.Thumbnail)]
     assert (
-        embed.thumbnail.url
-        == "https://cdn.discordapp.com/emojis/1001.webp?animated=true"
+        picture.media.url == "https://cdn.discordapp.com/emojis/1001.webp?animated=true"
     )
-    assert [c.label for c in view.children] == ["Delete", "Cancel"]
+    assert labels(view) == ["Delete", "Cancel"]
 
 
 @pytest.mark.parametrize("animated, name", [(False, "42.png"), (True, "42.webp")])

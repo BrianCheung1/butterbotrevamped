@@ -1,4 +1,4 @@
-"""The emote request embed and its Approve / Deny buttons; the delete menu."""
+"""The emote request card and its Approve / Deny buttons; the delete panel."""
 
 import io
 import urllib.parse
@@ -6,30 +6,15 @@ from datetime import datetime
 
 import discord
 
-from butterbot.core import embeds
-from butterbot.core.embeds import Color
-from butterbot.core.pagination import page_buttons
+from butterbot.core import embeds, layout
+from butterbot.core.embeds import Color, Icon
+from butterbot.core.notice import Notice
+from butterbot.core.pagination import page_buttons, page_count
 from butterbot.core.replies import refuse
-from butterbot.core.views import UNTIL_RESTART, OwnedView
+from butterbot.core.views import UNTIL_RESTART
 from butterbot.features.emotes.rules import Source
 
 REQUEST_TIMEOUT = 86400  # a day for a moderator to answer
-
-
-def request_embed(
-    requester: discord.abc.User, source: Source, expires: datetime
-) -> discord.Embed:
-    embed = embeds.warning(
-        "Emoji request",
-        description=(
-            f"{requester.mention} wants to add **`:{source.name}:`**.\n"
-            f"{embeds.Icon.TIME} Expires {embeds.relative(expires)}"
-        ),
-        user=requester,
-        footer="Moderators with Manage Emojis can approve or deny.",
-    )
-    embed.set_image(url=source.url)
-    return embed
 
 
 def slots_left(guild: discord.Guild) -> str:
@@ -46,28 +31,76 @@ async def _dm(user: discord.abc.User, embed: discord.Embed) -> None:
         pass  # DMs closed
 
 
-class ApprovalView(discord.ui.View):
-    def __init__(self, image: bytes, source: Source, requester: discord.abc.User):
-        super().__init__(timeout=REQUEST_TIMEOUT)
-        self.image = image
-        self.source = source
-        self.requester = requester
-        self.message: discord.Message | None = None
+class ApprovalView(layout.OwnedLayout):
+    """An emoji request: any moderator with Manage Emojis approves or denies
+    it within a day; the card then shows the answer and the requester gets a
+    DM."""
 
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.guild_permissions.manage_emojis_and_stickers:
-            return True
-        await refuse(interaction, "You need Manage Emojis to answer this.")
-        return False
+    def __init__(
+        self,
+        image: bytes,
+        source: Source,
+        requester: discord.abc.User,
+        expires: datetime,
+    ) -> None:
+        super().__init__(None, timeout=REQUEST_TIMEOUT)
+        self.image, self.source = image, source
+        self.requester, self.expires = requester, expires
+        # (heading, text, colour, footnote) once answered or expired
+        self.result: tuple[str, str, discord.Color, str | None] | None = None
 
-    def _close(self) -> None:
-        for child in self.children:
-            child.disabled = True
+    async def _may_answer(self, interaction: discord.Interaction) -> bool:
+        """Not one owner: anyone with Manage Emojis may answer, once (two
+        moderators clicking together must not add it twice)."""
+        if not interaction.user.guild_permissions.manage_emojis_and_stickers:
+            await refuse(interaction, "You need Manage Emojis to answer this.")
+            return False
+        if self.is_finished():
+            await refuse(interaction, "Another moderator already answered this.")
+            return False
+        return True
+
+    def draw(self) -> None:
+        name = self.source.name
+        if self.result is None:
+            items = [
+                layout.heading(f"{Icon.WARNING} Emoji request"),
+                layout.text(
+                    f"{self.requester.mention} wants to add **`:{name}:`**.\n"
+                    f"{Icon.TIME} Expires {embeds.relative(self.expires)}"
+                ),
+                discord.ui.MediaGallery(discord.MediaGalleryItem(self.source.url)),
+                layout.small("Moderators with Manage Emojis can approve or deny."),
+            ]
+            color = Color.WARNING
+        else:
+            heading, body, color, footnote = self.result
+            items = [layout.heading(heading), layout.text(body)]
+            if footnote:
+                items.append(layout.small(footnote))
+        self.add_item(layout.card(*items, color=color))
+        waiting = self.result is None
+        self.add_item(
+            layout.row(
+                layout.button(
+                    "Approve",
+                    self._approve if waiting else None,
+                    emoji="✅",
+                    style=discord.ButtonStyle.success,
+                ),
+                layout.button(
+                    "Deny",
+                    self._deny if waiting else None,
+                    emoji="❌",
+                    style=discord.ButtonStyle.danger,
+                ),
+            )
+        )
+
+    async def _approve(self, interaction: discord.Interaction) -> None:
+        if not await self._may_answer(interaction):
+            return
         self.stop()
-
-    @discord.ui.button(label="Approve", emoji="✅", style=discord.ButtonStyle.success)
-    async def approve(self, interaction: discord.Interaction, button) -> None:
-        self._close()
         name = self.source.name
         try:
             emoji = await interaction.guild.create_custom_emoji(
@@ -76,10 +109,13 @@ class ApprovalView(discord.ui.View):
                 reason=f"Approved by {interaction.user} for {self.requester}",
             )
         except discord.HTTPException as e:
-            embed = embeds.failure(
-                "Couldn't add the emoji", description=f"Discord said: {e.text or e}"
+            self.result = (
+                f"{Icon.FAILURE} Couldn't add the emoji",
+                f"Discord said: {e.text or e}",
+                Color.FAILURE,
+                None,
             )
-            await interaction.response.edit_message(embed=embed, view=None)
+            await self.show(interaction)
             await _dm(
                 self.requester,
                 embeds.failure(
@@ -88,31 +124,31 @@ class ApprovalView(discord.ui.View):
                 ),
             )
             return
-        embed = embeds.success(
-            "Emoji added",
-            description=(
-                f"{emoji} `:{name}:` requested by {self.requester.mention}, "
-                f"approved by {interaction.user.mention}."
-            ),
-            footer=f"Slots left: {slots_left(interaction.guild)}",
+        self.result = (
+            f"{Icon.SUCCESS} Emoji added",
+            f"{emoji} `:{name}:` requested by {self.requester.mention}, "
+            f"approved by {interaction.user.mention}.",
+            Color.SUCCESS,
+            f"Slots left: {slots_left(interaction.guild)}",
         )
-        await interaction.response.edit_message(embed=embed, view=self)
+        await self.show(interaction)
         await _dm(
             self.requester,
             embeds.success("Emoji added", description=f"{emoji} `:{name}:` was added."),
         )
 
-    @discord.ui.button(label="Deny", emoji="❌", style=discord.ButtonStyle.danger)
-    async def deny(self, interaction: discord.Interaction, button) -> None:
-        self._close()
-        embed = embeds.failure(
-            "Emoji denied",
-            description=(
-                f"`:{self.source.name}:` requested by {self.requester.mention} "
-                f"was denied by {interaction.user.mention}."
-            ),
+    async def _deny(self, interaction: discord.Interaction) -> None:
+        if not await self._may_answer(interaction):
+            return
+        self.stop()
+        self.result = (
+            f"{Icon.FAILURE} Emoji denied",
+            f"`:{self.source.name}:` requested by {self.requester.mention} "
+            f"was denied by {interaction.user.mention}.",
+            Color.FAILURE,
+            None,
         )
-        await interaction.response.edit_message(embed=embed, view=self)
+        await self.show(interaction)
         await _dm(
             self.requester,
             embeds.failure(
@@ -122,21 +158,14 @@ class ApprovalView(discord.ui.View):
         )
 
     async def on_timeout(self) -> None:
-        if self.message is None:
-            return
-        for child in self.children:
-            child.disabled = True
-        try:
-            await self.message.edit(
-                embed=embeds.make(
-                    "⏳ Emoji request expired",
-                    description=f"`:{self.source.name}:` got no answer in time.",
-                    color=Color.NEUTRAL,
-                ),
-                view=self,
-            )
-        except discord.HTTPException:
-            pass
+        self.result = (
+            "⏳ Emoji request expired",
+            f"`:{self.source.name}:` got no answer in time.",
+            Color.NEUTRAL,
+            None,
+        )
+        self.redraw()
+        await self.close()
         await _dm(
             self.requester,
             embeds.warning(
@@ -173,15 +202,6 @@ async def delete_emoji(
     return embed, discord.File(io.BytesIO(image), filename=filename)
 
 
-def confirm_embed(emoji: discord.Emoji) -> discord.Embed:
-    embed = embeds.warning(
-        f"Delete :{emoji.name}:?",
-        description="This removes it from the server for everyone.",
-    )
-    embed.set_thumbnail(url=emoji.url)
-    return embed
-
-
 LIST_COLUMNS = 3  # emojis per line in the picker's list
 
 
@@ -194,47 +214,11 @@ def emoji_list(emojis: list[discord.Emoji]) -> str:
     )
 
 
-def picker_embed(
-    emojis: list[discord.Emoji],
-    page: int,
-    pages: int,
-    notice: str | None = None,
-    deleted: list[str] | None = None,
-) -> discord.Embed:
-    start = page * PICKS_PER_PAGE
-    lines = [notice, ""] if notice else []
-    lines += [
-        "Pick the emoji to delete from the menu. You'll see it before anything "
-        "is deleted.",
-        "",
-        emoji_list(emojis[start : start + PICKS_PER_PAGE]),
-    ]
-    embed = embeds.info(
-        "🗑️ Delete an emoji",
-        description=embeds.clip("\n".join(lines), 4096),
-        footer=f"Page {page + 1}/{pages} • {len(emojis)} emojis"
-        if pages > 1
-        else f"{len(emojis)} emojis",
-    )
-    if deleted:
-        embed.add_field(
-            name=f"Deleted ({len(deleted)})",
-            value=embeds.clip(", ".join(f"`:{n}:`" for n in deleted)),
-            inline=False,
-        )
-    return embed
+def deleted_names(deleted: list[str]) -> str:
+    return embeds.clip(", ".join(f"`:{n}:`" for n in deleted), 1000)
 
 
-def finished_embed(deleted: list[str]) -> discord.Embed:
-    if not deleted:
-        return embeds.info("🗑️ Delete an emoji", description="Nothing was deleted.")
-    return embeds.success(
-        f"Deleted {len(deleted)} emoji{'s' if len(deleted) != 1 else ''}",
-        description=embeds.clip(", ".join(f"`:{n}:`" for n in deleted), 4096),
-    )
-
-
-class DeleteEmojiView(OwnedView):
+class DeleteEmojiView(layout.OwnedLayout):
     """Pick an emoji (the list and the menu show each one's image), see it,
     confirm, then come back to the list to delete another."""
 
@@ -244,84 +228,140 @@ class DeleteEmojiView(OwnedView):
             hint="Run `/emote delete` to open your own.",
             timeout=UNTIL_RESTART,
         )
-        self.owner_id = owner_id
         self.emojis = sorted(emojis, key=lambda e: e.name.lower())
         self.page = 0
         self.chosen: discord.Emoji | None = None
         self.deleted: list[str] = []
-        self.notice: str | None = None
-        self.message: discord.Message | None = None
-        self._build()
+        self.notice: Notice | None = None
+        self.picture: str | None = None  # the last deleted emoji's attachment
+        self.done = False
 
     @property
     def pages(self) -> int:
-        return max(1, -(-len(self.emojis) // PICKS_PER_PAGE))
+        return page_count(len(self.emojis), PICKS_PER_PAGE)
 
-    def embed(self) -> discord.Embed:
-        if self.chosen:
-            return confirm_embed(self.chosen)
-        return picker_embed(
-            self.emojis, self.page, self.pages, self.notice, self.deleted
+    # ---------------- Screens ----------------
+
+    def draw(self) -> None:
+        if self.done:
+            self._draw_finished()
+        elif self.chosen:
+            self._draw_confirm()
+        else:
+            self._draw_list()
+
+    def _notice_item(self) -> discord.ui.Item:
+        if self.picture:  # the emoji is gone from Discord: its saved image
+            return layout.section(
+                self.notice.text,
+                discord.ui.Thumbnail(f"attachment://{self.picture}"),
+            )
+        return layout.text(self.notice.text)
+
+    def _draw_list(self) -> None:
+        start = self.page * PICKS_PER_PAGE
+        shown = self.emojis[start : start + PICKS_PER_PAGE]
+        menu = discord.ui.Select(
+            placeholder="Choose an emoji to delete…",
+            options=[
+                discord.SelectOption(label=e.name, value=str(e.id), emoji=e)
+                for e in shown
+            ],
+        )
+        menu.callback = self._pick
+        items = [layout.heading("🗑️ Delete an emoji")]
+        if self.notice:
+            items.append(self._notice_item())
+        items += [
+            layout.text(
+                "Pick the emoji to delete from the menu. You'll see it before "
+                "anything is deleted."
+            ),
+            layout.text(embeds.clip(emoji_list(shown), 2000)),
+            # The menu picks what the card shows: inside it.
+            layout.row(menu),
+        ]
+        if self.deleted:
+            items.append(
+                layout.text(
+                    f"**Deleted ({len(self.deleted)})**\n" + deleted_names(self.deleted)
+                )
+            )
+        count = embeds.plural(len(self.emojis), "emoji")
+        page = f"Page {self.page + 1}/{self.pages} • " if self.pages > 1 else ""
+        items.append(layout.small(page + count))
+        self.add_item(layout.card(*items))
+        buttons = []
+        if self.pages > 1:
+            buttons += page_buttons(self.page, self.pages, self._turn)
+        buttons.append(layout.button("Done", self._done))
+        self.add_item(layout.row(*buttons))
+
+    def _draw_confirm(self) -> None:
+        emoji = self.chosen
+        self.add_item(
+            layout.card(
+                layout.section(
+                    f"## Delete :{emoji.name}:?\n"
+                    "This removes it from the server for everyone.",
+                    discord.ui.Thumbnail(emoji.url),
+                ),
+                color=Color.WARNING,
+            )
+        )
+        self.add_item(
+            layout.row(
+                layout.button("Delete", self._delete, style=discord.ButtonStyle.danger),
+                layout.button("Cancel", self._back),
+            )
         )
 
-    def _build(self) -> None:
-        self.clear_items()
-        if self.chosen:
-            buttons = (
-                ("Delete", discord.ButtonStyle.danger, self._delete),
-                ("Cancel", discord.ButtonStyle.secondary, self._back),
-            )
+    def _draw_finished(self) -> None:
+        if not self.deleted:
+            items = [
+                layout.heading("🗑️ Delete an emoji"),
+                layout.text("Nothing was deleted."),
+            ]
+            color = Color.INFO
         else:
-            start = self.page * PICKS_PER_PAGE
-            pick = discord.ui.Select(
-                placeholder="Choose an emoji to delete…",
-                options=[
-                    discord.SelectOption(label=e.name, value=str(e.id), emoji=e)
-                    for e in self.emojis[start : start + PICKS_PER_PAGE]
-                ],
-            )
-            pick.callback = self._pick
-            self.add_item(pick)
-            if self.pages > 1:
-                for button in page_buttons(self.page, self.pages, self._turn):
-                    self.add_item(button)
-            buttons = (("Done", discord.ButtonStyle.secondary, self._done),)
-        for label, style, callback in buttons:
-            button = discord.ui.Button(label=label, style=style)
-            button.callback = callback
-            self.add_item(button)
+            items = [
+                layout.heading(
+                    f"{Icon.SUCCESS} Deleted {embeds.plural(len(self.deleted), 'emoji')}"
+                ),
+                layout.text(deleted_names(self.deleted)),
+            ]
+            color = Color.SUCCESS
+        if self.picture:  # the last one deleted: its image was attached
+            items.append(self._notice_item())
+        self.add_item(layout.card(*items, color=color))
 
-    async def _show(
+    # ---------------- Moving around ----------------
+
+    async def _redraw(
         self, interaction: discord.Interaction, image: discord.File | None = None
     ) -> None:
-        """Redraw the panel; the attachment is the last deleted emoji's image
+        """Show the panel; the attachment is the last deleted emoji's image
         (or nothing, which clears the previous one)."""
-        self._build()
-        embed = self.embed()
-        if image:
-            embed.set_thumbnail(url=f"attachment://{image.filename}")
-        await interaction.response.edit_message(
-            embed=embed, attachments=[image] if image else [], view=self
-        )
+        self.picture = image.filename if image else None
+        await self.show(interaction, attachments=[image] if image else [])
 
     async def _turn(self, interaction: discord.Interaction, page: int) -> None:
         self.page, self.notice = page, None
-        await self._show(interaction)
+        await self._redraw(interaction)
 
     async def _pick(self, interaction: discord.Interaction) -> None:
         emoji_id = int(interaction.data["values"][0])
         self.chosen = next((e for e in self.emojis if e.id == emoji_id), None)
-        await self._show(interaction)
+        await self._redraw(interaction)
 
     async def _back(self, interaction: discord.Interaction) -> None:
         self.chosen, self.notice = None, None
-        await self._show(interaction)
+        await self._redraw(interaction)
 
     async def _done(self, interaction: discord.Interaction) -> None:
+        self.done = True
         self.stop()
-        await interaction.response.edit_message(
-            embed=finished_embed(self.deleted), attachments=[], view=None
-        )
+        await self._redraw(interaction)
 
     def _forget(self, emoji_id: int) -> None:
         """Drop an emoji from the list and go back to it, on a page that exists."""
@@ -342,7 +382,7 @@ class DeleteEmojiView(OwnedView):
         image = None
         if emoji is None:
             name = getattr(self.chosen, "name", "?")
-            self.notice = f"{embeds.Icon.FAILURE} `:{name}:` is already gone."
+            self.notice = Notice.failure(f"`:{name}:` is already gone.")
         else:
             try:
                 _, image = await delete_emoji(emoji, interaction.user)
@@ -350,15 +390,9 @@ class DeleteEmojiView(OwnedView):
                 await refuse(interaction, f"Couldn't delete it: {e.text or e}")
                 return
             self.deleted.append(emoji.name)
-            self.notice = f"{embeds.Icon.SUCCESS} Deleted `:{emoji.name}:`."
+            self.notice = Notice.success(f"Deleted `:{emoji.name}:`.")
         self._forget(chosen_id)
-        if self.emojis:
-            await self._show(interaction, image)
-            return
-        self.stop()  # nothing left to pick
-        embed = finished_embed(self.deleted)
-        if image:
-            embed.set_thumbnail(url=f"attachment://{image.filename}")
-        await interaction.response.edit_message(
-            embed=embed, attachments=[image] if image else [], view=None
-        )
+        if not self.emojis:
+            self.done = True  # nothing left to pick
+            self.stop()
+        await self._redraw(interaction, image)

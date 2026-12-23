@@ -463,9 +463,7 @@ def test_lasting_layouts_are_few():
 
 # Views that aren't Owned panels, and why (decision 0006: Owned panels grey out
 # when the bot stops; these don't).
-NOT_OWNED = {
-    "ApprovalView": "emote requests: any mod answers, within a day",
-}
+NOT_OWNED = {}
 
 
 def test_panels_are_owned_so_they_grey_out_on_a_restart():

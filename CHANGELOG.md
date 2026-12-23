@@ -13,6 +13,18 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.60.0 - 2026-12-22
+
+Emoji requests and `/emote delete` are cards.
+
+### Changed
+
+- 😀 `/emote copy` requests and `/emote delete` use the card style.
+
+### Fixed
+
+- 😀 Two moderators approving the same emoji request at once can no longer add it twice.
+
 ## 1.59.0 - 2026-12-22
 
 `/title` and `/equip` show what you have on, and stay open after a pick.
