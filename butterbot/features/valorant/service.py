@@ -50,6 +50,9 @@ REFETCH_BATCH = 10  # old games downloaded again per run, for rounds and guns
 # each, in the background), from the last SYNC_DAYS. The rest wait a run.
 SYNC_GAMES = 40
 SYNC_DAYS = 14
+# Then, when the recent ones are done, this many older games already on their
+# match lists (no extra list reads): about 40 more requests a run, at most.
+BACKFILL_GAMES = 20
 
 
 class NoMatches(ValorantError):
@@ -159,6 +162,7 @@ class SyncResult:
     players: int = 0  # leaderboard players whose match list was read
     saved: int = 0  # games downloaded and saved
     left: int = 0  # recent games still to download (the next run)
+    old: int = 0  # older games saved by the backfill
     rate_limited: bool = False
 
 
@@ -251,6 +255,9 @@ class ValorantService:
         self.repo = repo
         self.games = games  # None: use HenrikDev's stored list only
         self._locks: dict[str, asyncio.Lock] = {}
+        # Old games HenrikDev wouldn't serve, so the backfill stops asking
+        # (until a restart: a few wasted requests then, no table for it)
+        self._unservable: set[str] = set()
         self.refreshes = Cooldown(REFRESH_EVERY)  # keyed (screen, name, tag)
 
     async def locate(
@@ -723,18 +730,23 @@ class ValorantService:
         return result
 
     async def sync_leaderboard(
-        self, now: datetime | None = None, budget: int = SYNC_GAMES
+        self,
+        now: datetime | None = None,
+        budget: int = SYNC_GAMES,
+        backfill: int = BACKFILL_GAMES,
     ) -> SyncResult:
         """Save leaderboard players' recent games, so Games pied and their
         /valorant stats don't wait for someone to look them up. Reads each
-        match list, then downloads the newest unsaved games across everyone,
-        all in the background (people's commands go first)."""
+        match list, then downloads the newest unsaved games across everyone;
+        once those are done, up to `backfill` older ones from their saved
+        match lists. All in the background (people's commands go first)."""
         result = SyncResult()
         if self.games is None:
             return result
         now = now or utcnow()
         since = rules.api_time(now - timedelta(days=SYNC_DAYS))
         wanted: dict[str, tuple[str, str]] = {}  # match id -> (started, region)
+        older: dict[str, tuple[str, str]] = {}  # the same, before `since`
         for p in await self.repo.all():
             who = f"{p['name']}#{p['tag']}"
             try:
@@ -754,34 +766,59 @@ class ValorantService:
                 logger.info(f"[VALORANT] sync skipped {who}: {type(e).__name__}")
                 continue
             result.players += 1
-            for mid, started in await self.games.history(puuid, since):
-                wanted.setdefault(mid, (started, region))
+            for mid, started in await self.games.history(puuid):
+                (wanted if started >= since else older).setdefault(
+                    mid, (started, region)
+                )
         if result.rate_limited:  # the API wants a break: games wait a run
             logger.info(f"[VALORANT] leaderboard games paused: {result}")
             return result
-        saved = await self.games.seasons(list(wanted))
-        todo = sorted(
-            ((started, mid, region) for mid, (started, region) in wanted.items()
+        todo = await self._unsaved_newest_first(wanted)
+        result.saved, result.left, result.rate_limited = await self._save_games(
+            todo, budget
+        )
+        if result.left == 0 and not result.rate_limited and backfill:
+            old = await self._unsaved_newest_first(older)
+            old = [g for g in old if g[1] not in self._unservable]
+            result.old, _, result.rate_limited = await self._save_games(
+                old, backfill, unservable=True
+            )
+        logger.info(f"[VALORANT] leaderboard games: {result}")
+        return result
+
+    async def _unsaved_newest_first(
+        self, games: dict[str, tuple[str, str]]
+    ) -> list[tuple[str, str, str]]:
+        saved = await self.games.seasons(list(games))
+        return sorted(
+            ((started, mid, region) for mid, (started, region) in games.items()
              if mid not in saved),
             reverse=True,
         )  # fmt: skip
+
+    async def _save_games(
+        self, todo: list[tuple[str, str, str]], budget: int, unservable=False
+    ) -> tuple[int, int, bool]:
+        """Download and save up to `budget` of these games: (saved, left, the
+        API asked for a break). `unservable`: remember the ones HenrikDev
+        doesn't have, so they aren't asked for again."""
+        saved = 0
         for i, (_started, mid, region) in enumerate(todo[:budget]):
             try:
                 raw = await self.api.game(mid, region, LATER)
             except RateLimited:
-                result.rate_limited = True
-                result.left = len(todo) - i
-                break
+                return saved, len(todo) - i, True
             except (PlayerNotFound, ApiUnavailable) as e:
                 logger.info(f"[VALORANT] game {mid}: {type(e).__name__}")
+                if unservable and isinstance(e, PlayerNotFound):
+                    self._unservable.add(mid)
                 continue
             if (game := rules.compact_game(raw)) and game["id"] == mid:
                 await self.games.save_games([game])
-                result.saved += 1
-        else:
-            result.left = max(0, len(todo) - budget)
-        logger.info(f"[VALORANT] leaderboard games: {result}")
-        return result
+                saved += 1
+            elif unservable:
+                self._unservable.add(mid)
+        return saved, max(0, len(todo) - budget), False
 
     async def mmr(
         self,
