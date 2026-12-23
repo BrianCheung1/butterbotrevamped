@@ -76,6 +76,16 @@ def parse(
     raise EmoteError("Give a custom emoji, an image link or an upload.")
 
 
+def emojis_in(text: str, reactions: list[str] = ()) -> list[str]:
+    """The custom emojis in a message's text, then its reactions, each once
+    (by id), as `<:name:id>`; at most 25, a menu's limit."""
+    found: dict[str, str] = {}
+    for source in [text, *reactions]:
+        for match in CUSTOM_EMOJI.finditer(source):
+            found.setdefault(match.group(3), match.group(0))
+    return list(found.values())[:25]
+
+
 def prepare(source: Source, data: bytes) -> bytes:
     """Convert a .webp to PNG (Discord won't take .webp) and check the size."""
     if not source.discord_emoji and source.url.lower().split("?")[0].endswith(".webp"):

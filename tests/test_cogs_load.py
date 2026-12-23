@@ -71,6 +71,11 @@ async def test_every_cog_loads_with_every_command(tmp_path):
             c.name for c in bot.tree.get_commands(type=discord.AppCommandType.user)
         }
         assert menus == {"View profile", "Stats", "Give money", "Mute"}  # at most 5
+        on_messages = {
+            c.name
+            for c in bot.tree.get_commands(type=discord.AppCommandType.message)
+        }
+        assert on_messages == {"Copy emoji"}
         dev_guild = discord.Object(1)  # DEV_GUILD_ID in conftest
         dev = {c.qualified_name for c in bot.tree.get_commands(guild=dev_guild)}
         assert dev == DEV_COMMANDS

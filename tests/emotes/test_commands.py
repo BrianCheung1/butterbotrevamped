@@ -14,6 +14,7 @@ from tests.fakes import (
     FakeBot,
     FakeInteraction,
     FakeMessage,
+    fill,
     http_error,
     layout_text,
     pick,
@@ -113,11 +114,15 @@ def cog(db, monkeypatch):
     return cog
 
 
-async def request(cog, server, emote="<:pog:123>", **kwargs):
+async def request(cog, server, emote="<:pog:123>", name=None):
+    """/emote copy, then the form filled in and sent."""
     REQUESTER.dms.clear()
-    await cog.steal_emote.callback(
-        cog, i := interaction(REQUESTER, server), emote, **kwargs
-    )
+    await cog.steal_emote.callback(cog, opened := interaction(REQUESTER, server))
+    form = opened.modals[0]
+    fill(form, "source", emote or "")
+    fill(form, "name", name or "")
+    form.upload._values = []
+    await form.on_submit(i := interaction(REQUESTER, server))
     return i
 
 
@@ -213,9 +218,41 @@ async def test_a_bad_image_is_refused_privately(cog, monkeypatch, fail, text):
     assert refusal["ephemeral"] and text in refusal["embed"].description
 
 
-async def test_a_name_alone_opens_the_form_with_it_filled_in(cog):
-    i = await request(cog, Server(), emote=None, name="party")
-    assert i.modals[0].name.default == "party"
+async def test_copy_emoji_on_a_message_with_one_emoji_asks_right_away(cog):
+    server = Server()
+    message = SimpleNamespace(content="look <:pog:123>", reactions=[])
+    await cog.copy_emoji_menu(i := interaction(REQUESTER, server), message)
+    assert "`:pog:`" in layout_text(i.followups[0]["view"])
+
+
+async def test_copy_emoji_with_several_lets_you_pick(cog):
+    server = Server()
+    reaction = SimpleNamespace(
+        emoji=discord.PartialEmoji(name="wave", id=777777777777777777)
+    )
+    message = SimpleNamespace(
+        content="<:pog:123123123123123123> <:pog:123123123123123123> "
+        "<a:dance:456456456456456456>",
+        reactions=[reaction, SimpleNamespace(emoji="👍")],
+    )
+    await cog.copy_emoji_menu(i := interaction(REQUESTER, server), message)
+    [reply] = i.sent
+    picker = reply["view"]
+    assert reply["ephemeral"]
+    assert [o.label for o in menu(picker).options] == ["pog", "dance", "wave"]
+    await pick(
+        picker, "<a:dance:456456456456456456>", c := interaction(REQUESTER, server)
+    )
+    assert "`:dance:`" in layout_text(c.followups[0]["view"])
+    assert "Asked the moderators for" in layout_text(picker)
+
+
+async def test_copy_emoji_on_a_message_without_one_is_refused(cog):
+    message = SimpleNamespace(content="hi :smile:", reactions=[])
+    await cog.copy_emoji_menu(i := interaction(REQUESTER, Server()), message)
+    assert (
+        i.sent[0]["ephemeral"] and "no custom emoji" in i.sent[0]["embed"].description
+    )
 
 
 # ---------------- /emote delete ----------------

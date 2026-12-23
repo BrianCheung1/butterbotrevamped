@@ -15,12 +15,16 @@ the rebuilt bot.
 
 ## 1.69.0 - 2026-12-23
 
-A form for `/emote copy`, and titles move into `/equip`.
+Copy an emoji from any message, a form for `/emote copy`, and titles move into `/equip`.
 
 ### Changed
 
-- 😀 `/emote copy` with nothing filled in opens a form: paste an emoji or an image link, or upload an image, and name it if you like. The options still work for a quick copy.
+- 😀 `/emote copy` is now a form: paste an emoji or an image link, or upload an image, and name it if you like. No Nitro? Right-click an emoji in chat → Copy Link and paste that.
 - 🏷️ `/equip` has a **Title** tab for the title next to your name, beside the Tools tab. It opens on Title when you have titles but no tools to change.
+
+### New
+
+- 😀 Right-click a message with a custom emoji (in its text or reactions), then **Apps** → **Copy emoji** to ask for it here, no Nitro needed. With several, pick which one.
 
 ### Removed
 

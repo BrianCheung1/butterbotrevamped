@@ -1,4 +1,5 @@
-"""/emote copy (asks moderators first) and /emote delete."""
+"""/emote copy and the Copy emoji message menu (both ask moderators first),
+and /emote delete."""
 
 from datetime import timedelta
 
@@ -16,6 +17,7 @@ from butterbot.features.emotes.views import (
     ApprovalView,
     CopyForm,
     DeleteEmojiView,
+    EmojiChoice,
     delete_emoji,
 )
 
@@ -32,6 +34,17 @@ class Emotes(commands.Cog):
 
     def __init__(self, bot) -> None:
         self.bot = bot
+        self.copy_menu = app_commands.ContextMenu(
+            name="Copy emoji",
+            callback=self.copy_emoji_menu,
+            allowed_contexts=app_commands.AppCommandContext(guild=True),
+        )
+
+    async def cog_load(self) -> None:
+        self.bot.tree.add_command(self.copy_menu)
+
+    async def cog_unload(self) -> None:
+        self.bot.tree.remove_command(self.copy_menu.name, type=self.copy_menu.type)
 
     async def _download(self, url: str) -> bytes:
         timeout = aiohttp.ClientTimeout(total=15)
@@ -47,24 +60,33 @@ class Emotes(commands.Cog):
 
     @group.command(
         name="copy",
-        description="Ask to add an emoji from another emoji, an image link or an upload.",
+        description="Ask to add an emoji: paste one or a link, or upload an image.",
     )
-    @app_commands.describe(
-        emote_or_url="A custom emoji or an image link; leave everything empty for a form",
-        name="The new emoji's name (leave empty to keep its own)",
-        attachment="An image to upload (.png, .jpg, .gif or .webp)",
-    )
-    async def steal_emote(
-        self,
-        interaction: discord.Interaction,
-        emote_or_url: str | None = None,
-        name: str | None = None,
-        attachment: discord.Attachment | None = None,
+    async def steal_emote(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_modal(CopyForm(self._request))
+
+    async def copy_emoji_menu(
+        self, interaction: discord.Interaction, message: discord.Message
     ) -> None:
-        if emote_or_url is None and attachment is None:
-            await interaction.response.send_modal(CopyForm(self._request, name))
+        """Right-click a message, Apps, Copy emoji: its custom emojis (in the
+        text or its reactions), so nobody needs Nitro to paste one."""
+        found = rules.emojis_in(
+            message.content or "",
+            [str(r.emoji) for r in message.reactions if getattr(r.emoji, "id", None)],
+        )
+        if not found:
+            await refuse(
+                interaction,
+                "That message has no custom emoji. Right-click one with a custom "
+                "emoji in its text or reactions, or use `/emote copy`.",
+            )
             return
-        await self._request(interaction, emote_or_url, name, attachment)
+        if len(found) == 1:
+            await self._request(interaction, found[0], None, None)
+            return
+        await EmojiChoice(interaction.user.id, found, self._request).open(
+            interaction, ephemeral=True
+        )
 
     async def _request(
         self,
