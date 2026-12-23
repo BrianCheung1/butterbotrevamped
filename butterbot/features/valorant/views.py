@@ -11,6 +11,7 @@ from io import BytesIO
 import discord
 
 from butterbot.core import embeds, layout
+from butterbot.core.app_emojis import as_emoji, labelled
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import (
     Color,
@@ -25,7 +26,7 @@ from butterbot.core.logger import setup_logger
 from butterbot.core.pagination import page_buttons
 from butterbot.core.replies import refuse
 from butterbot.core.views import UNTIL_RESTART, tab_button
-from butterbot.features.valorant import breakdowns, chart, rules
+from butterbot.features.valorant import breakdowns, chart, icons, rules
 from butterbot.features.valorant.service import MMRReport, PiBoard, StatsReport
 
 logger = setup_logger("Valorant")
@@ -114,6 +115,18 @@ def _decorate(embed: discord.Embed, name: str, tag: str, rank) -> discord.Embed:
 # ---------------- /valorant stats ----------------
 
 
+def _rank_named(name: str | None) -> str:
+    """A rank with its badge: "<:rank_19:…> Diamond 2"."""
+    name = name or "Unranked"
+    return labelled(icons.rank(name), name)
+
+
+def _agent_named(stats: dict) -> str:
+    """The agent with their face: "<:agent_jett:…> Jett"."""
+    name = _agent(stats)
+    return labelled(icons.agent(name), name)
+
+
 def _agent(stats: dict) -> str:
     character = stats.get("character") or {}
     return (
@@ -134,13 +147,10 @@ def _when(match: dict) -> str:
 
 
 PI = "π"  # a game where the score was 3 kills, 14 deaths at some point
-# The bot's π emoji ("<:pi:id>"), set at startup; "" until then (or if the
-# upload failed), and menus can't show it, so they always use PI.
-PI_ICON = ""
 
 
 def pi_mark() -> str:
-    return PI_ICON or f"**{PI}**"
+    return icons.pi() or f"**{PI}**"
 
 
 def is_pi(stats: dict) -> bool:
@@ -171,7 +181,7 @@ def _match_line(match: dict, report: StatsReport) -> str:
     extra = " • ".join(b for b in (opener, is_pi(stats) and pi_mark()) if b)
     return (
         f"{RESULT_EMOJI[o.result]} **{(meta.get('map') or {}).get('name', 'Unknown')}** "
-        f"{o.team_score}-{o.enemy_score} • {_agent(stats)}{_when(match)}\n"
+        f"{o.team_score}-{o.enemy_score} • {_agent_named(stats)}{_when(match)}\n"
         f"└ `{stats.get('kills', 0)}/{stats.get('deaths', 0)}/{stats.get('assists', 0)}`"
         f" • ACS {acs} • ADR {adr} • HS {hs:.0f}%" + (f"\n└ {extra}" if extra else "")
     )
@@ -289,7 +299,7 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         # Its own line under K/D/A (each inline field is a line on the card).
         pied = t.log.get("pi", 0)
         embed.add_field(
-            name=f"{PI_ICON or PI} Games pied",
+            name=f"{icons.pi() or PI} Games pied",
             # "Games pied • 6 • 1.9% chance to pi": of the games with round logs
             value=f"• **{pied}** • {100 * pied / t.log_games:.1f}% chance to pi",
             inline=True,
@@ -395,7 +405,7 @@ def _party_and_lobby(t: rules.Totals) -> str:
         for row in mates
     ]
     ranks = [
-        f"{label} **{name}**"
+        f"{label} {labelled(icons.rank(name), f'**{name}**')}"
         for label, tiers in (
             ("You", t.own_tiers),
             ("Teammates", t.team_tiers),
@@ -424,6 +434,12 @@ def _old_act_note(report: StatsReport) -> str:
 MAP_AND_AGENT = (("Map", rules.map_of), ("Agent", rules.agent_of))
 
 
+def _named(key, name: str) -> str:
+    """A map or agent name in bold, the agent with their face."""
+    icon = icons.agent(name) if key is rules.agent_of else ""
+    return labelled(icon, f"**{name}**")
+
+
 def _most_played_line(report: StatsReport) -> str:
     """The most-played map and agent, with their games and record."""
     parts = []
@@ -431,7 +447,7 @@ def _most_played_line(report: StatsReport) -> str:
         if found := breakdowns.most_played(report.breakdown(key)):
             name, s = found
             parts.append(
-                f"{label} **{name}** • {breakdowns.games(s.matches)} • "
+                f"{label} {_named(key, name)} • {breakdowns.games(s.matches)} • "
                 f"{breakdowns.record(s)}"
             )
     return "\n".join(parts)
@@ -443,7 +459,7 @@ def _best_line(report: StatsReport) -> str:
     for label, key in MAP_AND_AGENT:
         if found := breakdowns.best(report.breakdown(key)):
             name, s = found
-            parts.append(f"{label} **{name}** • {breakdowns.record(s)}")
+            parts.append(f"{label} {_named(key, name)} • {breakdowns.record(s)}")
     return "\n".join(parts)
 
 
@@ -463,7 +479,7 @@ def match_pages(report: StatsReport) -> list[discord.Embed]:
             color=Color.INFO,
             footer=f"Page {i + 1}/{total} • {breakdowns.scope(report)} • "
             "# = placement, 🩸 = first bloods, 💀 = first deaths, "
-            f"{PI_ICON or PI} = hit 3/14 in a game",
+            f"{icons.pi() or PI} = hit 3/14 in a game",
         )
         pages.append(_decorate(embed, report.name, report.tag, report.rank))
     return pages
@@ -643,6 +659,7 @@ class StatsScreen(OwnedLayout):
                     discord.SelectOption(
                         label=label,
                         description=about,
+                        emoji=as_emoji(icons.agent(_agent(match.get("stats") or {}))),
                         value=mid,
                         default=mid == self.picked,
                     )
@@ -699,6 +716,7 @@ class StatsScreen(OwnedLayout):
                 discord.SelectOption(
                     label=name,
                     description=f"{breakdowns.games(t.matches)} • {t.win_rate:.0f}% wins",
+                    emoji=as_emoji(icons.agent(name)) if kind == "agent" else None,
                     default=name == self.picked,
                 )
                 for name, t in rows
@@ -782,7 +800,7 @@ def scoreboard_cards(
             f"{'**➤**' if pid == puuid else '  '} "
             f"`{stats.get('kills', 0):2d}/{stats.get('deaths', 0):2d}/"
             f"{stats.get('assists', 0):2d}` **{p.get('name', '?')}#{p.get('tag', '')}**"
-            f" | {_agent(p)} [{p.get('currenttier_patched', 'Unranked')}]\n"
+            f" | {_agent_named(p)} [{_rank_named(p.get('currenttier_patched'))}]\n"
             f"         HS: {hs:2.0f}% | ACS: {parsed.acs.get(pid, 0):3d} • "
             f"#{parsed.placement(pid) or '?'}"
             + (f" 🩸{fb}" if fb else "")
@@ -886,7 +904,8 @@ def _mmr_summary_text(s: rules.MMRSummary, rank: rules.Rank) -> str:
     if s.rated:
         lines[0] = f"**{s.rr_change:+d} RR** • " + lines[0]
         lines.append(
-            f"📈 {s.start_rank} {s.start_elo % 100} RR → {rank.name} {rank.rr} RR"
+            f"📈 {_rank_named(s.start_rank)} {s.start_elo % 100} RR → "
+            f"{_rank_named(rank.name)} {rank.rr} RR"
         )
     if per := _per_result(s):
         lines.append(per)
@@ -1057,9 +1076,8 @@ def board_lines(players: list[dict], start: int) -> str:
     lines = []
     for i, p in enumerate(players, start=start + 1):
         medal = Icon.MEDALS[i - 1] if i <= len(Icon.MEDALS) else f"`{i:>2}.`"
-        lines.append(
-            f"{medal} **{player(p['name'], p['tag'])}** • {p['rank']} • {p['elo']} RR"
-        )
+        badge = labelled(icons.rank(p["rank"]), f"**{player(p['name'], p['tag'])}**")
+        lines.append(f"{medal} {badge} • {p['rank']} • {p['elo']} RR")
     return "\n".join(lines) or BOARD_EMPTY
 
 
@@ -1122,7 +1140,7 @@ class LeaderboardScreen(layout.PagedList):
     def page_items(self, rows: list[dict], start: int) -> list[discord.ui.Item]:
         if self.tab == "pi":
             return [
-                layout.heading(f"{PI_ICON or PI} Most games pied"),
+                layout.heading(f"{icons.pi() or PI} Most games pied"),
                 layout.text(pi_lines(rows, start)),
                 layout.small("A π game: your score hit 3 kills, 14 deaths"),
                 self.footer(
@@ -1153,7 +1171,7 @@ class LeaderboardScreen(layout.PagedList):
             self.add_item(
                 layout.row(
                     self._tab("Ranks", Icon.WIN, "ranks"),
-                    self._tab("Games pied", PI_ICON or None, "pi"),
+                    self._tab("Games pied", icons.pi() or None, "pi"),
                 )
             )
         if self.pages > 1:
@@ -1187,7 +1205,8 @@ def placement_card(entry: dict, position: int, total: int) -> layout.Still:
         layout.heading(f"{Icon.WIN} {player(name, tag)}"),
         layout.text(
             f"**#{position}** of {embeds.plural(total, 'player')}\n"
-            f"**{entry['rank']}** • {entry['elo']} RR"
+            f"{labelled(icons.rank(entry['rank']), f'**{entry["rank"]}**')} "
+            f"• {entry['elo']} RR"
         ),
     ]
     if moment:

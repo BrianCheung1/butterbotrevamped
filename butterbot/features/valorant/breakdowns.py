@@ -4,8 +4,9 @@ agent's page. Built from a StatsReport; views.StatsView shows them."""
 import discord
 
 from butterbot.core import embeds
+from butterbot.core.app_emojis import labelled
 from butterbot.core.embeds import Color, clip, make
-from butterbot.features.valorant import rounds, rules
+from butterbot.features.valorant import icons, rounds, rules
 from butterbot.features.valorant.service import StatsReport
 
 FIELDS_SHOWN = 20  # maps or agents on one tab (Discord allows 25 fields)
@@ -221,7 +222,10 @@ def guns(t: rules.Totals, n: int = LINES_SHOWN) -> list[str]:
         share = kills / total * 100
         tiny = kills and share < 0.5
         noun = "kill" if kills == 1 else "kills"
-        line = f"**{name}** • **{kills}** {noun} ({'<1' if tiny else f'{share:.0f}'}%)"
+        shown_name = labelled(icons.gun(name), f"**{name}**")
+        line = (
+            f"{shown_name} • **{kills}** {noun} ({'<1' if tiny else f'{share:.0f}'}%)"
+        )
         if held:
             lost = held - won
             line += (
@@ -282,7 +286,7 @@ def agents_embed(report: StatsReport, who: str) -> discord.Embed:
     embed = _tab(report, f"🧑‍🚀 {who} • Agents", "Pick an agent below for maps")
     for name, t in list(report.breakdown(rules.agent_of).items())[:FIELDS_SHOWN]:
         embed.add_field(
-            name=f"{name} • {games(t.matches)}",
+            name=f"{labelled(icons.agent(name), name)} • {games(t.matches)}",
             value=group_line(t) + f"\nADR **{t.adr:.0f}** • HS **{t.hs:.0f}%**",
             inline=False,
         )
@@ -322,12 +326,16 @@ def detail_embed(report: StatsReport, who: str, kind: str, key: str) -> discord.
         openers.append(f"Average placement **{place}** • MVP **{t.mvp}**")
     if openers:
         summary.append(" • ".join(openers))
+    if kind == "agent":
+        icon = icons.agent(key) or icon  # their face
     embed = _tab(report, f"{icon} {key} • {who}", None, t)
     embed.description = "\n".join(summary)
     if field := rounds_field(t):
         embed.add_field(name=field[0], value=field[1], inline=False)
+    face = icons.agent if split is rules.agent_of else (lambda _name: "")
     rows = [
-        f"**{name}** {games(s.matches)} • {s.win_rate:.0f}% wins • KD {s.kd:.2f} "
+        f"{labelled(face(name), f'**{name}**')} {games(s.matches)} • "
+        f"{s.win_rate:.0f}% wins • KD {s.kd:.2f} "
         f"• ACS {s.acs:.0f}"
         for name, s in report.breakdown(split, matches).items()
     ]

@@ -5,7 +5,7 @@ from datetime import timedelta
 import discord
 import pytest
 
-from butterbot.core import layout
+from butterbot.core import app_emojis, layout
 from butterbot.features.valorant import rules, views
 from butterbot.features.valorant.api import RateLimited
 from butterbot.features.valorant.service import MMRReport, NoMatches, ValorantService
@@ -212,7 +212,7 @@ async def test_overview_and_matches_mark_pi_games():
 
 
 async def test_pi_games_use_the_bots_emoji_once_loaded(monkeypatch):
-    monkeypatch.setattr(views, "PI_ICON", "<:pi:123>")
+    monkeypatch.setitem(app_emojis._found, "pi", "<:pi:123>")
     report = await stats_report()
     report.totals.log_games, report.totals.log = 2, {"pi": 1}
     card = layout_text(layout.from_embed(views.stats_overview(report)))
