@@ -1,6 +1,7 @@
 """Valorant lookups, the leaderboard and the background rank refresh."""
 
 import asyncio
+import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -752,6 +753,13 @@ class ValorantService:
     async def leaderboard(self) -> list[dict]:
         return rules.sort_leaderboard(await self.repo.all())
 
+    async def pi_board(self) -> list[dict]:
+        """Leaderboard players who've been pied, most games pied first, from
+        every saved game (no API calls)."""
+        players = await self.repo.all()
+        rows = await self.games.logged_games() if self.games else []
+        return await asyncio.to_thread(_pi_board, players, rows)
+
     async def remove(self, players: list[tuple[str, str]]) -> list[tuple[str, str]]:
         removed = await self.repo.delete_many(players)
         for name, tag in players:
@@ -821,3 +829,11 @@ class ValorantService:
                 await asyncio.sleep(pause)
         logger.info(f"Valorant refresh: {result}")
         return result
+
+
+def _pi_board(players: list[dict], rows: list[tuple[str, str]]) -> list[dict]:
+    tracked = {(p["name"].lower(), p["tag"].lower()): p for p in players}
+    games = ((json.loads(game), json.loads(log)) for game, log in rows)
+    counts = rounds.pi_counts(games, set(tracked))
+    board = [{**tracked[key], "pi": n} for key, n in counts.items() if n]
+    return sorted(board, key=lambda p: (-p["pi"], p["name"].lower()))

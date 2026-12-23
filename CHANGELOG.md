@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.62.0 - 2026-12-23
+
+Games pied leaderboard.
+
+### New
+
+- π `/valorant leaderboard` has a Games pied tab: everyone on the leaderboard who's been pied, most π games first, from every game the bot has saved for them.
+
 ## 1.61.1 - 2026-12-23
 
 Clearer π games line.

@@ -68,6 +68,10 @@ class Service:
     async def leaderboard(self):
         return BOARD
 
+    async def pi_board(self):
+        self.pi_reads = getattr(self, "pi_reads", 0) + 1
+        return [{**BOARD[1], "pi": 3}, {**BOARD[0], "pi": 1}]
+
     async def remove(self, players):
         known = {(e["name"].lower(), e["tag"].lower()) for e in BOARD}
         return [p for p in players if p in known]
@@ -336,6 +340,20 @@ async def test_the_leaderboard(cog):
     cog.service = Service()
     await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
     assert "BoB" in layout_text(i.followups[0]["view"])
+
+
+async def test_the_leaderboards_games_pied_tab(cog):
+    cog.service = Service()
+    await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
+    screen = i.followups[0]["view"]
+    assert not screen.is_finished()  # one page, but tabs to press
+    await press(screen, "π Games pied", click := FakeInteraction())
+    text = layout_text(screen)
+    assert "🥇 **amy#EU2** • 3 games pied\n🥈 **BoB#NA1** • 1 game pied" in text
+    assert click.response.is_done()  # deferred while it reads the saved games
+    await press(screen, "Ranks", FakeInteraction())
+    await press(screen, "π Games pied", FakeInteraction())
+    assert cog.service.pi_reads == 1  # read once per screen
 
 
 async def test_finding_one_player_on_the_leaderboard(cog):

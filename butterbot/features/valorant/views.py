@@ -1085,10 +1085,29 @@ def board_post(players: list[dict], page: int) -> layout.Post:
     )
 
 
-class LeaderboardScreen(layout.PagedList):
-    """/valorant leaderboard in pages of 10, for the person who asked."""
+PI_BOARD_EMPTY = "Nobody's been pied yet."
 
-    def __init__(self, players: list[dict], interaction) -> None:
+
+def pi_lines(players: list[dict], start: int) -> str:
+    """The Games pied tab: one line per player, most games pied first."""
+    lines = []
+    for i, p in enumerate(players, start=start + 1):
+        medal = Icon.MEDALS[i - 1] if i <= len(Icon.MEDALS) else f"`{i:>2}.`"
+        pied = embeds.plural(p["pi"], "game")
+        lines.append(f"{medal} **{player(p['name'], p['tag'])}** • {pied} pied")
+    return "\n".join(lines) or PI_BOARD_EMPTY
+
+
+class LeaderboardScreen(layout.PagedList):
+    """/valorant leaderboard in pages of 10, for the person who asked: the
+    Ranks tab, and Games pied (read from saved games the first time it opens)."""
+
+    def __init__(
+        self,
+        players: list[dict],
+        interaction,
+        pi_board: Callable[[], Awaitable[list[dict]]] | None = None,
+    ) -> None:
         super().__init__(
             interaction.user.id,
             players,
@@ -1097,8 +1116,19 @@ class LeaderboardScreen(layout.PagedList):
             origin=interaction,
         )
         self.updated = updated(players)
+        self.ranks, self.pied, self.load_pied = players, None, pi_board
+        self.tab = "ranks"
 
     def page_items(self, rows: list[dict], start: int) -> list[discord.ui.Item]:
+        if self.tab == "pi":
+            return [
+                layout.heading(f"{PI_ICON or PI} Most games pied"),
+                layout.text(pi_lines(rows, start)),
+                self.footer(
+                    embeds.plural(len(self.rows), "player"),
+                    "A π game: your score hit 3 kills, 14 deaths",
+                ),
+            ]
         return [
             *board_items(rows, start),
             self.footer(
@@ -1106,6 +1136,39 @@ class LeaderboardScreen(layout.PagedList):
                 layout.ranks_updated(self.updated),
             ),
         ]
+
+    def draw(self) -> None:
+        start = self.page * self.per_page
+        rows = self.rows[start : start + self.per_page]
+        self.add_item(layout.card(*self.page_items(rows, start)))
+        if self.load_pied:
+            self.add_item(
+                layout.row(
+                    self._tab("Ranks", Icon.WIN, "ranks"),
+                    self._tab("Games pied", PI_ICON or None, "pi"),
+                )
+            )
+        if self.pages > 1:
+            self.add_item(layout.row(*page_buttons(self.page, self.pages, self._turn)))
+
+    def _tab(self, label: str, emoji: str | None, tab: str) -> discord.ui.Button:
+        async def switch(interaction: discord.Interaction) -> None:
+            if tab == "pi" and self.pied is None:
+                await interaction.response.defer()  # reads every saved game
+                self.pied = await self.load_pied()
+            self.tab, self.page = tab, 0
+            self.rows = self.pied if tab == "pi" else self.ranks
+            await self.show(interaction)
+
+        if not emoji and tab == "pi":
+            label = f"{PI} {label}"  # no emoji yet: π in the label
+        return tab_button(label, emoji, self.tab == tab, switch)
+
+    async def open(self, interaction: discord.Interaction, **send) -> None:
+        if self.load_pied:  # tabs to press, even on one page
+            await OwnedLayout.open(self, interaction, **send)
+        else:
+            await super().open(interaction, **send)
 
 
 def placement_card(entry: dict, position: int, total: int) -> layout.Still:

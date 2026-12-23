@@ -270,6 +270,28 @@ def log_stats(log: list[dict], players: list[dict], puuid: str) -> dict | None:
     return out
 
 
+def pi_counts(games, tracked: set[tuple[str, str]]) -> dict[tuple[str, str], int]:
+    """Games pied (see hit_score) for each tracked (name, tag), lower-case,
+    across saved `games` of (game, round log). Players are matched by the
+    puuid their name was seen with, so games from before a rename count."""
+    games = list(games)
+    puuids = {}
+    for game, _log in games:
+        for p in game["players"]:
+            key = (p["name"].lower(), p["tag"].lower())
+            if key in tracked:
+                puuids[p["puuid"]] = key
+    counts = dict.fromkeys(tracked, 0)
+    for game, log in games:
+        players = game["players"]
+        team = [(p.get("team") or "").lower() for p in players]
+        for i, p in enumerate(players):
+            key = puuids.get(p["puuid"])
+            if key and hit_score(log, team, i, PI_SCORE):
+                counts[key] += 1
+    return counts
+
+
 def hit_score(
     log: list[dict], team: list[str], me: int, score: tuple[int, int]
 ) -> bool:
