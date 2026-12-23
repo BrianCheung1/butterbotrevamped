@@ -148,6 +148,13 @@ class RefreshResult:
 
 
 @dataclass
+class PiBoard:
+    rows: list[dict]  # pied leaderboard players, most games pied first
+    games: int  # saved games counted (ones with a leaderboard player in them)
+    waiting: int  # their recent games not downloaded yet
+
+
+@dataclass
 class SyncResult:
     players: int = 0  # leaderboard players whose match list was read
     saved: int = 0  # games downloaded and saved
@@ -827,12 +834,18 @@ class ValorantService:
     async def leaderboard(self) -> list[dict]:
         return rules.sort_leaderboard(await self.repo.all())
 
-    async def pi_board(self) -> list[dict]:
+    async def pi_board(self, now: datetime | None = None) -> PiBoard:
         """Leaderboard players who've been pied, most games pied first, from
-        every saved game (no API calls)."""
+        every saved game, with how many games that is and how many recent
+        ones are still to download (no API calls)."""
         players = await self.repo.all()
         rows = await self.games.logged_games() if self.games else []
-        return await asyncio.to_thread(_pi_board, players, rows)
+        board, counted = await asyncio.to_thread(_pi_board, players, rows)
+        since = rules.api_time((now or utcnow()) - timedelta(days=SYNC_DAYS))
+        waiting = (
+            await self.games.unsaved(sorted(counted.puuids), since) if self.games else 0
+        )
+        return PiBoard(board, counted.games, waiting)
 
     async def remove(self, players: list[tuple[str, str]]) -> list[tuple[str, str]]:
         removed = await self.repo.delete_many(players)
@@ -905,9 +918,11 @@ class ValorantService:
         return result
 
 
-def _pi_board(players: list[dict], rows: list[tuple[str, str]]) -> list[dict]:
+def _pi_board(
+    players: list[dict], rows: list[tuple[str, str]]
+) -> tuple[list[dict], rounds.PiCounts]:
     tracked = {(p["name"].lower(), p["tag"].lower()): p for p in players}
     games = ((json.loads(game), json.loads(log)) for game, log in rows)
-    counts = rounds.pi_counts(games, set(tracked))
-    board = [{**tracked[key], "pi": n} for key, n in counts.items() if n]
-    return sorted(board, key=lambda p: (-p["pi"], p["name"].lower()))
+    counted = rounds.pi_counts(games, set(tracked))
+    board = [{**tracked[key], "pi": n} for key, n in counted.pied.items() if n]
+    return sorted(board, key=lambda p: (-p["pi"], p["name"].lower())), counted

@@ -29,6 +29,7 @@ Positions, images and damage events are left out (most of the 400 KB).
 """
 
 from collections import defaultdict
+from dataclasses import dataclass
 
 EXTRAS_VERSION = 2  # saved games from here on carry each player's "x"
 GAME_VERSION = 3  # ... and a round log
@@ -270,7 +271,14 @@ def log_stats(log: list[dict], players: list[dict], puuid: str) -> dict | None:
     return out
 
 
-def pi_counts(games, tracked: set[tuple[str, str]]) -> dict[tuple[str, str], int]:
+@dataclass
+class PiCounts:
+    pied: dict[tuple[str, str], int]  # games pied by (name, tag), lower-case
+    games: int  # saved games with a tracked player in them
+    puuids: set[str]  # the tracked players' puuids, as seen in those games
+
+
+def pi_counts(games, tracked: set[tuple[str, str]]) -> PiCounts:
     """Games pied (see hit_score) for each tracked (name, tag), lower-case,
     across saved `games` of (game, round log). Players are matched by the
     puuid their name was seen with, so games from before a rename count."""
@@ -282,14 +290,16 @@ def pi_counts(games, tracked: set[tuple[str, str]]) -> dict[tuple[str, str], int
             if key in tracked:
                 puuids[p["puuid"]] = key
     counts = dict.fromkeys(tracked, 0)
+    counted = 0
     for game, log in games:
         players = game["players"]
         team = [(p.get("team") or "").lower() for p in players]
-        for i, p in enumerate(players):
-            key = puuids.get(p["puuid"])
-            if key and hit_score(log, team, i, PI_SCORE):
-                counts[key] += 1
-    return counts
+        mine = [i for i, p in enumerate(players) if p["puuid"] in puuids]
+        counted += bool(mine)
+        for i in mine:
+            if hit_score(log, team, i, PI_SCORE):
+                counts[puuids[players[i]["puuid"]]] += 1
+    return PiCounts(counts, counted, set(puuids))
 
 
 def hit_score(

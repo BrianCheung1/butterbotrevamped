@@ -2,6 +2,7 @@
 background job that downloads old saved games again to add them."""
 
 import json
+from datetime import UTC, datetime
 
 import pytest
 
@@ -512,4 +513,22 @@ async def test_the_pi_board_counts_each_tracked_player_across_saved_games(
     await players.save("Me", "NA1", "Gold 1", 10)
     await players.save("You", "NA1", "Gold 2", 20)
     board = await ValorantService(None, players, games_repo).pi_board()
-    assert [(p["name"], p["pi"]) for p in board] == [("me", 3)]  # nobody else pied
+    assert [(p["name"], p["pi"]) for p in board.rows] == [("me", 3)]  # nobody else
+    assert (board.games, board.waiting) == (4, 0)
+
+
+async def test_the_pi_board_counts_recent_games_still_to_download(db, games_repo):
+    named = [{**p, "name": p["puuid"].title(), "tag": "NA1"} for p in PLAYERS]
+    await games_repo.save_games([{"id": "a", "started_at": "2026-12-20T00:00:00Z",
+                                  "season": "e1", "players": named, "r": []}])  # fmt: skip
+    await games_repo.add_history("me", [
+        ("a", "2026-12-20T00:00:00Z"),  # saved
+        ("b", "2026-12-21T00:00:00Z"),  # on the list, not saved: waiting
+        ("old", "2026-11-01T00:00:00Z"),  # past 14 days: the job won't fetch it
+    ])  # fmt: skip
+    await games_repo.add_history("you", [("b", "2026-12-21T00:00:00Z")])  # once
+    players = PlayerRepository(db)
+    await players.save("Me", "NA1", "Gold 1", 10)
+    service = ValorantService(None, players, games_repo)
+    board = await service.pi_board(datetime(2026, 12, 23, tzinfo=UTC))
+    assert (board.rows, board.games, board.waiting) == ([], 1, 1)

@@ -26,7 +26,7 @@ from butterbot.core.pagination import page_buttons
 from butterbot.core.replies import refuse
 from butterbot.core.views import UNTIL_RESTART, tab_button
 from butterbot.features.valorant import breakdowns, chart, rules
-from butterbot.features.valorant.service import MMRReport, StatsReport
+from butterbot.features.valorant.service import MMRReport, PiBoard, StatsReport
 
 logger = setup_logger("Valorant")
 
@@ -1106,7 +1106,7 @@ class LeaderboardScreen(layout.PagedList):
         self,
         players: list[dict],
         interaction,
-        pi_board: Callable[[], Awaitable[list[dict]]] | None = None,
+        pi_board: Callable[[], Awaitable[PiBoard]] | None = None,
     ) -> None:
         super().__init__(
             interaction.user.id,
@@ -1124,9 +1124,15 @@ class LeaderboardScreen(layout.PagedList):
             return [
                 layout.heading(f"{PI_ICON or PI} Most games pied"),
                 layout.text(pi_lines(rows, start)),
+                layout.small("A π game: your score hit 3 kills, 14 deaths"),
                 self.footer(
                     embeds.plural(len(self.rows), "player"),
-                    "A π game: your score hit 3 kills, 14 deaths",
+                    f"Counted from {embeds.plural(self.pied.games, 'saved game')}",
+                    *(
+                        [f"{embeds.plural(waiting, 'recent game')} still saving"]
+                        if (waiting := self.pied.waiting)
+                        else []
+                    ),
                 ),
             ]
         return [
@@ -1157,7 +1163,7 @@ class LeaderboardScreen(layout.PagedList):
                 await interaction.response.defer()  # reads every saved game
                 self.pied = await self.load_pied()
             self.tab, self.page = tab, 0
-            self.rows = self.pied if tab == "pi" else self.ranks
+            self.rows = self.pied.rows if tab == "pi" else self.ranks
             await self.show(interaction)
 
         if not emoji and tab == "pi":

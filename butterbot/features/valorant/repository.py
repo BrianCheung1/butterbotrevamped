@@ -233,6 +233,20 @@ class GameRepository:
 
     # ---------------- Match lists ----------------
 
+    async def unsaved(self, puuids: list[str], since: str) -> int:
+        """Games on these players' match lists from `since` on that aren't
+        saved yet (each counted once)."""
+        if not puuids:
+            return 0
+        marks = ",".join("?" * len(puuids))
+        async with self._conn.execute(
+            "SELECT COUNT(DISTINCT h.match_id) FROM valorant_history h "
+            "LEFT JOIN valorant_games g USING (match_id) "
+            f"WHERE g.match_id IS NULL AND h.started_at >= ? AND h.puuid IN ({marks})",
+            (since, *puuids),
+        ) as cursor:
+            return (await cursor.fetchone())[0]
+
     async def add_history(self, puuid: str, rows: list[tuple[str, str]]) -> None:
         if not rows:
             return

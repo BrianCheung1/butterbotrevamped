@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.64.0 - 2026-12-23
+
+Games pied says what it counted.
+
+### Changed
+
+- π The Games pied tab on `/valorant leaderboard` now says how many saved games it counted, and how many recent games are still being saved.
+
 ## 1.63.0 - 2026-12-23
 
 Games pied keeps up by itself.
