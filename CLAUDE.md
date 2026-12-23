@@ -60,6 +60,10 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
     (`features/valorant/emojis/`), uploaded by `load(bot, folder)` at startup;
     `get(name)` gives `"<:name:id>"` or "" until loaded, so put the icon beside the
     name (`labelled(icon, text)`), never instead of it. Never write an emoji id in code
+  - `core.activity` tells the error log what was running (command, panel click, job) and
+    who started it: commands, `Owned` clicks and `keep_running` jobs set it, so an error a
+    feature logs itself (`logger.error`) gets Who/Where/Options on its card. New ways in
+    (a listener, a non-owned panel) call `activity.start(...)`
   - `@owner_command` for owner tools (owner only, dev server only, hidden)
   - `@app_commands.check(is_owner_or_mod_check)` for mod commands (`/help` tags them)
 - Screens in the Components V2 style (decision 0005: panels, not simple results) extend

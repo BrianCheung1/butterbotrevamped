@@ -16,7 +16,7 @@ from datetime import datetime
 import discord
 from discord.ext import commands, tasks
 
-from butterbot.core import git
+from butterbot.core import activity, git
 from butterbot.core.clock import utcnow
 from butterbot.core.crash import take_crash
 from butterbot.core.logger import setup_logger
@@ -44,6 +44,7 @@ class ErrorLogHandler(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         if not report.forwards(record):
             return
+        report.add_activity(record, activity.current())
         if len(self.pending) == self.pending.maxlen:
             self.dropped += 1
         self.pending.append(record)

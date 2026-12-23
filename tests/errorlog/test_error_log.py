@@ -1,13 +1,17 @@
 """The error log: what it forwards, how it reads, restarts vs crashes, and
 who sees the option on /notifications."""
 
+import asyncio
 import logging
 import sys
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import aiosqlite
+import discord
 
+from butterbot.core import activity
+from butterbot.core.activity import Activity
 from butterbot.core.crash import save_crash, take_crash
 from butterbot.core.migrations import add_missing_columns, columns
 from butterbot.core.uptime import LastRun, Uptime
@@ -76,6 +80,81 @@ def test_failed_command_card_says_what_who_where_and_why():
         "Where": "<#5> in Test server",
         "Options": "amount: 5k",
     }
+
+
+def test_an_error_logged_during_a_command_says_who_where_and_what():
+    """A feature's own error (the TFT key expired) while someone's command ran:
+    the card names the command, the person, the channel and what they typed."""
+    doing = Activity("/tft stats", "<@7> (tester)", "<#5> in Test server", "name: bob")
+    handler = ErrorLogHandler()
+
+    async def command():
+        activity.start(doing)
+        await asyncio.create_task(later())  # a task it started keeps it
+
+    async def later():
+        logging.getLogger("TftAPI").addHandler(handler)
+        try:
+            logging.getLogger("TftAPI").error("Riot API 401 for league")
+        finally:
+            logging.getLogger("TftAPI").removeHandler(handler)
+
+    asyncio.run(command())
+    [rec], _ = handler.take()
+    embed = report.report_embed(report.Report(rec))
+    assert embed.title == "⚠️ Error in TftAPI"
+    assert {f.name: f.value for f in embed.fields} == {
+        "During": "/tft stats",
+        "Who": "<@7> (tester)",
+        "Where": "<#5> in Test server",
+        "Options": "name: bob",
+    }
+    assert activity.current() is None  # it stayed with that command
+
+
+def test_a_failed_commands_own_details_win():
+    rec = record(command="/roll", user="<@7> (tester)", where="<#5> in S")
+    report.add_activity(rec, Activity("/other", "<@9> (x)", "<#1> in T"))
+    assert (rec.user, rec.where, getattr(rec, "during", None)) == (
+        "<@7> (tester)", "<#5> in S", None,
+    )  # fmt: skip
+
+
+async def test_jobs_and_clicks_say_what_they_were():
+    from butterbot.core.scheduling import keep_running
+
+    seen = []
+
+    @keep_running
+    async def refresh_ranks():
+        seen.append(activity.current())
+
+    await asyncio.create_task(refresh_ranks())
+    assert (
+        seen[0].during.startswith("Scheduled job ")
+        and "refresh_ranks" in seen[0].during
+    )
+
+    from butterbot.core.layout import OwnedLayout
+    from tests.fakes import FakeInteraction
+
+    class Panel(OwnedLayout):
+        def draw(self):
+            self.add_item(
+                discord.ui.ActionRow(discord.ui.Button(label="Refresh", custom_id="r"))
+            )
+
+    click = FakeInteraction()
+    click.data = {"custom_id": "r"}
+
+    async def press():
+        panel = Panel(click.user.id)
+        panel.redraw()
+        await panel.interaction_check(click)
+        return activity.current()
+
+    doing = await asyncio.create_task(press())
+    assert doing.during == "Refresh on Panel" and doing.user
 
 
 def test_other_errors_name_their_source_without_colour_codes():

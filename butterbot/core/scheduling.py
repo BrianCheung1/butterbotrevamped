@@ -23,6 +23,8 @@ from datetime import datetime
 
 from discord.ext import tasks
 
+from butterbot.core.activity import Activity
+from butterbot.core.activity import start as start_activity
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
 
@@ -55,6 +57,8 @@ def keep_running[**P](
 ) -> Callable[P, Awaitable[None]]:
     @functools.wraps(job)
     async def run(*args: P.args, **kwargs: P.kwargs) -> None:
+        # Errors logged during the job say which job it was.
+        start_activity(Activity(f"Scheduled job {job.__qualname__}"))
         try:
             await job(*args, **kwargs)
         except Exception:
