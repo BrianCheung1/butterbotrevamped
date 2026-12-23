@@ -502,9 +502,7 @@ def test_counts_and_records_use_the_shared_formats():
 
 # Posts that go out through channels.broadcast as embeds, and why (decision 0007:
 # the nightly posts are V2 cards).
-EMBED_BROADCASTS = {
-    "patchnotes": "patch notes aren't nightly; they move to V2 separately",
-}
+EMBED_BROADCASTS: dict[str, str] = {}
 
 
 def test_nightly_posts_are_cards():

@@ -23,9 +23,9 @@ def _mark(post: Example, name: str) -> Example:
     return post
 
 
-def _patch_notes() -> list[discord.Embed]:
+def _patch_notes() -> list[Example]:
     from butterbot.core.changelog import Release
-    from butterbot.features.patchnotes.views import release_embed
+    from butterbot.features.patchnotes.views import release_card
 
     release = Release(
         "1.18.0",
@@ -35,7 +35,7 @@ def _patch_notes() -> list[discord.Embed]:
             "Fixed": ["🔇 `/mute` works again."],
         },
     )
-    return [release_embed(release)]
+    return [release_card(release)]
 
 
 async def _leaderboards(bot, guild) -> list[Example]:

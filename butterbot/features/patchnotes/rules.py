@@ -3,7 +3,7 @@
 from butterbot.core.changelog import SECTIONS, Release
 
 ICONS = {"New": "✨", "Changed": "🔧", "Fixed": "🐛", "Removed": "🗑️"}
-MAX_TEXT = 3900  # leaves room in the 4096-character embed description
+MAX_TEXT = 3800  # leaves room for the card's heading and footnote in 4000
 
 
 def to_announce(releases: list[Release], announced: set[str]) -> list[Release]:
