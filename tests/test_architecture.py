@@ -464,7 +464,6 @@ def test_lasting_layouts_are_few():
 # Views that aren't Owned panels, and why (decision 0006: Owned panels grey out
 # when the bot stops; these don't).
 NOT_OWNED = {
-    "HeistView": "the heist lobby: anyone joins; its bets are refunded on a restart",
     "ApprovalView": "emote requests: any mod answers, within a day",
     "TitlePicker": "/title's private picker: only its user sees it (could be Owned)",
     "EquipPickerView": "/equip's private picker: only its user sees it (could be Owned)",

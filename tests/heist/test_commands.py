@@ -15,6 +15,7 @@ from tests.fakes import (
     assert_books_balance,
     fill,
     labels,
+    layout_text,
     press,
 )
 
@@ -63,9 +64,17 @@ async def test_a_heist_settles_every_bet(cog, bot, monkeypatch):
     for user in CREW:
         i = await join(view, user, "5k")
         assert i.edits and not i.sent  # the lobby updated, no refusal
+    lobby = layout_text(view)
+    assert "Crew (3)" in lobby and "<@2> • $5,000" in lobby
+    assert "Pot **$15,000**" in lobby
     gate.set()  # time's up
     await task
     assert view.is_finished()
+    assert "underway" in layout_text(view)
+    [join_button] = [c for c in view.walk_children() if getattr(c, "label", 0)]
+    assert join_button.disabled  # no joining once it starts
+    [results] = view.message.replies
+    assert "Paid out" in layout_text(results["view"])
     for user in CREW:
         assert await bot.wallet(user.id) != 50_000  # won or lost
     await assert_books_balance(bot, *(u.id for u in CREW))

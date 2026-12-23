@@ -15,10 +15,10 @@ from butterbot.features.gambling.views import (
     roll_rules_embed,
 )
 from butterbot.features.heist.service import Heist
-from butterbot.features.heist.views import lobby_embed
+from butterbot.features.heist.views import lobby_items
 from butterbot.features.info.help import GETTING_STARTED
 from butterbot.features.stats.views import NEW_PLAYER, game_stats_embed
-from tests.fakes import FakeInteraction, FakeUser
+from tests.fakes import FakeInteraction, FakeUser, layout_text
 
 
 def test_rules_pages_match_the_game():
@@ -75,8 +75,8 @@ def test_new_players_get_a_starting_point():
 
 
 def test_heist_lobby_explains_the_crew_bonus():
-    lobby = lobby_embed(Heist(creator_id=1), datetime.now(UTC))
-    assert "$1,000+" in lobby.description and "4%" in lobby.description
+    lobby = layout_text(lobby_items(Heist(creator_id=1), datetime.now(UTC), False))
+    assert "$1,000+" in lobby and "4%" in lobby
 
 
 async def test_steal_protected_list_explains_itself():
