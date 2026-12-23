@@ -45,6 +45,11 @@ REFRESH_AFTER_HOURS = 2
 REFRESH_EVERY = 120
 REFRESH_BATCH = 5
 REFETCH_BATCH = 10  # old games downloaded again per run, for rounds and guns
+# The 6-hour job saves leaderboard players' new games (for Games pied, and so
+# /valorant stats has them ready): at most this many a run (about 2 requests
+# each, in the background), from the last SYNC_DAYS. The rest wait a run.
+SYNC_GAMES = 40
+SYNC_DAYS = 14
 
 
 class NoMatches(ValorantError):
@@ -139,6 +144,14 @@ class RefreshResult:
     removed: int = 0
     kept: int = 0  # API errors: left alone for next time
     skipped: int = 0
+    rate_limited: bool = False
+
+
+@dataclass
+class SyncResult:
+    players: int = 0  # leaderboard players whose match list was read
+    saved: int = 0  # games downloaded and saved
+    left: int = 0  # recent games still to download (the next run)
     rate_limited: bool = False
 
 
@@ -700,6 +713,67 @@ class ValorantService:
         await self.games.mark_refetch_failed(failed)
         result.failed = len(failed)
         result.waiting, result.total = await self.games.refetch_counts()
+        return result
+
+    async def sync_leaderboard(
+        self, now: datetime | None = None, budget: int = SYNC_GAMES
+    ) -> SyncResult:
+        """Save leaderboard players' recent games, so Games pied and their
+        /valorant stats don't wait for someone to look them up. Reads each
+        match list, then downloads the newest unsaved games across everyone,
+        all in the background (people's commands go first)."""
+        result = SyncResult()
+        if self.games is None:
+            return result
+        now = now or utcnow()
+        since = rules.api_time(now - timedelta(days=SYNC_DAYS))
+        wanted: dict[str, tuple[str, str]] = {}  # match id -> (started, region)
+        for p in await self.repo.all():
+            who = f"{p['name']}#{p['tag']}"
+            try:
+                region, puuid = await self.locate(p["name"], p["tag"])
+                if puuid is None:
+                    continue
+                async with self._locks.setdefault(puuid, asyncio.Lock()):
+                    state = await self._read_list(
+                        puuid, region, await self.games.sync_state(puuid),
+                        LATER, LIST_CHUNKS, since, now,
+                    )  # fmt: skip
+                    await self.games.set_sync(puuid, state)
+            except RateLimited:
+                result.rate_limited = True
+                break
+            except ValorantError as e:
+                logger.info(f"[VALORANT] sync skipped {who}: {type(e).__name__}")
+                continue
+            result.players += 1
+            for mid, started in await self.games.history(puuid, since):
+                wanted.setdefault(mid, (started, region))
+        if result.rate_limited:  # the API wants a break: games wait a run
+            logger.info(f"[VALORANT] leaderboard games paused: {result}")
+            return result
+        saved = await self.games.seasons(list(wanted))
+        todo = sorted(
+            ((started, mid, region) for mid, (started, region) in wanted.items()
+             if mid not in saved),
+            reverse=True,
+        )  # fmt: skip
+        for i, (_started, mid, region) in enumerate(todo[:budget]):
+            try:
+                raw = await self.api.game(mid, region, LATER)
+            except RateLimited:
+                result.rate_limited = True
+                result.left = len(todo) - i
+                break
+            except (PlayerNotFound, ApiUnavailable) as e:
+                logger.info(f"[VALORANT] game {mid}: {type(e).__name__}")
+                continue
+            if (game := rules.compact_game(raw)) and game["id"] == mid:
+                await self.games.save_games([game])
+                result.saved += 1
+        else:
+            result.left = max(0, len(todo) - budget)
+        logger.info(f"[VALORANT] leaderboard games: {result}")
         return result
 
     async def mmr(
