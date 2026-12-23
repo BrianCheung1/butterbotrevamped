@@ -223,9 +223,12 @@ async def test_equip_picker_equips_what_you_pick(cog, bot, db):
     await cog.equip.callback(cog, i := FakeInteraction(), None)
     [menu] = i.sent
     assert menu["ephemeral"]
-    await pick(menu["view"], "pickaxe_wooden", p := FakeInteraction())
-    assert p.edits and p.edits[0]["view"] is None
+    await pick(menu["view"], "pickaxe_wooden", FakeInteraction())
     assert (await bot.work.repo.equipped(1))["pickaxe"] == "pickaxe_wooden"
+    text = layout_text(menu["view"])  # the picker stays open, showing the change
+    assert "Pickaxe: **Wooden Pickaxe**" in text
+    assert "**Wooden Pickaxe** is now your pickaxe." in text
+    assert "Every tool you own is equipped." in text
 
 
 async def test_a_double_click_buys_once(cog, bot, db):

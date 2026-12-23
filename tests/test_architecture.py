@@ -465,8 +465,6 @@ def test_lasting_layouts_are_few():
 # when the bot stops; these don't).
 NOT_OWNED = {
     "ApprovalView": "emote requests: any mod answers, within a day",
-    "TitlePicker": "/title's private picker: only its user sees it (could be Owned)",
-    "EquipPickerView": "/equip's private picker: only its user sees it (could be Owned)",
 }
 
 

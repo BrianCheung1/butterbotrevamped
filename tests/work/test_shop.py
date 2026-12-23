@@ -90,6 +90,8 @@ async def test_each_item_has_a_button_and_only_affordable_ones_work():
 async def test_equip_picker_marks_tools_you_cant_use_yet():
     s = state(owned=frozenset({"pickaxe_wooden", "pickaxe_iron"}))
     view = EquipPickerView(None, 1, s)
-    options = {o.value: o for o in view.children[0].options}
+    view.redraw()
+    [menu] = [c for c in view.walk_children() if isinstance(c, discord.ui.Select)]
+    options = {o.value: o for o in menu.options}
     assert str(options["pickaxe_iron"].emoji) == "🔒"
     assert options["pickaxe_wooden"].description == "+25% mining pay"

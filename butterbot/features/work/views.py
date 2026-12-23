@@ -99,13 +99,18 @@ def purchase_embed(
     return embed
 
 
+def tool_kind(key: str) -> str:
+    """A tool's kind: pickaxe or fishing rod."""
+    return rules.tool_type(key).replace("fishingrod", "fishing rod")
+
+
+def equipped_text(key: str) -> str:
+    return f"**{rules.tool_display_name(key)}** is now your {tool_kind(key)}."
+
+
 def equip_embed(key: str) -> discord.Embed:
     return embeds.success(
-        "Tool equipped",
-        description=(
-            f"{Icon.TOOL} **{rules.tool_display_name(key)}** is now your "
-            f"{rules.tool_type(key).replace('fishingrod', 'fishing rod')}."
-        ),
+        "Tool equipped", description=f"{Icon.TOOL} {equipped_text(key)}"
     )
 
 
