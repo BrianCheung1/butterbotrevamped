@@ -11,10 +11,11 @@ from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
 from butterbot.core.notice import Notice
 from butterbot.core.replies import refuse
-from butterbot.core.views import OwnedView
+from butterbot.core.views import OwnedView, tab_button
 from butterbot.features.economy import rules as economy_rules
 from butterbot.features.economy import titles
 from butterbot.features.economy.errors import EconomyError
+from butterbot.features.economy.views import TitleChooser
 from butterbot.features.work import rules
 from butterbot.features.work.rules import ItemStatus, ShopState
 from butterbot.features.work.service import Purchase, WorkService
@@ -40,7 +41,7 @@ def status_text(key: str, state: ShopState) -> str:
         if status is ItemStatus.EQUIPPED:
             return "✅ Shown next to your name"
         if status is ItemStatus.OWNED:
-            return "🎒 Owned • show it with `/title`"
+            return "🎒 Owned • show it with `/equip` → Title"
     if status is ItemStatus.EQUIPPED:
         return "✅ Equipped"
     if status is ItemStatus.OWNED:
@@ -329,17 +330,59 @@ class ShopView(OwnedLayout):
 
 
 class EquipPickerView(OwnedLayout):
-    """/equip with no name: what's equipped, and a menu of the tools in your
-    inventory. It stays open after a pick, so you can equip the other kind."""
+    """/equip with no name: a Tools tab (what's equipped, and a menu of the
+    tools in your inventory) and a Title tab (the title next to your name).
+    It stays open after a pick, so you can change something else."""
 
-    def __init__(self, service: WorkService, user_id: int, state: ShopState) -> None:
+    def __init__(
+        self,
+        service: WorkService,
+        user_id: int,
+        state: ShopState,
+        title: TitleChooser | None = None,
+        tab: str = "tools",
+    ) -> None:
         super().__init__(
             user_id, hint="Run `/equip` to equip your own tools.", timeout=TIMEOUT
         )
         self.service, self.user_id, self.state = service, user_id, state
+        self.title, self.tab = title, tab
         self.notice: Notice | None = None
 
     def draw(self) -> None:
+        if self.tab == "title" and self.title is not None:
+            items = self.title.items(self._pick_title)
+            if self.notice:
+                items.append(layout.text(self.notice.text))
+            items.append(
+                layout.small(
+                    "Titles show next to your name on /balance and the leaderboards."
+                )
+            )
+            color = self.notice.color if self.notice else Color.INFO
+            self.add_item(layout.card(*items, color=color))
+        else:
+            self._draw_tools()
+        if self.title is not None:
+            self.add_item(
+                layout.row(
+                    tab_button("Tools", "🛠️", self.tab == "tools", self._tab("tools")),
+                    tab_button("Title", "🏷️", self.tab == "title", self._tab("title")),
+                )
+            )
+
+    def _tab(self, tab: str):
+        async def switch(interaction: discord.Interaction) -> None:
+            self.tab, self.notice = tab, None
+            await self.show(interaction)
+
+        return switch
+
+    async def _pick_title(self, interaction: discord.Interaction) -> None:
+        self.notice = await self.title.pick(interaction.data["values"][0])
+        await self.show(interaction)
+
+    def _draw_tools(self) -> None:
         state = self.state
         equipped = "\n".join(
             f"{Icon.TOOL} {tool_kind(key).capitalize()}: **{rules.tool_display_name(key)}**"
@@ -351,8 +394,10 @@ class EquipPickerView(OwnedLayout):
         ]
         if state.owned:
             items.append(layout.row(self._menu()))
-        else:
+        elif state.equipped:
             items.append(layout.text("Every tool you own is equipped."))
+        else:
+            items.append(layout.text("You have no tools yet. Buy one in /shop."))
         if self.notice:
             items.append(layout.text(self.notice.text))
         items.append(layout.small("Buy more tools in /shop."))

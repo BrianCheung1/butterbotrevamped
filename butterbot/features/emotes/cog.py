@@ -14,6 +14,7 @@ from butterbot.features.emotes import rules
 from butterbot.features.emotes.views import (
     REQUEST_TIMEOUT,
     ApprovalView,
+    CopyForm,
     DeleteEmojiView,
     delete_emoji,
 )
@@ -49,8 +50,8 @@ class Emotes(commands.Cog):
         description="Ask to add an emoji from another emoji, an image link or an upload.",
     )
     @app_commands.describe(
-        emote_or_url="A custom emoji or an image link (.png, .jpg, .gif or .webp)",
-        name="The new emoji's name (needed for links and uploads)",
+        emote_or_url="A custom emoji or an image link; leave everything empty for a form",
+        name="The new emoji's name (leave empty to keep its own)",
         attachment="An image to upload (.png, .jpg, .gif or .webp)",
     )
     async def steal_emote(
@@ -60,6 +61,19 @@ class Emotes(commands.Cog):
         name: str | None = None,
         attachment: discord.Attachment | None = None,
     ) -> None:
+        if emote_or_url is None and attachment is None:
+            await interaction.response.send_modal(CopyForm(self._request, name))
+            return
+        await self._request(interaction, emote_or_url, name, attachment)
+
+    async def _request(
+        self,
+        interaction: discord.Interaction,
+        emote_or_url: str | None,
+        name: str | None,
+        attachment: discord.Attachment | None,
+    ) -> None:
+        """Download and check the image, then post it for a moderator."""
         await interaction.response.defer()
         try:
             source = rules.parse(

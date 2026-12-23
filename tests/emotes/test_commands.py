@@ -213,9 +213,9 @@ async def test_a_bad_image_is_refused_privately(cog, monkeypatch, fail, text):
     assert refusal["ephemeral"] and text in refusal["embed"].description
 
 
-async def test_nothing_to_copy_is_refused(cog):
-    [refusal] = (await request(cog, Server(), emote=None)).followups
-    assert refusal["ephemeral"]
+async def test_a_name_alone_opens_the_form_with_it_filled_in(cog):
+    i = await request(cog, Server(), emote=None, name="party")
+    assert i.modals[0].name.default == "party"
 
 
 # ---------------- /emote delete ----------------
@@ -362,3 +362,41 @@ async def test_done_closes_the_panel_with_what_was_deleted(cog):
     assert view.is_finished() and buttons(view) == []
     assert edit["attachments"] == []  # the last deleted emoji's picture goes
     assert "Deleted 1 emoji" in layout_text(view) and "`:pog:`" in layout_text(view)
+
+
+async def test_no_options_opens_a_form_that_requests_the_same_way(cog):
+    from types import SimpleNamespace
+
+    from tests.fakes import fill
+    from tests.fakes import labels as form_labels
+
+    server = Server()
+    await cog.steal_emote.callback(cog, opened := interaction(REQUESTER, server))
+    form = opened.modals[0]
+    assert list(form_labels(form)) == [
+        "Emoji or image link",
+        "Or upload an image",
+        "Name",
+    ]
+    form.upload._values = [
+        SimpleNamespace(filename="party.png", url="https://cdn.example/party.png")
+    ]
+    fill(form, "source", "")
+    fill(form, "name", "")
+    await form.on_submit(sent := interaction(REQUESTER, server))
+    view = sent.followups[0]["view"]
+    assert "`:party:`" in layout_text(view)
+
+
+async def test_an_empty_form_is_refused_privately(cog):
+    from tests.fakes import fill
+
+    server = Server()
+    await cog.steal_emote.callback(cog, opened := interaction(REQUESTER, server))
+    form = opened.modals[0]
+    form.upload._values = []
+    fill(form, "source", "")
+    fill(form, "name", "")
+    await form.on_submit(sent := interaction(REQUESTER, server))
+    [reply] = sent.sent or sent.followups
+    assert reply["ephemeral"] and "Give a custom emoji" in reply["embed"].description

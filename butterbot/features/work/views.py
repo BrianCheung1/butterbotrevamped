@@ -93,7 +93,7 @@ def purchase_embed(
     elif bought.key.startswith(TITLE_PREFIX):
         embed.add_field(
             name="Showing now",
-            value="It's next to your name. Switch titles with `/title`.",
+            value="It's next to your name. Switch titles in `/equip` → Title.",
             inline=True,
         )
     return embed

@@ -89,19 +89,6 @@ class Economy(EconomyRefusals, commands.Cog):
         user = user or interaction.user
         await self._open_bank(interaction, user, await self.economy.profile(user.id))
 
-    @app_commands.command(
-        name="title", description="Choose the title shown next to your name."
-    )
-    async def title(self, interaction: discord.Interaction) -> None:
-        owned, shown = await self.economy.repo.titles(interaction.user.id)
-        if not owned:
-            await interaction.response.send_message(
-                embed=views.no_titles_embed(), ephemeral=True
-            )
-            return
-        picker = views.TitlePicker(self.economy, interaction.user.id, owned, shown)
-        await picker.open(interaction, ephemeral=True)
-
     @app_commands.command(name="give", description="Give another player money.")
     @app_commands.describe(
         user="Who gets the money",

@@ -39,7 +39,6 @@ GLOBAL_COMMANDS = {
     "slots",
     "stats",
     "steal",
-    "title",
     "unmute",
     "valorant leaderboard",
     "valorant mmr",

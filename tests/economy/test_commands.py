@@ -1,4 +1,4 @@
-"""/give, /daily, /balance, /title and /bank run end to end against a test
+"""/give, /daily, /balance and /bank run end to end against a test
 database: who sees what, and that the money ledger matches every wallet."""
 
 import pytest
@@ -140,12 +140,6 @@ async def test_your_balance_has_the_bank_buttons(cog, bot):
     text = layout_text(panel)
     assert "## 💰 Balance" in text and "**💎 Net worth** **$10,000**" in text
     assert await bot.wallet(1) == 10_000
-
-
-async def test_no_titles_yet_is_private(cog):
-    await cog.title.callback(cog, i := FakeInteraction(ME))
-    [reply] = i.sent
-    assert reply["ephemeral"] and "view" not in reply
 
 
 async def test_someone_elses_bank_is_read_only(cog):

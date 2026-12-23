@@ -76,4 +76,4 @@ class AlreadyClaimed(EconomyError):
 
 class TitleOwned(EconomyError):
     def __init__(self) -> None:
-        super().__init__("You already own that title. Show it with /title.")
+        super().__init__("You already own that title. Show it with /equip → Title.")

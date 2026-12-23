@@ -15,6 +15,57 @@ from butterbot.core.views import UNTIL_RESTART
 from butterbot.features.emotes.rules import Source
 
 REQUEST_TIMEOUT = 86400  # a day for a moderator to answer
+FORM_TIMEOUT = 600  # a closed form never answers: let discord.py forget it
+
+
+class CopyForm(discord.ui.Modal):
+    """/emote copy with no options: paste an emoji or a link, or upload an
+    image, and optionally name it. `on_submit(interaction, text, name,
+    upload)` runs the same request as the command's options."""
+
+    def __init__(self, on_submit, name: str | None = None) -> None:
+        super().__init__(title="Copy an emoji", timeout=FORM_TIMEOUT)
+        self.submit = on_submit
+        self.source = discord.ui.TextInput(
+            placeholder=":pog: pasted from any server, or https://.../image.png",
+            required=False,
+            max_length=400,
+        )
+        self.upload = discord.ui.FileUpload(required=False, max_values=1)
+        self.name = discord.ui.TextInput(
+            placeholder="pog", default=name, required=False, min_length=2, max_length=32
+        )
+        self.add_item(
+            discord.ui.Label(
+                text="Emoji or image link",
+                description="Paste a custom emoji from any server, or a .png, .jpg, "
+                ".gif or .webp link",
+                component=self.source,
+            )
+        )
+        self.add_item(
+            discord.ui.Label(
+                text="Or upload an image",
+                description="Under 256 KB",
+                component=self.upload,
+            )
+        )
+        self.add_item(
+            discord.ui.Label(
+                text="Name",
+                description="Letters, numbers and _; leave empty to keep its own name",
+                component=self.name,
+            )
+        )
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        upload = self.upload.values[0] if self.upload.values else None
+        await self.submit(
+            interaction,
+            self.source.value.strip() or None,
+            self.name.value.strip() or None,
+            upload,
+        )
 
 
 def slots_left(guild: discord.Guild) -> str:

@@ -137,10 +137,24 @@ async def test_no_shopping_during_blackjack(cog, bot):
     assert refusal["ephemeral"] and not i.deferred
 
 
-async def test_equip_with_nothing_to_equip(cog):
+async def test_equip_with_nothing_to_equip_says_where_to_buy(cog):
     await cog.equip.callback(cog, i := FakeInteraction(), None)
-    [refusal] = i.sent
-    assert refusal["ephemeral"] and "Buy one" in refusal["embed"].description
+    [reply] = i.sent
+    text = layout_text(reply["view"])
+    assert reply["ephemeral"] and "You have no tools yet. Buy one in /shop." in text
+    await press(reply["view"], "Title", FakeInteraction())
+    assert "You don't own a title yet" in layout_text(reply["view"])
+
+
+async def test_equip_opens_on_the_title_tab_with_only_titles(cog, bot):
+    await bot.economy.repo.set_wallet(1, 300_000)
+    await bot.work.buy(1, "title_hustler")
+    await cog.equip.callback(cog, i := FakeInteraction(), None)
+    view = i.sent[0]["view"]
+    assert "🏷️ Your title" in layout_text(view)
+    await pick(view, "none", FakeInteraction())
+    assert (await bot.economy.repo.titles(1))[1] is None
+    assert "Title hidden" in layout_text(view)
 
 
 # ---------------- The /shop panel ----------------

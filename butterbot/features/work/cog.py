@@ -8,6 +8,7 @@ from butterbot.core import embeds
 from butterbot.core.replies import refuse
 from butterbot.features.economy.hints import EconomyRefusals
 from butterbot.features.economy.rules import IN_BLACKJACK
+from butterbot.features.economy.views import TitleChooser
 from butterbot.features.work import rules
 from butterbot.features.work.rules import WorkType
 from butterbot.features.work.service import WorkService
@@ -133,7 +134,9 @@ class Work(EconomyRefusals, commands.Cog):
 
     # ---------------- Equip ----------------
 
-    @app_commands.command(name="equip", description="Equip a tool you own.")
+    @app_commands.command(
+        name="equip", description="Equip a tool, or choose the title next to your name."
+    )
     @app_commands.describe(tool="The tool to equip; leave empty to pick from a list")
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
@@ -148,15 +151,13 @@ class Work(EconomyRefusals, commands.Cog):
             )
             return
         state = await self.service.shop_state(user_id)
-        if not state.owned:
-            await refuse(
-                interaction,
-                "You have no tools to equip. Buy one in `/shop`."
-                if not state.equipped
-                else "Your only tools are already equipped. Buy more in `/shop`.",
-            )
-            return
-        picker = EquipPickerView(self.service, user_id, state)
+        economy = self.bot.economy
+        owned, shown = await economy.repo.titles(user_id)
+        title = TitleChooser(economy, user_id, owned, shown)
+        # Nothing to do with tools (none, or all equipped) but a title to pick:
+        # open on the Title tab.
+        tab = "title" if owned and not state.owned else "tools"
+        picker = EquipPickerView(self.service, user_id, state, title, tab)
         await picker.open(interaction, ephemeral=True)
 
     @equip.autocomplete("tool")

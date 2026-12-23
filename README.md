@@ -12,10 +12,10 @@ It runs on discord.py slash commands with a single SQLite database.
 
 | Area | Commands |
 |---|---|
-| 💰 Economy | `/balance`, `/bank` (one panel to deposit and withdraw), `/daily`, `/give`, `/title` |
+| 💰 Economy | `/balance`, `/bank` (one panel to deposit and withdraw), `/daily`, `/give` |
 | 🎲 Gambling | `/roll`, `/slots`, `/blackjack`, `/heist` |
 | 🎟️ Lottery | `/lottery` (a nightly jackpot; one free ticket with each `/daily`) |
-| ⛏️ Work | `/mine`, `/fish`, `/shop`, `/equip` |
+| ⛏️ Work | `/mine`, `/fish`, `/shop`, `/equip` (tools and your title) |
 | 🕵️ Steal | `/steal` (rob a player, or see the odds and who you can rob) |
 | 📊 Stats | `/stats`, `/leaderboard` |
 | 🎯 Valorant | `/valorant stats`, `/valorant mmr`, `/valorant leaderboard` |

@@ -1,4 +1,4 @@
-"""Titles: bought in /shop, chosen with /title, shown on /balance and boards."""
+"""Titles: bought in /shop, chosen in /equip, shown on /balance and boards."""
 
 from types import SimpleNamespace
 
@@ -9,14 +9,14 @@ from butterbot.features.economy import titles
 from butterbot.features.economy.errors import InsufficientFunds, TitleOwned
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.economy.service import EconomyService
-from butterbot.features.economy.views import TitlePicker, bank_card
+from butterbot.features.economy.views import TitleChooser, bank_card
 from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.stats.views import _line
 from butterbot.features.work import rules
 from butterbot.features.work.repository import WorkRepository
 from butterbot.features.work.rules import ItemStatus
 from butterbot.features.work.service import WorkService
-from butterbot.features.work.shop import status_text
+from butterbot.features.work.shop import EquipPickerView, status_text
 from tests.fakes import FakeInteraction, layout_text, pick
 
 
@@ -63,7 +63,7 @@ async def test_shop_page_shows_owned_and_shown(shop):
     assert rules.item_status("title_big_shot", state) is ItemStatus.OWNED
     text = status_text("title_hustler", state) + status_text("title_big_shot", state)
     assert "✅ Shown next to your name" in text
-    assert "🎒 Owned • show it with `/title`" in text
+    assert "🎒 Owned • show it with `/equip` → Title" in text
 
 
 async def test_picker_switches_or_hides_the_title(shop):
@@ -71,7 +71,8 @@ async def test_picker_switches_or_hides_the_title(shop):
     await economy.set_wallet(1, 300_000)
     await service.buy(1, "title_hustler")
     owned, shown = await economy.titles(1)
-    picker = TitlePicker(EconomyService(economy, None), 1, owned, shown)
+    title = TitleChooser(EconomyService(economy, None), 1, owned, shown)
+    picker = EquipPickerView(service, 1, await service.shop_state(1), title, "title")
     await picker.open(FakeInteraction(), ephemeral=True)
     assert "**🥉 Hustler** shows next to your name." in layout_text(picker)
     [menu] = [c for c in picker.walk_children() if isinstance(c, discord.ui.Select)]
