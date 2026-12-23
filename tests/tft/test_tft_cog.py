@@ -15,6 +15,7 @@ from butterbot.features.tft.cog import Tft, error_text, error_title
 from butterbot.features.tft.service import NoGames, TftService
 from butterbot.features.tft.views import TftStatsScreen
 from tests.fakes import FakeBot, FakeInteraction, layout_text, press
+from tests.fakes import refused as refusal
 from tests.tft.test_tft import GAMES, GOLD, NAMES, FakeApi
 
 
@@ -221,11 +222,23 @@ async def test_the_name_job_keeps_the_names(cog, monkeypatch):
 async def test_leaderboard_command_shows_saved_ranks(cog):
     await cog.stats.callback(cog, FakeInteraction(), "Me", "NA1", None, None)
     i = FakeInteraction()
-    await cog.leaderboard.callback(cog, i)
+    await cog.leaderboard.callback(cog, i, None, None)
     [reply] = i.followups
     text = layout_text(reply["view"])
     assert "## 🧩 TFT Leaderboard" in text
     assert "🥇 **Me#NA1** • Gold II • 45 LP" in text
+
+
+async def test_leaderboard_finds_one_players_place(cog):
+    await cog.stats.callback(cog, FakeInteraction(), "Me", "NA1", None, None)
+    await cog.leaderboard.callback(cog, i := FakeInteraction(), "@me", "#na1")
+    text = layout_text(i.followups[0]["view"])
+    assert "**#1** of 1 player\n**Gold II** • 45 LP" in text
+    i = FakeInteraction()
+    reply = await refusal(cog, i, cog.leaderboard.callback(cog, i, "nobody", "x"))
+    assert "isn't on the ranked leaderboard" in reply["embed"].description
+    i = FakeInteraction()
+    await refusal(cog, i, cog.leaderboard.callback(cog, i, "me", None))
 
 
 async def test_the_daily_post_names_its_event(cog, monkeypatch):

@@ -48,8 +48,14 @@ class Moderation(commands.Cog):
     @app_commands.command(name="mute", description="Mute a member for a while.")
     @app_commands.describe(
         member="Who to mute",
-        duration="How many minutes (up to 28 days); leave empty for 1 hour",
+        duration="How long; leave empty for 1 hour",
         reason="Why they're muted",
+    )
+    @app_commands.choices(
+        duration=[
+            app_commands.Choice(name=name, value=minutes)
+            for name, minutes in rules.DURATIONS
+        ]
     )
     @app_commands.guild_only()
     @app_commands.default_permissions(moderate_members=True)
@@ -58,7 +64,7 @@ class Moderation(commands.Cog):
         self,
         interaction: discord.Interaction,
         member: discord.Member,
-        duration: app_commands.Range[int, 1, rules.MAX_MINUTES] | None = None,
+        duration: int | None = None,
         reason: str = "No reason provided",
     ) -> None:
         if await self.refuse(interaction, member, "mute"):

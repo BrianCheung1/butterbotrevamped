@@ -394,6 +394,25 @@ def board_post(players: list[dict], page: int) -> layout.Post:
     )
 
 
+def placement_card(entry: dict, place: int, total: int) -> layout.Still:
+    """One player's place on the board (/tft leaderboard name tag)."""
+    name, tag = entry["name"], entry["tag"]
+    items = [
+        layout.heading(f"{ICON} {player(name, tag)}"),
+        layout.text(
+            f"**#{place}** of {embeds.plural(total, 'player')}\n"
+            f"**{entry['rank']}** • {entry['lp']} LP"
+        ),
+    ]
+    if moment := from_db_time(entry.get("updated_at")):
+        items.append(layout.small(f"Rank updated {relative(moment)}"))
+    link = discord.ui.Button(
+        label="tactics.tools",
+        url=rules.tracker_link(name, tag, entry.get("region") or "na"),
+    )
+    return layout.Still(layout.card(*items, layout.row(link)))
+
+
 class LeaderboardScreen(layout.PagedList):
     """/tft leaderboard in pages of 10, for the person who asked."""
 

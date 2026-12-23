@@ -20,7 +20,7 @@ from butterbot.features.economy import rules, views
 from butterbot.features.economy.errors import AlreadyClaimed
 from butterbot.features.economy.hints import EconomyRefusals
 from butterbot.features.economy.rules import IN_BLACKJACK
-from butterbot.features.economy.service import EconomyService
+from butterbot.features.economy.service import EconomyService, Profile
 from butterbot.features.lottery import views as lottery_views
 
 logger = setup_logger("Economy")
@@ -57,10 +57,7 @@ class Economy(EconomyRefusals, commands.Cog):
         self, interaction: discord.Interaction, user: discord.User = None
     ):
         user = user or interaction.user
-        profile = await self.economy.profile(user.id)
-        await interaction.response.send_message(
-            embed=views.profile_embed(user, profile)
-        )
+        await self._open_bank(interaction, user, await self.economy.profile(user.id))
 
     @app_commands.command(
         name="title", description="Choose the title shown next to your name."
@@ -99,6 +96,14 @@ class Economy(EconomyRefusals, commands.Cog):
 
         wallet = await self.economy.wallet(interaction.user.id)
         amount = rules.parse_amount(amount, wallet)  # refusals reply privately
+        if rules.give_needs_confirm(amount, wallet):
+            ask = views.GiveConfirm(self.economy, interaction.user, user, amount)
+            await interaction.response.send_message(
+                embed=views.give_ask_embed(interaction.user, user, amount, wallet),
+                view=ask,
+            )
+            ask.message = await interaction.original_response()
+            return
         await interaction.response.defer()
         mine, theirs = await self.economy.give(interaction.user.id, user.id, amount)
         logger.info(f"[GIVE] {interaction.user.id} -> {user.id}: {amount}")
@@ -173,12 +178,21 @@ class Economy(EconomyRefusals, commands.Cog):
     async def bank(
         self, interaction: discord.Interaction, user: discord.User | None = None
     ):
-        user = user or interaction.user
+        await self._open_bank(interaction, user or interaction.user)
+
+    async def _open_bank(
+        self,
+        interaction: discord.Interaction,
+        user: discord.abc.User,
+        profile: Profile | None = None,
+    ) -> None:
+        """The bank card: Deposit and Withdraw under your own; someone else's
+        only to look at. /balance passes their profile for the extra lines."""
         wallet = await self.economy.wallet(user.id)
         bank = await self.economy.bank(user.id)
         if user.id != interaction.user.id:
             await interaction.response.send_message(
-                view=Still(views.bank_card(user, wallet, bank))
+                view=Still(views.bank_card(user, wallet, bank, profile=profile))
             )
             return
         panel = views.BankPanel(
@@ -187,6 +201,7 @@ class Economy(EconomyRefusals, commands.Cog):
             wallet,
             bank,
             busy=lambda user_id: user_id in self.bot.active_blackjack_players,
+            profile=profile,
         )
         await panel.open(interaction)
 

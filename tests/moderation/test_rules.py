@@ -54,3 +54,9 @@ def test_mods_cant_act_on_equal_or_higher_roles():
 def test_clean_reason():
     assert rules.clean_reason("  ") == "No reason provided"
     assert len(rules.clean_reason("x" * 900)) == rules.MAX_REASON
+
+
+def test_every_mute_choice_fits_discord():
+    assert rules.DURATIONS[-1][1] == rules.MAX_MINUTES
+    assert all(1 <= m <= rules.MAX_MINUTES for _, m in rules.DURATIONS)
+    assert len(rules.DURATIONS) <= 25  # Discord's most choices

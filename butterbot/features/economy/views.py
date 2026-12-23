@@ -11,6 +11,7 @@ from butterbot.core.embeds import Color, Icon, money, signed
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
 from butterbot.core.notice import Notice
+from butterbot.core.views import OwnedView
 from butterbot.features.economy import rules, titles
 from butterbot.features.economy.errors import EconomyError, NothingAvailable
 from butterbot.features.economy.repository import BankAccount, InterestPaid, Moved
@@ -20,36 +21,6 @@ from butterbot.features.economy.service import DailyClaim, EconomyService, Profi
 logger = setup_logger("Economy")
 
 STREAK_GOAL = rules.STREAK_BONUS_DAYS  # the bar fills as the bonus grows
-
-
-def profile_embed(user: discord.abc.User, profile: Profile) -> discord.Embed:
-    shown = titles.title(profile.title)
-    embed = embeds.info(
-        f"{Icon.WALLET} Balance",
-        description=f"**{shown.label}**" if shown else None,
-        user=user,
-    )
-    bank = profile.bank
-    embed.add_field(
-        name=f"{Icon.WALLET} Wallet", value=f"**{money(profile.wallet)}**", inline=True
-    )
-    embed.add_field(
-        name=f"{Icon.BANK} Bank (Level {bank.level})",
-        value=embeds.bank_line(bank.balance, bank.cap),
-        inline=True,
-    )
-    embed.add_field(
-        name=f"{Icon.NET_WORTH} Net Worth",
-        value=f"**{money(profile.net_worth)}**",
-        inline=True,
-    )
-    embed.add_field(
-        name=f"{Icon.STREAK} Daily Streak",
-        value=embeds.plural(profile.streak, "day")
-        + (f"\n-# Best: {profile.best}" if profile.best > profile.streak else ""),
-        inline=True,
-    )
-    return embed
 
 
 def give_embed(
@@ -75,6 +46,76 @@ def give_embed(
         inline=True,
     )
     return embed
+
+
+def give_ask_embed(
+    giver: discord.abc.User, receiver: discord.abc.User, amount: int, wallet: int
+) -> discord.Embed:
+    share = "all of" if amount >= wallet else f"{amount * 100 // wallet}% of"
+    return embeds.make(
+        f"{Icon.WALLET} Give {money(amount)}?",
+        description=(
+            f"That's {share} your wallet, to {receiver.mention}. Press Give to send it."
+        ),
+        color=Color.WARNING,
+        user=giver,
+    )
+
+
+class GiveConfirm(OwnedView):
+    """Asked before /give sends more than half the wallet: Give or Cancel."""
+
+    remove_on_timeout = True
+
+    def __init__(
+        self,
+        service: EconomyService,
+        giver: discord.abc.User,
+        receiver: discord.abc.User,
+        amount: int,
+    ) -> None:
+        super().__init__(
+            giver.id, hint="Use `/give` to send your own money.", timeout=60
+        )
+        self.service, self.giver, self.receiver = service, giver, receiver
+        self.amount = amount
+        self.answered = False  # a second quick click must not give twice
+
+    @discord.ui.button(label="Give", emoji="✅", style=discord.ButtonStyle.success)
+    async def give(self, interaction: discord.Interaction, _button) -> None:
+        if self.answered:
+            return
+        self.answered = True
+        self.stop()
+        try:
+            mine, theirs = await self.service.give(
+                self.giver.id, self.receiver.id, self.amount
+            )
+        except EconomyError as e:
+            await interaction.response.edit_message(
+                embed=embeds.failure("Not sent", description=e.message), view=None
+            )
+            return
+        logger.info(f"[GIVE] {self.giver.id} -> {self.receiver.id}: {self.amount}")
+        await interaction.response.edit_message(
+            embed=give_embed(self.giver, self.receiver, self.amount, mine, theirs),
+            view=None,
+        )
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction: discord.Interaction, _button) -> None:
+        if self.answered:
+            return
+        self.answered = True
+        self.stop()
+        await interaction.response.edit_message(
+            embed=embeds.make(
+                "Not sent",
+                description=f"You kept your {money(self.amount)}.",
+                user=self.giver,
+            ),
+            view=None,
+        )
 
 
 def daily_embed(user: discord.abc.User, claim: DailyClaim) -> discord.Embed:
@@ -204,19 +245,35 @@ def bank_card(
     notice: str | None = None,
     now: datetime | None = None,
     change: int = 0,  # just moved into the bank (negative: out of it)
+    profile: Profile | None = None,  # /balance: title, net worth and streak too
 ) -> discord.ui.Container:
-    """Someone's wallet, bank and tonight's interest, one per line."""
-    head = f"## {Icon.BANK} Bank • {user.display_name}"
+    """Someone's wallet, bank and tonight's interest, one per line; from
+    /balance also their title, net worth and daily streak."""
+    if profile is None:
+        head = f"## {Icon.BANK} Bank • {user.display_name}"
+    else:
+        head = f"## {Icon.WALLET} Balance • {user.display_name}"
+        if shown := titles.title(profile.title):
+            head += f"\n**{shown.label}**"
     if notice:
         head += f"\n{notice}"
+    lines = (
+        f"**{Icon.WALLET} Wallet** {embeds.wallet_line(wallet, wallet + change)}\n"
+        f"**{Icon.BANK} Bank (Level {bank.level})** "
+        + embeds.bank_line(bank.balance, bank.cap, before=bank.balance - change)
+    )
+    if profile is not None:
+        streak = embeds.plural(profile.streak, "day")
+        if profile.best > profile.streak:
+            streak += f" (best {profile.best})"
+        lines += (
+            f"\n**{Icon.NET_WORTH} Net worth** **{money(wallet + bank.balance)}**"
+            f"\n**{Icon.STREAK} Daily streak** {streak}"
+        )
     return layout.card(
         layout.section(head, discord.ui.Thumbnail(user.display_avatar.url)),
         layout.divider(),
-        layout.text(
-            f"**{Icon.WALLET} Wallet** {embeds.wallet_line(wallet, wallet + change)}\n"
-            f"**{Icon.BANK} Bank (Level {bank.level})** "
-            + embeds.bank_line(bank.balance, bank.cap, before=bank.balance - change)
-        ),
+        layout.text(lines),
         layout.text(f"**📈 Interest** {interest_line(bank, now or utcnow())}"),
         layout.small(
             "Interest is paid every night • Steals can't touch your bank • "
@@ -282,6 +339,7 @@ class BankPanel(OwnedLayout):
         wallet: int,
         bank: BankAccount,
         busy: Callable[[int], bool] = lambda user_id: False,
+        profile: Profile | None = None,
     ) -> None:
         super().__init__(
             user.id,
@@ -289,14 +347,19 @@ class BankPanel(OwnedLayout):
             timeout=300,  # it moves money from balances read when it opened
         )
         self.service, self.user, self.busy = service, user, busy
-        self.wallet, self.bank = wallet, bank
+        self.wallet, self.bank, self.profile = wallet, bank, profile
         self.notice: str | None = None
         self.change = 0
 
     def draw(self) -> None:
         self.add_item(
             bank_card(
-                self.user, self.wallet, self.bank, self.notice, change=self.change
+                self.user,
+                self.wallet,
+                self.bank,
+                self.notice,
+                change=self.change,
+                profile=self.profile,
             )
         )
         full = bool(self.bank.cap) and self.bank.balance >= self.bank.cap

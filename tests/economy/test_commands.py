@@ -12,6 +12,7 @@ from tests.fakes import (
     FakeUser,
     assert_books_balance,
     layout_text,
+    press,
     refused,
 )
 
@@ -41,10 +42,34 @@ async def test_give_moves_money_and_shows_it_publicly(cog, bot):
     await assert_books_balance(bot, 1, 2)
 
 
-async def test_give_all(cog, bot):
-    await cog.give.callback(cog, FakeInteraction(ME), THEM, "all")
+async def test_give_all_asks_first(cog, bot):
+    await cog.give.callback(cog, i := FakeInteraction(ME), THEM, "all")
+    [ask] = i.sent
+    assert "all of your wallet" in ask["embed"].description
+    assert (await bot.wallet(1), await bot.wallet(2)) == (10_000, 0)  # not yet
+    await press(ask["view"], "Give", click := FakeInteraction(ME))
+    await press(ask["view"], "Give", FakeInteraction(ME))  # a second click: nothing
+    assert "Money sent" in click.edits[0]["embed"].title
     assert (await bot.wallet(1), await bot.wallet(2)) == (0, 10_000)
     await assert_books_balance(bot, 1, 2)
+
+
+async def test_give_more_than_half_can_be_cancelled(cog, bot):
+    await cog.give.callback(cog, i := FakeInteraction(ME), THEM, "6k")
+    [ask] = i.sent
+    assert "60% of your wallet" in ask["embed"].description
+    assert not await ask["view"].interaction_check(FakeInteraction(THEM))
+    await press(ask["view"], "Cancel", click := FakeInteraction(ME))
+    assert click.edits[0]["view"] is None
+    assert (await bot.wallet(1), await bot.wallet(2)) == (10_000, 0)
+
+
+async def test_give_confirm_rechecks_the_wallet(cog, bot):
+    await cog.give.callback(cog, i := FakeInteraction(ME), THEM, "all")
+    await bot.economy.repo.set_wallet(1, 5)  # spent meanwhile
+    await press(i.sent[0]["view"], "Give", click := FakeInteraction(ME))
+    assert "Not sent" in click.edits[0]["embed"].title
+    assert await bot.wallet(2) == 0
 
 
 @pytest.mark.parametrize(
@@ -96,10 +121,25 @@ async def test_daily_pays_once_a_day(cog, bot):
 # ---------------- Looking ----------------
 
 
-async def test_balance_of_someone_else(cog):
+async def test_balance_of_someone_else_is_a_card_to_look_at(cog):
     await cog.balance.callback(cog, i := FakeInteraction(ME), THEM)
     [reply] = i.sent
-    assert "Them" in str(reply["embed"].to_dict())
+    assert isinstance(reply["view"], Still)
+    text = layout_text(reply["view"])
+    assert "## 💰 Balance • Them" in text and "**🔥 Daily streak** 0 days" in text
+
+
+async def test_your_balance_has_the_bank_buttons(cog, bot):
+    await bot.economy.repo.deposit(1, 4_000)
+    await cog.balance.callback(cog, i := FakeInteraction(ME), None)
+    [reply] = i.sent
+    panel = reply["view"]
+    assert isinstance(panel, BankPanel)
+    assert "**💎 Net worth** **$10,000**" in layout_text(panel)
+    await press(panel, "Withdraw all", FakeInteraction(ME))
+    text = layout_text(panel)
+    assert "## 💰 Balance" in text and "**💎 Net worth** **$10,000**" in text
+    assert await bot.wallet(1) == 10_000
 
 
 async def test_no_titles_yet_is_private(cog):
