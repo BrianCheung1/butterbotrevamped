@@ -73,10 +73,8 @@ class Player(commands.Cog):
             self._post_log,
             interaction,
         )
-        await panel.layout()
-        await interaction.response.send_message(
-            embeds=await panel.embeds(), view=panel, ephemeral=True
-        )
+        await panel.load()
+        await panel.open(interaction, ephemeral=True)
 
 
 async def setup(bot) -> None:

@@ -13,7 +13,7 @@ from butterbot.features.gambling.repository import GamblingRepository
 from butterbot.features.player.repository import PlayerRepository
 from butterbot.features.player.rules import BadInput, new_amount
 from butterbot.features.player.service import PlayerService, fixable_items
-from butterbot.features.player.views import PlayerPanel, money_embed, overview_embed
+from butterbot.features.player.views import PlayerPanel, money_items, overview_items
 from butterbot.features.work import rules as work_rules
 from tests.fakes import (
     DmUser,
@@ -23,6 +23,8 @@ from tests.fakes import (
     choose,
     fill,
     labels,
+    layout_text,
+    pick,
     press,
     tick,
 )
@@ -173,14 +175,18 @@ async def test_overview_and_money_screens_build(service, economy):
     await economy.set_wallet(1, 1_000)
     await economy.transfer(1, 2, 250)
     user = FakeUser(1)
-    overview = overview_embed(user, await service.state(1), NOW)
-    assert "$750" in overview.fields[0].value
-    money = money_embed(user, await service.history(1))
-    assert "Gift" in money.description and "<@2>" in money.description
+    overview = layout_text(overview_items(user, await service.state(1), NOW))
+    assert "**Wallet** $750" in overview
+    money = layout_text(money_items(user, await service.history(1)))
+    assert "Gift" in money and "<@2>" in money
 
 
 def button(view, label: str):
-    return next(c for c in view.children if getattr(c, "label", None) == label)
+    return next(c for c in view.walk_children() if getattr(c, "label", None) == label)
+
+
+def button_labels(view) -> list:
+    return [getattr(c, "label", None) for c in view.walk_children()]
 
 
 async def test_the_panel_previews_confirms_logs_and_undoes(service, economy):
@@ -193,7 +199,8 @@ async def test_the_panel_previews_confirms_logs_and_undoes(service, economy):
     panel = PlayerPanel(
         service, FakeUser(1), OWNER, {}, post_log, FakeInteraction(FakeUser(OWNER))
     )
-    await panel.layout()
+    await panel.load()
+    panel.redraw()
     owner = FakeUser(OWNER)
 
     await button(panel, "Fix").callback(FakeInteraction(owner))
@@ -203,7 +210,8 @@ async def test_the_panel_previews_confirms_logs_and_undoes(service, economy):
     modal.answer._value, modal.reason._value = "+500", "Refund"
     shown = FakeInteraction(owner)
     await modal.on_submit(shown)
-    assert shown.edits[-1]["embeds"][0].title == "🛠️ Adjust wallet?"
+    assert "## 🛠️ Adjust wallet?" in layout_text(panel)
+    assert "**Before** $1,000\n**After** $1,500" in layout_text(panel)
     assert await economy.wallet(1) == 1_000  # not until confirmed
 
     await button(panel, "Confirm").callback(FakeInteraction(owner))
@@ -220,10 +228,10 @@ async def test_a_bad_amount_shows_on_the_panel(service, economy):
     panel = PlayerPanel(
         service, FakeUser(1), OWNER, {}, None, FakeInteraction(FakeUser(OWNER))
     )
-    await panel.layout()
+    await panel.load()
     i = FakeInteraction(FakeUser(OWNER))
     await panel.preview(i, lambda: service.money(1, WALLET, "lots", OWNER, "A reason"))
-    assert "isn't an amount" in i.edits[-1]["embeds"][0].description
+    assert "isn't an amount" in layout_text(panel)
 
 
 async def test_someone_else_cant_use_the_panel(service):
@@ -248,11 +256,17 @@ async def test_player_opens_the_panel_with_work_and_games_tabs(db):
     cog = Player(bot)
     await cog.player.callback(cog, i := FakeInteraction(FakeUser(OWNER)), FakeUser(1))
     [reply] = i.sent
-    assert reply["ephemeral"] and reply["embeds"]
     panel = reply["view"]
-    for label in ["Work", "Games"]:
-        await button(panel, label).callback(p := FakeInteraction(FakeUser(OWNER)))
-        assert p.edits[-1]["embeds"], label
+    assert reply["ephemeral"] and "👤 Player:" in layout_text(panel)
+    await button(panel, "Work").callback(FakeInteraction(FakeUser(OWNER)))
+    assert panel.tab == "work" and panel.subpages
+    await button(panel, "Games").callback(FakeInteraction(FakeUser(OWNER)))
+    first = layout_text(panel)
+    # Games has three /stats pages: a menu in the card picks one.
+    [menu] = [c for c in panel.walk_children() if isinstance(c, discord.ui.Select)]
+    assert len(menu.options) == 3
+    await pick(panel, "2", FakeInteraction(FakeUser(OWNER)))
+    assert panel.subpage == 2 and layout_text(panel) != first
 
     await cog._post_log(embeds.info("🛠️ Player fix"))
     assert [e.title for e in logged] == ["🛠️ Player fix"]
@@ -277,7 +291,8 @@ async def open_fix(service, user_id=1, target=None):
         _append([]),
         FakeInteraction(FakeUser(OWNER)),
     )
-    await panel.layout()
+    await panel.load()
+    panel.redraw()
     await press(panel, "Fix", FakeInteraction(FakeUser(OWNER)))
     return panel
 
@@ -351,7 +366,7 @@ async def test_refund_bet_form(service, economy, db):
     nothing = FakeInteraction(FakeUser(OWNER))
     await press(panel, "Refund bet", nothing)  # no open bets: stays on Fix
     assert not nothing.modals and panel.pending is None
-    assert "They have no open bets." in nothing.edits[-1]["embeds"][0].description
+    assert "They have no open bets." in layout_text(panel)
 
     bet_id, _ = await GamblingRepository(db, economy).place_bet(1, "blackjack", 400)
     modal = await open_form(panel, "Refund bet")
@@ -360,11 +375,11 @@ async def test_refund_bet_form(service, economy, db):
     assert (option.label, option.value) == ("$400 on blackjack", str(bet_id))
 
     choose(modal, "answer", str(bet_id))
-    done = await submit_and_confirm(modal, panel, "Bot restarted mid-game")
+    await submit_and_confirm(modal, panel, "Bot restarted mid-game")
     assert await economy.wallet(1) == 1_000
     assert (await service.state(1)).open_bets == []
-    assert "Undo" not in [getattr(c, "label", None) for c in panel.children]
-    assert "done." in done.edits[-1]["embeds"][0].description
+    assert "Undo" not in button_labels(panel)
+    assert "done." in layout_text(panel)
 
 
 @pytest.mark.parametrize("ticked", [True, False])
@@ -378,15 +393,25 @@ async def test_the_dm_box_decides_whether_the_player_is_told(service, economy, t
     fill(modal, "reason", "Refund")
     shown = FakeInteraction(FakeUser(OWNER))
     await modal.on_submit(shown)
-    footer = shown.edits[-1]["embeds"][0].footer.text
-    assert footer == (
+    footer = (
         "The player will get a DM about it" if ticked else "The player won't be told"
     )
-    assert "DM the player: off" not in [
-        getattr(c, "label", None) for c in panel.children
-    ]
+    assert f"-# {footer}" in layout_text(panel)
 
     done = FakeInteraction(FakeUser(OWNER))
     await press(panel, "Confirm", done)
     assert len(target.dms) == (1 if ticked else 0)
-    assert ("They were sent a DM." in done.edits[-1]["embeds"][0].description) is ticked
+    assert ("They were sent a DM." in layout_text(panel)) is ticked
+
+
+async def test_a_double_click_on_confirm_makes_the_fix_once(service, economy):
+    await economy.set_wallet(1, 1_000)
+    panel = await open_fix(service)
+    modal = await open_form(panel, "Wallet")
+    fill(modal, "answer", "+500")
+    fill(modal, "reason", "Refund")
+    await modal.on_submit(FakeInteraction(FakeUser(OWNER)))
+    confirm = button(panel, "Confirm")
+    await confirm.callback(FakeInteraction(FakeUser(OWNER)))
+    await confirm.callback(FakeInteraction(FakeUser(OWNER)))  # the stale button
+    assert await economy.wallet(1) == 1_500

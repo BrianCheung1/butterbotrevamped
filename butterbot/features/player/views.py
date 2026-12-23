@@ -9,11 +9,11 @@ from datetime import datetime
 
 import discord
 
-from butterbot.core import embeds
+from butterbot.core import embeds, layout
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Color, Icon, money, signed
 from butterbot.core.notice import Notice
-from butterbot.core.views import OwnedView, tab_button
+from butterbot.core.views import tab_button
 from butterbot.features.economy import ledger, titles
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.ledger import BANK, WALLET
@@ -40,7 +40,7 @@ TABS = {
 }
 
 
-# ---------------- Embeds ----------------
+# ---------------- Cards (the log and the DM stay embeds) ----------------
 
 
 def _level_line(state: PlayerState, kind: str, slot: str) -> str:
@@ -70,51 +70,52 @@ def _steal_line(state: PlayerState, now: datetime) -> str:
     return " • ".join(parts) or "No cooldowns"
 
 
-def overview_embed(
+def _avatar(user: discord.abc.User) -> str | None:
+    return getattr(getattr(user, "display_avatar", None), "url", None)
+
+
+def overview_items(
     user: discord.abc.User, state: PlayerState, now: datetime | None = None
-) -> discord.Embed:
+) -> list[discord.ui.Item]:
     now = now or utcnow()
-    embed = embeds.info(f"👤 Player: {user.display_name}", user=user)
-    embed.description = user.mention
-    embed.add_field(name=f"{Icon.WALLET} Wallet", value=money(state.wallet))
-    embed.add_field(
-        name=f"{Icon.BANK} Bank",
-        value=f"{money(state.bank.balance)} / {money(state.bank.cap)} "
-        f"(level {state.bank.level})",
-    )
+    head = f"## 👤 Player: {user.display_name}\n{user.mention}"
+    picture = _avatar(user)
     daily = f"{state.streak}-day streak (best {state.best_streak})"
     if state.last_daily:
         daily += f" • claimed {embeds.relative(state.last_daily)}"
-    embed.add_field(name=f"{Icon.STREAK} Daily", value=daily, inline=False)
-    embed.add_field(
-        name="⛏️ Mining", value=_level_line(state, "mining", "pickaxe"), inline=False
-    )
-    embed.add_field(
-        name="🎣 Fishing",
-        value=_level_line(state, "fishing", "fishingrod"),
-        inline=False,
-    )
+    lines = [
+        f"{Icon.WALLET} **Wallet** {money(state.wallet)}",
+        f"{Icon.BANK} **Bank** {money(state.bank.balance)} / "
+        f"{money(state.bank.cap)} (level {state.bank.level})",
+        f"{Icon.STREAK} **Daily** {daily}",
+        f"⛏️ **Mining** {_level_line(state, 'mining', 'pickaxe')}",
+        f"🎣 **Fishing** {_level_line(state, 'fishing', 'fishingrod')}",
+    ]
     if state.titles:
         shown = titles.title(state.shown_title)
-        embed.add_field(
-            name="🏷️ Titles",
-            value=f"{shown.label if shown else 'None shown'} "
-            f"(owns {len(state.titles)})",
+        lines.append(
+            f"🏷️ **Titles** {shown.label if shown else 'None shown'} "
+            f"(owns {len(state.titles)})"
         )
-    embed.add_field(
-        name="🎟️ Lottery",
-        value=f"{embeds.plural(state.tickets_today, 'ticket')} tonight, {state.free_today} free • "
-        f"{state.saved_tickets} saved",
-    )
-    embed.add_field(name="🕵️ Steal", value=_steal_line(state, now), inline=False)
-    for bet in state.open_bets:
-        since = f", placed {embeds.relative(bet.placed_at)}" if bet.placed_at else ""
-        embed.add_field(
-            name="⚠️ Open bet",
-            value=f"{money(bet.amount)} on {bet.game}{since}",
-            inline=False,
-        )
-    return embed
+    lines += [
+        f"🎟️ **Lottery** {embeds.plural(state.tickets_today, 'ticket')} tonight, "
+        f"{state.free_today} free • {state.saved_tickets} saved",
+        f"🕵️ **Steal** {_steal_line(state, now)}",
+    ]
+    items = [
+        layout.section(head, discord.ui.Thumbnail(picture))
+        if picture
+        else layout.text(head),
+        layout.text("\n".join(lines)),
+    ]
+    bets = [
+        f"⚠️ **Open bet** {money(bet.amount)} on {bet.game}"
+        + (f", placed {embeds.relative(bet.placed_at)}" if bet.placed_at else "")
+        for bet in state.open_bets
+    ]
+    if bets:
+        items.append(layout.text("\n".join(bets)))
+    return items
 
 
 def entry_line(entry: LedgerEntry) -> str:
@@ -139,39 +140,52 @@ def entry_line(entry: LedgerEntry) -> str:
     )
 
 
-def money_embed(user: discord.abc.User, entries: list[LedgerEntry]) -> discord.Embed:
-    embed = embeds.info(
-        f"💸 Money: {user.display_name}",
-        user=user,
-        footer="Newest first • 🏦 is the bank, the rest the wallet • Kept 90 days",
-    )
+MONEY_TEXT = 3300  # the ledger lines' share of the 4000 on one message
+
+
+def money_items(
+    user: discord.abc.User, entries: list[LedgerEntry]
+) -> list[discord.ui.Item]:
     lines, size = [], 0
     for entry in entries:
         line = entry_line(entry)
-        if size + len(line) > 3900:
+        if size + len(line) > MONEY_TEXT:
             break
         lines.append(line)
         size += len(line) + 1
-    embed.description = "\n".join(lines) or "No money has moved since the ledger began."
-    return embed
+    return [
+        layout.heading(f"💸 Money: {user.display_name}"),
+        layout.text("\n".join(lines) or "No money has moved since the ledger began."),
+        layout.small(
+            "Newest first • 🏦 is the bank, the rest the wallet • Kept 90 days"
+        ),
+    ]
 
 
-def fix_embed(fix: Fix, user: discord.abc.User, notify: bool) -> discord.Embed:
-    embed = embeds.make(
-        f"🛠️ {fix.title}?",
-        description=f"For {user.mention}",
-        color=Color.WARNING,
-        user=user,
-    )
-    embed.add_field(name="Before", value=fix.before)
-    embed.add_field(name="After", value=fix.after)
-    embed.add_field(name="Reason", value=embeds.clip(fix.reason), inline=False)
-    embed.set_footer(
-        text="The player will get a DM about it"
-        if notify
-        else "The player won't be told"
-    )
-    return embed
+def fix_items(fix: Fix, user: discord.abc.User, notify: bool) -> list[discord.ui.Item]:
+    return [
+        layout.heading(f"🛠️ {fix.title}?"),
+        layout.text(f"For {user.mention}"),
+        layout.text(f"**Before** {fix.before}\n**After** {fix.after}"),
+        layout.text(f"**Reason**\n{embeds.clip(fix.reason)}"),
+        layout.small(
+            "The player will get a DM about it"
+            if notify
+            else "The player won't be told"
+        ),
+    ]
+
+
+def fix_help_items(user: discord.abc.User) -> list[discord.ui.Item]:
+    return [
+        layout.heading(f"🛠️ Fix: {user.display_name}"),
+        layout.text(
+            "Pick what to change. Each fix asks for a reason, shows the change "
+            "before it's made, is posted to the error log channel, and (most) "
+            "can be undone for 10 minutes."
+        ),
+        layout.small("Money: `+5k` adds, `-5k` takes, `1m` sets."),
+    ]
 
 
 def log_embed(fix: Fix, user: discord.abc.User, undone: bool = False) -> discord.Embed:
@@ -316,7 +330,11 @@ BETS = menu(
 )
 
 
-class PlayerPanel(OwnedView):
+class PlayerPanel(layout.OwnedLayout):
+    """The owner's private panel for one player: tabs under the card, the Fix
+    tab's buttons inside it, a fix waiting for Confirm, and Undo for a while
+    after one."""
+
     def __init__(
         self,
         service: PlayerService,
@@ -339,69 +357,105 @@ class PlayerPanel(OwnedView):
         self.pending: Fix | None = None  # a fix waiting for Confirm
         self.notify = False
         self.undo: tuple[Fix, Undo, datetime] | None = None
+        self.body: list[discord.ui.Item] = []  # the open tab, read by load()
+        self.subpages: list[discord.Embed] = []  # a /stats tab's pages
+        self.subpage = 0
 
     # ---- drawing ----
 
-    async def embeds(self) -> list[discord.Embed]:
-        if self.pending:
-            return [fix_embed(self.pending, self.target, self.notify)]
+    async def load(self) -> None:
+        """Read what the open tab shows (draw can't wait for the database)."""
+        self.subpages = []
         if self.tab == "overview":
-            shown = [
-                overview_embed(self.target, await self.service.state(self.target.id))
-            ]
+            state = await self.service.state(self.target.id)
+            self.body = overview_items(self.target, state)
         elif self.tab == "money":
-            shown = [
-                money_embed(self.target, await self.service.history(self.target.id))
-            ]
+            history = await self.service.history(self.target.id)
+            self.body = money_items(self.target, history)
         elif self.tab == "fix":
-            shown = [self._fix_help()]
+            self.body = fix_help_items(self.target)
         else:
-            shown = await self.pages[self.tab]()
-        if self.notice:
-            shown[0].description = f"{self.notice.text}\n\n{shown[0].description or ''}"
-            shown[0].color = self.notice.color
-        return shown
+            self.subpages = await self.pages[self.tab]()
+            self.subpage = min(self.subpage, len(self.subpages) - 1)
 
-    def _fix_help(self) -> discord.Embed:
-        return embeds.info(
-            f"🛠️ Fix: {self.target.display_name}",
-            description=(
-                "Pick what to change. Each fix asks for a reason, shows the change "
-                "before it's made, is posted to the error log channel, and (most) "
-                "can be undone for 10 minutes.\n"
-                "-# Money: `+5k` adds, `-5k` takes, `1m` sets."
-            ),
-            user=self.target,
+    def draw(self) -> None:
+        if self.pending:
+            self.add_item(
+                layout.card(
+                    *fix_items(self.pending, self.target, self.notify),
+                    color=Color.WARNING,
+                )
+            )
+            self.add_item(
+                layout.row(
+                    layout.button(
+                        "Confirm",
+                        self._confirm,
+                        emoji="✅",
+                        style=discord.ButtonStyle.success,
+                    ),
+                    layout.button("Cancel", self._cancel),
+                )
+            )
+            return
+        items: list[discord.ui.Item] = []
+        if self.notice:
+            items.append(layout.text(self.notice.text))
+        if self.subpages:
+            items += layout.from_embed(self.subpages[self.subpage])
+            if len(self.subpages) > 1:
+                # The menu picks what the card shows: inside it.
+                items.append(layout.row(self._subpage_menu()))
+        else:
+            items += self.body
+        if self.tab == "fix":
+            items += self._fix_rows()
+        color = self.notice.color if self.notice else Color.INFO
+        self.add_item(layout.card(*items, color=color))
+        self.add_item(
+            layout.row(
+                *(
+                    tab_button(label, emoji, key == self.tab, self._tab(key))
+                    for key, (label, emoji) in TABS.items()
+                )
+            )
+        )
+        if self.undo and utcnow() - self.undo[2] < rules.UNDO_FOR:
+            self.add_item(
+                layout.row(
+                    layout.button(
+                        "Undo",
+                        self._undo,
+                        emoji="↩️",
+                        style=discord.ButtonStyle.danger,
+                    )
+                )
+            )
+
+    def _subpage_menu(self) -> discord.ui.Select:
+        menu = discord.ui.Select(
+            options=[
+                discord.SelectOption(
+                    label=embeds.clip(page.title or f"Page {i + 1}", 100),
+                    value=str(i),
+                    default=i == self.subpage,
+                )
+                for i, page in enumerate(self.subpages)
+            ]
         )
 
-    def _button(self, label: str, emoji: str | None, style, callback, row: int):
-        button = discord.ui.Button(label=label, emoji=emoji, style=style, row=row)
-        button.callback = callback
-        self.add_item(button)
+        async def picked(interaction: discord.Interaction) -> None:
+            self.subpage = int(interaction.data["values"][0])
+            await self.show(interaction)  # the pages are already read
+
+        menu.callback = picked
+        return menu
 
     async def _draw(self, interaction: discord.Interaction) -> None:
-        await self.layout()
-        await interaction.response.edit_message(embeds=await self.embeds(), view=self)
+        await self.load()
+        await self.show(interaction)
 
-    async def layout(self) -> None:
-        """Put on the buttons for what the panel shows now."""
-        self.clear_items()
-        grey = discord.ButtonStyle.secondary
-        if self.pending:
-            self._button("Confirm", "✅", discord.ButtonStyle.success, self._confirm, 0)
-            self._button("Cancel", None, grey, self._cancel, 0)
-        else:
-            for key, (label, emoji) in TABS.items():
-                self.add_item(
-                    tab_button(label, emoji, key == self.tab, self._tab(key), row=0)
-                )
-            if self.tab == "fix":
-                self._fix_buttons()
-            if self.undo and utcnow() - self.undo[2] < rules.UNDO_FOR:
-                self._button("Undo", "↩️", discord.ButtonStyle.danger, self._undo, 3)
-
-    def _fix_buttons(self) -> None:
-        grey = discord.ButtonStyle.secondary
+    def _fix_rows(self) -> list[discord.ui.ActionRow]:
         target, owner = self.target.id, self.owner_id
         amount = typed("Amount", "+5k, -5k or 1m")
         forms = [
@@ -424,14 +478,15 @@ class PlayerPanel(OwnedView):
             ("Refund bet", "↩️", "Refund a stuck bet", BETS(self),
              lambda v, r: self.service.refund_bet(target, int(v), owner, r)),
         ]  # fmt: skip
-        for i, (label, emoji, title, field, build) in enumerate(forms):
-            self._button(
-                label, emoji, grey, self._form(title, build, field), 1 + i // 4
-            )
+        buttons = [
+            layout.button(label, self._form(title, build, field), emoji=emoji)
+            for label, emoji, title, field, build in forms
+        ]
+        return [layout.row(*buttons[i : i + 4]) for i in range(0, len(buttons), 4)]
 
     def _tab(self, key: str):
         async def show(interaction: discord.Interaction) -> None:
-            self.tab, self.notice = key, None
+            self.tab, self.notice, self.subpage = key, None, 0
             await self._draw(interaction)
 
         return show
@@ -469,6 +524,8 @@ class PlayerPanel(OwnedView):
 
     async def _confirm(self, interaction: discord.Interaction) -> None:
         fix, self.pending = self.pending, None
+        if fix is None:
+            return await self._draw(interaction)  # a double click: already made
         try:
             undo = await fix.run()
         except (rules.BadInput, EconomyError) as e:
@@ -490,6 +547,8 @@ class PlayerPanel(OwnedView):
         await self._draw(interaction)
 
     async def _undo(self, interaction: discord.Interaction) -> None:
+        if self.undo is None:
+            return await self._draw(interaction)  # a double click: already undone
         fix, undo, at = self.undo
         self.undo = None
         if utcnow() - at >= rules.UNDO_FOR:
