@@ -521,7 +521,8 @@ class Valorant(commands.Cog):
                 "Not on the leaderboard",
             )
             return
-        await views.LeaderboardScreen(board, interaction).open(interaction)
+        screen = views.LeaderboardScreen(board, interaction, self.service.pi_board)
+        await screen.open(interaction)
 
     @app_commands.command(
         name="valorant-remove",

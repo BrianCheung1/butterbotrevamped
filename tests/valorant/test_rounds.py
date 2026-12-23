@@ -7,7 +7,7 @@ import pytest
 
 from butterbot.features.valorant import breakdowns, rounds, rules
 from butterbot.features.valorant.api import ApiUnavailable, PlayerNotFound, RateLimited
-from butterbot.features.valorant.repository import GameRepository
+from butterbot.features.valorant.repository import GameRepository, PlayerRepository
 from butterbot.features.valorant.service import ValorantService
 from tests.valorant.test_live_sync import v4
 
@@ -488,3 +488,28 @@ def test_rounds_with_missing_economy_or_kill_times_dont_break_or_inflate():
     stats = rounds.log_stats(log, PLAYERS, "me")
     assert stats["trade"] == [0, 1] and stats["tk"] == 0
     assert stats["buy"] == {"pistol": [1, 1], "force": [1, 1]}  # mate missing
+
+
+async def test_the_pi_board_counts_each_tracked_player_across_saved_games(
+    db, games_repo
+):
+    three_kills = [shot(0, 2, 100), shot(0, 3, 200), shot(0, 4, 300)]
+    pied = pi_log(three_kills, [shot(2, 0)])  # me (0) pied, the others not
+    named = [{**p, "name": p["puuid"].title(), "tag": "NA1"} for p in PLAYERS]
+    renamed = [{**named[0], "name": "Old Name"}, *named[1:]]
+
+    def game(match_id, players, log):
+        return {"id": match_id, "started_at": "2026-12-01T00:00:00Z",
+                "season": "e1", "players": players, "r": log}  # fmt: skip
+
+    await games_repo.save_games([
+        game("a", named, pied),
+        game("b", renamed, pied),  # before a rename: same puuid, still counts
+        game("c", named, pi_log([], [])),  # 0-14: never 3-14
+        game("d", named, pied),
+    ])  # fmt: skip
+    players = PlayerRepository(db)
+    await players.save("Me", "NA1", "Gold 1", 10)
+    await players.save("You", "NA1", "Gold 2", 20)
+    board = await ValorantService(None, players, games_repo).pi_board()
+    assert [(p["name"], p["pi"]) for p in board] == [("me", 3)]  # nobody else pied

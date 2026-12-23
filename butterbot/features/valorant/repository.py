@@ -153,6 +153,15 @@ class GameRepository:
                     out[match_id] = json.loads(data)
         return out
 
+    async def logged_games(self) -> list[tuple[str, str]]:
+        """Every saved game that has a round log, as its JSON and the log's
+        JSON (left for the caller to read, off the event loop)."""
+        async with self._conn.execute(
+            "SELECT g.data, r.data FROM valorant_games g "
+            "JOIN valorant_rounds r USING (match_id)"
+        ) as cursor:
+            return list(await cursor.fetchall())
+
     async def games(self, ids: list[str]) -> dict[str, dict]:
         out: dict[str, dict] = {}
         ids = list(dict.fromkeys(ids))
