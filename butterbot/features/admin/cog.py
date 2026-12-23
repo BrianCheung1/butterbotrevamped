@@ -1,5 +1,7 @@
 """Owner tools, registered only in the development server and hidden there
-from non-administrators: /reload, /sync, /error-test and /restart."""
+from non-administrators: /reload, /sync, /error-test, /restart and /bot-stats."""
+
+import asyncio
 
 import discord
 from discord import app_commands
@@ -11,7 +13,9 @@ from butterbot.core.checks import owner_command
 from butterbot.core.extensions import discover, features, module_name
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
+from butterbot.features.admin import botstats, repository
 from butterbot.features.admin.events import CommandEvents
+from butterbot.features.info.help import command_groups
 
 logger = setup_logger("Admin")
 
@@ -134,6 +138,34 @@ class Admin(commands.Cog):
         )
         logger.info(f"Restart requested by {interaction.user.id}")
         await self.bot.close()  # the server's service starts it again
+
+    @owner_command
+    @app_commands.command(name="bot-stats", description="Show the bot's stats.")
+    async def stats(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        pages = await self._bot_stats_pages()
+        await botstats.BotStatsView(
+            interaction.user.id, pages, self._bot_stats_pages
+        ).open(interaction)
+
+    async def _bot_stats_pages(self) -> dict[str, discord.Embed]:
+        """Every /bot-stats tab, as things are now."""
+        bot = self.bot
+        version = await asyncio.to_thread(botstats.version)
+        data = await repository.collect_data(
+            bot.database.connection, getattr(bot, "db_path", None)
+        )
+        usage = getattr(bot, "command_usage", None)
+        all_time = await usage.totals() if usage else None
+        return {
+            "overview": botstats.overview_embed(bot),
+            "system": botstats.system_embed(bot, version),
+            "data": botstats.data_embed(bot, data),
+            "commands": botstats.commands_embed(
+                bot, command_groups(bot.tree), all_time
+            ),
+            "jobs": botstats.jobs_embed(bot),
+        }
 
 
 async def setup(bot) -> None:

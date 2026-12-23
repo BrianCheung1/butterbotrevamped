@@ -1,6 +1,8 @@
 """/help: an overview page plus one page per feature, picked from a menu
 (a Components V2 screen: core.layout)."""
 
+from collections import defaultdict
+
 import discord
 from discord import app_commands
 
@@ -206,3 +208,18 @@ class HelpLayout(OwnedLayout):
     async def pick(self, interaction: discord.Interaction) -> None:
         self.key = interaction.data["values"][0]
         await self.show(interaction)
+
+
+def command_groups(tree: app_commands.CommandTree) -> dict[str, list]:
+    """Global commands by feature, in the order /help shows them."""
+    grouped = defaultdict(list)
+    for cmd in tree.walk_commands():
+        if isinstance(cmd, app_commands.Command):
+            grouped[category_of(cmd)].append(cmd)
+    order = list(CATEGORIES)
+    return dict(
+        sorted(
+            grouped.items(),
+            key=lambda kv: order.index(kv[0]) if kv[0] in order else len(order),
+        )
+    )

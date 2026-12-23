@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import discord
 import pytest
 
-from butterbot.features.info import botstats, repository
+from butterbot.features.admin import botstats, repository
 from tests.fakes import layout_text
 
 
@@ -109,7 +109,7 @@ async def test_tabs_build_and_switch():
 
 
 async def test_all_time_command_counts(db):
-    from butterbot.features.info.repository import CommandUsageRepository
+    from butterbot.features.admin.repository import CommandUsageRepository
 
     repo = CommandUsageRepository(db)
     for _ in range(3):
@@ -144,7 +144,7 @@ async def test_bot_stats_counts_itself(db):
     from collections import Counter
 
     from butterbot.features.admin.events import CommandEvents
-    from butterbot.features.info.repository import CommandUsageRepository
+    from butterbot.features.admin.repository import CommandUsageRepository
 
     bot = SimpleNamespace(
         tree=SimpleNamespace(on_error=None),
@@ -259,3 +259,31 @@ def test_no_jobs_running(no_jobs):
     assert (
         botstats.jobs_embed(fake_bot()).description == "No scheduled jobs are running."
     )
+
+
+async def test_bot_stats_has_a_tab_for_each_page(db):
+    from butterbot.features.admin.cog import Admin
+    from tests.fakes import FakeBot, FakeInteraction, items, press
+
+    admin = Admin(bot := FakeBot(db))
+    bot.tree = SimpleNamespace(walk_commands=lambda: iter(admin.walk_app_commands()))
+    bot.user.created_at = datetime(2024, 1, 1, tzinfo=UTC)
+    bot.start_time = datetime(2026, 1, 1, tzinfo=UTC)
+    bot.latency, bot.shard_count = 0.042, None
+    bot.users, bot.emojis, bot.voice_clients = [], [], []
+    bot.cogs, bot.get_cog = {"Admin": admin}, lambda name: None
+    await admin.stats.callback(admin, i := FakeInteraction())
+    [reply] = i.followups
+    view = reply["view"]
+    assert "Overview" in layout_text(view).split("\n")[0]
+    tabs = [b.label for b in items(view) if isinstance(b, discord.ui.Button)]
+    tabs = [label for label in tabs if label not in ("Overview", "Refresh")]
+    assert tabs
+    for label in tabs:
+        await press(view, label, p := FakeInteraction())
+        assert p.edits, label
+
+    # Refresh builds every page again (uptime and jobs go stale).
+    old = view.pages
+    await press(view, "Refresh", r := FakeInteraction())
+    assert r.deferred and view.pages is not old

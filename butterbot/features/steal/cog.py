@@ -7,10 +7,10 @@ from discord.ext import commands
 from butterbot.core.replies import refuse
 from butterbot.features.economy.hints import EconomyRefusals
 from butterbot.features.economy.rules import IN_BLACKJACK
-from butterbot.features.steal.panel import StealPanel
 from butterbot.features.steal.service import StealService
 from butterbot.features.steal.views import (
     ProtectedButton,
+    StealPanel,
     steal_embed,
 )
 

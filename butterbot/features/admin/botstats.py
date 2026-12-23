@@ -18,7 +18,7 @@ from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Icon, compact, money
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.views import UNTIL_RESTART, tab_button
-from butterbot.features.info.repository import DataStats, UsageTotals
+from butterbot.features.admin.repository import DataStats, UsageTotals
 
 PROCESS_STARTED = time.monotonic()
 

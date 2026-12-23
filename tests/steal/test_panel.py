@@ -6,10 +6,10 @@ from types import SimpleNamespace
 import pytest
 
 from butterbot.features.economy.repository import EconomyRepository
-from butterbot.features.steal import config, rules
-from butterbot.features.steal.panel import StealPanel, how_it_works, target_label
+from butterbot.features.steal import rules
 from butterbot.features.steal.repository import StealRepository
 from butterbot.features.steal.service import StealService
+from butterbot.features.steal.views import StealPanel, how_it_works, target_label
 from tests.fakes import FakeGuild, FakeInteraction, FakeUser, layout_text, pick, press
 
 THIEF, RICH, POOR, BOT = 1, 2, 3, 4
@@ -53,7 +53,7 @@ def test_take_range_respects_every_cap():
     assert rules.take_range(2_000_000, 10**9) == (55_000, 82_500, 220_000)
     # A thief with 150k can only try for what they could pay back: 100k.
     assert rules.take_range(2_000_000, 150_000)[2] == 100_000
-    assert rules.take_range(50_000_000, 10**9)[2] == config.MAX_TAKE
+    assert rules.take_range(50_000_000, 10**9)[2] == rules.MAX_TAKE
 
 
 async def test_menu_lists_only_players_you_can_rob(setup):

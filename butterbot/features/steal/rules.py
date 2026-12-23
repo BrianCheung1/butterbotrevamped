@@ -1,21 +1,52 @@
 """Steal odds and amounts, with no Discord or database code. Randomness is passed in."""
 
 import random
-from datetime import datetime
+from datetime import datetime, timedelta
+from enum import Enum
 
-from butterbot.features.steal.config import (
-    BASE_SUCCESS_RATE,
-    FAIL_PENALTY,
-    MAX_TAKE,
-    STEAL_COOLDOWN,
-    STOLEN_FROM_COOLDOWN,
-    TAPER_FROM,
-    TAPER_RATE,
-    THEFT_TIER_WEIGHTS,
-    THEFT_TIERS,
-    WEALTH_BONUS,
-    WEALTH_FOR_FULL_BONUS,
-)
+# ---------------- Tuning ----------------
+
+STEAL_COOLDOWN = timedelta(hours=1)
+STOLEN_FROM_COOLDOWN = timedelta(hours=3)
+MIN_BALANCE_TO_STEAL = 100_000
+
+# Success: 40% against a 100k wallet, rising to 60% at 5M or more.
+BASE_SUCCESS_RATE = 0.40
+WEALTH_BONUS = 0.20
+WEALTH_FOR_FULL_BONUS = 5_000_000
+
+# The take is a share of the target's wallet. Above TAPER_FROM, only
+# TAPER_RATE of each extra coin counts, so there's no cliff, and MAX_TAKE caps it.
+TAPER_FROM = 1_000_000
+TAPER_RATE = 0.1
+MAX_TAKE = 250_000
+
+# Getting caught costs the thief this much times what they tried to take, paid
+# to the target. With success at most 60%, a steal never pays on average:
+# 0.6 * take - 0.4 * 1.5 * take = 0.
+FAIL_PENALTY = 1.5
+
+
+class TheftTier(Enum):
+    COMMON = (0.05, 0.075, 85)
+    UNCOMMON = (0.075, 0.10, 10)
+    RARE = (0.10, 0.15, 4)
+    SUPER_RARE = (0.15, 0.20, 1)
+
+
+THEFT_TIERS = [
+    (TheftTier.COMMON.value[0], TheftTier.COMMON.value[1]),
+    (TheftTier.UNCOMMON.value[0], TheftTier.UNCOMMON.value[1]),
+    (TheftTier.RARE.value[0], TheftTier.RARE.value[1]),
+    (TheftTier.SUPER_RARE.value[0], TheftTier.SUPER_RARE.value[1]),
+]
+
+THEFT_TIER_WEIGHTS = [
+    TheftTier.COMMON.value[2],
+    TheftTier.UNCOMMON.value[2],
+    TheftTier.RARE.value[2],
+    TheftTier.SUPER_RARE.value[2],
+]
 
 
 def success_rate(target_balance: int) -> float:
