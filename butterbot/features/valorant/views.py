@@ -134,6 +134,13 @@ def _when(match: dict) -> str:
 
 
 PI = "π"  # a game where the score was 3 kills, 14 deaths at some point
+# The bot's π emoji ("<:pi:id>"), set at startup; "" until then (or if the
+# upload failed), and menus can't show it, so they always use PI.
+PI_ICON = ""
+
+
+def pi_mark() -> str:
+    return PI_ICON or f"**{PI}**"
 
 
 def is_pi(stats: dict) -> bool:
@@ -166,7 +173,7 @@ def _match_line(match: dict, report: StatsReport) -> str:
         f"{o.team_score}-{o.enemy_score} • {_agent(stats)}{_when(match)}\n"
         f"└ `{stats.get('kills', 0)}/{stats.get('deaths', 0)}/{stats.get('assists', 0)}`"
         f" • ACS {acs} • ADR {adr} • HS {hs:.0f}%{extra}"
-        + (f" • **{PI}**" if is_pi(stats) else "")
+        + (f" • {pi_mark()}" if is_pi(stats) else "")
     )
 
 
@@ -280,7 +287,11 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
     )
     if t.log_games:  # replayed from round logs: games saved before them can't say
         # Its own line under K/D/A (each inline field is a line on the card).
-        embed.add_field(name=f"{PI} games", value=str(t.log.get("pi", 0)), inline=True)
+        embed.add_field(
+            name=f"{PI_ICON} {PI} games".lstrip(),
+            value=str(t.log.get("pi", 0)),
+            inline=True,
+        )
     form = form_line(report.matches) or "–"
     if t.win_streak or t.loss_streak:
         form += f"\nLongest 🔥 **{t.win_streak}W** • 🧊 **{t.loss_streak}L**"

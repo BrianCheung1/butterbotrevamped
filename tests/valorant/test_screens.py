@@ -208,6 +208,18 @@ async def test_overview_and_matches_mark_pi_games():
     assert "π" not in views._match_line(report.matches[1], report)
 
 
+async def test_pi_games_use_the_bots_emoji_once_loaded(monkeypatch):
+    monkeypatch.setattr(views, "PI_ICON", "<:pi:123>")
+    report = await stats_report()
+    report.totals.log_games, report.totals.log = 2, {"pi": 1}
+    card = layout_text(layout.from_embed(views.stats_overview(report)))
+    assert "**<:pi:123> π games** 1" in card
+    game = {**report.matches[0]}
+    game["stats"] = {**game["stats"], "log": {"pi": 1}}
+    assert views._match_line(game, report).endswith(" • <:pi:123>")
+    assert views._match_option(game)[1].endswith(" • π")  # menus show no emojis
+
+
 async def test_overview_notes_skipped_details():
     report = await stats_report(details=RateLimited(30))
     embed = views.stats_overview(report)
