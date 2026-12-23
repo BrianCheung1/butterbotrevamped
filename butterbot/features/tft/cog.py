@@ -179,9 +179,43 @@ class Tft(commands.Cog):
         await screen.show(interaction)
 
     @group.command(name="leaderboard", description="See the TFT ranked leaderboard.")
-    async def leaderboard(self, interaction: discord.Interaction) -> None:
+    @app_commands.describe(
+        name="Riot name, to find one player's place",
+        tag="Riot tag (needed with name)",
+    )
+    @app_commands.autocomplete(name=name_autocomplete, tag=tag_autocomplete)
+    async def leaderboard(
+        self,
+        interaction: discord.Interaction,
+        name: str | None = None,
+        tag: str | None = None,
+    ) -> None:
+        if bool(name) != bool(tag):
+            await refuse(
+                interaction,
+                "Give both `name` and `tag` to find one player, "
+                "or neither to see the whole leaderboard.",
+                "Name and tag needed",
+            )
+            return
         await interaction.response.defer()
         board = await self.service.leaderboard()
+        if name and tag:
+            name, tag = name.strip().lstrip("@"), tag.strip().lstrip("#")
+            key = (name.lower(), tag.lower())
+            for place, entry in enumerate(board, 1):
+                if (entry["name"].lower(), entry["tag"].lower()) == key:
+                    await interaction.followup.send(
+                        view=views.placement_card(entry, place, len(board))
+                    )
+                    return
+            await refuse(
+                interaction,
+                f"**{name}#{tag}** isn't on the ranked leaderboard. "
+                "Use `/tft stats` to add them (only ranked players are listed).",
+                "Not on the leaderboard",
+            )
+            return
         await views.LeaderboardScreen(board, interaction).open(interaction)
 
     # ---------------- Jobs ----------------

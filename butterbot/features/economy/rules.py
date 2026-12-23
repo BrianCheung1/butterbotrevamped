@@ -185,4 +185,10 @@ def parse_amount(text: str, available: int) -> int:
     return check_affordable(value, available)
 
 
+def give_needs_confirm(amount: int, wallet: int) -> bool:
+    """/give asks first when it would send more than half the wallet ("all"
+    included), so a slip doesn't hand over everything."""
+    return amount * 2 > wallet
+
+
 IN_BLACKJACK = "You're in a Blackjack game! Finish that first."

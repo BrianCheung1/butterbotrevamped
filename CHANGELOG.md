@@ -13,6 +13,20 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.67.0 - 2026-12-23
+
+A safer `/give`, a `/mute` duration menu, `/balance` as a card, and finding yourself on the TFT board.
+
+### Changed
+
+- 💰 `/give` asks first before sending more than half your wallet (Give or Cancel), so a slip with "all" doesn't hand everything over.
+- 💰 `/balance` is now a card with your wallet, bank, net worth, daily streak and tonight's interest, with Deposit and Withdraw buttons under your own.
+- 🔇 `/mute` picks its duration from a menu (5 minutes up to 28 days) instead of a number of minutes. Leave it empty for 1 hour, as before.
+
+### New
+
+- 🧩 `/tft leaderboard name tag` shows one player's place, rank and LP, like `/valorant leaderboard`.
+
 ## 1.66.0 - 2026-12-23
 
 The Games pied footer shows how many of the leaderboard's games are read.

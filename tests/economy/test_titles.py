@@ -9,7 +9,7 @@ from butterbot.features.economy import titles
 from butterbot.features.economy.errors import InsufficientFunds, TitleOwned
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.economy.service import EconomyService
-from butterbot.features.economy.views import TitlePicker, profile_embed
+from butterbot.features.economy.views import TitlePicker, bank_card
 from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.stats.views import _line
 from butterbot.features.work import rules
@@ -92,8 +92,11 @@ async def test_title_shows_on_balance_and_leaderboards(shop, db):
     await economy.set_wallet(1, 400_000)
     await service.buy(1, "title_hustler")
     profile = await EconomyService(economy, None).profile(1)
-    user = SimpleNamespace(display_name="Tester", display_avatar=None)
-    assert profile_embed(user, profile).description == "**🥉 Hustler**"
+    user = SimpleNamespace(
+        display_name="Tester", display_avatar=SimpleNamespace(url="https://a.png")
+    )
+    card = bank_card(user, profile.wallet, profile.bank, profile=profile)
+    assert "Balance • Tester\n**🥉 Hustler**" in layout_text(card)
 
     [row] = await StatsRepository(db).leaderboard("balance")
     assert row["title"] == "hustler"
