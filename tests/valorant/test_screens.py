@@ -189,6 +189,24 @@ async def test_overview_shows_act_adr_agents_and_rank_icon():
     assert "latest 15" in embed.footer.text
 
 
+async def test_overview_and_matches_mark_pi_games():
+    report = await stats_report()
+
+    def kda() -> str:
+        fields = views.stats_overview(report).fields
+        return next(f for f in fields if "K/D/A" in f.name).value
+
+    assert "π" not in kda()  # no round logs: it can't say
+    report.totals.log_games, report.totals.log = 2, {"pi": 1}
+    assert kda().endswith("\nπ games **1**")
+
+    game = {**report.matches[0]}
+    game["stats"] = {**game["stats"], "log": {"pi": 1}}
+    assert views._match_line(game, report).endswith("HS 25% • #1 • **π**")
+    assert views._match_option(game)[1].endswith(" • π")
+    assert "π" not in views._match_line(report.matches[1], report)
+
+
 async def test_overview_notes_skipped_details():
     report = await stats_report(details=RateLimited(30))
     embed = views.stats_overview(report)

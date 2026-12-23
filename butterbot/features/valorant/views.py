@@ -133,6 +133,13 @@ def _when(match: dict) -> str:
         return ""
 
 
+PI = "π"  # a game where the score was 3 kills, 14 deaths at some point
+
+
+def is_pi(stats: dict) -> bool:
+    return bool((stats.get("log") or {}).get("pi"))
+
+
 def _match_line(match: dict, report: StatsReport) -> str:
     meta = match.get("meta") or {}
     stats = match.get("stats") or {}
@@ -159,6 +166,7 @@ def _match_line(match: dict, report: StatsReport) -> str:
         f"{o.team_score}-{o.enemy_score} • {_agent(stats)}{_when(match)}\n"
         f"└ `{stats.get('kills', 0)}/{stats.get('deaths', 0)}/{stats.get('assists', 0)}`"
         f" • ACS {acs} • ADR {adr} • HS {hs:.0f}%{extra}"
+        + (f" • **{PI}**" if is_pi(stats) else "")
     )
 
 
@@ -178,7 +186,8 @@ def _match_option(match: dict) -> tuple[str, str]:
         f"• {_agent(stats)}"
     )
     kda = "/".join(str(stats.get(k, 0)) for k in ("kills", "deaths", "assists"))
-    return label[:100], f"K/D/A {kda} • ACS {acs}"
+    pi = f" • {PI}" if is_pi(stats) else ""
+    return label[:100], f"K/D/A {kda} • ACS {acs}{pi}"
 
 
 def _detail_note(report: StatsReport) -> str:
@@ -264,11 +273,10 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         value=f"**{embeds.record(t.wins, t.losses, t.draws)}**\n{t.win_rate:.1f}% wins",
         inline=True,
     )
-    embed.add_field(
-        name="🔫 K/D/A",
-        value=f"**{t.kills}/{t.deaths}/{t.assists}**\nKD {t.kd:.2f}",
-        inline=True,
-    )
+    kda = f"**{t.kills}/{t.deaths}/{t.assists}**\nKD {t.kd:.2f}"
+    if t.log_games:  # replayed from round logs: games saved before them can't say
+        kda += f"\n{PI} games **{t.log.get('pi', 0)}**"
+    embed.add_field(name="🔫 K/D/A", value=kda, inline=True)
     form = form_line(report.matches) or "–"
     if t.win_streak or t.loss_streak:
         form += f"\nLongest 🔥 **{t.win_streak}W** • 🧊 **{t.loss_streak}L**"
