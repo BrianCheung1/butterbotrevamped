@@ -273,10 +273,14 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         value=f"**{embeds.record(t.wins, t.losses, t.draws)}**\n{t.win_rate:.1f}% wins",
         inline=True,
     )
-    kda = f"**{t.kills}/{t.deaths}/{t.assists}**\nKD {t.kd:.2f}"
+    embed.add_field(
+        name="🔫 K/D/A",
+        value=f"**{t.kills}/{t.deaths}/{t.assists}**\nKD {t.kd:.2f}",
+        inline=True,
+    )
     if t.log_games:  # replayed from round logs: games saved before them can't say
-        kda += f"\n{PI} games **{t.log.get('pi', 0)}**"
-    embed.add_field(name="🔫 K/D/A", value=kda, inline=True)
+        # Its own line under K/D/A (each inline field is a line on the card).
+        embed.add_field(name=f"{PI} games", value=str(t.log.get("pi", 0)), inline=True)
     form = form_line(report.matches) or "–"
     if t.win_streak or t.loss_streak:
         form += f"\nLongest 🔥 **{t.win_streak}W** • 🧊 **{t.loss_streak}L**"

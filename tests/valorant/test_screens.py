@@ -5,6 +5,7 @@ from datetime import timedelta
 import discord
 import pytest
 
+from butterbot.core import layout
 from butterbot.features.valorant import rules, views
 from butterbot.features.valorant.api import RateLimited
 from butterbot.features.valorant.service import MMRReport, NoMatches, ValorantService
@@ -192,13 +193,13 @@ async def test_overview_shows_act_adr_agents_and_rank_icon():
 async def test_overview_and_matches_mark_pi_games():
     report = await stats_report()
 
-    def kda() -> str:
-        fields = views.stats_overview(report).fields
-        return next(f for f in fields if "K/D/A" in f.name).value
+    def card() -> str:
+        return layout_text(layout.from_embed(views.stats_overview(report)))
 
-    assert "π" not in kda()  # no round logs: it can't say
+    assert "π" not in card()  # no round logs: it can't say
     report.totals.log_games, report.totals.log = 2, {"pi": 1}
-    assert kda().endswith("\nπ games **1**")
+    # Its own line, right under K/D/A.
+    assert "• KD 2.00\n**π games** 1\n**📅 Last 10" in card()
 
     game = {**report.matches[0]}
     game["stats"] = {**game["stats"], "log": {"pi": 1}}
