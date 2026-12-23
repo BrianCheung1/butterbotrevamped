@@ -150,9 +150,8 @@ class RefreshResult:
 @dataclass
 class PiBoard:
     rows: list[dict]  # pied leaderboard players, most games pied first
-    games: int  # saved games counted (ones with a leaderboard player in them)
-    waiting: int  # their recent games not downloaded yet
-    saved: int = 0  # every saved game, as /bot-stats counts them
+    read: int  # their games the bot has downloaded (and counted)
+    known: int  # their games it knows of: downloaded, or on their match lists
 
 
 @dataclass
@@ -835,19 +834,15 @@ class ValorantService:
     async def leaderboard(self) -> list[dict]:
         return rules.sort_leaderboard(await self.repo.all())
 
-    async def pi_board(self, now: datetime | None = None) -> PiBoard:
+    async def pi_board(self) -> PiBoard:
         """Leaderboard players who've been pied, most games pied first, from
-        every saved game, with how many games that is and how many recent
-        ones are still to download (no API calls)."""
+        every saved game, with how many of their games are read out of the
+        ones the bot knows of (no API calls)."""
         players = await self.repo.all()
         rows = await self.games.logged_games() if self.games else []
         board, counted = await asyncio.to_thread(_pi_board, players, rows)
-        since = rules.api_time((now or utcnow()) - timedelta(days=SYNC_DAYS))
-        waiting = (
-            await self.games.unsaved(sorted(counted.puuids), since) if self.games else 0
-        )
-        saved = (await self.games.refetch_counts())[1] if self.games else 0
-        return PiBoard(board, counted.games, waiting, saved)
+        unread = await self.games.unsaved(sorted(counted.puuids)) if self.games else 0
+        return PiBoard(board, counted.games, counted.games + unread)
 
     async def remove(self, players: list[tuple[str, str]]) -> list[tuple[str, str]]:
         removed = await self.repo.delete_many(players)

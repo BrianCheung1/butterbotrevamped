@@ -1116,6 +1116,14 @@ def pi_lines(players: list[dict], start: int) -> str:
     return "\n".join(lines) or PI_BOARD_EMPTY
 
 
+def pi_read(board: PiBoard) -> str:
+    """How much of the leaderboard players' games Games pied has read: the
+    ones downloaded, out of every one on their match lists."""
+    if board.read >= board.known:
+        return f"Read all {embeds.plural(board.read, 'game')} from leaderboard players"
+    return f"Read {board.read:,}/{board.known:,} games from leaderboard players"
+
+
 class LeaderboardScreen(layout.PagedList):
     """/valorant leaderboard in pages of 10, for the person who asked: the
     Ranks tab, and Games pied (read from saved games the first time it opens)."""
@@ -1145,14 +1153,7 @@ class LeaderboardScreen(layout.PagedList):
                 layout.small("A π game: your score hit 3 kills, 14 deaths"),
                 self.footer(
                     embeds.plural(len(self.rows), "player"),
-                    # 867/924: the rest have nobody from the leaderboard in them
-                    f"Counted from {self.pied.games}/"
-                    f"{embeds.plural(self.pied.saved, 'saved game')}",
-                    *(
-                        [f"{embeds.plural(waiting, 'recent game')} still saving"]
-                        if (waiting := self.pied.waiting)
-                        else []
-                    ),
+                    pi_read(self.pied),
                 ),
             ]
         return [
