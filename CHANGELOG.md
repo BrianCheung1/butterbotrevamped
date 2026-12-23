@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.63.0 - 2026-12-23
+
+Games pied keeps up by itself.
+
+### Changed
+
+- 📈 Every 6 hours the bot now saves new games for everyone on the Valorant leaderboard, so Games pied stays current and `/valorant stats` has their games ready, without anyone looking them up first.
+
 ## 1.62.0 - 2026-12-23
 
 Games pied leaderboard.

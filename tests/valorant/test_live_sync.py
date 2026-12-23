@@ -392,3 +392,38 @@ async def test_queued_request_retries_after_a_429(monkeypatch):
     client._request = request
     monkeypatch.setattr(api_module.asyncio, "sleep", sleep)
     assert await client.live_matches("bob", "1", "na") == [{"x": 1}]
+
+
+# ---------------- The 6-hour job: leaderboard players' new games ----------------
+
+
+async def leaderboard_sync(db, games_repo, api, budget):
+    from butterbot.features.valorant.repository import PlayerRepository
+
+    players = PlayerRepository(db)
+    for name in ("me", "you"):  # in every game, on both teams
+        await players.save(name, "NA1", "Gold 3", 40)
+    return await ValorantService(api, players, games_repo).sync_leaderboard(T0, budget)
+
+
+async def test_the_6_hour_job_saves_leaderboard_players_new_games(db, games_repo):
+    api = FakeApi(season_games())  # 25 from the last day, 15 from 3 weeks ago
+    result = await leaderboard_sync(db, games_repo, api, budget=10)
+    assert (result.players, result.saved, result.left) == (2, 10, 15)
+    got = [c[1] for c in api.calls if c[0] == "game"]
+    assert got == [f"n{i}" for i in range(10)]  # newest first, shared games once
+    result = await leaderboard_sync(db, games_repo, api, budget=40)
+    assert (result.saved, result.left) == (15, 0)  # older than 14 days: left alone
+    api.calls = []
+    result = await leaderboard_sync(db, games_repo, api, budget=40)
+    assert result.saved == 0 and not any(c[0] == "game" for c in api.calls)
+
+
+async def test_the_6_hour_job_waits_when_the_api_is_busy(db, games_repo):
+    api = FakeApi(season_games(), fail={"game"})
+    result = await leaderboard_sync(db, games_repo, api, budget=10)
+    assert result.rate_limited and (result.saved, result.left) == (0, 25)
+    api.fail = {"list"}
+    api.calls = []
+    result = await leaderboard_sync(db, games_repo, api, budget=10)
+    assert result.rate_limited and not any(c[0] == "game" for c in api.calls)

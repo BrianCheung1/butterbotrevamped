@@ -13,6 +13,7 @@ from discord.ext import commands, tasks
 
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.clock import utcnow
+from butterbot.core.embeds import plural
 from butterbot.core.layout import begin_refresh
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import find_channel
@@ -582,8 +583,18 @@ class Valorant(commands.Cog):
     @tasks.loop(hours=6)
     @keep_running
     async def refresh_ranks(self) -> None:
-        """Updates saved players' ranks for the leaderboard and autocomplete."""
+        """Updates saved players' ranks for the leaderboard and autocomplete,
+        then saves their new games (for Games pied and /valorant stats)."""
         await self.service.refresh(pause=REFRESH_PAUSE)
+        note(self.refresh_ranks, "Saving leaderboard players' new games")
+        result = await self.service.sync_leaderboard()
+        note(
+            self.refresh_ranks,
+            f"Saved **{plural(result.saved, 'new game')}** for "
+            f"{plural(result.players, 'player')}"
+            + (f", {result.left} left for the next run" if result.left else "")
+            + (" (paused: the API is busy)" if result.rate_limited else ""),
+        )
 
     @tasks.loop(minutes=REFETCH_EVERY)
     @keep_running
