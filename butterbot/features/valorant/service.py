@@ -152,6 +152,7 @@ class PiBoard:
     rows: list[dict]  # pied leaderboard players, most games pied first
     games: int  # saved games counted (ones with a leaderboard player in them)
     waiting: int  # their recent games not downloaded yet
+    saved: int = 0  # every saved game, as /bot-stats counts them
 
 
 @dataclass
@@ -845,7 +846,8 @@ class ValorantService:
         waiting = (
             await self.games.unsaved(sorted(counted.puuids), since) if self.games else 0
         )
-        return PiBoard(board, counted.games, waiting)
+        saved = (await self.games.refetch_counts())[1] if self.games else 0
+        return PiBoard(board, counted.games, waiting, saved)
 
     async def remove(self, players: list[tuple[str, str]]) -> list[tuple[str, str]]:
         removed = await self.repo.delete_many(players)

@@ -514,7 +514,7 @@ async def test_the_pi_board_counts_each_tracked_player_across_saved_games(
     await players.save("You", "NA1", "Gold 2", 20)
     board = await ValorantService(None, players, games_repo).pi_board()
     assert [(p["name"], p["pi"]) for p in board.rows] == [("me", 3)]  # nobody else
-    assert (board.games, board.waiting) == (4, 0)
+    assert (board.games, board.waiting, board.saved) == (4, 0, 4)
 
 
 async def test_the_pi_board_counts_recent_games_still_to_download(db, games_repo):
@@ -531,4 +531,4 @@ async def test_the_pi_board_counts_recent_games_still_to_download(db, games_repo
     await players.save("Me", "NA1", "Gold 1", 10)
     service = ValorantService(None, players, games_repo)
     board = await service.pi_board(datetime(2026, 12, 23, tzinfo=UTC))
-    assert (board.rows, board.games, board.waiting) == ([], 1, 1)
+    assert (board.rows, board.games, board.waiting, board.saved) == ([], 1, 1, 1)

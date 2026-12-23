@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.64.1 - 2026-12-23
+
+Games pied shows its count out of every saved game.
+
+### Fixed
+
+- π The Games pied footer shows the games counted out of all saved games, like "Counted from 867/924 saved games", to match `/bot-stats`. Games without anyone from the leaderboard in them can't hold a π game, so they aren't counted.
+
 ## 1.64.0 - 2026-12-23
 
 Games pied says what it counted.
