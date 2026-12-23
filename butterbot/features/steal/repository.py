@@ -13,13 +13,13 @@ from butterbot.core.database import DatabaseManager
 from butterbot.features.economy.ledger import Reason
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.steal import rules
-from butterbot.features.steal.config import MIN_BALANCE_TO_STEAL
 from butterbot.features.steal.errors import (
     TargetOnCooldown,
     TargetTooPoor,
     ThiefOnCooldown,
     ThiefTooPoor,
 )
+from butterbot.features.steal.rules import MIN_BALANCE_TO_STEAL
 
 
 @dataclass(frozen=True)

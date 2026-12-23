@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from butterbot.features.economy.repository import EconomyRepository
-from butterbot.features.steal import config, rules
+from butterbot.features.steal import rules
 from butterbot.features.steal.errors import (
     TargetOnCooldown,
     TargetTooPoor,
@@ -60,7 +60,7 @@ def test_take_is_within_tiers_and_capped():
     rng = random.Random(4)
     for _ in range(200):
         assert 5_000 <= rules.amount_at_stake(100_000, 10_000_000, rng) <= 20_000
-        assert rules.amount_at_stake(10**9, 10**9, rng) <= config.MAX_TAKE
+        assert rules.amount_at_stake(10**9, 10**9, rng) <= rules.MAX_TAKE
         # A thief can only go for what they could pay back if caught.
         assert rules.amount_at_stake(900_000, 150_000, rng) <= 100_000
 

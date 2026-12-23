@@ -9,7 +9,7 @@ import pytest
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.gambling.cog import Gambling
 from butterbot.features.lottery import rules as lottery_rules
-from butterbot.features.steal.config import MIN_BALANCE_TO_STEAL
+from butterbot.features.steal.rules import MIN_BALANCE_TO_STEAL
 from butterbot.features.work.cog import Work
 from tests.fakes import FakeBot, FakeInteraction, FakeResponse, assert_books_balance
 

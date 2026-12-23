@@ -28,7 +28,7 @@ from butterbot.features.player.service import (
     fixable_items,
     item_name,
 )
-from butterbot.features.steal import config as steal_config
+from butterbot.features.steal import rules as steal_rules
 from butterbot.features.work import rules as work_rules
 
 TABS = {
@@ -58,14 +58,14 @@ def _level_line(state: PlayerState, kind: str, slot: str) -> str:
 
 def _steal_line(state: PlayerState, now: datetime) -> str:
     parts = []
-    if state.last_stole and state.last_stole + steal_config.STEAL_COOLDOWN > now:
+    if state.last_stole and state.last_stole + steal_rules.STEAL_COOLDOWN > now:
         parts.append(
-            f"can steal {embeds.relative(state.last_stole + steal_config.STEAL_COOLDOWN)}"
+            f"can steal {embeds.relative(state.last_stole + steal_rules.STEAL_COOLDOWN)}"
         )
     if state.last_stolen and (
-        state.last_stolen + steal_config.STOLEN_FROM_COOLDOWN > now
+        state.last_stolen + steal_rules.STOLEN_FROM_COOLDOWN > now
     ):
-        until = state.last_stolen + steal_config.STOLEN_FROM_COOLDOWN
+        until = state.last_stolen + steal_rules.STOLEN_FROM_COOLDOWN
         parts.append(f"protected until {embeds.relative(until)}")
     return " • ".join(parts) or "No cooldowns"
 

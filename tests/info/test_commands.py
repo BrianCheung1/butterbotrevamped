@@ -1,7 +1,6 @@
-"""/help, /invite and /bot-stats, run through the Info cog. (/ping is in
+"""/help and /invite, run through the Info cog. (/ping is in
 test_info.py.)"""
 
-from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import discord
@@ -16,7 +15,6 @@ from tests.fakes import (
     items,
     layout_text,
     pick,
-    press,
 )
 
 
@@ -55,30 +53,6 @@ async def test_invite_links_to_the_bots_own_id(info):
     info.bot.application_info = application_info
     await info.invite.callback(info, i := FakeInteraction())
     assert "client_id=1234" in i.sent[0]["embed"].description
-
-
-async def test_bot_stats_has_a_tab_for_each_page(info):
-    bot = info.bot
-    bot.user.created_at = datetime(2024, 1, 1, tzinfo=UTC)
-    bot.start_time = datetime(2026, 1, 1, tzinfo=UTC)
-    bot.latency, bot.shard_count = 0.042, None
-    bot.users, bot.emojis, bot.voice_clients = [], [], []
-    bot.cogs, bot.get_cog = {"Info": info}, lambda name: None
-    await info.stats.callback(info, i := FakeInteraction())
-    [reply] = i.followups
-    view = reply["view"]
-    assert "Overview" in layout_text(view).split("\n")[0]
-    tabs = [b.label for b in items(view) if isinstance(b, discord.ui.Button)]
-    tabs = [label for label in tabs if label not in ("Overview", "Refresh")]
-    assert tabs
-    for label in tabs:
-        await press(view, label, p := FakeInteraction())
-        assert p.edits, label
-
-    # Refresh builds every page again (uptime and jobs go stale).
-    old = view.pages
-    await press(view, "Refresh", r := FakeInteraction())
-    assert r.deferred and view.pages is not old
 
 
 def test_invite_works_everywhere_like_help(info):

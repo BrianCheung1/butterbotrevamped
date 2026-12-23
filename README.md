@@ -160,14 +160,14 @@ Features that need nothing shared (movies, valorant, player) build their own in 
 
 | Feature | Files | What it covers |
 |---|---|---|
-| `admin` | `cog`, `events` | Owner tools (reload, sync, restart, error-test). `events.py` logs every command and turns errors into a reply. |
+| `admin` | `botstats`, `repository`, `events`, `cog` | Owner tools (reload, sync, restart, error-test, `/bot-stats`). `events.py` logs every command and turns errors into a reply; `repository.py` keeps the all-time command counts and database totals `/bot-stats` shows. |
 | `channels` | `rules`, `repository`, `service`, `examples`, `cog` | `/notifications`: which channel gets each kind of post, with a permission check and an example of each. `ChannelService.broadcast` posts to every server that set one. |
 | `economy` | `rules`, `repository`, `service`, `titles`, `hints`, `errors`, `views`, `cog` | Wallet, bank panel and upgrades, daily streaks, `/give`, titles and interest. Every money change goes through `EconomyRepository.debit_wallet` / `credit_wallet` with a reason from `ledger.py`, and is written to the money ledger (kept 90 days); a snapshot of the totals is saved each night. `hints.py` turns refusals into "what to do next" replies. |
 | `gambling` | `rules`, `blackjack`, `repository`, `service`, `views`, `cog` | Roll, slots, blackjack (standard casino rules) and game records. Bets are held in `open_bets` and refunded if the bot stops mid-game. |
 | `heist` | `rules`, `repository`, `service`, `errors`, `views`, `cog` | A 60-second window to join, then everyone rolls. |
 | `lottery` | `rules`, `repository`, `service`, `views`, `cog` | Tickets, the growing jackpot, the nightly draw and a live public panel. |
-| `work` | `catalog`, `rules`, `shop`, `repository`, `service`, `errors`, `views`, `cog` | Mining and fishing, levels, the shop and equipping. `catalog.py` holds the items, prices and loot tables. |
-| `steal` | `config`, `rules`, `panel`, `repository`, `service`, `errors`, `views`, `cog` | Stealing from other players: odds, take, cooldowns and a minimum balance. |
+| `work` | `catalog`, `rules`, `shop`, `repository`, `service`, `errors`, `views`, `cog` | Mining and fishing, levels, the shop and equipping. `catalog.py` holds the items, prices and loot tables; `shop.py` is the `/shop` screen (kept out of `views.py` for size). |
+| `steal` | `rules`, `repository`, `service`, `errors`, `views`, `cog` | Stealing from other players: odds, take, cooldowns and a minimum balance (tuning at the top of `rules.py`); the `/steal` panel in `views.py`. |
 | `stats` | `repository`, `views`, `cog` | `/stats`, `/leaderboard` and the daily leaderboard post. |
 | `valorant` | `rules`, `api`, `repository`, `service`, `views`, `cog` | HenrikDev lookups with a rate limiter, every stored match, stats by period, rank refresh and leaderboard. |
 | `movies` | `api`, `repository`, `views`, `cog` | OMDb search, a picker to save a movie, and each server's list. |
@@ -178,7 +178,7 @@ Features that need nothing shared (movies, valorant, player) build their own in 
 | `logs` | `repository`, `cache`, `views`, `cog` | Logs messages to the log file and member, role and message changes to the mod-log channel. Only messages with attachments or stickers are kept in the database, for 30 days. |
 | `errorlog` | `report`, `cog` | Posts logged errors to the error log, and starts, crashes and reconnects (with what changed since the last start) to the crash log. |
 | `backups` | `rules`, `repository`, `views`, `cog` | The nightly database copy posted to the Backups channel, and `/backup`. |
-| `info` | `help`, `botstats`, `repository`, `cog` | `/help` builds its pages from the loaded commands; `/bot-stats` for the owner. |
+| `info` | `help`, `cog` | `/help` builds its pages from the loaded commands; `/ping` and `/invite`. |
 
 ### Adding a feature
 

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from butterbot.core.database import DatabaseManager
 from butterbot.core.uptime import Uptime
+from butterbot.features.admin.repository import CommandUsageRepository
 from butterbot.features.channels.repository import GuildSettingsRepository
 from butterbot.features.channels.service import ChannelService
 from butterbot.features.economy.repository import EconomyRepository
@@ -17,7 +18,6 @@ from butterbot.features.gambling.repository import GamblingRepository
 from butterbot.features.gambling.service import GamblingService
 from butterbot.features.heist.repository import HeistRepository
 from butterbot.features.heist.service import HeistService
-from butterbot.features.info.repository import CommandUsageRepository
 from butterbot.features.logs.repository import MessageLogRepository
 from butterbot.features.lottery.repository import LotteryRepository
 from butterbot.features.lottery.service import LotteryService
