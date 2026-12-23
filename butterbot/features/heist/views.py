@@ -37,7 +37,10 @@ def lobby_items(heist: Heist, starts_at: datetime, started: bool) -> list:
         layout.divider(),
         layout.text(
             f"**👥 Crew ({len(crew)})**\n"
-            + ("\n".join(crew) or "Nobody yet. Be the first!")
+            + (
+                "\n".join(crew)
+                or ("Nobody joined." if started else "Nobody yet. Be the first!")
+            )
         ),
         layout.text(
             f"{Icon.WALLET} Pot **{money(heist.pot)}** • "
