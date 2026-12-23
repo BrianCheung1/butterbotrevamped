@@ -200,3 +200,19 @@ async def test_interest_is_paid_once_a_day(cog, bot, posts):
 async def test_no_post_on_a_night_no_bank_earned(cog, posts):
     await cog.daily_interest.coro(cog)
     assert posts == []
+
+
+async def test_right_click_give_money_asks_for_an_amount(cog, bot):
+    from tests.fakes import fill, labels
+
+    await cog.give_menu(opened := FakeInteraction(ME), THEM)
+    form = opened.modals[0]
+    assert labels(form) == {"Amount": "In your wallet: $10,000"}
+    fill(form, "amount", "2k")
+    await form.on_submit(FakeInteraction(ME))
+    assert (await bot.wallet(1), await bot.wallet(2)) == (8_000, 2_000)
+    fill(form, "amount", "banana")
+    await form.on_submit(bad := FakeInteraction(ME))
+    assert bad.sent[0]["ephemeral"]  # refused privately, nothing moved
+    assert await bot.wallet(2) == 2_000
+    await assert_books_balance(bot, 1, 2)

@@ -132,6 +132,10 @@ def overview_items(groups: dict[str, list], version: str | None = None) -> list:
         ),
         layout.divider(),
         layout.text("\n".join(lines)),
+        layout.text(
+            "🖱️ **Right-click a member**, then **Apps**: View profile, Stats, "
+            "Give money (and Mute, for mods)."
+        ),
         layout.small(
             f"{about}{total} commands • Pick a category below, or type / to see them all"
         ),

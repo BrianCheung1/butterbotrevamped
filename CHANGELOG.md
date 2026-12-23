@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.68.0 - 2026-12-23
+
+Right-click a member for their profile, stats, or to give them money.
+
+### New
+
+- 🖱️ Right-click a member (or tap their name on a phone), then **Apps**: **View profile**, **Stats** and **Give money** (a form for the amount; more than half your wallet still asks first). Mods also get **Mute**, with a duration menu and a reason.
+
 ## 1.67.0 - 2026-12-23
 
 A safer `/give`, a `/mute` duration menu, `/balance` as a card, and finding yourself on the TFT board.
