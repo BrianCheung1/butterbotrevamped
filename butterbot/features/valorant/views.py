@@ -133,6 +133,20 @@ def _when(match: dict) -> str:
         return ""
 
 
+PI = "π"  # a game where the score was 3 kills, 14 deaths at some point
+# The bot's π emoji ("<:pi:id>"), set at startup; "" until then (or if the
+# upload failed), and menus can't show it, so they always use PI.
+PI_ICON = ""
+
+
+def pi_mark() -> str:
+    return PI_ICON or f"**{PI}**"
+
+
+def is_pi(stats: dict) -> bool:
+    return bool((stats.get("log") or {}).get("pi"))
+
+
 def _match_line(match: dict, report: StatsReport) -> str:
     meta = match.get("meta") or {}
     stats = match.get("stats") or {}
@@ -143,22 +157,23 @@ def _match_line(match: dict, report: StatsReport) -> str:
     )
     acs = round(rules.ratio(stats.get("score", 0), o.rounds))
     adr = round(rules.ratio((stats.get("damage") or {}).get("made", 0) or 0, o.rounds))
-    extra = ""
+    opener = ""
     detail = report.details.get(meta.get("id"))
     if detail and report.puuid:
         place = detail.placement(report.puuid)
         fb = detail.first_bloods.get(report.puuid, 0)
         fd = detail.first_deaths.get(report.puuid, 0)
-        extra = (
-            (f" • #{place}" if place else "")
-            + (f" 🩸{fb}" if fb else "")
-            + (f" 💀{fd}" if fd else "")
+        opener = " ".join(
+            b for b in (place and f"#{place}", fb and f"🩸{fb}", fd and f"💀{fd}") if b
         )
+    # Placement, openers and π get a line of their own, so the stats line
+    # fits a phone screen.
+    extra = " • ".join(b for b in (opener, is_pi(stats) and pi_mark()) if b)
     return (
         f"{RESULT_EMOJI[o.result]} **{(meta.get('map') or {}).get('name', 'Unknown')}** "
         f"{o.team_score}-{o.enemy_score} • {_agent(stats)}{_when(match)}\n"
         f"└ `{stats.get('kills', 0)}/{stats.get('deaths', 0)}/{stats.get('assists', 0)}`"
-        f" • ACS {acs} • ADR {adr} • HS {hs:.0f}%{extra}"
+        f" • ACS {acs} • ADR {adr} • HS {hs:.0f}%" + (f"\n└ {extra}" if extra else "")
     )
 
 
@@ -178,7 +193,8 @@ def _match_option(match: dict) -> tuple[str, str]:
         f"• {_agent(stats)}"
     )
     kda = "/".join(str(stats.get(k, 0)) for k in ("kills", "deaths", "assists"))
-    return label[:100], f"K/D/A {kda} • ACS {acs}"
+    pi = f" • {PI}" if is_pi(stats) else ""
+    return label[:100], f"K/D/A {kda} • ACS {acs}{pi}"
 
 
 def _detail_note(report: StatsReport) -> str:
@@ -269,6 +285,15 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         value=f"**{t.kills}/{t.deaths}/{t.assists}**\nKD {t.kd:.2f}",
         inline=True,
     )
+    if t.log_games:  # replayed from round logs: games saved before them can't say
+        # Its own line under K/D/A (each inline field is a line on the card).
+        pied = t.log.get("pi", 0)
+        embed.add_field(
+            name=f"{PI_ICON or PI} Games pied",
+            value=f"**{pied}**"
+            + (f"\n1 in {round(t.log_games / pied)} games" if pied else ""),
+            inline=True,
+        )
     form = form_line(report.matches) or "–"
     if t.win_streak or t.loss_streak:
         form += f"\nLongest 🔥 **{t.win_streak}W** • 🧊 **{t.loss_streak}L**"
@@ -437,7 +462,8 @@ def match_pages(report: StatsReport) -> list[discord.Embed]:
             ),
             color=Color.INFO,
             footer=f"Page {i + 1}/{total} • {breakdowns.scope(report)} • "
-            "# = placement, 🩸 = first bloods, 💀 = first deaths",
+            "# = placement, 🩸 = first bloods, 💀 = first deaths, "
+            f"{PI_ICON or PI} = hit 3/14 in a game",
         )
         pages.append(_decorate(embed, report.name, report.tag, report.rank))
     return pages

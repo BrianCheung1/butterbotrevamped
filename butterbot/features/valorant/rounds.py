@@ -34,6 +34,7 @@ EXTRAS_VERSION = 2  # saved games from here on carry each player's "x"
 GAME_VERSION = 3  # ... and a round log
 PISTOL_ROUNDS = (0, 12)  # first round of each half
 TRADE_MS = 5000  # a teammate kills your killer within this: you were traded
+PI_SCORE = (3, 14)  # kills, deaths: a "π game" (3.14) if it's ever the score
 ABILITIES = "Abilities"
 MELEE = "Melee"
 SIDES = {"attacker": "atk", "defender": "def"}  # winning_team_role, lowercased
@@ -232,6 +233,8 @@ def log_stats(log: list[dict], players: list[dict], puuid: str) -> dict | None:
         buy      {pistol/eco/force/full: [won, played]} by their team's buy
         site     {site: [won, planted]} when their team planted
         retake   [won, rounds] when the other team planted
+        pi       1 if their score was 3 kills and 14 deaths at some moment
+                 (a "π game"), else 0
     None when they aren't in the game."""
     team = [(p.get("team") or "").lower() for p in players]
     me = next((i for i, p in enumerate(players) if p["puuid"] == puuid), None)
@@ -240,7 +243,8 @@ def log_stats(log: list[dict], players: list[dict], puuid: str) -> dict | None:
     mine = team[me]
     mates = [i for i, t in enumerate(team) if t == mine]
     out = {"fd": [0, 0], "trade": [0, 0], "tk": 0, "kills": 0,
-           "buy": {}, "site": {}, "retake": [0, 0]}  # fmt: skip
+           "buy": {}, "site": {}, "retake": [0, 0],
+           "pi": int(hit_score(log, team, me, PI_SCORE))}  # fmt: skip
     for number, rnd in enumerate(log):
         won = rnd.get("w") == mine
         kills = [k for k in rnd.get("k") or [] if k[3] != "Bomb"]
@@ -264,6 +268,34 @@ def log_stats(log: list[dict], players: list[dict], puuid: str) -> dict | None:
             row[0] += won
             row[1] += 1
     return out
+
+
+def hit_score(
+    log: list[dict], team: list[str], me: int, score: tuple[int, int]
+) -> bool:
+    """Whether player `me` stood at `score` (kills, deaths) at any moment of
+    the game, the final score included, replaying its kills in order. Counted
+    like the scoreboard (checked against every saved game): a kill is an enemy
+    killed; a death is any death but one to the spike, which the scoreboard
+    leaves out; a team kill is a death for the victim and no kill for the
+    killer."""
+    kills = deaths = 0
+    for rnd in log:
+        in_order = sorted(
+            rnd.get("k") or [], key=lambda k: float("inf") if k[0] is None else k[0]
+        )
+        for _at, killer, victim, weapon, *_ in in_order:
+            if weapon == "Bomb":
+                continue
+            if victim == me:
+                deaths += 1
+            elif killer == me and victim is not None and team[victim] != team[me]:
+                kills += 1
+            else:
+                continue
+            if (kills, deaths) == score:
+                return True
+    return False
 
 
 def _trades(out: dict, kills: list, me: int, team: list[str]) -> None:

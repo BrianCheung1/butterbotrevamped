@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.61.0 - 2026-12-23
+
+π games in `/valorant stats`.
+
+### New
+
+- π `/valorant stats` counts your π games: any game where your score hit 3 kills and 14 deaths, even if you climbed out of it. The total is on the Overview, and each one is marked π in Matches.
+
 ## 1.60.0 - 2026-12-22
 
 Emoji requests and `/emote delete` are cards.

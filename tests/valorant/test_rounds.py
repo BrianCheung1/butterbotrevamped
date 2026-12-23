@@ -406,6 +406,57 @@ def test_spike_sites_and_retakes():
     assert stats["site"] == {"A": [1, 2]} and stats["retake"] == [1, 2]
 
 
+def shot(killer, victim, at=1000, weapon="Vandal"):
+    return (at, killer, victim, weapon, [])
+
+
+def pi_log(before_last: list[tuple], last: list[tuple]) -> list[dict]:
+    """Rounds where "me" (0) dies to "you" (2) once each, plus extra kills."""
+    return [logged("blue", [shot(2, 0)]) for _ in range(13)] + [
+        logged("blue", before_last),
+        logged("blue", last),
+    ]
+
+
+def pi(log) -> int:
+    return rounds.log_stats(log, PLAYERS, "me")["pi"]
+
+
+def test_a_pi_game_passes_through_3_kills_14_deaths():
+    three_kills = [shot(0, 2, 100), shot(0, 3, 200), shot(0, 4, 300)]
+    # 3 kills then the 14th death: 3-14, then two more kills: ends 5-14.
+    log = pi_log(three_kills, [shot(2, 0, 400), shot(0, 3, 500), shot(0, 4, 600)])
+    assert pi(log) == 1
+    # Ending exactly 3-14 counts too.
+    assert pi(pi_log(three_kills, [shot(2, 0)])) == 1
+
+
+def test_going_round_3_14_isnt_a_pi_game():
+    # 13 deaths, then 4 kills before the 14th death: 4-14, never 3-14.
+    four = [shot(0, 2, 100), shot(0, 3, 200), shot(0, 4, 300), shot(0, 2, 350)]
+    assert pi(pi_log(four, [shot(2, 0, 400)])) == 0
+    assert pi(pi_log([shot(0, 2)], [shot(2, 0)])) == 0  # 1-14
+
+
+def test_pi_counts_kills_and_deaths_like_the_scoreboard():
+    two = [shot(0, 2, 100), shot(0, 3, 200)]
+    # A team kill isn't a kill: still 2 kills at the 14th death.
+    assert pi(pi_log([*two, shot(0, 1, 250)], [shot(2, 0, 400)])) == 0
+    # The spike isn't a death: 3 kills, and only 13 deaths at the end...
+    spiked = [logged("blue", [shot(2, 0, weapon="Bomb")])]
+    three = [*two, shot(0, 4, 300)]
+    assert pi(pi_log(three, [shot(0, 0, weapon="Bomb")])) == 0
+    # ... while dying to your own ability is (the scoreboard counts it).
+    assert pi(pi_log(three, [shot(0, 0, weapon="Ability")])) == 1
+    assert pi(spiked + pi_log(three, [shot(2, 0)])) == 1  # spike death ignored
+
+
+def test_kills_are_replayed_in_time_order():
+    # The log lists the death first but the 3rd kill happened before it.
+    two = [shot(0, 2, 100), shot(0, 3, 200)]
+    assert pi(pi_log(two, [shot(2, 0, 900), shot(0, 4, 300)])) == 1
+
+
 def test_log_stats_reach_the_totals_and_the_pages():
     log = [logged("blue", [(1000, 2, 0, "Vandal", [])], plant=[1, "A", 2])]
     record = {"meta": {"id": "a", "map": {"name": "Ascent"}},
