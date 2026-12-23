@@ -1,7 +1,7 @@
 """Titles: cosmetic, one-time purchases shown next to a player's name.
 
 They do nothing but show off, which is the point: something worth buying
-once the tools are bought. Bought in /shop, chosen with /title.
+once the tools are bought. Bought in /shop, chosen in /equip (Title tab).
 """
 
 from dataclasses import dataclass

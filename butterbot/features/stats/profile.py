@@ -75,7 +75,9 @@ def _titles(owned: set[str], shown: str | None) -> str:
     if not have:
         return "None yet: buy one in `/shop`."
     showing = titles.title(shown)
-    head = f"Showing **{showing.label}**" if showing else "None shown (`/title`)"
+    head = (
+        f"Showing **{showing.label}**" if showing else "None shown (`/equip` → Title)"
+    )
     return f"{head}\nOwns {len(have)}/{len(titles.TITLES)}: " + " ".join(
         t.emoji for t in have
     )

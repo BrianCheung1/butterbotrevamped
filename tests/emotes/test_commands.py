@@ -14,6 +14,7 @@ from tests.fakes import (
     FakeBot,
     FakeInteraction,
     FakeMessage,
+    fill,
     http_error,
     layout_text,
     pick,
@@ -113,11 +114,15 @@ def cog(db, monkeypatch):
     return cog
 
 
-async def request(cog, server, emote="<:pog:123>", **kwargs):
+async def request(cog, server, emote="<:pog:123>", name=None):
+    """/emote copy, then the form filled in and sent."""
     REQUESTER.dms.clear()
-    await cog.steal_emote.callback(
-        cog, i := interaction(REQUESTER, server), emote, **kwargs
-    )
+    await cog.steal_emote.callback(cog, opened := interaction(REQUESTER, server))
+    form = opened.modals[0]
+    fill(form, "source", emote or "")
+    fill(form, "name", name or "")
+    form.upload._values = []
+    await form.on_submit(i := interaction(REQUESTER, server))
     return i
 
 
@@ -213,9 +218,41 @@ async def test_a_bad_image_is_refused_privately(cog, monkeypatch, fail, text):
     assert refusal["ephemeral"] and text in refusal["embed"].description
 
 
-async def test_nothing_to_copy_is_refused(cog):
-    [refusal] = (await request(cog, Server(), emote=None)).followups
-    assert refusal["ephemeral"]
+async def test_copy_emoji_on_a_message_with_one_emoji_asks_right_away(cog):
+    server = Server()
+    message = SimpleNamespace(content="look <:pog:123>", reactions=[])
+    await cog.copy_emoji_menu(i := interaction(REQUESTER, server), message)
+    assert "`:pog:`" in layout_text(i.followups[0]["view"])
+
+
+async def test_copy_emoji_with_several_lets_you_pick(cog):
+    server = Server()
+    reaction = SimpleNamespace(
+        emoji=discord.PartialEmoji(name="wave", id=777777777777777777)
+    )
+    message = SimpleNamespace(
+        content="<:pog:123123123123123123> <:pog:123123123123123123> "
+        "<a:dance:456456456456456456>",
+        reactions=[reaction, SimpleNamespace(emoji="👍")],
+    )
+    await cog.copy_emoji_menu(i := interaction(REQUESTER, server), message)
+    [reply] = i.sent
+    picker = reply["view"]
+    assert reply["ephemeral"]
+    assert [o.label for o in menu(picker).options] == ["pog", "dance", "wave"]
+    await pick(
+        picker, "<a:dance:456456456456456456>", c := interaction(REQUESTER, server)
+    )
+    assert "`:dance:`" in layout_text(c.followups[0]["view"])
+    assert "Asked the moderators for" in layout_text(picker)
+
+
+async def test_copy_emoji_on_a_message_without_one_is_refused(cog):
+    message = SimpleNamespace(content="hi :smile:", reactions=[])
+    await cog.copy_emoji_menu(i := interaction(REQUESTER, Server()), message)
+    assert (
+        i.sent[0]["ephemeral"] and "no custom emoji" in i.sent[0]["embed"].description
+    )
 
 
 # ---------------- /emote delete ----------------
@@ -362,3 +399,41 @@ async def test_done_closes_the_panel_with_what_was_deleted(cog):
     assert view.is_finished() and buttons(view) == []
     assert edit["attachments"] == []  # the last deleted emoji's picture goes
     assert "Deleted 1 emoji" in layout_text(view) and "`:pog:`" in layout_text(view)
+
+
+async def test_no_options_opens_a_form_that_requests_the_same_way(cog):
+    from types import SimpleNamespace
+
+    from tests.fakes import fill
+    from tests.fakes import labels as form_labels
+
+    server = Server()
+    await cog.steal_emote.callback(cog, opened := interaction(REQUESTER, server))
+    form = opened.modals[0]
+    assert list(form_labels(form)) == [
+        "Emoji or image link",
+        "Or upload an image",
+        "Name",
+    ]
+    form.upload._values = [
+        SimpleNamespace(filename="party.png", url="https://cdn.example/party.png")
+    ]
+    fill(form, "source", "")
+    fill(form, "name", "")
+    await form.on_submit(sent := interaction(REQUESTER, server))
+    view = sent.followups[0]["view"]
+    assert "`:party:`" in layout_text(view)
+
+
+async def test_an_empty_form_is_refused_privately(cog):
+    from tests.fakes import fill
+
+    server = Server()
+    await cog.steal_emote.callback(cog, opened := interaction(REQUESTER, server))
+    form = opened.modals[0]
+    form.upload._values = []
+    fill(form, "source", "")
+    fill(form, "name", "")
+    await form.on_submit(sent := interaction(REQUESTER, server))
+    [reply] = sent.sent or sent.followups
+    assert reply["ephemeral"] and "Give a custom emoji" in reply["embed"].description

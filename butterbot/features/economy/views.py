@@ -436,81 +436,69 @@ class BankPanel(OwnedLayout):
         await self.show(interaction)
 
 
-# ---------------- /title ----------------
+# ---------------- Titles (the /equip Title tab) ----------------
 
 NO_TITLE = "none"
 
 
-class TitlePicker(OwnedLayout):
-    """/title: choose which owned title shows next to your name, or none.
-    It stays open after a pick, so you can try another."""
+class TitleChooser:
+    """The Title tab of /equip: which owned title shows next to your name, or
+    none. A panel draws `items(on_pick)` and passes the menu's value to `pick`."""
 
     def __init__(
         self, service: EconomyService, user_id: int, owned: set[str], shown: str | None
     ) -> None:
-        super().__init__(user_id, hint="Run `/title` to choose your own.", timeout=180)
         self.service, self.user_id = service, user_id
         self.owned, self.shown = owned, shown
-        self.notice: Notice | None = None
 
-    def draw(self) -> None:
+    def items(self, on_pick) -> list[discord.ui.Item]:
         chosen = titles.title(self.shown)
-        options = [
-            discord.SelectOption(
-                label=t.name, value=t.key, emoji=t.emoji, default=t.key == self.shown
+        found: list[discord.ui.Item] = [layout.heading("🏷️ Your title")]
+        if not self.owned:
+            cheapest = min(titles.TITLES.values(), key=lambda t: t.price)
+            found.append(
+                layout.text(
+                    "You don't own a title yet. Buy one in /shop → Titles, from "
+                    f"{money(cheapest.price)}."
+                )
             )
-            for t in titles.TITLES.values()
-            if t.key in self.owned
-        ]
-        options.append(
-            discord.SelectOption(
-                label="No title",
-                value=NO_TITLE,
-                emoji="🚫",
-                default=self.shown is None,
+        else:
+            options = [
+                discord.SelectOption(
+                    label=t.name,
+                    value=t.key,
+                    emoji=t.emoji,
+                    default=t.key == self.shown,
+                )
+                for t in titles.TITLES.values()
+                if t.key in self.owned
+            ]
+            options.append(
+                discord.SelectOption(
+                    label="No title",
+                    value=NO_TITLE,
+                    emoji="🚫",
+                    default=self.shown is None,
+                )
             )
-        )
-        select = discord.ui.Select(placeholder="Choose a title", options=options)
-        select.callback = self._pick
-        items = [
-            layout.heading("🏷️ Your title"),
-            layout.text(
-                f"**{chosen.label}** shows next to your name."
-                if chosen
-                else "No title shows next to your name."
-            ),
-            layout.row(select),
-        ]
-        if self.notice:
-            items.append(layout.text(self.notice.text))
-        items.append(
-            layout.small(
-                "Titles show next to your name on /balance and the leaderboards."
-            )
-        )
-        color = self.notice.color if self.notice else Color.INFO
-        self.add_item(layout.card(*items, color=color))
+            select = discord.ui.Select(placeholder="Choose a title", options=options)
+            select.callback = on_pick
+            found += [
+                layout.text(
+                    f"**{chosen.label}** shows next to your name."
+                    if chosen
+                    else "No title shows next to your name."
+                ),
+                layout.row(select),
+            ]
+        return found
 
-    async def _pick(self, interaction: discord.Interaction) -> None:
-        key = interaction.data["values"][0]
+    async def pick(self, key: str) -> Notice:
         chosen = titles.title(None if key == NO_TITLE else key)
         self.shown = chosen.key if chosen else None
         await self.service.repo.show_title(self.user_id, self.shown)
-        self.notice = Notice.success(
+        return Notice.success(
             f"**{chosen.label}** now shows next to your name."
             if chosen
             else "Title hidden: no title shows now."
         )
-        await self.show(interaction)
-
-
-def no_titles_embed() -> discord.Embed:
-    cheapest = min(titles.TITLES.values(), key=lambda t: t.price)
-    return embeds.info(
-        "🏷️ Titles",
-        description=(
-            "You don't own a title yet. Titles show next to your name on "
-            "/balance and the leaderboards.\n"
-            f"-# 💡 Buy one in /shop → Titles, from {money(cheapest.price)}."
-        ),
-    )

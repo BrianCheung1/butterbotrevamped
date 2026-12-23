@@ -13,6 +13,23 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.69.0 - 2026-12-23
+
+Copy an emoji from any message, a form for `/emote copy`, and titles move into `/equip`.
+
+### Changed
+
+- 😀 `/emote copy` is now a form: paste an emoji or an image link, or upload an image, and name it if you like. No Nitro? Right-click an emoji in chat → Copy Link and paste that.
+- 🏷️ `/equip` has a **Title** tab for the title next to your name, beside the Tools tab. It opens on Title when you have titles but no tools to change.
+
+### New
+
+- 😀 Right-click a message with a custom emoji (in its text or reactions), then **Apps** → **Copy emoji** to ask for it here, no Nitro needed. With several, pick which one.
+
+### Removed
+
+- `/title`: choose your title in `/equip` → Title instead.
+
 ## 1.68.0 - 2026-12-23
 
 Right-click a member for their profile, stats, or to give them money.
