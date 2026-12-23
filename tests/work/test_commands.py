@@ -265,3 +265,21 @@ async def test_a_double_click_buys_once(cog, bot, db):
     assert (await bot.economy.bank(1)).level == 2  # one upgrade, not two
     assert "one at a time" in second.sent[0]["embed"].description
     await assert_books_balance(bot, 1)
+
+
+async def test_equip_offers_and_equips_titles_too(cog, bot, db):
+    await bot.economy.repo.set_wallet(1, 300_000)
+    await bot.work.buy(1, "title_hustler")
+    choices = await cog.item_autocomplete(FakeInteraction(), "")
+    assert [(c.name, c.value) for c in choices] == [
+        ("🥉 Hustler (title)", "title:hustler"),
+        ("🚫 No title", "title:none"),
+    ]
+    await cog.equip.callback(cog, i := FakeInteraction(), "title:hustler")
+    assert "**🥉 Hustler** now shows" in i.sent[0]["embed"].description
+    assert (await bot.economy.repo.titles(1))[1] == "hustler"
+    await cog.equip.callback(cog, FakeInteraction(), "no title")  # typed
+    assert (await bot.economy.repo.titles(1))[1] is None
+    i = FakeInteraction()
+    await refused(cog, i, cog.equip.callback(cog, i, "Tycoon"))  # not owned
+    assert (await bot.economy.repo.titles(1))[1] is None

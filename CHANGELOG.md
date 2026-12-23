@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.69.1 - 2026-12-23
+
+Pick a title straight from `/equip`'s menu.
+
+### Fixed
+
+- 🏷️ `/equip`'s menu now lists your titles too (and "No title"), so you can pick one without opening the Title tab.
+
 ## 1.69.0 - 2026-12-23
 
 Copy an emoji from any message, a form for `/emote copy`, and titles move into `/equip`.
