@@ -12,7 +12,8 @@ from butterbot.features.patchnotes import rules
 from butterbot.features.patchnotes.cog import PatchNotes
 from butterbot.features.patchnotes.repository import PatchNoteRepository
 from butterbot.features.patchnotes.service import PatchNoteService
-from tests.fakes import FakeBot, FakeInteraction, pick, press
+from butterbot.features.patchnotes.views import release_card
+from tests.fakes import FakeBot, FakeInteraction, layout_text, pick, press
 
 TEXT = """# Changelog
 
@@ -54,6 +55,14 @@ def test_the_repos_changelog_is_valid():
     """Fails a PR whose CHANGELOG.md entry doesn't follow the format."""
     releases = changelog.load()
     assert releases, "CHANGELOG.md has no releases"
+
+
+def test_every_release_fits_on_a_card():
+    """A release far over the limit is cut, so even the longest one fits in
+    Discord's 4000 characters with its heading."""
+    huge = Release("9.0.0", date(2026, 1, 1), {"New": ["x" * 300] * 30})
+    for release in [*changelog.load(), huge]:
+        release_card(release)  # raises if it's too long
 
 
 def test_parse_reads_versions_sections_and_wrapped_lines():
@@ -165,7 +174,7 @@ class Posts:
         assert key == "patchnotes_channel_id"
         if self.down:
             raise RuntimeError("Discord is down")
-        self.titles.append(embed.title)
+        self.titles.append(layout_text(embed).split("\n")[0])
         return type("Stats", (), {"sent": 1})()
 
 
@@ -176,7 +185,7 @@ async def test_startup_posts_each_new_release_once(db, monkeypatch):
     cog = PatchNotes(bot)
     await cog.announce()
     await cog.announce()  # a second start: nothing new
-    assert posts.titles == ["🛠️ Butterbot v2.0.0"]
+    assert posts.titles == ["## 🛠️ Butterbot v2.0.0"]
 
 
 async def test_a_failed_post_is_tried_again_at_the_next_start(db, monkeypatch):
@@ -188,7 +197,7 @@ async def test_a_failed_post_is_tried_again_at_the_next_start(db, monkeypatch):
     await PatchNotes(bot).announce()  # logged, not raised
     posts.down = False
     await PatchNotes(bot).announce()
-    assert posts.titles == ["🛠️ Butterbot v2.1.0", "🛠️ Butterbot v2.2.0"]
+    assert posts.titles == ["## 🛠️ Butterbot v2.1.0", "## 🛠️ Butterbot v2.2.0"]
 
 
 # ---------------- /patchnotes ----------------
@@ -212,32 +221,34 @@ async def open_list(cog) -> tuple[dict, object]:
 
 
 def menu_values(view) -> list[str]:
-    [menu] = [c for c in view.children if isinstance(c, discord.ui.Select)]
+    [menu] = [c for c in view.walk_children() if isinstance(c, discord.ui.Select)]
     return [o.value for o in menu.options]
 
 
 async def test_patchnotes_lists_versions_with_their_summaries(db):
     reply, view = await open_list(make_cog(db, versions(3)))
-    text = reply["embed"].description
+    text = layout_text(view)
     assert text.index("v1.2.0") < text.index("v1.1.0") < text.index("v1.0.0")
     assert "Summary of 1.1.0" in text
-    assert text.startswith("Butterbot is on **v1.17.0**.")  # FakeBot's version
+    assert "Butterbot is on **v1.17.0**." in text  # FakeBot's version
     assert menu_values(view) == ["1.2.0", "1.1.0", "1.0.0"]
-    assert not [c for c in view.children if getattr(c, "label", "") == "Next"]
+    assert not [c for c in view.walk_children() if getattr(c, "label", "") == "Next"]
+    assert "embed" not in reply
 
 
 async def test_picking_a_version_shows_the_patch_and_back_returns(db):
     _, view = await open_list(make_cog(db, versions(3)))
     await pick(view, "1.1.0", i := FakeInteraction())
-    embed = i.edits[0]["embed"]
-    assert embed.title.endswith("v1.1.0") and "Thing in 1.1.0" in embed.description
-    await press(view, "Older", o := FakeInteraction())
-    assert o.edits[0]["embed"].title.endswith("v1.0.0")
+    assert i.edits[0]["embed"] is None  # an old embed message becomes the card
+    assert "Butterbot v1.1.0" in layout_text(view)
+    assert "Thing in 1.1.0" in layout_text(view)
+    await press(view, "Older", FakeInteraction())
+    assert "Butterbot v1.0.0" in layout_text(view)
     assert all(
-        c.disabled for c in view.children if getattr(c, "label", "") == "Older"
+        c.disabled for c in view.walk_children() if getattr(c, "label", "") == "Older"
     )  # the oldest
-    await press(view, "All versions", b := FakeInteraction())
-    assert b.edits[0]["embed"].title == "🛠️ Patch notes"
+    await press(view, "All versions", FakeInteraction())
+    assert layout_text(view).startswith("## 🛠️ Patch notes")
 
 
 async def test_a_long_list_pages_and_back_keeps_the_page(db):
@@ -254,7 +265,7 @@ async def test_patchnotes_opens_the_chosen_version(db):
     cog = make_cog(db, versions(12))
     await cog.patchnotes.callback(cog, i := FakeInteraction(), "v1.0.0")
     [reply] = i.sent
-    assert reply["embed"].title.endswith("v1.0.0")
+    assert "Butterbot v1.0.0" in layout_text(reply["view"])
     await press(reply["view"], "All versions", FakeInteraction())
     assert menu_values(reply["view"]) == ["1.1.0", "1.0.0"]  # its page
 
@@ -262,7 +273,7 @@ async def test_patchnotes_opens_the_chosen_version(db):
 async def test_a_version_can_be_typed_with_a_capital_v(db):
     cog = make_cog(db, versions(2))
     await cog.patchnotes.callback(cog, i := FakeInteraction(), "V1.0.0")
-    assert i.sent[0]["embed"].title.endswith("v1.0.0")
+    assert "Butterbot v1.0.0" in layout_text(i.sent[0]["view"])
 
 
 async def test_an_unknown_version_is_refused_privately(db):

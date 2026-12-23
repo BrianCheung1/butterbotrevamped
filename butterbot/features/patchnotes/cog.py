@@ -15,7 +15,7 @@ from butterbot.core import embeds
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
 from butterbot.features.patchnotes.service import PatchNoteService
-from butterbot.features.patchnotes.views import PatchNotesView, release_embed
+from butterbot.features.patchnotes.views import PatchNotesView, release_card
 
 logger = setup_logger("PatchNotes")
 KEY = "patchnotes_channel_id"
@@ -48,7 +48,7 @@ class PatchNotes(commands.Cog):
         try:
             for release in await self.service.to_announce():
                 stats = await self.bot.channels.broadcast(
-                    self.bot, KEY, release_embed(release)
+                    self.bot, KEY, release_card(release)
                 )
                 await self.service.announced(release)
                 logger.info(
@@ -89,7 +89,7 @@ class PatchNotes(commands.Cog):
         view = PatchNotesView(
             releases, interaction, wanted or None, current=self.bot.version
         )
-        await interaction.response.send_message(embed=view.embed(), view=view)
+        await view.open(interaction)
 
     @patchnotes.autocomplete("version")
     async def version_autocomplete(

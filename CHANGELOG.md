@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.57.0 - 2026-12-22
+
+Patch notes are cards now, in `/patchnotes` and in the patch notes channel.
+
+### Changed
+
+- 🛠️ `/patchnotes` and new-version posts use the same card style as the rest of Butterbot.
+
 ## 1.56.0 - 2026-12-22
 
 `/invite` works anywhere, and a quick `/mute` is an hour.
