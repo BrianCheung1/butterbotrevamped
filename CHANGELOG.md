@@ -19,7 +19,7 @@ Clearer π games line.
 
 ### Fixed
 
-- π The `/valorant stats` Overview line now reads like the others: "Games pied • 6 • 1/52 games", where 1/52 means about one game in 52.
+- π The `/valorant stats` Overview line now reads like the others: "Games pied • 6 • 1.9% chance to pi".
 
 ## 1.61.0 - 2026-12-23
 
