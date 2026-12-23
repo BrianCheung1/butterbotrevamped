@@ -517,3 +517,14 @@ def test_nightly_posts_are_cards():
             ):
                 found.add(path.parent.name)
     assert found == set(EMBED_BROADCASTS)
+
+
+def test_custom_emojis_come_from_app_emojis():
+    """The bot's own emojis are uploaded from image files and looked up with
+    app_emojis.get(name), never written into the code by id ("<:name:123>"):
+    ids differ between the live bot and a test bot, and change on re-upload."""
+    custom = re.compile(r"<a?:\w+:\d+>")
+    found = []
+    for path, tree in _files():
+        found += [_where(path, n) for n in _strings(tree) if custom.search(n.value)]
+    assert found == []

@@ -11,6 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from butterbot.core import app_emojis
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import plural
@@ -56,8 +57,7 @@ REFRESH_PAUSE = 60  # seconds between refresh batches, to leave room for command
 # edit a command's reply for 15 minutes.
 FINISH_FOR = 13 * 60
 
-PI_EMOJI_NAME = "pi"
-PI_EMOJI_FILE = Path(__file__).with_name("pi.png")
+EMOJIS = Path(__file__).with_name("emojis")  # agents, ranks, guns, π
 
 logger = setup_logger("Valorant")
 
@@ -136,23 +136,16 @@ class Valorant(commands.Cog):
             self.bot, self.daily_leaderboard, self.refresh_ranks, self.refetch_games
         )
         self._track(self._resume_loading())
-        self._track(self._load_pi_emoji())
+        self._track(self._load_emojis())
 
-    async def _load_pi_emoji(self) -> None:
-        """Find the bot's π emoji, uploading pi.png the first time. Application
-        emojis work in every server and DM; until this finishes the cards show
-        a plain π."""
+    async def _load_emojis(self) -> None:
+        """Find the bot's Valorant emojis, uploading the ones it doesn't have
+        yet (the first start uploads all of them, which takes a few minutes).
+        Until they're loaded, cards show names without icons."""
         try:
-            emojis = await self.bot.fetch_application_emojis()
-            emoji = discord.utils.get(emojis, name=PI_EMOJI_NAME)
-            if emoji is None:
-                emoji = await self.bot.create_application_emoji(
-                    name=PI_EMOJI_NAME, image=PI_EMOJI_FILE.read_bytes()
-                )
-                logger.info("Uploaded the π emoji.")
-            views.PI_ICON = str(emoji)
-        except (discord.HTTPException, OSError) as e:
-            logger.warning(f"No π emoji, so cards show a plain π: {e}")
+            await app_emojis.load(self.bot, EMOJIS)
+        except discord.HTTPException as e:
+            logger.warning(f"Valorant emojis not loaded, cards show names only: {e}")
 
     async def cog_unload(self) -> None:
         forget(views.BOARD_KEY)
