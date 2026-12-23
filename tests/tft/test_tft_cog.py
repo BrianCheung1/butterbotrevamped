@@ -273,3 +273,18 @@ async def test_the_daily_posts_pages_are_drawn_from_the_board_now(cog):
     assert layout_text(post).startswith("## 🧩 TFT Leaderboard")
     assert "Page 1/1" not in layout_text(post)  # one page: no page count
     assert post.timeout is None
+
+
+async def test_tft_remove_takes_players_off_the_board(cog):
+    from tests.fakes import pick_many
+
+    await cog.stats.callback(cog, FakeInteraction(), "Me", "NA1", None, None)
+    await cog.remove.callback(cog, i := FakeInteraction())
+    panel = i.sent[0]["view"]
+    assert "Me#NA1" in [
+        o.label for o in panel.children[0].children[2].children[0].options
+    ]
+    await pick_many(panel, ["me#na1"], FakeInteraction())
+    await press(panel, "Remove 1 player", FakeInteraction())
+    assert "✅ Removed **1 player**: Me#NA1" in layout_text(panel)
+    assert await cog.service.leaderboard() == []

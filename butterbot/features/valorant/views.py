@@ -1214,28 +1214,3 @@ def placement_card(entry: dict, position: int, total: int) -> layout.Still:
         items.append(layout.small(f"Rank updated {relative(moment)}"))
     link = discord.ui.Button(label="Tracker.gg", url=rules.tracker_link(name, tag))
     return layout.Still(layout.card(*items, layout.row(link)))
-
-
-# ---------------- Removals ----------------
-
-
-def _names(players: list[tuple[str, str]], shown: int = 10) -> str:
-    lines = [player(n, t) for n, t in players[:shown]]
-    if len(players) > shown:
-        lines.append(f"... and {len(players) - shown} more")
-    return "\n".join(lines)
-
-
-def removal_embed(
-    removed: list[tuple[str, str]], missing: list[tuple[str, str]]
-) -> discord.Embed:
-    embed = make("🗑️ Valorant players removed", color=Color.WARNING)
-    if removed:
-        embed.add_field(
-            name=f"✅ Removed ({len(removed)})", value=_names(removed), inline=False
-        )
-    if missing:
-        embed.add_field(
-            name=f"⚠️ Not found ({len(missing)})", value=_names(missing), inline=False
-        )
-    return embed

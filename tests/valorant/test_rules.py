@@ -227,10 +227,3 @@ def test_match_detail_acs_first_bloods_and_placement():
     assert d.first_bloods == {"me": 1} and d.first_deaths == {"them": 1}
     assert d.placement("me") == 2
     assert d.placement("nobody") is None
-
-
-def test_parse_players():
-    assert rules.parse_players(" Bob#NA1, bad, alice#x#y, bob#na1 ,carl#2") == [
-        ("bob", "na1"),
-        ("carl", "2"),
-    ]

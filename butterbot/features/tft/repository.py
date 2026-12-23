@@ -73,6 +73,21 @@ class TftRepository:
                 for r in await cursor.fetchall()
             ]
 
+    async def delete_players(
+        self, keys: list[tuple[str, str]]
+    ) -> list[tuple[str, str]]:
+        """Take players off the leaderboard (their saved games stay); returns
+        the (name, tag) keys that were there."""
+        removed = []
+        async with self.db.transaction():
+            for name, tag in keys:
+                cursor = await self._conn.execute(
+                    "DELETE FROM tft_players WHERE name = ? AND tag = ?", (name, tag)
+                )
+                if cursor.rowcount:
+                    removed.append((name, tag))
+        return removed
+
     async def region_of(self, puuid: str) -> str | None:
         """The region a player was last saved with (None: not saved)."""
         async with self._conn.execute(

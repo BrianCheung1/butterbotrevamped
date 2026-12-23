@@ -744,16 +744,6 @@ def match_detail(details: dict) -> MatchDetail:
 # ---------------- Players ----------------
 
 
-def parse_players(text: str) -> list[tuple[str, str]]:
-    """'name#tag, other#tag' -> [(name, tag), ...], lower-cased, bad entries skipped."""
-    out = []
-    for part in text.split(","):
-        name, sep, tag = part.strip().partition("#")
-        if sep and name.strip() and tag.strip() and "#" not in tag:
-            out.append((name.strip().lower(), tag.strip().lower()))
-    return list(dict.fromkeys(out))
-
-
 # ---------------- Live games (v4 /matches, /match) ----------------
 # Each game is saved once, compact, with all 10 players; a player's record and
 # the scoreboard are built from it. Times are stored as API-style UTC strings

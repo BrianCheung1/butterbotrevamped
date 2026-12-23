@@ -12,6 +12,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from butterbot.core import app_emojis
+from butterbot.core.checklist import Entry, RemoveChecklist
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import plural
@@ -520,41 +521,28 @@ class Valorant(commands.Cog):
 
     @app_commands.command(
         name="valorant-remove",
-        description="Remove a Valorant player from the leaderboard.",
-    )
-    @app_commands.describe(
-        name="Riot name (without the #tag)", tag="Riot tag (the part after #)"
-    )
-    @app_commands.autocomplete(name=name_autocomplete, tag=tag_autocomplete)
-    @app_commands.guilds(DEV_GUILD_ID)
-    @app_commands.check(is_owner_or_mod_check)
-    async def remove(
-        self, interaction: discord.Interaction, name: str, tag: str
-    ) -> None:
-        await self._remove(interaction, [(name.strip().lower(), tag.strip().lower())])
-
-    @app_commands.command(
-        name="valorant-bulk-remove",
-        description="Remove several players from the leaderboard.",
-    )
-    @app_commands.describe(
-        players="Players separated by commas, e.g. name#tag, name#tag"
+        description="Remove players from the Valorant leaderboard.",
     )
     @app_commands.guilds(DEV_GUILD_ID)
     @app_commands.check(is_owner_or_mod_check)
-    async def bulk_remove(self, interaction: discord.Interaction, players: str) -> None:
-        parsed = rules.parse_players(players)
-        if not parsed:
-            await refuse(interaction, "Use the format `name#tag, name#tag`.")
-            return
-        await self._remove(interaction, parsed)
+    async def remove(self, interaction: discord.Interaction) -> None:
+        board = await self.service.leaderboard()
+        entries = [
+            Entry(f"{p['name']}#{p['tag']}".lower(), views.player(p["name"], p["tag"]),
+                  f"{p['rank']} • {p['elo']} RR")
+            for p in board
+        ]  # fmt: skip
 
-    async def _remove(self, interaction, players: list[tuple[str, str]]) -> None:
-        await interaction.response.defer()
-        removed = await self.service.remove(players)
-        missing = [p for p in players if p not in removed]
-        logger.info(f"[VALORANT] {interaction.user.id} removed {removed}")
-        await interaction.followup.send(embed=views.removal_embed(removed, missing))
+        async def remove(keys: list[str]) -> list[str]:
+            players = [tuple(k.rsplit("#", 1)) for k in keys]
+            removed = await self.service.remove(players)
+            logger.info(f"[VALORANT] {interaction.user.id} removed {removed}")
+            return [f"{n}#{t}" for n, t in removed]
+
+        panel = RemoveChecklist(
+            interaction.user.id, "Remove from the Valorant leaderboard", entries, remove
+        )
+        await panel.open(interaction, ephemeral=True)
 
     # ---------------- Loops ----------------
 
