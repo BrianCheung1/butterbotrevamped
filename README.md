@@ -32,8 +32,8 @@ It runs on discord.py slash commands with a single SQLite database.
 Owner tools are registered only in the development server (`DEV_GUILD_ID`), hidden from
 non-administrators and refused for anyone but the owner: `/reload`, `/sync`, `/restart`,
 `/error-test`, `/backup`, `/bot-stats`, `/player`.
-Two Valorant clean-up commands live there too and mods can use them:
-`/valorant-remove`, `/valorant-bulk-remove`.
+Two leaderboard clean-up commands live there too and mods can use them:
+`/valorant-remove` and `/tft-remove`, each a checklist of the board's players.
 
 ### Scheduled jobs
 

@@ -64,6 +64,9 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
     who started it: commands, `Owned` clicks and `keep_running` jobs set it, so an error a
     feature logs itself (`logger.error`) gets Who/Where/Options on its card. New ways in
     (a listener, a non-owned panel) call `activity.start(...)`
+  - `core.checklist.RemoveChecklist` for a tool that removes saved entries (the
+    leaderboard clean-ups): tick them in menus of 25, then Remove; never ask for
+    a typed list
   - `@owner_command` for owner tools (owner only, dev server only, hidden)
   - `@app_commands.check(is_owner_or_mod_check)` for mod commands (`/help` tags them)
 - Screens in the Components V2 style (decision 0005: panels, not simple results) extend

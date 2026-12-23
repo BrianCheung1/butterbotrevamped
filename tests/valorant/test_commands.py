@@ -24,6 +24,7 @@ from tests.fakes import (
     items,
     layout_text,
     pick,
+    pick_many,
     press,
 )
 from tests.valorant.test_rules import NOW
@@ -378,21 +379,18 @@ async def test_leaderboard_lookups_that_fail(cog, name, tag, text):
     assert refusal["ephemeral"] and text in refusal["embed"].description
 
 
-async def test_removing_players(cog):
+async def test_removing_players_from_a_checklist(cog):
     cog.service = Service()
-    i = FakeInteraction()
-    await cog.bulk_remove.callback(cog, i, "bob#na1, ghost#x, nonsense")
-    fields = {f.name: f.value for f in i.followups[0]["embed"].fields}
-    assert "bob" in fields["✅ Removed (1)"] and "ghost" in fields["⚠️ Not found (1)"]
-
-    await cog.remove.callback(cog, one := FakeInteraction(), " AMY ", "EU2")
-    assert "✅ Removed (1)" in [f.name for f in one.followups[0]["embed"].fields]
-
-
-async def test_bulk_remove_needs_name_and_tag(cog):
-    cog.service = Service()
-    await cog.bulk_remove.callback(cog, i := FakeInteraction(), "nobody")
-    assert "name#tag" in i.sent[0]["embed"].description
+    await cog.remove.callback(cog, i := FakeInteraction())
+    [reply] = i.sent
+    panel = reply["view"]
+    assert reply["ephemeral"]
+    assert "Tick who to remove" in layout_text(panel)
+    await pick_many(panel, ["bob#na1", "amy#eu2"], FakeInteraction())
+    await press(panel, "Remove 2 players", click := FakeInteraction())
+    text = layout_text(panel)
+    assert "✅ Removed **2 players**: amy#EU2, BoB#NA1" in text
+    assert "Nobody left to remove." in text and click.edits
 
 
 # ---------------- Autocomplete and the loops ----------------

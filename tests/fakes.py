@@ -257,6 +257,19 @@ async def pick(view, value: str, interaction: "FakeInteraction") -> None:
     await menu.callback(interaction)
 
 
+async def pick_many(view, values: list[str], interaction: "FakeInteraction") -> None:
+    """Choose several values in the one menu offering the first of them."""
+    menu = next(
+        c
+        for c in items(view)
+        if isinstance(c, discord.ui.Select)
+        and values[0] in [o.value for o in c.options]
+    )
+    interaction.data["values"] = values
+    menu._refresh_state(interaction, interaction.data)
+    await menu.callback(interaction)
+
+
 def fill(modal, field: str, text: str) -> None:
     """Type `text` into a modal's text box, as the player would."""
     getattr(modal, field)._value = text  # discord.py keeps what was typed here

@@ -49,12 +49,12 @@ GLOBAL_COMMANDS = {
 }  # fmt: skip
 
 # Registered only in the development server: owner tools (owner_command),
-# plus two Valorant clean-up commands that moderators can use too.
+# plus the Valorant and TFT clean-up commands that moderators can use too.
 OWNER_COMMANDS = {
     "reload", "sync", "error-test", "restart", "backup", "bot-stats",
     "player",
 }  # fmt: skip
-MOD_COMMANDS = {"valorant-remove", "valorant-bulk-remove"}
+MOD_COMMANDS = {"valorant-remove", "tft-remove"}
 DEV_COMMANDS = OWNER_COMMANDS | MOD_COMMANDS
 
 

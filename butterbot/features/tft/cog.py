@@ -8,6 +8,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from butterbot.core.checklist import Entry, RemoveChecklist
+from butterbot.core.checks import DEV_GUILD, is_owner_or_mod_check
 from butterbot.core.layout import begin_refresh
 from butterbot.core.logger import setup_logger
 from butterbot.core.pagination import forget, lasting
@@ -217,6 +219,31 @@ class Tft(commands.Cog):
             )
             return
         await views.LeaderboardScreen(board, interaction).open(interaction)
+
+    @app_commands.command(
+        name="tft-remove", description="Remove players from the TFT leaderboard."
+    )
+    @app_commands.guilds(DEV_GUILD)
+    @app_commands.check(is_owner_or_mod_check)
+    async def remove(self, interaction: discord.Interaction) -> None:
+        players = sorted(await self.repo.players(), key=lambda p: p["key"])
+        entries = [
+            Entry("#".join(p["key"]), views.player(p["name"], p["tag"]),
+                  f"{p['rank']} • {p['lp']} LP" if p["rank"] else "Unranked")
+            for p in players
+        ]  # fmt: skip
+
+        async def remove(keys: list[str]) -> list[str]:
+            gone = await self.repo.delete_players(
+                [tuple(k.rsplit("#", 1)) for k in keys]
+            )
+            logger.info(f"[TFT] {interaction.user.id} removed {gone}")
+            return ["#".join(k) for k in gone]
+
+        panel = RemoveChecklist(
+            interaction.user.id, "Remove from the TFT leaderboard", entries, remove
+        )
+        await panel.open(interaction, ephemeral=True)
 
     # ---------------- Jobs ----------------
 
