@@ -290,8 +290,8 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         pied = t.log.get("pi", 0)
         embed.add_field(
             name=f"{PI_ICON or PI} Games pied",
-            value=f"**{pied}**"
-            + (f"\n1 in {round(t.log_games / pied)} games" if pied else ""),
+            # "Games pied • 6 • 1.9% chance to pi": of the games with round logs
+            value=f"• **{pied}** • {100 * pied / t.log_games:.1f}% chance to pi",
             inline=True,
         )
     form = form_line(report.matches) or "–"

@@ -199,7 +199,10 @@ async def test_overview_and_matches_mark_pi_games():
     assert "π" not in card()  # no round logs: it can't say
     report.totals.log_games, report.totals.log = 2, {"pi": 1}
     # Its own line, right under K/D/A.
-    assert "• KD 2.00\n**π Games pied** **1** • 1 in 2 games\n**📅 Last 10" in card()
+    assert (
+        "• KD 2.00\n**π Games pied** • **1** • 50.0% chance to pi\n**📅 Last 10"
+        in card()
+    )
 
     game = {**report.matches[0]}
     game["stats"] = {**game["stats"], "log": {"pi": 1}}
@@ -213,7 +216,7 @@ async def test_pi_games_use_the_bots_emoji_once_loaded(monkeypatch):
     report = await stats_report()
     report.totals.log_games, report.totals.log = 2, {"pi": 1}
     card = layout_text(layout.from_embed(views.stats_overview(report)))
-    assert "**<:pi:123> Games pied** **1** • 1 in 2 games" in card
+    assert "**<:pi:123> Games pied** • **1** • 50.0% chance to pi" in card
     game = {**report.matches[0]}
     game["stats"] = {**game["stats"], "log": {"pi": 1}}
     assert views._match_line(game, report).endswith("\n└ #1 • <:pi:123>")
