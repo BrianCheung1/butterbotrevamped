@@ -203,7 +203,7 @@ async def test_overview_and_matches_mark_pi_games():
 
     game = {**report.matches[0]}
     game["stats"] = {**game["stats"], "log": {"pi": 1}}
-    assert views._match_line(game, report).endswith("HS 25% • #1 • **π**")
+    assert views._match_line(game, report).endswith("HS 25%\n└ #1 • **π**")
     assert views._match_option(game)[1].endswith(" • π")
     assert "π" not in views._match_line(report.matches[1], report)
 
@@ -216,7 +216,8 @@ async def test_pi_games_use_the_bots_emoji_once_loaded(monkeypatch):
     assert "**<:pi:123> π games** 1" in card
     game = {**report.matches[0]}
     game["stats"] = {**game["stats"], "log": {"pi": 1}}
-    assert views._match_line(game, report).endswith(" • <:pi:123>")
+    assert views._match_line(game, report).endswith("\n└ #1 • <:pi:123>")
+    assert "<:pi:123> = hit 3/14" in views.match_pages(report)[0].footer.text
     assert views._match_option(game)[1].endswith(" • π")  # menus show no emojis
 
 
