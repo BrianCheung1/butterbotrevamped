@@ -72,7 +72,7 @@ class Service:
         self.pi_reads = getattr(self, "pi_reads", 0) + 1
         from butterbot.features.valorant.service import PiBoard
 
-        return PiBoard([{**BOARD[1], "pi": 3}, {**BOARD[0], "pi": 1}], 40, 5)
+        return PiBoard([{**BOARD[1], "pi": 3}, {**BOARD[0], "pi": 1}], 40, 5, 52)
 
     async def remove(self, players):
         known = {(e["name"].lower(), e["tag"].lower()) for e in BOARD}
@@ -353,7 +353,8 @@ async def test_the_leaderboards_games_pied_tab(cog):
     text = layout_text(screen)
     assert "🥇 **amy#EU2** • 3 games pied\n🥈 **BoB#NA1** • 1 game pied" in text
     assert (
-        "2 players • Counted from 40 saved games • 5 recent games still saving" in text
+        "2 players • Counted from 40/52 saved games • 5 recent games still saving"
+        in text
     )
     assert click.response.is_done()  # deferred while it reads the saved games
     await press(screen, "Ranks", FakeInteraction())

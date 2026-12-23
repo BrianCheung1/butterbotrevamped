@@ -1127,7 +1127,9 @@ class LeaderboardScreen(layout.PagedList):
                 layout.small("A π game: your score hit 3 kills, 14 deaths"),
                 self.footer(
                     embeds.plural(len(self.rows), "player"),
-                    f"Counted from {embeds.plural(self.pied.games, 'saved game')}",
+                    # 867/924: the rest have nobody from the leaderboard in them
+                    f"Counted from {self.pied.games}/"
+                    f"{embeds.plural(self.pied.saved, 'saved game')}",
                     *(
                         [f"{embeds.plural(waiting, 'recent game')} still saving"]
                         if (waiting := self.pied.waiting)
