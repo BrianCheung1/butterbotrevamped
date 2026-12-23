@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.61.1 - 2026-12-23
+
+Clearer π games line.
+
+### Fixed
+
+- π The `/valorant stats` Overview line now reads like the others: "Games pied • 6 • 1/52 games", where 1/52 means about one game in 52.
+
 ## 1.61.0 - 2026-12-23
 
 π games in `/valorant stats`.
