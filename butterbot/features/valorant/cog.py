@@ -577,7 +577,8 @@ class Valorant(commands.Cog):
     @keep_running
     async def refresh_ranks(self) -> None:
         """Updates saved players' ranks for the leaderboard and autocomplete,
-        then saves their new games (for Games pied and /valorant stats)."""
+        then saves their new games (for Games pied and /valorant stats), and
+        a few older ones once those are done."""
         await self.service.refresh(pause=REFRESH_PAUSE)
         note(self.refresh_ranks, "Saving leaderboard players' new games")
         result = await self.service.sync_leaderboard()
@@ -586,6 +587,7 @@ class Valorant(commands.Cog):
             f"Saved **{plural(result.saved, 'new game')}** for "
             f"{plural(result.players, 'player')}"
             + (f", {result.left} left for the next run" if result.left else "")
+            + (f", plus {plural(result.old, 'older game')}" if result.old else "")
             + (" (paused: the API is busy)" if result.rate_limited else ""),
         )
 

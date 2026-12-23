@@ -397,13 +397,14 @@ async def test_queued_request_retries_after_a_429(monkeypatch):
 # ---------------- The 6-hour job: leaderboard players' new games ----------------
 
 
-async def leaderboard_sync(db, games_repo, api, budget):
+async def leaderboard_sync(db, games_repo, api, budget, backfill=0, service=None):
     from butterbot.features.valorant.repository import PlayerRepository
 
     players = PlayerRepository(db)
     for name in ("me", "you"):  # in every game, on both teams
         await players.save(name, "NA1", "Gold 3", 40)
-    return await ValorantService(api, players, games_repo).sync_leaderboard(T0, budget)
+    service = service or ValorantService(api, players, games_repo)
+    return await service.sync_leaderboard(T0, budget, backfill)
 
 
 async def test_the_6_hour_job_saves_leaderboard_players_new_games(db, games_repo):
@@ -427,3 +428,30 @@ async def test_the_6_hour_job_waits_when_the_api_is_busy(db, games_repo):
     api.calls = []
     result = await leaderboard_sync(db, games_repo, api, budget=10)
     assert result.rate_limited and not any(c[0] == "game" for c in api.calls)
+
+
+async def test_the_6_hour_job_backfills_older_games_once_recent_ones_are_saved(
+    db, games_repo
+):
+    from butterbot.features.valorant.api import PlayerNotFound
+    from butterbot.features.valorant.repository import PlayerRepository
+
+    api = FakeApi(season_games())  # 25 recent, 15 from 3 weeks ago
+    service = ValorantService(api, PlayerRepository(db), games_repo)
+    result = await leaderboard_sync(db, games_repo, api, 10, 5, service)
+    assert (result.saved, result.left, result.old) == (10, 15, 0)  # recent first
+    result = await leaderboard_sync(db, games_repo, api, 40, 5, service)
+    assert (result.saved, result.left, result.old) == (15, 0, 5)  # then 5 older
+    real_game = api.game
+
+    async def gone(match_id, region, priority):  # too old for HenrikDev
+        if match_id.startswith("o") and match_id != "o14":
+            raise PlayerNotFound
+        return await real_game(match_id, region, priority)
+
+    api.game = gone
+    result = await leaderboard_sync(db, games_repo, api, 40, 20, service)
+    assert result.old == 1  # o14; the other 9 aren't served
+    api.calls = []
+    result = await leaderboard_sync(db, games_repo, api, 40, 20, service)
+    assert result.old == 0 and not any(c[0] == "game" for c in api.calls)

@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.66.0 - 2026-12-23
+
+The Games pied footer shows how many of the leaderboard's games are read.
+
+### Changed
+
+- π The Games pied tab on `/valorant leaderboard` now says how many of the leaderboard players' games it has read, out of every game the bot knows they played (for example "Read 875/901 games from leaderboard players"), or "Read all" once it has them all.
+- π Every 6 hours the bot also downloads up to 20 of the leaderboard players' older games, once their recent ones are saved, so Games pied slowly fills in games from before the last two weeks.
+
 ## 1.65.0 - 2026-12-23
 
 Agent, rank and gun icons in Valorant.
