@@ -465,7 +465,7 @@ async def test_games_pied_switches_between_this_act_and_all_time(cog):
     text = layout_text(screen)
     assert "🥇 **amy#EU2** • 3 games pied" in text
     assert "Read 40/52 games" in text
-    assert "run `/valorant stats` with time **All stored matches**" in text
+    assert "Older acts only have end-of-game stats" in text
     await press(screen, "This act", FakeInteraction())
     text = layout_text(screen)
     assert "amy" not in text and "All stored matches" not in text

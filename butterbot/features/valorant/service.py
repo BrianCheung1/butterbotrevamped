@@ -52,7 +52,9 @@ REFETCH_BATCH = 10  # old games downloaded again per run, for rounds and guns
 SYNC_GAMES = 40
 SYNC_DAYS = 14
 # Then, when the recent ones are done, this many older games already on their
-# match lists (no extra list reads): about 40 more requests a run, at most.
+# match lists: about 40 more requests a run, at most. To find more of them,
+# each run also reads one page further back on every list that isn't read to
+# its end (about 2 requests a player).
 BACKFILL_GAMES = 20
 
 
@@ -747,7 +749,8 @@ class ValorantService:
         /valorant stats don't wait for someone to look them up. Reads each
         match list, then downloads the newest unsaved games across everyone;
         once those are done, up to `backfill` older ones from their saved
-        match lists. All in the background (people's commands go first)."""
+        match lists, reading one page further back on each list not read to
+        its end. All in the background (people's commands go first)."""
         result = SyncResult()
         if self.games is None:
             return result
@@ -767,6 +770,9 @@ class ValorantService:
                         LATER, LIST_CHUNKS, since, now,
                     )  # fmt: skip
                     await self.games.set_sync(puuid, state)
+                    if not state.list_end:  # older games to find for the backfill
+                        state = await self._extend_list(puuid, region, state, LATER)
+                        await self.games.set_sync(puuid, state)
             except RateLimited:
                 result.rate_limited = True
                 break

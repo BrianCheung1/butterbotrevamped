@@ -470,7 +470,12 @@ def test_log_stats_reach_the_totals_and_the_pages():
         "You traded a teammate's death **0** times"
     )
     assert breakdowns.spike_lines(t) == ["Retakes (they planted): **0%** won (1)"]
-    assert breakdowns.log_note(t) == "Trades, buys and spike sites from 1 of 2 games"
+    assert breakdowns.log_note(t) == (
+        "π, trades, buys and spike sites from 1 of 2 games"
+    )
+    assert breakdowns.log_note(t, all_time=True).endswith(
+        "(older acts only have end-of-game stats)"
+    )
 
 
 def test_no_log_means_no_new_lines():

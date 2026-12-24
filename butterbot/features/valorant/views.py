@@ -366,7 +366,7 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         embed.add_field(name=title, value=value, inline=False)
     for note in (
         breakdowns.coverage_note(t) if t.extras_games else None,
-        breakdowns.log_note(t),
+        breakdowns.log_note(t, report.period == "all"),
     ):
         if note:
             footer = embed.footer.text
@@ -1106,9 +1106,10 @@ def board_post(players: list[dict], page: int) -> layout.Post:
 PI_BOARD_EMPTY = "Nobody's been pied yet."
 PI_ACT_EMPTY = "Nobody's been pied this act yet."
 PI_ALL_TIME_NOTE = (
-    "All time counts only games the bot has saved. To add a player's older games, "
-    "run `/valorant stats` with time **All stored matches** (the bot also adds a "
-    "few older ones every 6 hours)."
+    "All time counts the games the bot has saved round by round: this act's on. "
+    "Older acts only have end-of-game stats, so they can't count. It reads more "
+    "of everyone's games every 6 hours; `/valorant stats` with time **All stored "
+    "matches** adds one player's at once."
 )
 
 

@@ -455,3 +455,17 @@ async def test_the_6_hour_job_backfills_older_games_once_recent_ones_are_saved(
     api.calls = []
     result = await leaderboard_sync(db, games_repo, api, 40, 20, service)
     assert result.old == 0 and not any(c[0] == "game" for c in api.calls)
+
+
+async def test_the_6_hour_job_reads_one_page_further_back_each_run(db, games_repo):
+    games = [v4(f"n{i}", 1 + i) for i in range(5)]  # recent
+    games += [v4(f"o{i}", 24 * 21 + i) for i in range(60)]  # 3 weeks ago
+    api = FakeApi(games)
+    known = []
+    for _ in range(4):
+        api.calls = []
+        await leaderboard_sync(db, games_repo, api, budget=0)
+        known.append(len(await games_repo.history("me")))
+        assert sum(c[0] == "list" for c in api.calls) <= 4  # 2 players, 2 each
+    assert known == [40, 60, 65, 65]  # a page further back each run, to the end
+    assert (await games_repo.sync_state("me")).list_end

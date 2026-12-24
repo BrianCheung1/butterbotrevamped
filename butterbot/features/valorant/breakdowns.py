@@ -163,11 +163,16 @@ def game_summary(t: rules.Totals) -> str | None:
     return clip("\n".join(lines), 1024) if lines else None
 
 
-def log_note(t: rules.Totals) -> str | None:
-    """Which games trades, buys and spike sites come from, when not all."""
+OLDER_ACTS = "older acts only have end-of-game stats"
+
+
+def log_note(t: rules.Totals, all_time: bool = False) -> str | None:
+    """Which games π, trades, buys and spike sites come from, when not all
+    (on All stored matches: why the older ones have none)."""
     if not t.log_games or t.log_games >= t.matches:
         return None
-    return f"Trades, buys and spike sites from {t.log_games} of {games(t.matches)}"
+    note = f"π, trades, buys and spike sites from {t.log_games} of {games(t.matches)}"
+    return f"{note} ({OLDER_ACTS})" if all_time else note
 
 
 def coverage_note(t: rules.Totals) -> str | None:
@@ -268,7 +273,7 @@ def _tab(
     """A tab's embed; the footer notes games without round data among
     `totals` (default: the whole period)."""
     t = totals or report.totals
-    note, log = coverage_note(t), log_note(t)
+    note, log = coverage_note(t), log_note(t, report.period == "all")
     text = " • ".join(p for p in (scope(report), footer, note, log) if p)
     return make(title, color=Color.INFO, footer=text)
 
