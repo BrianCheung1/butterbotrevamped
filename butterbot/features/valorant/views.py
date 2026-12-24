@@ -45,9 +45,9 @@ YOU_LIMIT = 1200
 PER_PAGE = 10
 # /valorant stats tabs built by breakdowns.py; Maps and Agents can open one.
 BREAKDOWN_TABS = {
-    "maps": breakdowns.maps_embed,
-    "agents": breakdowns.agents_embed,
-    "weapons": breakdowns.weapons_embed,
+    "maps": breakdowns.maps_page,
+    "agents": breakdowns.agents_page,
+    "weapons": breakdowns.weapons_page,
 }
 TAB_KIND = {"maps": "map", "agents": "agent"}
 TAB_KEY = {"maps": rules.map_of, "agents": rules.agent_of}
@@ -90,15 +90,6 @@ def form_line(matches: list[dict]) -> str:
     if not form:
         return ""
     return f"**{embeds.record(*(form.count(r) for r in ('win', 'loss', 'draw')))}**"
-
-
-def _decorate(embed: discord.Embed, name: str, tag: str, rank) -> discord.Embed:
-    """Tracker.gg link on the title and the rank icon as the thumbnail."""
-    embed.url = rules.tracker_link(name, tag)
-    icon = rules.rank_icon(rank.tier) if rank else None
-    if icon:
-        embed.set_thumbnail(url=icon)
-    return embed
 
 
 # ---------------- /valorant stats ----------------
@@ -231,9 +222,8 @@ def starting_embed(name: str, tag: str, period: str) -> discord.Embed:
     )
 
 
-def loading_embed(report: StatsReport, loading: bool = True) -> discord.Embed:
+def loading_page(report: StatsReport, loading: bool = True) -> layout.Page:
     """Shown until every game in the period is loaded: no partial totals."""
-    who = player(report.name, report.tag)
     if report.expected is None:
         bar, status = "", "Reading the match list…"
     else:
@@ -247,64 +237,59 @@ def loading_embed(report: StatsReport, loading: bool = True) -> discord.Embed:
             if report.expected_exact
             else "Getting older games until the start of the act is found…"
         )
+    scope = breakdowns.scope(report)
     if loading:
-        title, color = f"⏳ Loading {who}", Color.INFO
-        footer = "Updates by itself; stats show once every game is in"
-    else:
-        title, color = f"⚠️ Couldn't load all of {who}'s games", Color.WARNING
-        status = (
-            "The Valorant API is busy, so some games couldn't be loaded. Run the "
-            "command again in a minute; what's loaded so far is saved."
+        return layout.Page(
+            f"Loading • {scope}",
+            "⏳",
+            headline=bar + status,
+            footnote="Updates by itself; stats show once every game is in",
         )
-        footer = None
-    embed = make(
-        title,
-        description=f"**{breakdowns.scope(report)}**\n{bar}{status}",
-        color=color,
-        footer=footer,
+    return layout.Page(
+        f"Couldn't load every game • {scope}",
+        "⚠️",
+        headline=bar
+        + "The Valorant API is busy, so some games couldn't be loaded. Run the "
+        "command again in a minute; what's loaded so far is saved.",
     )
-    return _decorate(embed, report.name, report.tag, report.rank)
 
 
-def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
+def _matches_line(report: StatsReport) -> str:
+    return (
+        f"**{embeds.plural(report.totals.matches, 'Competitive match', 'Competitive matches')}**"
+        f"{_oldest_note(report)}"
+    )
+
+
+def stats_overview(report: StatsReport, loading: bool = False) -> layout.Page:
     t = report.totals
-    description = (
-        f"**{breakdowns.scope(report)}**{_oldest_note(report)} • "
-        f"{t.matches} Competitive matches"
-    )
-    rank = _rank_line(report.rank)
-    if rank:
-        description = f"{rank}\n{description}"
-    if old := _old_act_note(report):
-        description = f"{old}\n{description}"
-    embed = make(
-        f"{Icon.STATS} {player(report.name, report.tag)}",
-        description=description,
-        color=Color.INFO,
-        footer=_detail_note(report) or None,
-    )
+    headline = [
+        line
+        for line in (
+            _old_act_note(report),
+            _rank_line(report.rank),
+            _matches_line(report),
+        )
+        if line
+    ]
     # K/D/A is a game, ACS a round: the totals' sums mean little on their own
-    embed.add_field(name="📈 Numbers", value=breakdowns.numbers(t), inline=False)
+    body = [layout.block("📈 Numbers", breakdowns.numbers(t))]
+    lines = []
     if t.log_games:  # replayed from round logs: games saved before them can't say
-        # Its own line under K/D/A (each inline field is a line on the card).
         pied = t.log.get("pi", 0)
-        embed.add_field(
-            name=f"{icons.pi() or PI} Games pied",
-            # "Games pied • 6 • 1.9% chance to pi": of the games with round logs,
-            # then when the newest one was
-            value=f"• **{pied}** • {100 * pied / t.log_games:.1f}% chance to pi"
-            + _last_pi(report),
-            inline=True,
+        # "Games pied • 6 • 1.9% chance to pi": of the games with round logs,
+        # then when the newest one was
+        lines.append(
+            f"**{icons.pi() or PI} Games pied** • **{pied}** • "
+            f"{100 * pied / t.log_games:.1f}% chance to pi" + _last_pi(report)
         )
-    form = form_line(report.matches) or "–"
-    embed.add_field(name="📅 Last 10 games", value=form, inline=True)
+    lines.append(f"**📅 Last 10 games** {form_line(report.matches) or '–'}")
     if t.win_streak or t.loss_streak:  # its own line: both don't fit on a phone
-        embed.add_field(
-            name="🔥 Longest streaks",
-            value=f"**{t.win_streak}W** • 🧊 **{t.loss_streak}L**",
-            inline=True,
+        lines.append(
+            f"**🔥 Longest streaks** **{t.win_streak}W** • 🧊 **{t.loss_streak}L**"
         )
-    fields = [
+    body.append(layout.text("\n".join(lines)))
+    picks = [
         (title, value)
         for title, value in (
             ("🔁 Most played", _most_played_line(report)),
@@ -312,37 +297,36 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         )
         if value
     ]
-    if fields:  # the hint goes under the last of them
-        things = "map, agent and gun" if t.extras_games else "map and agent"
-        title, value = fields[-1]
-        fields[-1] = (
-            title,
-            f"{value}\n-# Openers, rounds and every {things} are in the tabs below",
-        )
-    for title, value in fields:
-        embed.add_field(name=title, value=value, inline=False)
-    return _footnotes(embed, report)
+    if picks:
+        body.append(layout.divider())
+        body += [layout.block(title, value) for title, value in picks]
+    things = "map, agent and gun" if t.extras_games else "map and agent"
+    return layout.Page(
+        f"Overview • {breakdowns.scope(report)}",
+        Icon.STATS,
+        headline="\n".join(headline),
+        body=body,
+        footnote=_footnote(
+            report, f"Openers, rounds and every {things} are in the tabs"
+        ),
+    )
 
 
-def playstyle(report: StatsReport, loading: bool = False) -> discord.Embed:
+def playstyle(report: StatsReport, loading: bool = False) -> layout.Page:
     """The Playstyle tab: openers, party and lobby, and rounds (kept off the
     overview so it fits on one screen)."""
     t = report.totals
-    embed = make(
-        f"🩸 Playstyle • {player(report.name, report.tag)}",
-        description=f"**{breakdowns.scope(report)}** • {t.matches} Competitive matches",
-        color=Color.INFO,
-        footer=_detail_note(report) or None,
-    )
+    body = []
     partial = (
         report.source == "live" and report.details_loaded < report.details_expected
     )
     if partial and loading:
-        embed.add_field(
-            name="🩸 First bloods & placements",
-            value=f"⏳ Loading ({report.details_loaded} of "
-            f"{report.details_expected} games so far)",
-            inline=False,
+        body.append(
+            layout.block(
+                "🩸 First bloods & placements",
+                f"⏳ Loading ({report.details_loaded} of "
+                f"{report.details_expected} games so far)",
+            )
         )
     elif not report.details_skipped and report.details:
         fb, fd, games = t.fb, t.fd, t.fb_games
@@ -362,37 +346,44 @@ def playstyle(report: StatsReport, loading: bool = False) -> discord.Embed:
             f"Average place {embeds.pill(avg)} • MVP {embeds.pill(str(t.mvp))} • "
             f"Top 3 {embeds.pill(str(t.top3))}"
         )
-        embed.add_field(
-            name="🩸 Openers"
-            + (
-                breakdowns.from_games(report.details_loaded, report.details_expected)
-                if partial
-                else ""
-            ),
-            value="\n".join(lines),
-            inline=False,
+        body.append(
+            layout.block(
+                "🩸 Openers"
+                + (
+                    breakdowns.from_games(
+                        report.details_loaded, report.details_expected
+                    )
+                    if partial
+                    else ""
+                ),
+                "\n".join(lines),
+            )
         )
     if lobby := _party_and_lobby(t):
-        embed.add_field(name="👥 Party & lobby", value=lobby, inline=False)
+        body.append(layout.block("👥 Party & lobby", lobby))
     if field := breakdowns.rounds_field(t):
-        embed.add_field(name=field[0], value=field[1], inline=False)
-    if not embed.fields:
-        embed.add_field(
-            name="Nothing yet",
-            value="Openers and rounds show once a game is downloaded in full.",
-            inline=False,
+        body.append(layout.block(*field))
+    if not body:
+        body.append(
+            layout.block(
+                "Nothing yet",
+                "Openers and rounds show once a game is downloaded in full.",
+            )
         )
-    return _footnotes(embed, report)
+    return layout.Page(
+        f"Playstyle • {breakdowns.scope(report)}",
+        "🩸",
+        headline=_matches_line(report),
+        body=body,
+        footnote=_footnote(report),
+    )
 
 
-def _footnotes(embed: discord.Embed, report: StatsReport) -> discord.Embed:
-    """How many games the numbers come from, in the footer; then the rank."""
-    t = report.totals
-    for note in breakdowns.data_notes(t, report.period == "all", overview=True):
-        if note:
-            footer = embed.footer.text
-            embed.set_footer(text=f"{footer} • {note}" if footer else note)
-    return _decorate(embed, report.name, report.tag, report.rank)
+def _footnote(report: StatsReport, *first: str) -> str | None:
+    """How many games the numbers come from and where they came from, for the
+    bottom of the card."""
+    notes = breakdowns.data_notes(report.totals, report.period == "all", overview=True)
+    return " • ".join(p for p in (*first, _detail_note(report), *notes) if p) or None
 
 
 PARTNERS_SHOWN = 3
@@ -507,7 +498,7 @@ def _map_and_agent(report: StatsReport, choose) -> str:
     return "\n".join(parts)
 
 
-def match_pages(report: StatsReport) -> list[discord.Embed]:
+def match_pages(report: StatsReport) -> list[layout.Page]:
     """The period's matches, newest first, MATCHES_PER_PAGE to a page."""
     matches = report.matches
     total = max(1, -(-len(matches) // MATCHES_PER_PAGE))
@@ -517,30 +508,28 @@ def match_pages(report: StatsReport) -> list[discord.Embed]:
         record = embeds.record(
             *(sum(rules.outcome(m).result == r for m in chunk) for r in RESULTS)
         )
-        embed = make(
-            f"📜 {player(report.name, report.tag)} • Matches",
-            description=(
-                f"**{breakdowns.scope(report)}** • newest first • "
-                f"this page {embeds.pill(record)}"
+        pages.append(
+            layout.Page(
+                f"Matches • {breakdowns.scope(report)}",
+                "📜",
+                headline=f"Newest first • this page {embeds.pill(record)}"
                 if chunk
-                else "No matches."
-            ),
-            color=Color.INFO,
-            footer=f"Page {i + 1}/{total} • # place in the lobby • {PI} hit 3/14 "
-            "at some point",
-        )
-        if chunk:  # a field: beside the rank picture the rows would wrap
-            embed.add_field(
-                name="🎮 Games", value=_match_rows(chunk, report), inline=False
+                else "No matches.",
+                # under the top: beside the rank picture the rows would wrap
+                body=[layout.block("🎮 Games", _match_rows(chunk, report))]
+                if chunk
+                else [],
+                footnote=f"Page {i + 1}/{total} • # place in the lobby • {PI} hit "
+                "3/14 at some point",
             )
-        pages.append(_decorate(embed, report.name, report.tag, report.rank))
+        )
     return pages
 
 
 class StatsScreen(OwnedLayout):
     """Overview / Maps / Agents / Weapons / Matches / Last game tabs on one
-    /valorant stats message (V2). Each tab's page is built as an embed and
-    shown as a card, its buttons under it; a scoreboard gets a card per team.
+    /valorant stats message (V2). Each tab's page is a layout.Page shown as a
+    card, its buttons under it; a scoreboard gets a card per team.
 
     `load_game` reads one saved game by id: with it, the Matches tab can open
     any listed game's scoreboard. `refresh(screen, interaction)` looks the
@@ -595,25 +584,32 @@ class StatsScreen(OwnedLayout):
         if self.tab == "weapons" and not report.totals.extras_games:
             self.tab = "overview"
 
-    def embed(self) -> discord.Embed:
+    def current(self) -> layout.Page:
         """The open tab's page, unless it's a scoreboard (open_board)."""
         report = self.report
         if not report.totals_complete:
-            return loading_embed(report, self.loading)
+            return loading_page(report, self.loading)
         if self.tab == "matches":
             return self.matches[self.page]
-        who = player(report.name, report.tag)
         if self.tab in TAB_KIND and self.picked:
-            embed = breakdowns.detail_embed(
-                report, who, TAB_KIND[self.tab], self.picked
-            )
-        elif self.tab in BREAKDOWN_TABS:
-            embed = BREAKDOWN_TABS[self.tab](report, who)
-        elif self.tab == "playstyle":
+            return breakdowns.detail_page(report, TAB_KIND[self.tab], self.picked)
+        if self.tab in BREAKDOWN_TABS:
+            return BREAKDOWN_TABS[self.tab](report)
+        if self.tab == "playstyle":
             return playstyle(report, self.loading)
-        else:
-            return stats_overview(report, self.loading)
-        return _decorate(embed, report.name, report.tag, report.rank)
+        return stats_overview(report, self.loading)
+
+    def page_items(self) -> list[discord.ui.Item]:
+        """The open page under `## icon name#tag`, the rank's emblem beside
+        its top."""
+        report, rank = self.report, self.report.rank
+        icon = rules.rank_icon(rank.tier) if rank else None
+        return layout.page_items(
+            player(report.name, report.tag),
+            self.current(),
+            icon,
+            f"{rank.name} emblem" if rank else "",
+        )
 
     def open_board(self) -> list[discord.ui.Item] | None:
         """The scoreboard's cards when the open tab shows one: Last game, or a
@@ -628,8 +624,9 @@ class StatsScreen(OwnedLayout):
         menus = self._menus()  # they change what the card shows: inside it
         cards = self.open_board()
         if cards is None:
-            page = self.embed()
-            cards = [layout.card(*layout.from_embed(page), *menus, color=page.color)]
+            failed = not (self.report.totals_complete or self.loading)
+            color = Color.WARNING if failed else Color.INFO
+            cards = [layout.card(*self.page_items(), *menus, color=color)]
         elif menus:  # a game's scoreboard: the game menu goes in its first card
             first = cards[0]  # kept between draws: a copy holds the menu
             cards = [

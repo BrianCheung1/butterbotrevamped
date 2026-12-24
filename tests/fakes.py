@@ -350,3 +350,19 @@ async def assert_books_balance(bot, *user_ids: int) -> None:
                 f"{account} of {user_id} drifted"
             )
     assert await open_bets(bot.database) == 0, "a bet was left open"
+
+
+def page_parts(page) -> dict[str, str]:
+    """A layout.Page's labelled parts, in order: {label: its lines}. A block
+    ("**Numbers**" over its lines) or a one-line part ("**🔥 Streaks** 2W")."""
+    found = {}
+    for item in page.body:
+        content = getattr(item, "content", "")
+        first, _, rest = content.partition("\n")
+        if first.startswith("**") and first.endswith("**") and first.count("**") == 2:
+            found[first.strip("*")] = rest
+            continue
+        for line in content.splitlines():
+            if line.startswith("**") and (end := line.find("**", 2)) > 0:
+                found[line[2:end]] = line[end + 2 :].lstrip()
+    return found

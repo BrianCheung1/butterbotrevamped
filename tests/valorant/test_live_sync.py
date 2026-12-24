@@ -16,7 +16,7 @@ from butterbot.features.valorant.api import (
 )
 from butterbot.features.valorant.repository import GameRepository
 from butterbot.features.valorant.service import ValorantService
-from tests.fakes import items, layout_text
+from tests.fakes import items, layout_text, page_parts
 from tests.valorant.test_rules import NOW as T0
 from tests.valorant.test_rules import iso, stored_match
 
@@ -180,10 +180,10 @@ async def test_new_player_with_nothing_stored_loads_then_shows_totals(games_repo
     second = await stats(api, games_repo, background=True)
     # The act's first game isn't known until older games are downloaded.
     assert second.loaded == 10 and not second.totals_complete  # no partial totals
-    embed = views.StatsScreen(second, 1, loading=True).embed()
-    assert "10 / up to 40" in embed.description
-    assert "Updates by itself" in embed.footer.text
-    assert not embed.fields
+    page = views.StatsScreen(second, 1, loading=True).current()
+    assert "10 / up to 40" in page.headline
+    assert "Updates by itself" in page.footnote
+    assert not page.body
     report = await load_all(api, games_repo)
     assert report.complete and report.totals.matches == 25
     assert len(report.details) == 25
@@ -202,10 +202,10 @@ async def test_stored_summaries_give_the_totals_at_once(games_repo):
     assert [c for c in api.calls if c[0] != "list"] == [("page", 20)]
     assert not second.complete  # first bloods still loading for the stored 20
     style = views.playstyle(second, loading=True)
-    assert any("Loading (5 of 25" in f.value for f in style.fields)
+    assert any("Loading (5 of 25" in v for v in page_parts(style).values())
     report = await load_all(api, games_repo)
     assert report.complete and len(report.details) == 25
-    assert any(f.name == "🩸 Openers" for f in views.playstyle(report).fields)
+    assert "🩸 Openers" in page_parts(views.playstyle(report))
 
 
 async def test_older_games_only_henrikdev_stored(games_repo):
@@ -252,7 +252,7 @@ async def test_every_game_is_saved_even_past_100(games_repo):
     report = await load_all(api, games_repo)
     assert report.complete and report.details_loaded == 120
     assert len(await games_repo.games([f"n{i}" for i in range(120)])) == 120
-    assert views.stats_overview(report).footer.text is None  # no "latest N" note
+    assert "latest" not in views.stats_overview(report).footnote  # no "latest N" note
 
 
 async def test_a_game_henrikdev_cant_serve_is_skipped(games_repo):
@@ -263,8 +263,7 @@ async def test_a_game_henrikdev_cant_serve_is_skipped(games_repo):
     report = await load_all(api, games_repo)
     assert report.totals_complete and report.details_loaded == 24
     assert ("game", "n3") in api.calls  # tried, failed, others still loaded
-    openers = next(f for f in views.playstyle(report).fields if "Openers" in f.name)
-    assert openers.name == "🩸 Openers (from 24 of 25 games)"
+    assert "🩸 Openers (from 24 of 25 games)" in page_parts(views.playstyle(report))
 
 
 async def test_last_24_hours(games_repo):
@@ -280,7 +279,7 @@ async def test_busy_api_shows_saved_games(games_repo):
     report = await stats(api, games_repo)
     assert report.source == "saved" and report.totals.matches == 25
     assert report.complete
-    assert "saved games only" in views.stats_overview(report).footer.text
+    assert "saved games only" in views.stats_overview(report).footnote
 
 
 async def test_busy_api_with_nothing_saved_uses_the_stored_list(games_repo):
@@ -293,8 +292,8 @@ async def test_games_that_wont_download_show_try_again(games_repo):
     api = FakeApi(season_games(), fail={"page", "game"})
     report = await stats(api, games_repo)
     assert report.loaded == 0 and not report.totals_complete
-    embed = views.StatsScreen(report, 1, loading=False).embed()
-    assert "Couldn't load" in embed.title and "again" in embed.description
+    page = views.StatsScreen(report, 1, loading=False).current()
+    assert "Couldn't load" in page.name and "again" in page.headline
 
 
 async def test_stats_message_finishes_loading_by_itself(games_repo):

@@ -1,11 +1,10 @@
 """The /valorant stats Maps, Agents and Weapons tabs, and one map's or one
-agent's page. Built from a StatsReport; views.StatsView shows them."""
+agent's page, as layout.Pages. Built from a StatsReport; views.StatsScreen
+shows them."""
 
-import discord
-
-from butterbot.core import embeds
+from butterbot.core import embeds, layout
 from butterbot.core.app_emojis import labelled
-from butterbot.core.embeds import Color, clip, make
+from butterbot.core.embeds import clip
 from butterbot.features.valorant import icons, rounds, rules
 from butterbot.features.valorant.service import StatsReport
 
@@ -331,20 +330,21 @@ def scope(report: StatsReport) -> str:
 
 def _tab(
     report: StatsReport,
-    title: str,
+    name: str,
+    icon: str,
     footer: str | None,
     totals: rules.Totals | None = None,
-) -> discord.Embed:
-    """A tab's embed; the footer notes games without round data among
-    `totals` (default: the whole period)."""
+) -> layout.Page:
+    """A tab's page, named with the period; its footnote notes games without
+    round data among `totals` (default: the whole period)."""
     t = totals or report.totals
     notes = data_notes(t, report.period == "all")
-    text = " • ".join(p for p in (scope(report), footer, *notes) if p)
-    return make(title, color=Color.INFO, footer=text)
+    text = " • ".join(p for p in (footer, *notes) if p)
+    return layout.Page(f"{name} • {scope(report)}", icon, footnote=text or None)
 
 
 def _picks(breakdown: dict[str, rules.Totals], what: str, agent: bool) -> str:
-    """The best and most played above a tab's table, one line each (an agent
+    """The best and most played beside the picture, one line each (an agent
     with their face: a table can't show one)."""
     parts = []
     for label, found in (
@@ -356,55 +356,57 @@ def _picks(breakdown: dict[str, rules.Totals], what: str, agent: bool) -> str:
     return "\n".join(parts) or f"No {what} yet"
 
 
-def _group_embed(
-    report: StatsReport, title: str, footer: str, heading: str, pick
-) -> discord.Embed:
+def _group_page(
+    report: StatsReport, name: str, icon: str, footer: str, heading: str, pick
+) -> layout.Page:
     breakdown = report.breakdown(pick)
-    embed = _tab(report, title, footer)
+    page = _tab(report, name, icon, footer)
     agent = pick is rules.agent_of
-    embed.description = _picks(breakdown, heading.lower() + "s", agent)
-    if breakdown:  # a field: in the description it'd share a row with the
-        # rank picture and wrap on a phone
-        embed.add_field(
-            name=f"📋 Every {heading.lower()}",
-            value=clip(group_table(heading, breakdown), 1024),
-            inline=False,
+    page.headline = _picks(breakdown, heading.lower() + "s", agent)
+    if breakdown:  # under the top: beside the picture a table wraps on a phone
+        page.body.append(
+            layout.block(
+                f"📋 Every {heading.lower()}",
+                clip(group_table(heading, breakdown), 1024),
+            )
         )
-    return embed
+    return page
 
 
-def maps_embed(report: StatsReport, who: str) -> discord.Embed:
-    return _group_embed(
+def maps_page(report: StatsReport) -> layout.Page:
+    return _group_page(
         report,
-        f"🗺️ {who} • Maps",
-        "Pick a map below for agents, sides and guns",
+        "Maps",
+        "🗺️",
+        "Pick a map for agents, sides and guns",
         "Map",
         rules.map_of,
     )
 
 
-def agents_embed(report: StatsReport, who: str) -> discord.Embed:
-    return _group_embed(
+def agents_page(report: StatsReport) -> layout.Page:
+    return _group_page(
         report,
-        f"🧑‍🚀 {who} • Agents",
-        "Pick an agent below for maps and rounds",
+        "Agents",
+        "🧑‍🚀",
+        "Pick an agent for maps and rounds",
         "Agent",
         rules.agent_of,
     )
 
 
-def weapons_embed(report: StatsReport, who: str) -> discord.Embed:
+def weapons_page(report: StatsReport) -> layout.Page:
     lines = guns(report.totals)
-    embed = _tab(report, f"🔫 {who} • Weapons", None)
+    page = _tab(report, "Weapons", "🔫", None)
     if lines:
-        lines.insert(0, guns_heading(report.totals) + "\n")
-    embed.description = clip(
-        "\n".join(lines) if lines else "No gun data in this period yet.", 4096
-    )
-    return embed
+        page.headline = guns_heading(report.totals)
+        page.body.append(layout.text(clip("\n".join(lines), 3000)))
+    else:
+        page.headline = "No gun data in this period yet."
+    return page
 
 
-def detail_embed(report: StatsReport, who: str, kind: str, key: str) -> discord.Embed:
+def detail_page(report: StatsReport, kind: str, key: str) -> layout.Page:
     """One map (kind "map": its agents and guns) or one agent (kind "agent":
     its maps)."""
     pick, split, icon, other = (
@@ -414,7 +416,7 @@ def detail_embed(report: StatsReport, who: str, kind: str, key: str) -> discord.
     )
     matches = [m for m in report.matches if pick(m) == key]
     t = rules.totals(matches, report.details, report.puuid)
-    summary = [f"{record(t)} in {games(t.matches)}", numbers(t)]
+    headline = [f"{record(t)} in {games(t.matches)}"]
     openers = []
     if (fb := fb_per_game(t)) is not None:
         openers.append(f"First bloods {embeds.pill(fb)} a game")
@@ -422,25 +424,27 @@ def detail_embed(report: StatsReport, who: str, kind: str, key: str) -> discord.
         openers.append(f"Average place {embeds.pill(place)}")
         openers.append(f"MVP {embeds.pill(str(t.mvp))}")
     if openers:
-        summary.append(" • ".join(openers))
+        headline.append(" • ".join(openers))
     if kind == "agent":
         icon = icons.agent(key) or icon  # their face
-    embed = _tab(report, f"{icon} {key} • {who}", None, t)
-    embed.description = "\n".join(summary)
+    page = _tab(report, key, icon, None, t)
+    page.headline = "\n".join(headline)
+    page.body.append(layout.block("📈 Numbers", numbers(t)))
     if field := rounds_field(t):
-        embed.add_field(name=field[0], value=field[1], inline=False)
+        page.body.append(layout.block(*field))
     heading = "Agent" if split is rules.agent_of else "Map"
-    embed.add_field(
-        name=other,
-        value=clip(group_table(heading, report.breakdown(split, matches)), 1024),
-        inline=False,
+    page.body.append(
+        layout.block(
+            other, clip(group_table(heading, report.breakdown(split, matches)), 1024)
+        )
     )
     if kind == "map" and (spike := spike_lines(t)):
-        embed.add_field(name="💣 Spike", value=spike, inline=False)
+        page.body.append(layout.block("💣 Spike", spike))
     if kind == "map" and (top := guns(t, 3)):
-        embed.add_field(
-            name="🔫 Top guns" + from_games(t.extras_games, t.matches),
-            value="\n".join([f"-# {guns_heading(t)}", *top]),
-            inline=False,
+        page.body.append(
+            layout.block(
+                "🔫 Top guns" + from_games(t.extras_games, t.matches),
+                "\n".join([f"-# {guns_heading(t)}", *top]),
+            )
         )
-    return embed
+    return page

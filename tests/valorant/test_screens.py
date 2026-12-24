@@ -5,11 +5,11 @@ from datetime import timedelta
 import discord
 import pytest
 
-from butterbot.core import app_emojis, embeds, layout
+from butterbot.core import app_emojis, embeds
 from butterbot.features.valorant import rules, views
 from butterbot.features.valorant.api import RateLimited
 from butterbot.features.valorant.service import MMRReport, NoMatches, ValorantService
-from tests.fakes import FakeInteraction, layout_text
+from tests.fakes import FakeInteraction, items, layout_text, page_parts
 from tests.valorant.test_rules import NOW, iso, stored_match
 from tests.valorant.test_tabs import controls
 
@@ -180,21 +180,26 @@ async def stats_report(n=20, **api_kw):
 
 async def test_overview_shows_act_adr_agents_and_rank_icon():
     report = await stats_report()
-    embed = views.stats_overview(report)
-    assert "Episode 9 Act 3" in embed.description
-    assert "Gold 3" in embed.description
-    assert "ADR" in next(f for f in embed.fields if "Numbers" in f.name).value
-    assert any("Jett" in f.value for f in embed.fields)
-    assert embed.thumbnail.url == rules.rank_icon(14)
-    assert embed.url == rules.tracker_link("BoB", "NA1")
-    assert "latest 15" in embed.footer.text
+    page = views.stats_overview(report)
+    assert page.name == "Overview • Episode 9 Act 3"
+    assert "Gold 3" in page.headline
+    parts = page_parts(page)
+    assert "ADR" in parts["📈 Numbers"]
+    assert any("Jett" in v for v in parts.values())
+    assert "latest 15" in page.footnote
+    view = views.StatsScreen(report, owner_id=1)
+    view.redraw()
+    [top] = [c for c in items(view) if isinstance(c, discord.ui.Section)]
+    assert top.accessory.media.url == rules.rank_icon(14)
+    assert top.accessory.description == "Gold 3 emblem"
+    assert "## 📊 BoB#NA1\n-# Overview • Episode 9 Act 3\n" in layout_text(view)
 
 
 async def test_overview_and_matches_mark_pi_games():
     report = await stats_report()
 
     def card() -> str:
-        return layout_text(layout.from_embed(views.stats_overview(report)))
+        return layout_text(views.stats_overview(report).body)
 
     assert "π" not in card()  # no round logs: it can't say
     report.totals.log_games, report.totals.log = 2, {"pi": 1}
@@ -212,20 +217,20 @@ async def test_pi_games_use_the_bots_emoji_once_loaded(monkeypatch):
     monkeypatch.setitem(app_emojis._found, "pi", "<:pi:123>")
     report = await stats_report()
     report.totals.log_games, report.totals.log = 2, {"pi": 1}
-    card = layout_text(layout.from_embed(views.stats_overview(report)))
+    card = layout_text(views.stats_overview(report).body)
     assert "**<:pi:123> Games pied** • **1** • 50.0% chance to pi" in card
     game = {**report.matches[0]}
     game["stats"] = {**game["stats"], "log": {"pi": 1}}
     assert views._match_row(game, report)[2] == "<:pi:123>"
-    assert "π hit 3/14" in views.match_pages(report)[0].footer.text
+    assert "π hit 3/14" in views.match_pages(report)[0].footnote
     assert views._match_option(game)[1].endswith(" • π")  # menus show no emojis
 
 
 async def test_overview_notes_skipped_details():
     report = await stats_report(details=RateLimited(30))
-    embed = views.stats_overview(report)
-    assert "busy" in embed.footer.text
-    assert not any("First bloods" in f.value for f in embed.fields)
+    page = views.stats_overview(report)
+    assert "busy" in page.footnote
+    assert "First bloods" not in layout_text(page.body)
 
 
 async def test_stats_view_tabs_and_match_pages():
@@ -247,7 +252,7 @@ async def test_stats_view_tabs_and_match_pages():
     view.tab = "matches"
     view.redraw()
     assert [c.label for c in controls(view)][-2:] == ["Previous", "Next"]
-    assert view.embed() is view.matches[0]
+    assert view.current() is view.matches[0]
     view.tab = "last"
     view.redraw()
     assert "## Victory 13-5\nAscent • Competitive" in layout_text(view)
@@ -311,13 +316,14 @@ async def test_leaderboard_rows_are_short_and_the_footer_says_when():
 
 async def test_all_stored_matches_says_how_far_back_they_go():
     report = await stats_report()
-    assert "oldest HenrikDev has" not in views.stats_overview(report).description
+    assert "oldest HenrikDev has" not in views.stats_overview(report).headline
     report.period = "all"
     oldest = rules.parse_time(report.matches[-1]["meta"]["started_at"])
-    description = views.stats_overview(report).description
+    page = views.stats_overview(report)
+    assert page.name == "Overview • All stored matches"
     assert (
-        f"**All stored matches** • from {embeds.date(oldest)}, the oldest HenrikDev "
-        "has • " in description
+        f"Competitive matches** • from {embeds.date(oldest)}, the oldest HenrikDev "
+        "has" in page.headline
     )
 
 
@@ -329,8 +335,8 @@ async def test_games_pied_says_when_the_last_one_was():
     game = report.matches[1]
     game["stats"] = {**game["stats"], "log": {"pi": 1}}
     moment = rules.parse_time(game["meta"]["started_at"])
-    field = next(f for f in views.stats_overview(report).fields if "pied" in f.name)
-    assert field.value == f"• **1** • 50.0% chance to pi • {embeds.relative(moment)}"
+    pied = page_parts(views.stats_overview(report))["π Games pied"]
+    assert pied == f"• **1** • 50.0% chance to pi • {embeds.relative(moment)}"
     row = {"name": "me", "tag": "NA1", "pi": 2, "place": 1,
            "last_pi": "2026-12-20T00:00:00Z"}  # fmt: skip
     then = embeds.relative(datetime(2026, 12, 20, tzinfo=UTC))

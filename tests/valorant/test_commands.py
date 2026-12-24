@@ -128,8 +128,7 @@ async def test_stats_shows_loading_then_the_report(cog):
     [shown] = (await i.original_response()).edits
     assert isinstance(shown["view"], StatsScreen) and not shown["view"].loading
     assert shown["embed"] is None  # the loading embed made way for the screen
-    title = StatsScreen(report, 1).embed().title
-    assert title in layout_text(shown["view"])
+    assert "## 📊 BoB#NA1\n-# Overview" in layout_text(shown["view"])
     assert cog._loading == set()  # saved matches: nothing more to load
 
 
@@ -180,7 +179,7 @@ async def test_stats_refresh_reads_again_once_per_cooldown(cog):
     await press(screen, "Refresh", r := FakeInteraction())
     assert cog.service.asked[-1][-1] == "fresh"  # the rank skips the cache
     assert r.deferred and r.original_edits[0]["view"] is screen
-    assert "• 5 Competitive matches" in layout_text(screen)
+    assert "**5 Competitive matches**" in layout_text(screen)
     # Later edits (loading, timeout) go through the click's newer token.
     assert screen.message is await r.original_response()
     await press(screen, "Refresh", early := FakeInteraction())
