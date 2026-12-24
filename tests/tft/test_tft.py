@@ -292,13 +292,14 @@ async def test_no_games_and_no_rank(db):
 
 async def test_overview_shows_placements_and_the_best_comp(service):
     report = await service.stats("me", "na1", "na", "all")
-    embed = views.overview_embed(
+    page = views.overview_page(
         report,
         rules.comps(report.games, report.puuid),
         rules.units(report.games, report.puuid),
     )
-    fields = {f.name: f.value for f in embed.fields}
-    assert embed.description == "`Gold II` `45 LP` • 42 ranked games this set"
+    fields = blocks(page)
+    assert page.headline == "`Gold II` `45 LP` • 42 ranked games this set"
+    assert page.name.startswith("Overview • ")
     numbers = fields["📈 Numbers"]
     assert "Avg place  4.0" in numbers and "Top 4  60%" in numbers
     assert "Wins       1" in numbers and "Win %  20%" in numbers
@@ -309,12 +310,20 @@ async def test_overview_shows_placements_and_the_best_comp(service):
     assert fields["📅 Last 5 (newest first)"] == "`1` `3` `6` `2` `8`"
     assert fields["🔁 Most played"] == (
         "Comp **Bruiser • Sniper** • 4 games • avg 4.5 • 50% top 4\n"
-        "Unit **Jinx** • 5 games • avg 4.0 • 60% top 4"
+        "Unit **Jinx** • 5 games • avg 4.0 • 60% top 4\n"
+        "⭐ Best **Bruiser • Sniper** • 4 games • avg 4.5 • 50% top 4"
     )
-    assert fields["⭐ Best comp"] == (
-        "**Bruiser • Sniper** • 4 games • avg 4.5 • 50% top 4"
-    )
-    assert embed.url is None  # the link is a button, not in the heading
+
+
+def blocks(page) -> dict[str, str]:
+    """A page's labelled parts: {label: its lines}."""
+    found = {}
+    for item in page.body:
+        content = getattr(item, "content", "")
+        if content.startswith("**"):
+            label, _, rest = content.partition("\n")
+            found[label.strip("*")] = rest
+    return found
 
 
 def menus(view) -> list[discord.ui.Select]:
@@ -338,7 +347,7 @@ async def test_matches_open_a_games_board(service):
     view = screen(report, service)
     await press(view, "Matches", FakeInteraction())
     page = layout_text(view)
-    assert page.startswith("## 📜 Me#NA1 • Matches")
+    assert page.startswith("## 📜 Me#NA1\n-# Matches\n")
     assert "🏁 `Place  Top trait  Lv`\n🥇 `1st    6 Bruiser   8`" in page
     [menu] = menus(view)
     assert [o.value for o in menu.options] == ["m1", "m2", "m4", "m5"]
@@ -357,7 +366,7 @@ async def test_matches_open_a_games_board(service):
 
     back = FakeInteraction()
     await press(view, "Matches", back)
-    assert view.picked is None and "• Matches" in layout_text(view)
+    assert view.picked is None and "\n-# Matches\n" in layout_text(view)
 
 
 async def test_last_game_shows_the_newest_board(service):
@@ -396,15 +405,15 @@ async def test_comps_and_units_tabs(service):
 
     await press(view, "Comps", FakeInteraction())
     page = layout_text(view)
-    assert page.startswith("## 🧩 Me#NA1 • Comps")
+    assert page.startswith("## 🧩 Me#NA1\n-# Comps\n")
     assert "**Bruiser • Sniper**\n`4 games` `Avg 4.5` `Top 4 50%` `Wins 1`" in page
     [menu] = menus(view)
     assert [o.label for o in menu.options] == ["Bruiser • Sniper", "Mage • Sniper"]
 
     await pick(view, "0", FakeInteraction(values=["0"]))
-    comp = view.embed()
-    fields = {f.name: f.value for f in comp.fields}
-    assert comp.title == "🧩 Bruiser • Sniper"
+    comp = view.current()
+    fields = blocks(comp)
+    assert comp.name == "Comps • Bruiser • Sniper"
     assert fields["🛡️ Core units"].startswith(
         "**Jinx** `4 of 4`\n-# Infinity Edge ×4\n**Vi** `4 of 4`"
     )
@@ -412,16 +421,16 @@ async def test_comps_and_units_tabs(service):
         fields["📅 Games (newest first)"].splitlines()[1] == "🥇 `1st    6 Bruiser   8`"
     )
     assert "1st  ▰  1" in fields["📊 Every place"]
-    assert "Avg place  4.5" in comp.description
+    assert "Avg place  4.5" in fields["📈 Numbers"]
 
     await press(view, "Comps", FakeInteraction())
-    assert view.picked is None and "• Comps" in layout_text(view)
+    assert view.picked is None and "\n-# Comps\n" in layout_text(view)
 
     await press(view, "Units", FakeInteraction())
-    units = view.embed()
-    assert units.title == "🛡️ Me#NA1 • Units"
-    fields = {f.name: f.value for f in units.fields}
-    table = fields["📋 Every unit"].splitlines()
+    units = view.current()
+    assert units.name == "Units"
+    fields = blocks(units)
+    table = units.body[0].content.splitlines()
     assert table[1].split() == ["Unit", "Games", "Avg", "Top", "4", "3★"]
     assert table[2].split() == ["Jinx", "5", "4.0", "60%", "5"]
     assert table[3].split()[-1] == "-"  # never reached 3 stars
@@ -456,7 +465,7 @@ async def test_a_failed_rank_lookup_keeps_the_saved_rank(db):
     service.api.league_entries = RateLimited(3)
     report = await service.stats("me", "na1", "na", "ranked")
     assert report.rank is None and not report.rank_known
-    assert views.overview_embed(report, []).description == "Rank unavailable right now"
+    assert views.overview_page(report, []).headline == "Rank unavailable right now"
     async with db.connection.execute("SELECT rank, lp FROM tft_players") as cursor:
         assert [tuple(r) for r in await cursor.fetchall()] == [("Gold II", 45)]
 

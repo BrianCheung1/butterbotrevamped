@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.79.0 - 2026-12-24
+
+`/tft stats` in the new look.
+
+### Changed
+
+- ♟️ Every `/tft stats` page starts with the player, the page and their rank, like `/stats`.
+- 🔁 The Overview keeps most played and best comp together under one heading.
+
 ## 1.78.0 - 2026-12-24
 
 A new look for `/stats`.

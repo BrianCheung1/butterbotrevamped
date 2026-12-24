@@ -1,10 +1,8 @@
 """The /tft stats Comps and Units tabs, and one comp's page. Built from a
 TftReport; views.TftStatsScreen shows them."""
 
-import discord
-
-from butterbot.core import embeds
-from butterbot.core.embeds import Color, Icon, clip, make
+from butterbot.core import embeds, layout
+from butterbot.core.embeds import Icon, clip
 from butterbot.features.tft import rules
 from butterbot.features.tft.service import TftReport
 
@@ -137,7 +135,7 @@ def _player(report: TftReport) -> str:
     return player(report.name, report.tag)
 
 
-def comps_embed(report: TftReport, found: list[rules.CompStats]) -> discord.Embed:
+def comps_page(report: TftReport, found: list[rules.CompStats]) -> layout.Page:
     lines = [
         f"**{rules.comp_label(c.key, report.names)}**\n{pills(c.totals)}"
         for c in found[:COMPS_SHOWN]
@@ -145,41 +143,45 @@ def comps_embed(report: TftReport, found: list[rules.CompStats]) -> discord.Embe
     more = len(found) - COMPS_SHOWN
     if more > 0:
         lines.append(f"-# …and {more} more in the menu")
-    return make(
-        f"🧩 {_player(report)} • Comps",
-        description=clip("\n".join(lines) or "No games.", 4096),
-        color=Color.INFO,
-        footer="A comp is its two biggest traits • pick one for its units and games",
+    return layout.Page(
+        "Comps",
+        "🧩",
+        f"{len(found)} comps • pick one for its units and games"
+        if found
+        else "No games.",
+        [layout.text(clip("\n".join(lines), 3000))] if lines else [],
+        "A comp is its two biggest traits",
     )
 
 
-def comp_embed(report: TftReport, stats: rules.CompStats) -> discord.Embed:
+def comp_page(report: TftReport, stats: rules.CompStats) -> layout.Page:
     names, t = report.names, stats.totals
-    embed = make(
-        f"🧩 {rules.comp_label(stats.key, names)}",
-        description=numbers(t),
-        color=Color.INFO,
-        footer=f"{_player(report)} • core units are on the board in half the games "
-        "or more",
-    )
-    embed.add_field(name="📊 Every place", value=spread_chart(t), inline=False)
     core = []
     for u in stats.core():
         line = f"**{rules.named(names, u.unit)}** {embeds.pill(f'{u.totals.games} of {t.games}')}"
         if u.items:
             line += f"\n-# {item_list(u.items, names)}"
         core.append(line)
-    embed.add_field(
-        name="🛡️ Core units",
-        value=clip("\n".join(core) or "No unit in half the games.", 1024),
-        inline=False,
+    return layout.Page(
+        f"Comps • {rules.comp_label(stats.key, names)}",
+        "🧩",
+        summary(t),
+        [
+            layout.block("📈 Numbers", numbers(t)),
+            layout.block("📊 Every place", spread_chart(t)),
+            layout.divider(),
+            layout.block(
+                "🛡️ Core units",
+                clip("\n".join(core) or "No unit in half the games.", 1024),
+            ),
+            layout.divider(),
+            layout.block(
+                f"📅 Games (newest first{', last 10' if t.games > GAMES_SHOWN else ''})",
+                game_rows(list(stats.games[:GAMES_SHOWN]), report),
+            ),
+        ],
+        "Core units are on the board in half the games or more",
     )
-    embed.add_field(
-        name=f"📅 Games (newest first{', last 10' if t.games > GAMES_SHOWN else ''})",
-        value=game_rows(list(stats.games[:GAMES_SHOWN]), report),
-        inline=False,
-    )
-    return embed
 
 
 def comp_option(stats: rules.CompStats, names: dict[str, str]) -> tuple[str, str]:
@@ -194,18 +196,18 @@ UNIT_WIDTH = 11  # unit names cut to this in the Units table
 ITEM_UNITS = 5  # units whose items are listed under the table
 
 
-def units_embed(report: TftReport, found: list[rules.UnitStats]) -> discord.Embed:
+def units_page(report: TftReport, found: list[rules.UnitStats]) -> layout.Page:
     names = report.names
     shown = found[:UNITS_SHOWN]
-    embed = make(
-        f"🛡️ {_player(report)} • Units",
-        description=None if shown else "No games.",
-        color=Color.INFO,
-        footer=f"Most played first • places are the games the unit was on the board "
-        f"• 3★ = times it reached 3 stars • last {games(report.totals.games)}",
+    page = layout.Page(
+        "Units",
+        "🛡️",
+        f"{len(found)} units • most played first" if shown else "No games.",
+        footnote=f"Places are the games the unit was on the board • 3★ = times "
+        f"it reached 3 stars • last {games(report.totals.games)}",
     )
     if not shown:
-        return embed
+        return page
     rows = [["Unit", "Games", "Avg", "Top 4", "3★"]] + [
         [
             clip(rules.named(names, u.unit), UNIT_WIDTH),
@@ -216,16 +218,15 @@ def units_embed(report: TftReport, found: list[rules.UnitStats]) -> discord.Embe
         ]
         for u in shown
     ]
-    embed.add_field(
-        name="📋 Every unit", value=embeds.table(rows, right={1, 2, 3, 4}), inline=False
-    )
+    page.body = [layout.text(embeds.table(rows, right={1, 2, 3, 4}))]
     items = [
         f"**{rules.named(names, u.unit)}** {item_list(u.items, names)}"
         for u in shown[:ITEM_UNITS]
         if u.items
     ]
     if items:
-        embed.add_field(
-            name="🧰 Most built items", value=clip("\n".join(items), 1024), inline=False
-        )
-    return embed
+        page.body += [
+            layout.divider(),
+            layout.block("🧰 Most built items", clip("\n".join(items), 1024)),
+        ]
+    return page
