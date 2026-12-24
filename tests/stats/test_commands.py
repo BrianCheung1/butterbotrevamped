@@ -68,7 +68,7 @@ async def test_the_leaderboard_overview_ranks_the_servers_members(bot):
     [reply] = i.followups
     text = layout_text(reply["view"])
     assert text.startswith("## 🏆 Leaderboards") and "Updated <t:" in text
-    balance = text.split("**💰 Balance**")[1].split("\n\n")[0]
+    balance = text.split("💰 **Balance**")[1].split("\n")[0]
     assert "Bob" in balance and "10,000" not in balance
 
 

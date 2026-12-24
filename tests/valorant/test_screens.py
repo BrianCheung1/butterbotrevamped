@@ -238,13 +238,14 @@ async def test_stats_view_tabs_and_match_pages():
     # No Weapons tab: these stored matches have no round data.
     assert labels == [
         "Overview",
+        "Playstyle",
         "Maps",
         "Agents",
         "Matches",
         "Last game",
         "Tracker.gg",
     ]
-    assert controls(view)[5].style is discord.ButtonStyle.link
+    assert controls(view)[6].style is discord.ButtonStyle.link
     assert len(view.matches) == 3  # 20 matches, 8 a page
     view.tab = "matches"
     view.redraw()

@@ -69,10 +69,17 @@ def controls(view):
 async def test_tabs_row_and_the_overview(games_repo):
     report = await report_for(games_repo)
     view = views.StatsScreen(report, owner_id=1)
-    assert labels(view)[:5] == ["Overview", "Maps", "Agents", "Weapons", "Matches"]
+    assert labels(view)[:6] == [
+        "Overview",
+        "Playstyle",
+        "Maps",
+        "Agents",
+        "Weapons",
+        "Matches",
+    ]
     overview = view.embed()
     fields = {f.name: f.value for f in overview.fields}
-    assert "Pistols **60%**" in fields["🧭 Rounds"]  # 3 of 5 games won both
+    assert not any(n in fields for n in ("🧭 Rounds", "👥 Party & lobby"))
     most = fields["🔁 Most played"].splitlines()
     assert most[0] == "Map **Ascent** • 3 games • **2W-1L** (67%)"
     assert most[1].startswith("Agent **")
@@ -82,11 +89,14 @@ async def test_tabs_row_and_the_overview(games_repo):
     best = fields["⭐ Best"].splitlines()
     assert best[0] == "Map **Ascent** • **2W-1L** (67%)"
     assert best[1].startswith("Agent **")
+    assert "Longest 🔥 **2W** • 🧊 **1L**" in fields["📅 Last 10 (newest first)"]
+    view.tab = "playstyle"  # openers, party and rounds have their own tab
+    fields = {f.name: f.value for f in view.embed().fields}
+    assert "Pistols **60%**" in fields["🧭 Rounds"]  # 3 of 5 games won both
     openers = next(v for k, v in fields.items() if "Openers" in k)
     assert "a game" in openers and "MVP **5** • Top 3 **5**" in openers
     assert "Teammates traded your death" in openers
     assert "Rounds won: " not in fields["🧭 Rounds"]  # only pistol rounds here
-    assert "Longest 🔥 **2W** • 🧊 **1L**" in fields["📅 Last 10 (newest first)"]
     assert "Average rank: You **Gold 3**" in fields["👥 Party & lobby"]
     assert "Top agents" not in fields and "🗺️ Maps" not in fields
 
@@ -182,6 +192,7 @@ async def test_lines_say_which_games_their_rounds_come_from(games_repo):
     ]
     report = await report_for(games_repo, games)
     view = views.StatsScreen(report, owner_id=1)
+    view.tab = "playstyle"
     assert "🧭 Rounds (from 2 of 4 games)" in names(view.embed())
 
     view.tab = "maps"
@@ -230,7 +241,7 @@ async def test_the_tabs_hint_moves_to_most_played_without_a_best(games_repo):
     fields = {f.name: f.value for f in views.stats_overview(
         await report_for(games_repo, games)).fields}  # fmt: skip
     assert "⭐ Best" not in fields  # nothing has 3 games yet
-    assert fields["🔁 Most played"].endswith("is in the tabs below")
+    assert fields["🔁 Most played"].endswith("are in the tabs below")
 
 
 async def test_a_maps_page_notes_only_its_own_games(games_repo):
@@ -249,7 +260,7 @@ async def test_no_gun_promise_without_round_data(games_repo):
     best = next(
         f.value for f in views.stats_overview(report).fields if "Best" in f.name
     )
-    assert "Every map and agent is in the tabs below" in best
+    assert "every map and agent are in the tabs below" in best
 
 
 def test_gun_lines_keep_abilities_and_show_tiny_shares():

@@ -308,6 +308,36 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         form += f"\nLongest 🔥 **{t.win_streak}W** • 🧊 **{t.loss_streak}L**"
     embed.add_field(name="📅 Last 10 (newest first)", value=form, inline=True)
     embed.add_field(name="📈 Averages", value=averages(t), inline=False)
+    fields = [
+        (title, value)
+        for title, value in (
+            ("🔁 Most played", _most_played_line(report)),
+            ("⭐ Best", _best_line(report)),
+        )
+        if value
+    ]
+    if fields:  # the hint goes under the last of them
+        things = "map, agent and gun" if t.extras_games else "map and agent"
+        title, value = fields[-1]
+        fields[-1] = (
+            title,
+            f"{value}\n-# Openers, rounds and every {things} are in the tabs below",
+        )
+    for title, value in fields:
+        embed.add_field(name=title, value=value, inline=False)
+    return _footnotes(embed, report)
+
+
+def playstyle(report: StatsReport, loading: bool = False) -> discord.Embed:
+    """The Playstyle tab: openers, party and lobby, and rounds (kept off the
+    overview so it fits on one screen)."""
+    t = report.totals
+    embed = make(
+        f"🩸 Playstyle • {player(report.name, report.tag)}",
+        description=f"**{breakdowns.scope(report)}** • {t.matches} Competitive matches",
+        color=Color.INFO,
+        footer=_detail_note(report) or None,
+    )
     partial = (
         report.source == "live" and report.details_loaded < report.details_expected
     )
@@ -349,20 +379,18 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         embed.add_field(name="👥 Party & lobby", value=lobby, inline=False)
     if field := breakdowns.rounds_field(t):
         embed.add_field(name=field[0], value=field[1], inline=False)
-    fields = [
-        (title, value)
-        for title, value in (
-            ("🔁 Most played", _most_played_line(report)),
-            ("⭐ Best", _best_line(report)),
+    if not embed.fields:
+        embed.add_field(
+            name="Nothing yet",
+            value="Openers and rounds show once a game is downloaded in full.",
+            inline=False,
         )
-        if value
-    ]
-    if fields:  # the hint goes under the last of them
-        things = "map, agent and gun" if t.extras_games else "map and agent"
-        title, value = fields[-1]
-        fields[-1] = (title, f"{value}\n-# Every {things} is in the tabs below")
-    for title, value in fields:
-        embed.add_field(name=title, value=value, inline=False)
+    return _footnotes(embed, report)
+
+
+def _footnotes(embed: discord.Embed, report: StatsReport) -> discord.Embed:
+    """How many games the numbers come from, in the footer; then the rank."""
+    t = report.totals
     for note in breakdowns.data_notes(t, report.period == "all", overview=True):
         if note:
             footer = embed.footer.text
@@ -572,6 +600,8 @@ class StatsScreen(OwnedLayout):
             )
         elif self.tab in BREAKDOWN_TABS:
             embed = BREAKDOWN_TABS[self.tab](report, who)
+        elif self.tab == "playstyle":
+            return playstyle(report, self.loading)
         else:
             return stats_overview(report, self.loading)
         return _decorate(embed, report.name, report.tag, report.rank)
@@ -615,13 +645,16 @@ class StatsScreen(OwnedLayout):
             return [layout.row(self._tracker())]
         tabs = [
             self._tab("Overview", Icon.STATS, "overview"),
+            self._tab("Playstyle", "🩸", "playstyle"),
             self._tab("Maps", "🗺️", "maps"),
             self._tab("Agents", "🧑‍🚀", "agents"),
         ]
         if self.report.totals.extras_games:
             tabs.append(self._tab("Weapons", "🔫", "weapons"))
-        tabs.append(self._tab("Matches", "📜", "matches"))
-        second = [self._tab("Last game", "🎮", "last")] if self.board else []
+        # a row holds 5 buttons: the games go on the second, beside Last game
+        second = [self._tab("Matches", "📜", "matches")]
+        if self.board:
+            second.append(self._tab("Last game", "🎮", "last"))
         if self.refresh is not None:
             second.append(
                 layout.button(

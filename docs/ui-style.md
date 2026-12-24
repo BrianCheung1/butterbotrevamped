@@ -21,6 +21,7 @@ against it, on a phone-width window as well as desktop.
 
 - **One fact per line**: `Label • value • context`, three parts at most, so a line doesn't
   wrap on a phone. A fourth part goes on its own line.
+- **`•` between facts.** `—` only between a name and what it is (`Pickaxes — +25% mining pay`).
 - **Bold the value that matters**, not the label: `Rank • **Gold 2** • 45 RR`.
 - **Icons go before the name, never instead of it** (`labelled(icon, text)`): app emojis may
   be missing until loaded, and a line must still read without them.

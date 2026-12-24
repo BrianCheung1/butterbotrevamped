@@ -101,7 +101,7 @@ async def test_title_shows_on_balance_and_leaderboards(shop, db):
 
     [row] = await StatsRepository(db).leaderboard("balance")
     assert row["title"] == "hustler"
-    assert _line(1, "Tester", "balance", row) == "🥇 Tester 🥉 — **$150,000**"
+    assert _line(1, "Tester", "balance", row) == "🥇 Tester 🥉 • **$150,000**"
 
 
 def test_unknown_title_keys_are_ignored():
