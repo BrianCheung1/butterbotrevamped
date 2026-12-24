@@ -267,7 +267,10 @@ def loading_embed(report: StatsReport, loading: bool = True) -> discord.Embed:
 
 def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
     t = report.totals
-    description = f"**{breakdowns.scope(report)}** • {t.matches} Competitive matches"
+    description = (
+        f"**{breakdowns.scope(report)}**{_oldest_note(report)} • "
+        f"{t.matches} Competitive matches"
+    )
     rank = _rank_line(report.rank)
     if rank:
         description = f"{rank}\n{description}"
@@ -410,6 +413,19 @@ def _party_and_lobby(t: rules.Totals) -> str:
     if ranks:
         lines.append("Average rank: " + " • ".join(ranks))
     return "\n".join(lines)
+
+
+def _oldest_note(report: StatsReport) -> str:
+    """All stored matches: how far back HenrikDev's copies go, so totals
+    across acts say where they start."""
+    if report.period != "all" or not report.matches:
+        return ""
+    started = (report.matches[-1].get("meta") or {}).get("started_at")
+    try:
+        moment = rules.parse_time(started) if started else None
+    except ValueError:
+        moment = None
+    return f" • from {embeds.date(moment)}, the oldest HenrikDev has" if moment else ""
 
 
 def _old_act_note(report: StatsReport) -> str:
@@ -1099,10 +1115,16 @@ def board_post(players: list[dict], page: int) -> layout.Post:
 
 PI_BOARD_EMPTY = "Nobody's been pied yet."
 PI_ACT_EMPTY = "Nobody's been pied this act yet."
-PI_ALL_TIME_NOTE = (
-    "From this act on: older acts only have end-of-game stats. "
-    "More games are read every 6 hours."
-)
+
+
+def pi_all_time_note(board: PiBoard) -> str:
+    """When All time counts from, and why not earlier."""
+    moment = rules.saved_at(board.since)
+    start = f"Counting from {embeds.date(moment)}" if moment else "From this act on"
+    return (
+        f"{start}: older acts only have end-of-game stats. "
+        "More games are read every 6 hours."
+    )
 
 
 def pi_lines(players: list[dict], start: int, empty: str = PI_BOARD_EMPTY) -> str:
@@ -1163,7 +1185,7 @@ class LeaderboardScreen(layout.PagedList):
                     pi_lines(rows, start, PI_ACT_EMPTY if act else PI_BOARD_EMPTY)
                 ),
                 layout.small("π game: your score hit 3 kills, 14 deaths"),
-                *([] if act else [layout.small(PI_ALL_TIME_NOTE)]),
+                *([] if act else [layout.small(pi_all_time_note(self.pied))]),
                 self.footer(
                     embeds.plural(len(self.rows), "player"),
                     pi_act_read(self.pied) if act else pi_read(self.pied),

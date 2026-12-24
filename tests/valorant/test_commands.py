@@ -451,8 +451,9 @@ async def test_games_pied_switches_between_this_act_and_all_time(cog):
 
     async def pi_board():
         return PiBoard(
-            everyone, 40, 52, "e11a6", [{**BOARD[0], "pi": 1, "place": 1}], 9
-        )
+            everyone, 40, 52, "e11a6", [{**BOARD[0], "pi": 1, "place": 1}], 9,
+            "2026-10-14T02:12:49.831Z",
+        )  # fmt: skip
 
     cog.service.pi_board = pi_board
     await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
@@ -465,7 +466,7 @@ async def test_games_pied_switches_between_this_act_and_all_time(cog):
     text = layout_text(screen)
     assert "🥇 **amy#EU2** • 3 games pied" in text
     assert "40/52 games read" in text
-    assert "older acts only have end-of-game stats" in text
+    assert "Counting from <t:1791943969:D>: older acts only have" in text
     await press(screen, "This act", FakeInteraction())
     text = layout_text(screen)
     assert "amy" not in text and "older acts" not in text

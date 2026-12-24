@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.70.1 - 2026-12-24
+
+All-time Valorant numbers say when they start counting.
+
+### Fixed
+
+- π **Games pied → All time** shows the date it counts games from (when the bot's tracking of leaderboard players starts).
+- 📅 `/valorant stats` with **All stored matches** shows the date of the oldest game HenrikDev has, so totals across acts say where they start.
+
 ## 1.70.0 - 2026-12-24
 
 Games pied for this act or all time, tied players share a place, and Games pied opens straight away.

@@ -534,6 +534,7 @@ async def test_the_pi_board_counts_listed_games_not_read_yet(db, games_repo):
     service = ValorantService(None, players, games_repo)
     board = await service.pi_board()
     assert (board.rows, board.read, board.known) == ([], 1, 3)
+    assert board.since == "2026-11-01T00:00:00Z"  # the oldest on the list
 
 
 def test_the_pi_footer_says_when_every_game_is_read():

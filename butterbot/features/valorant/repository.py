@@ -249,6 +249,18 @@ class GameRepository:
 
     # ---------------- Match lists ----------------
 
+    async def first_listed(self, puuids: list[str]) -> str | None:
+        """When the oldest game on these players' match lists started: where
+        the bot's tracking of them begins (the API's time format)."""
+        if not puuids:
+            return None
+        marks = ",".join("?" * len(puuids))
+        async with self._conn.execute(
+            f"SELECT MIN(started_at) FROM valorant_history WHERE puuid IN ({marks})",
+            puuids,
+        ) as cursor:
+            return (await cursor.fetchone())[0]
+
     async def unsaved(self, puuids: list[str]) -> int:
         """Games on these players' match lists that aren't saved yet (each
         counted once)."""

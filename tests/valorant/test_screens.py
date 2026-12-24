@@ -5,7 +5,7 @@ from datetime import timedelta
 import discord
 import pytest
 
-from butterbot.core import app_emojis, layout
+from butterbot.core import app_emojis, embeds, layout
 from butterbot.features.valorant import rules, views
 from butterbot.features.valorant.api import RateLimited
 from butterbot.features.valorant.service import MMRReport, NoMatches, ValorantService
@@ -307,3 +307,15 @@ async def test_leaderboard_rows_are_short_and_the_footer_says_when():
     assert "1 player • Ranks updated <t:" in text and "Page" not in text
     assert not [c for c in screen.walk_children() if isinstance(c, discord.ui.Button)]
     assert "Rank updated <t:" in layout_text(views.placement_card(rows[0], 1, 1))
+
+
+async def test_all_stored_matches_says_how_far_back_they_go():
+    report = await stats_report()
+    assert "oldest HenrikDev has" not in views.stats_overview(report).description
+    report.period = "all"
+    oldest = rules.parse_time(report.matches[-1]["meta"]["started_at"])
+    description = views.stats_overview(report).description
+    assert (
+        f"**All stored matches** • from {embeds.date(oldest)}, the oldest HenrikDev "
+        "has • " in description
+    )
