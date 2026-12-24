@@ -41,8 +41,9 @@ against it, on a phone-width window as well as desktop.
 - **Never put a table beside the picture**: text next to a thumbnail gets about two thirds
   of the width, so the table wraps on a phone. Put it in a field; `from_embed` keeps a
   field with a table below the picture row.
-- **A list that needs icons or many values per item is pills, not a table** (the Matches
-  tab: two short lines a game). Pills wrap cleanly at any width; a table can't.
+- **A table that needs an icon per row is `embeds.icon_rows`** (agents, the Matches tab, a
+  scoreboard): each row is its own monospace box after its icon, so the columns still line
+  up. No colours there; same width limit. Maps, with no icons, stay a code block.
 - **Colour in a table only repeats what the text says** (W green, L red, your row yellow):
   phones may show the table in one colour.
 - Inside pills and tables there are no custom emojis, bold or Discord timestamps: put

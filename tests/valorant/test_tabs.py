@@ -5,7 +5,8 @@ import re
 import discord
 import pytest
 
-from butterbot.core import embeds
+from butterbot.core import embeds, layout
+from butterbot.core.layout import ICON_ROW
 from butterbot.features.valorant import breakdowns, rules, views
 from tests.fakes import items, layout_text
 from tests.valorant.test_live_sync import FakeApi, load_all, v4
@@ -125,7 +126,9 @@ async def test_maps_tab_and_one_maps_page(games_repo):
     page = view.embed()
     assert page.title.startswith("🗺️ Ascent")
     agents = next(f.value for f in page.fields if f.name == "🧑‍🚀 Agents")
-    assert agents.splitlines()[2].split()[1:3] == ["2", "100%"]
+    # The face goes in front of each row (❔ until the emojis are loaded)
+    assert agents.splitlines()[1].startswith("❔ `Jett ")
+    assert agents.splitlines()[1].split()[2:4] == ["2", "100%"]
     assert "K/D/A `" in page.description and "Record" in page.description
     assert "Vandal" in next(f.value for f in page.fields if f.name == "🔫 Top guns")
     maps_button = next(c for c in controls(view) if getattr(c, "label", 0) == "Maps")
@@ -419,9 +422,11 @@ async def test_a_placement_games_result_comes_from_its_saved_game(games_repo):
 
 
 def _code_lines(text: str) -> list[str]:
-    """Every line inside a code block, without its colour codes."""
+    """Every line inside a code block, without its colour codes, and every
+    icon row's box (embeds.icon_rows)."""
     blocks = re.findall(r"```(?:ansi)?\n(.*?)```", text, re.S)
-    return [re.sub(r"\x1b\[\d+m", "", line) for b in blocks for line in b.splitlines()]
+    lines = [re.sub(r"\x1b\[\d+m", "", line) for b in blocks for line in b.splitlines()]
+    return lines + ICON_ROW.findall(text)
 
 
 async def test_every_table_fits_a_thread(games_repo):
@@ -447,9 +452,10 @@ async def test_no_table_shares_a_row_with_the_picture(games_repo):
     # A section's text sits beside its picture, so a table there gets about
     # two thirds of the width and wraps on a phone.
     view = views.StatsScreen(await report_for(games_repo), owner_id=1)
-    for tab, key in [(t, None) for t in views.TAB_KEY] + [("maps", "Ascent")]:
+    tabs = [(t, None) for t in (*views.TAB_KEY, "matches")] + [("maps", "Ascent")]
+    for tab, key in tabs:
         view.tab, view.picked = tab, key
         view.redraw()
         for item in view.walk_children():
             if isinstance(item, discord.ui.Section):
-                assert "```" not in layout_text(item), tab
+                assert not layout.is_table(layout_text([item])), tab

@@ -11,6 +11,7 @@ message, so a screen that started as an embed can switch to a layout.
 """
 
 import asyncio
+import re
 from collections.abc import Callable
 from datetime import datetime
 
@@ -86,7 +87,14 @@ def fit(parts: list[str], budget: int) -> list[str]:
 SECTION_TEXTS = 3  # the most text items Discord allows in a section
 
 
-TABLE = "```"  # a code block: embeds.table, which needs the full width
+# A row of embeds.icon_rows: icons, then a box. Two or more make a table.
+ICON_ROW = re.compile(r"^(?:<a?:\w+:\d+>|[^\s`]{1,4})+ `([^`]*)`", re.M)
+
+
+def is_table(text: str) -> bool:
+    """A code block (embeds.table) or icon rows (embeds.icon_rows): both need
+    the full width, so never beside a picture, where they'd wrap on a phone."""
+    return "```" in text or len(ICON_ROW.findall(text)) > 1
 
 
 def from_embed(embed: discord.Embed) -> list[discord.ui.Item]:
@@ -117,12 +125,12 @@ def from_embed(embed: discord.Embed) -> list[discord.ui.Item]:
     head, *fields = parts
     picture = embed.thumbnail.url
     found: list[discord.ui.Item] = []
-    if head and picture and TABLE not in head:
+    if head and picture and not is_table(head):
         # A row is as tall as its picture: fill it, up to Discord's 3 texts,
         # but never with a table (beside the picture it gets about two
         # thirds of the width and wraps on a phone).
         beside = []
-        while fields and len(beside) < SECTION_TEXTS - 1 and TABLE not in fields[0]:
+        while fields and len(beside) < SECTION_TEXTS - 1 and not is_table(fields[0]):
             beside.append(fields.pop(0))
         found.append(
             discord.ui.Section(

@@ -193,3 +193,23 @@ def test_a_wide_table_closes_its_gaps_to_fit_a_thread():
     assert len("First bloods  12/30  Defense  100%") > embeds.TABLE_WIDTH
     lines = embeds.table(wide).splitlines()[1:-1]
     assert lines[0] == "Clutches     12/30 Defense 100%"  # one space apart
+
+
+def test_icon_rows_line_up_boxes_after_their_icons():
+    text = embeds.icon_rows(
+        [["Agent", "Games"], ["Jett", "12"], ["Sova", "3"]],
+        ["🧑‍🚀", "<:jett:1>", ""],
+        right={1},
+        after=["", "π", ""],
+    )
+    assert text.splitlines() == [
+        "🧑‍🚀 `Agent  Games`",
+        "<:jett:1> `Jett      12` π",
+        "❔ `Sova       3`",  # no icon yet: one as wide, so the rows line up
+    ]
+
+
+def test_icon_rows_past_the_limit_say_how_many_more():
+    rows = [["x" * 20]] * 10
+    text = embeds.icon_rows(rows, ["❔"] * 10, limit=100)
+    assert text.splitlines()[-1].startswith("-# +") and len(text) <= 100

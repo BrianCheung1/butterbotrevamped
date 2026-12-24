@@ -60,8 +60,8 @@ async def test_cards_show_agents_ranks_and_guns(loaded):
     )
     assert lines == f"🥇 {loaded['rank_14']} **BoB#NA1** • Gold 3 • 40 RR"
     report = await stats_report()
-    entry = views._match_entry(report.matches[0], report)
-    assert f"{loaded['agent_jett']} Jett" in entry
+    row, front, _ = views._match_row(report.matches[0], report)
+    assert front == f"🟩{loaded['agent_jett']}"  # the face in front of the row
     assert "Jett" in views._match_option(report.matches[0])[0]  # menus: the label
     screen = views.StatsScreen(report, owner_id=1)
     screen.tab = "agents"

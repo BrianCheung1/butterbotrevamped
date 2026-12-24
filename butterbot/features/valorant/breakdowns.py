@@ -97,22 +97,26 @@ def win_color(t: rules.Totals) -> str | None:
 
 
 def group_table(heading: str, breakdown: dict[str, rules.Totals]) -> str:
-    """Maps or agents in lined-up columns: games, win rate, KD, ACS."""
+    """Maps or agents in lined-up columns: games, win rate, KD, ACS. Agents
+    get their face in front of each row (embeds.icon_rows: no colours);
+    maps, with no icons, a code block with wins green and losses red."""
     shown = list(breakdown.items())[:FIELDS_SHOWN]
+    rows = [[heading, "Games", "Win", "KD", "ACS"]] + [
+        [
+            clip(name, GROUP_WIDTH),
+            str(t.matches),
+            pct(t.win_rate),
+            f"{t.kd:.2f}",
+            f"{t.acs:.0f}",
+        ]
+        for name, t in shown
+    ]
+    right = {1, 2, 3, 4}
+    if heading == "Agent":
+        faces = ["🧑‍🚀"] + [icons.agent(name) for name, _ in shown]
+        return embeds.icon_rows(rows, faces, right)
     return embeds.table(
-        [[heading, "Games", "Win", "KD", "ACS"]]
-        + [
-            [
-                clip(name, GROUP_WIDTH),
-                str(t.matches),
-                pct(t.win_rate),
-                f"{t.kd:.2f}",
-                f"{t.acs:.0f}",
-            ]
-            for name, t in shown
-        ],
-        right={1, 2, 3, 4},
-        colors=[None] + [win_color(t) for _, t in shown],
+        rows, right=right, colors=[None] + [win_color(t) for _, t in shown]
     )
 
 

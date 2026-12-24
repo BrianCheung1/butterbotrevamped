@@ -146,32 +146,42 @@ def is_pi(stats: dict) -> bool:
     return bool((stats.get("log") or {}).get("pi"))
 
 
-NAME_WIDTH = 8  # agent names cut to this in a scoreboard table
+MAP_WIDTH = 7  # map names cut to this in the Matches rows, so they fit a phone
+MATCH_HEADER = ["Map", "Score", "K/D/A", "ACS", "#"]
+MATCH_ICONS = "🏁🧑‍🚀"  # over the result and agent columns
 
 
-def _match_entry(match: dict, report: StatsReport) -> str:
-    """One game on the Matches tab, in two short lines that wrap cleanly on
-    a phone or in a thread: "🟩 **Ascent** `13-5` • Jett", then its K/D/A,
-    ACS, lobby place and π (HS and the full scoreboard are in the menu)."""
+def _match_row(match: dict, report: StatsReport) -> tuple[list[str], str, str]:
+    """One game on the Matches tab: its row (map, score, K/D/A, ACS, lobby
+    place), the icons in front (🟩/🟥 and the agent's face) and π behind.
+    HS and the full scoreboard are in the game menu."""
     meta = match.get("meta") or {}
     stats = match.get("stats") or {}
     o = rules.outcome(match)
     acs = round(rules.ratio(stats.get("score", 0), o.rounds))
-    agent = _agent(stats)
-    head = (
-        f"{FORM.get(o.result, '🟨')} **{(meta.get('map') or {}).get('name', 'Unknown')}** "
-        f"{embeds.pill(f'{o.team_score}-{o.enemy_score}')} • "
-        f"{labelled(icons.agent(agent), agent)}"
-    )
-    pills = [
-        f"{stats.get('kills', 0)}/{stats.get('deaths', 0)}/{stats.get('assists', 0)}",
-        f"ACS {acs}",
-    ]
+    place = ""
     detail = report.details.get(meta.get("id"))
     if detail and report.puuid and (found := detail.placement(report.puuid)):
-        pills.append(f"#{found}")
-    line = " ".join(map(embeds.pill, pills)) + (f" {pi_mark()}" if is_pi(stats) else "")
-    return f"{head}\n{line}"
+        place = f"#{found}"
+    row = [
+        clip((meta.get("map") or {}).get("name", "Unknown"), MAP_WIDTH),
+        f"{o.team_score}-{o.enemy_score}",
+        f"{stats.get('kills', 0)}/{stats.get('deaths', 0)}/{stats.get('assists', 0)}",
+        str(acs),
+        place,
+    ]
+    face = icons.agent(_agent(stats)) or embeds.MISSING_ICON
+    return row, FORM.get(o.result, "🟨") + face, pi_mark() if is_pi(stats) else ""
+
+
+def _match_rows(chunk: list[dict], report: StatsReport) -> str:
+    rows = [_match_row(m, report) for m in chunk]
+    return embeds.icon_rows(
+        [MATCH_HEADER] + [r for r, _, _ in rows],
+        [MATCH_ICONS] + [i for _, i, _ in rows],
+        right={3},
+        after=[""] + [a for _, _, a in rows],
+    )
 
 
 def _id(match: dict) -> str | None:
@@ -507,8 +517,7 @@ def match_pages(report: StatsReport) -> list[discord.Embed]:
             f"📜 {player(report.name, report.tag)} • Matches",
             description=(
                 f"**{breakdowns.scope(report)}** • newest first • "
-                f"this page {embeds.pill(record)}\n\n"
-                + "\n".join(_match_entry(m, report) for m in chunk)
+                f"this page {embeds.pill(record)}"
                 if chunk
                 else "No matches."
             ),
@@ -516,6 +525,10 @@ def match_pages(report: StatsReport) -> list[discord.Embed]:
             footer=f"Page {i + 1}/{total} • # place in the lobby • {PI} hit 3/14 "
             "at some point",
         )
+        if chunk:  # a field: beside the rank picture the rows would wrap
+            embed.add_field(
+                name="🎮 Games", value=_match_rows(chunk, report), inline=False
+            )
         pages.append(_decorate(embed, report.name, report.tag, report.rank))
     return pages
 
@@ -837,14 +850,12 @@ def scoreboard_cards(
         ]
 
     def who(p: dict) -> str:
-        """A player under the table: agent, rank, first bloods and deaths."""
+        """A player under the table: rank, first bloods and deaths."""
         pid = p.get("puuid", "")
         fb = parsed.first_bloods.get(pid, 0)
         fd = parsed.first_deaths.get(pid, 0)
-        agent = _agent(p)
         parts = [
             p.get("name", "?"),
-            labelled(icons.agent(agent), agent),
             _rank_named(p.get("currenttier_patched")),
             " ".join(b for b in (fb and f"🩸{fb}", fd and f"💀{fd}") if b),
         ]
@@ -861,11 +872,10 @@ def scoreboard_cards(
             parsed, [p.get("puuid", "") for p in members]
         )
         body = (
-            embeds.table(
+            embeds.icon_rows(  # each player's agent face in front of their row
                 [SCOREBOARD_HEADER] + [row(p) for p in members],
+                ["🧑‍🚀"] + [icons.agent(_agent(p)) for p in members],
                 right={2, 3},
-                colors=[None]
-                + ["yellow" if p.get("puuid") == puuid else None for p in members],
             )
             if members
             else "No players"
