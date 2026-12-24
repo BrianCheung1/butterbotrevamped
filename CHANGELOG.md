@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.81.1 - 2026-12-24
+
+`/mine` and `/fish` name what you found.
+
+### Fixed
+
+- The pay table in `/mine` and `/fish` starts with what you found ("Coal", "Cod")
+  instead of "Catch", which didn't fit mining.
+
 ## 1.81.0 - 2026-12-24
 
 Easier-to-read replies on phones.
