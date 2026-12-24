@@ -268,7 +268,7 @@ class ValorantService:
         self.refreshes = Cooldown(REFRESH_EVERY)  # keyed (screen, name, tag)
         # Each saved game's rounds.pi_players by match id, so Games pied
         # reads a game's JSON once, not on every board
-        self._pied: dict[str, tuple[str | None, tuple[rounds.PiPlayer, ...]]] = {}
+        self._pied: dict[str, tuple[str | None, rounds.PiGame]] = {}  # act, game
         self._pied_lock = asyncio.Lock()
 
     async def locate(
@@ -904,8 +904,8 @@ class ValorantService:
             act, act_board, act_counted.games, since,
         )  # fmt: skip
 
-    async def _pi_games(self) -> list[tuple[str | None, tuple[rounds.PiPlayer, ...]]]:
-        """Every saved game's act and pi_players, reading only games not read before
+    async def _pi_games(self) -> list[tuple[str | None, rounds.PiGame]]:
+        """Every saved game's act, start and pi_players, reading only games not read before
         (all of them the first time, off the event loop: a few seconds)."""
         if self.games is None:
             return []
@@ -988,18 +988,22 @@ class ValorantService:
         return result
 
 
-def _read_pi(rows: list[tuple[str, str | None, str, str]]) -> dict:
+def _read_pi(rows: list[tuple[str, str | None, str, str, str]]) -> dict:
     return {
-        match_id: (act, rounds.pi_players(json.loads(game), json.loads(log)))
-        for match_id, act, game, log in rows
+        match_id: (act, (started, rounds.pi_players(json.loads(game), json.loads(log))))
+        for match_id, act, started, game, log in rows
     }
 
 
 def _pi_board(
-    players: list[dict], games: list[tuple[rounds.PiPlayer, ...]]
+    players: list[dict], games: list[rounds.PiGame]
 ) -> tuple[list[dict], rounds.PiCounts]:
     tracked = {(p["name"].lower(), p["tag"].lower()): p for p in players}
     counted = rounds.pi_counts(games, set(tracked))
-    board = [{**tracked[key], "pi": n} for key, n in counted.pied.items() if n]
+    board = [
+        {**tracked[key], "pi": n, "last_pi": counted.last.get(key)}
+        for key, n in counted.pied.items()
+        if n
+    ]
     board.sort(key=lambda p: (-p["pi"], p["name"].lower()))
     return placed(board, lambda p: p["pi"]), counted

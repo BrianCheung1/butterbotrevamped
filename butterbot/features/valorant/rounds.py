@@ -29,7 +29,7 @@ Positions, images and damage events are left out (most of the 400 KB).
 """
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 EXTRAS_VERSION = 2  # saved games from here on carry each player's "x"
 GAME_VERSION = 3  # ... and a round log
@@ -276,9 +276,11 @@ class PiCounts:
     pied: dict[tuple[str, str], int]  # games pied by (name, tag), lower-case
     games: int  # saved games with a tracked player in them
     puuids: set[str]  # the tracked players' puuids, as seen in those games
+    last: dict[tuple[str, str], str] = field(default_factory=dict)  # newest pi game
 
 
 PiPlayer = tuple[str, str, str, bool]  # puuid, name, tag (lower-case), pied
+PiGame = tuple[str, tuple[PiPlayer, ...]]  # start time (API format), pi_players
 
 
 def pi_players(game: dict, log: list[dict]) -> tuple[PiPlayer, ...]:
@@ -293,25 +295,30 @@ def pi_players(game: dict, log: list[dict]) -> tuple[PiPlayer, ...]:
     )  # fmt: skip
 
 
-def pi_counts(games, tracked: set[tuple[str, str]]) -> PiCounts:
-    """Games pied for each tracked (name, tag), lower-case, across saved
-    games (each one's pi_players). Players are matched by the puuid their
-    name was seen with, so games from before a rename count."""
+def pi_counts(games: list[PiGame], tracked: set[tuple[str, str]]) -> PiCounts:
+    """Games pied for each tracked (name, tag), lower-case, and when their
+    newest one started, across saved games of (start time, pi_players).
+    Players are matched by the puuid their name was seen with, so games from
+    before a rename count."""
     games = list(games)
     puuids = {
         puuid: (name, tag)
-        for game in games
+        for _, game in games
         for puuid, name, tag, _ in game
         if (name, tag) in tracked
     }
     counts = dict.fromkeys(tracked, 0)
+    last: dict[tuple[str, str], str] = {}
     counted = 0
-    for game in games:
+    for started, game in games:
         mine = [(puuid, pied) for puuid, *_, pied in game if puuid in puuids]
         counted += bool(mine)
         for puuid, pied in mine:
-            counts[puuids[puuid]] += pied
-    return PiCounts(counts, counted, set(puuids))
+            if pied:
+                key = puuids[puuid]
+                counts[key] += 1
+                last[key] = max(last.get(key, started), started)
+    return PiCounts(counts, counted, set(puuids), last)
 
 
 def hit_score(

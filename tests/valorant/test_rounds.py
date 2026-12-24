@@ -592,3 +592,13 @@ async def test_the_pi_board_also_counts_this_act_alone(db, games_repo):
     assert [p["pi"] for p in board.rows] == [3] and board.read == 3
     assert board.act == "e11a6"  # the newest game's act
     assert [p["pi"] for p in board.act_rows] == [1] and board.act_read == 1
+
+
+def test_pi_counts_keep_each_players_newest_pi_game():
+    me = ("me", "me", "na1", True)
+    missed = ("me", "me", "na1", False)
+    games = [("2026-12-01T00:00:00Z", (me,)), ("2026-12-20T00:00:00Z", (missed,)),
+             ("2026-12-10T00:00:00Z", (me,))]  # fmt: skip
+    counted = rounds.pi_counts(games, {("me", "na1")})
+    assert counted.pied == {("me", "na1"): 2}
+    assert counted.last == {("me", "na1"): "2026-12-10T00:00:00Z"}  # not the 20th

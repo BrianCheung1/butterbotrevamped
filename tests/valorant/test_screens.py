@@ -319,3 +319,21 @@ async def test_all_stored_matches_says_how_far_back_they_go():
         f"**All stored matches** • from {embeds.date(oldest)}, the oldest HenrikDev "
         "has • " in description
     )
+
+
+async def test_games_pied_says_when_the_last_one_was():
+    from datetime import UTC, datetime
+
+    report = await stats_report()
+    report.totals.log_games, report.totals.log = 2, {"pi": 1}
+    game = report.matches[1]
+    game["stats"] = {**game["stats"], "log": {"pi": 1}}
+    moment = rules.parse_time(game["meta"]["started_at"])
+    field = next(f for f in views.stats_overview(report).fields if "pied" in f.name)
+    assert (
+        field.value == f"• **1** • 50.0% chance to pi • last {embeds.relative(moment)}"
+    )
+    row = {"name": "me", "tag": "NA1", "pi": 2, "place": 1,
+           "last_pi": "2026-12-20T00:00:00Z"}  # fmt: skip
+    then = embeds.relative(datetime(2026, 12, 20, tzinfo=UTC))
+    assert views.pi_lines([row], 0) == f"🥇 **me#NA1** • 2 games pied • last {then}"
