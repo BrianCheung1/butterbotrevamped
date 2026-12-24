@@ -1044,9 +1044,7 @@ def mmr_items(
     label = rules.period_label(period)
     head = f"## 🎯 {player(report.name, report.tag)} • {label}\n{_rank_line(rank)}"
     icon = rules.rank_icon(rank.tier) if rank else None
-    found = [
-        layout.section(head, discord.ui.Thumbnail(icon)) if icon else layout.text(head)
-    ]
+    found = [layout.top(head, icon, f"{rank.name} emblem" if rank else "Rank emblem")]
     link = f"[Tracker.gg]({rules.tracker_link(report.name, report.tag)})"
     if summary is None:
         found.append(

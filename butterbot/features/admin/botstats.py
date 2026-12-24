@@ -125,9 +125,7 @@ def _top(bot, title: str, lines: str) -> discord.ui.Item:
     """The tab's heading and first lines, beside the bot's avatar."""
     body = f"## {Icon.STATS} Butterbot • {title}\n{lines}"
     avatar = getattr(getattr(bot, "user", None), "display_avatar", None)
-    if avatar is None:
-        return layout.text(body)
-    return layout.section(body, discord.ui.Thumbnail(avatar.url))
+    return layout.top(body, avatar and avatar.url, "Butterbot's avatar")
 
 
 def _version_line(bot) -> str:
@@ -409,13 +407,10 @@ def jobs_items(bot, picked: str | None = None, now: datetime | None = None) -> l
     title = f"## {Icon.STATS} Butterbot • Jobs"
     if not found:
         return [layout.text(f"{title}\nNo scheduled jobs are running.")]
-    top = f"{title}\n{jobs_summary(found)}"
-    avatar = getattr(getattr(bot, "user", None), "display_avatar", None)
     items = [
-        layout.section(top, discord.ui.Thumbnail(avatar.url)) if avatar
-        else layout.text(top),
+        _top(bot, "Jobs", jobs_summary(found)),
         layout.text(jobs_table(found, now)),
-    ]  # fmt: skip
+    ]
     if progress := progress_lines(found):
         items += [layout.divider(), layout.text(progress)]
     job = next((j for j in found if j.name == picked), None)

@@ -38,10 +38,10 @@ SECTIONS = {
         "💰", "Economy", "Earn, save, bet and steal money",
         ("economy", "work", "gambling", "heist", "lottery", "steal"),
     ),
-    "stats": ("🏆", "Stats", "Your profile, stats and the leaderboards", ("stats",)),
+    "stats": ("🏆", "Stats", "Profile, stats and leaderboards", ("stats",)),
     "gaming": ("🎮", "Gaming", "Valorant and TFT ranks and games", ("valorant", "tft", "riot")),
     "server": (
-        "🏠", "Server", "Movies, emotes, moderation and where the bot posts",
+        "🏠", "Server", "Movies, emotes, mods and settings",
         ("movies", "emotes", "moderation", "channels"),
     ),
     "bot": ("🧰", "Bot", "Help, ping, invite and patch notes", ("info", "patchnotes")),
@@ -106,24 +106,14 @@ GETTING_STARTED = (  # shown on the overview
 )
 
 
-def count_line(cmds: list) -> str:
-    count = f"{len(cmds)} command" + ("" if len(cmds) == 1 else "s")
-    mods = sum(1 for c in cmds if restriction(c) == MOD_ONLY)
-    if mods == len(cmds):
-        count += " • 🛡️ mods only"
-    elif mods:
-        count += f" • 🛡️ {mods} for mods"
-    return count
-
-
 def overview_items(groups: dict[str, list], version: str | None = None) -> list:
-    """Getting started, then one line per section (its commands are a pick
-    away in the menu), then the right-click menus."""
-    lines = []
-    for key, features in sections(groups).items():
-        icon, name, about = section_label(key)
-        cmds = [c for f in features for c in groups[f]]
-        lines.append(f"**{icon} {name}** — {about} • {count_line(cmds)}")
+    """Getting started, then one short line per section (its commands are a
+    pick away in the menu, so it fits a phone on one line), then the
+    right-click menus."""
+    lines = [
+        f"**{icon} {name}** — {about}"
+        for icon, name, about in map(section_label, sections(groups))
+    ]
     total = sum(len(c) for c in groups.values())
     about = f"Butterbot v{version} • " if version else ""
     return [

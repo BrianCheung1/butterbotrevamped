@@ -271,7 +271,7 @@ def bank_card(
             f"\n**{Icon.STREAK} Daily streak** {streak}"
         )
     return layout.card(
-        layout.section(head, discord.ui.Thumbnail(user.display_avatar.url)),
+        layout.top(head, user.display_avatar.url, f"{user.display_name}'s avatar"),
         layout.divider(),
         layout.text(lines),
         layout.text(f"**📈 Interest** {interest_line(bank, now or utcnow())}"),

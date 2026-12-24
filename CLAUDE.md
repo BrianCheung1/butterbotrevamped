@@ -83,7 +83,9 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
 - Screens in the Components V2 style (decision 0005: panels, not simple results) extend
   `core.layout.OwnedLayout` (it shares `OwnedView`'s owner check and `close()` through
   `views.Owned`): `draw()` adds a `layout.card(...)` of `heading`/`text`/
-  `small`/`divider`, `section(text, button)` (a row with its button beside it) and
+  `small`/`divider`, `top(text, url, alt)` (the heading lines beside the screen's
+  picture, with its alt text; `picture(url, alt)` for any other thumbnail, never
+  `discord.ui.Thumbnail` directly), `section(text, button)` (a row with its button beside it) and
   `row(...)` items, buttons made with `layout.button(label, callback)`; `open(interaction)` sends it (also after a defer), `show(interaction)`
   redraws it on a click (clearing any old embed, so an embed message can switch to it).
   A plain list in pages (a leaderboard) extends `layout.PagedList`: it draws

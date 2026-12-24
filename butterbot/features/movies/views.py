@@ -53,9 +53,7 @@ def movie_items(movie: Movie, status: Notice | None = None) -> list[discord.ui.I
     facts = " • ".join(x for x in (movie.year, movie.runtime, movie.genre) if x)
     head = f"## 🎬 {movie.title}" + (f"\n-# {facts}" if facts else "")
     items = [
-        layout.section(head, discord.ui.Thumbnail(movie.poster))
-        if movie.poster
-        else layout.text(head),
+        layout.top(head, movie.poster, f"{movie.title} poster"),
         layout.text(clip(movie.plot or "No plot available.", 1000)),
     ]
     made = []

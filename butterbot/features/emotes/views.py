@@ -352,7 +352,7 @@ class DeleteEmojiView(layout.OwnedLayout):
         if self.picture:  # the emoji is gone from Discord: its saved image
             return layout.section(
                 self.notice.text,
-                discord.ui.Thumbnail(f"attachment://{self.picture}"),
+                layout.picture(f"attachment://{self.picture}", "The deleted emoji"),
             )
         return layout.text(self.notice.text)
 
@@ -402,7 +402,7 @@ class DeleteEmojiView(layout.OwnedLayout):
                 layout.section(
                     f"## Delete :{emoji.name}:?\n"
                     "This removes it from the server for everyone.",
-                    discord.ui.Thumbnail(emoji.url),
+                    layout.picture(emoji.url, f"The :{emoji.name}: emoji"),
                 ),
                 color=Color.WARNING,
             )
