@@ -10,7 +10,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core import app_emojis
+from butterbot.core import app_emojis, cache
 from butterbot.core.checklist import Entry, RemoveChecklist
 from butterbot.core.checks import DEV_GUILD, is_owner_or_mod_check
 from butterbot.core.layout import begin_refresh
@@ -82,6 +82,11 @@ class Tft(commands.Cog):
         if not self.api.configured:
             logger.warning("RIOT_KEY is not set; TFT commands will say so.")
         if is_live(self.bot):
+            try:
+                found = await cache.restore(self.api.cache, "tft")
+                logger.info(f"[TFT] {found} API answers kept from before the restart")
+            except Exception as e:  # a cold cache only costs API calls
+                logger.warning(f"[TFT] couldn't read the saved API answers: {e}")
             start_jobs(
                 self.bot, self.refresh_names, self.refresh_ranks, self.daily_leaderboard
             )
@@ -103,6 +108,11 @@ class Tft(commands.Cog):
         self.refresh_names.cancel()
         self.refresh_ranks.cancel()
         self.daily_leaderboard.cancel()
+        if is_live(self.bot):
+            try:
+                await cache.stash(self.api.cache, "tft")
+            except Exception as e:
+                logger.warning(f"[TFT] couldn't save the API answers: {e}")
         await self.api.close()
 
     # ---------------- Linked accounts (/link) ----------------

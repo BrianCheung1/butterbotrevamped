@@ -194,10 +194,10 @@ async def test_refresh_removes_only_players_the_api_does_not_know(repo, monkeypa
 async def test_repository_keeps_the_puuid_and_drops_an_old_riot_id(repo):
     await repo.save("bob", "1", "Gold 1", 10, "p1")
     await repo.save("Bob", "1", "Gold 2", 20)  # puuid unknown this time: kept
-    assert [(r["name"], r["puuid"]) for r in await repo.all()] == [("bob", "p1")]
+    assert [(r["name"], r["puuid"]) for r in await repo.all()] == [("Bob", "p1")]
     await repo.save("Robert", "2", "Gold 3", 30, "p1")  # bob renamed
     assert [(r["name"], r["tag"], r["puuid"]) for r in await repo.all()] == [
-        ("robert", "2", "p1")
+        ("Robert", "2", "p1")
     ]
 
 
@@ -208,7 +208,7 @@ async def test_refresh_fills_in_a_missing_puuid_even_when_fresh(repo):
     })  # fmt: skip
     result = await ValorantService(api, repo).refresh()
     assert result.updated == 1
-    assert [(r["name"], r["puuid"]) for r in await repo.all()] == [("bob", "p1")]
+    assert [(r["name"], r["puuid"]) for r in await repo.all()] == [("Bob", "p1")]
 
 
 async def test_refresh_follows_a_renamed_player_by_puuid(repo):
@@ -222,7 +222,7 @@ async def test_refresh_follows_a_renamed_player_by_puuid(repo):
     result = await ValorantService(api, repo).refresh(now=later)
     assert (result.updated, result.removed) == (1, 0)
     assert [(r["name"], r["tag"], r["rank"]) for r in await repo.all()] == [
-        ("robert", "2", "Gold 3")
+        ("Robert", "2", "Gold 3")
     ]
 
 

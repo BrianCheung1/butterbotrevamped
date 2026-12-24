@@ -965,7 +965,8 @@ class ValorantService:
         )
         rank = rules.parse_rank(current)
         puuid = puuid or self._puuid(current)
-        await self.repo.save(name, tag, rank.name, rank.rr, puuid)
+        shown = rules.account_name(current) or (name, tag)  # Riot's spelling
+        await self.repo.save(*shown, rank.name, rank.rr, puuid)
         history = await self._placement_results(
             rules.mark_placements(rules.merge_history(recent, stored)), puuid
         )

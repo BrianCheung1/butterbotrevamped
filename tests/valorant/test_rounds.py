@@ -515,7 +515,7 @@ async def test_the_pi_board_counts_each_tracked_player_across_saved_games(
     await players.save("Me", "NA1", "Gold 1", 10)
     await players.save("You", "NA1", "Gold 2", 20)
     board = await ValorantService(None, players, games_repo).pi_board()
-    assert [(p["name"], p["pi"]) for p in board.rows] == [("me", 3)]  # nobody else
+    assert [(p["name"], p["pi"]) for p in board.rows] == [("Me", 3)]  # nobody else
     assert (board.read, board.known) == (4, 4)
 
 

@@ -148,6 +148,8 @@ CREATE TABLE IF NOT EXISTS valorant_players (
     elo INTEGER,
     last_updated TIMESTAMP,
     puuid TEXT,
+    shown_name TEXT, -- as Riot writes it; name and tag are lower-case keys
+    shown_tag TEXT,
     PRIMARY KEY (name, tag)
 );
 

@@ -243,7 +243,7 @@ async def test_a_looked_up_player_is_saved_for_autocomplete(db, games_repo):
     svc = ValorantService(FakeApi(season_games()), players, games_repo)
     await svc.stats("me", "NA1", "na", "act", T0)
     assert await players.search_names("m") == ["me"]
-    assert await players.search_tags("me", "") == ["na1"]
+    assert await players.search_tags("me", "") == ["NA1"]  # as Riot writes it
 
 
 async def test_every_game_is_saved_even_past_100(games_repo):

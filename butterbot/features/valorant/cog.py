@@ -12,7 +12,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core import app_emojis
+from butterbot.core import app_emojis, cache
 from butterbot.core.checklist import Entry, RemoveChecklist
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.clock import utcnow
@@ -148,6 +148,7 @@ class Valorant(commands.Cog):
             return
         if not is_live(self.bot):
             return  # tests: nothing to resume, and the jobs would wait forever
+        await self._restore_cache()
         start_jobs(
             self.bot, self.daily_leaderboard, self.refresh_ranks, self.refetch_games,
             self.backfill_stored,
@@ -182,7 +183,26 @@ class Valorant(commands.Cog):
         self.refresh_ranks.cancel()
         self.refetch_games.cancel()
         self.backfill_stored.cancel()
+        if is_live(self.bot):
+            await self._stash_cache()
         await self.api.close()
+
+    async def _restore_cache(self) -> None:
+        try:
+            found = await cache.restore(self.api.cache, "valorant")
+            logger.info(f"[VALORANT] {found} API answers kept from before the restart")
+        except Exception as e:  # a cold cache only costs API calls
+            logger.warning(f"[VALORANT] couldn't read the saved API answers: {e}")
+
+    async def _stash_cache(self) -> None:
+        """Keep rank, match-list and account answers over a restart (whole
+        matches are saved in the database already, and large)."""
+        try:
+            await cache.stash(
+                self.api.cache, "valorant", lambda key: not key.startswith("match:")
+            )
+        except Exception as e:
+            logger.warning(f"[VALORANT] couldn't save the API answers: {e}")
 
     # ---------------- Linked accounts (/link) ----------------
 

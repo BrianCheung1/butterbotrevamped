@@ -13,15 +13,20 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
-## 1.82.1 - 2026-12-24
+## 1.83.0 - 2026-12-24
 
-Clearer loading text on `/valorant stats`.
+Clearer loading text, names spelled as in Riot, quicker lookups after an update.
 
-### Fixed
+### Changed
 
 - While `/valorant stats` loads, it says which games it's reading: "Reading the match
   list for this act…", "…for the last 7 days…", "…for all stored matches…", then
   "Loading the games for this act…".
+- Valorant names are spelled as Riot writes them ("HeyGMoney", not "heygmoney") in name
+  suggestions and on the leaderboard. Players fill in as they're looked up or as ranks
+  update.
+- Ranks and match lists looked up just before a bot update are kept through it, so the
+  first lookups after an update come back faster.
 
 ## 1.82.0 - 2026-12-24
 
