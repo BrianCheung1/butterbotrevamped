@@ -84,14 +84,14 @@ OUTCOME_WORD = {"win": "Victory", "loss": "Defeat", "draw": "Draw"}
 
 
 def form_line(matches: list[dict]) -> str:
-    """🟩🟩🟥🟩🟨 for the newest 10 matches, newest first, then their
-    record ("3W-1L-1D") so the squares needn't be counted."""
+    """The newest 10 matches' record and win rate: "3W-7L • 30% wins" (ten
+    squares made the line wrap on a phone)."""
     form = rules.recent_form(matches)
     if not form:
         return ""
-    squares = "".join(FORM[r] for r in form)
-    record = embeds.record(*(form.count(r) for r in ("win", "loss", "draw")))
-    return f"{squares}\n{record}"
+    wins = form.count("win")
+    record = embeds.record(wins, *(form.count(r) for r in ("loss", "draw")))
+    return f"**{record}** • {wins / len(form) * 100:.0f}% wins"
 
 
 def _decorate(embed: discord.Embed, name: str, tag: str, rank) -> discord.Embed:
@@ -287,7 +287,7 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
     form = form_line(report.matches) or "–"
     if t.win_streak or t.loss_streak:
         form += f"\nLongest 🔥 **{t.win_streak}W** • 🧊 **{t.loss_streak}L**"
-    embed.add_field(name="📅 Last 10 (newest first)", value=form, inline=True)
+    embed.add_field(name="📅 Last 10 games", value=form, inline=True)
     fields = [
         (title, value)
         for title, value in (
@@ -469,32 +469,25 @@ def _old_act_note(report: StatsReport) -> str:
 MAP_AND_AGENT = (("Map", rules.map_of), ("Agent", rules.agent_of))
 
 
-def _named(key, name: str) -> str:
-    """A map or agent name in bold, the agent with their face."""
-    icon = icons.agent(name) if key is rules.agent_of else ""
-    return labelled(icon, f"**{name}**")
-
-
 def _most_played_line(report: StatsReport) -> str:
-    """The most-played map and agent, with their games and record."""
-    parts = []
-    for label, key in MAP_AND_AGENT:
-        if found := breakdowns.most_played(report.breakdown(key)):
-            name, s = found
-            parts.append(
-                f"{label} {_named(key, name)} • {breakdowns.games(s.matches)} • "
-                f"{breakdowns.record(s)}"
-            )
-    return "\n".join(parts)
+    """The most-played map and agent: games, win rate, ACS."""
+    return _map_and_agent(report, breakdowns.most_played)
 
 
 def _best_line(report: StatsReport) -> str:
     """The best map and agent (win rate over 3+ games); the tabs show the rest."""
+    return _map_and_agent(report, breakdowns.best)
+
+
+def _map_and_agent(report: StatsReport, choose) -> str:
     parts = []
     for label, key in MAP_AND_AGENT:
-        if found := breakdowns.best(report.breakdown(key)):
+        if found := choose(report.breakdown(key)):
             name, s = found
-            parts.append(f"{label} {_named(key, name)} • {breakdowns.record(s)}")
+            agent = key is rules.agent_of
+            parts.append(
+                f"{label} {breakdowns.summary(breakdowns.named(name, agent), s)}"
+            )
     return "\n".join(parts)
 
 

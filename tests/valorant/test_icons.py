@@ -66,4 +66,4 @@ async def test_cards_show_agents_ranks_and_guns(loaded):
     screen = views.StatsScreen(report, owner_id=1)
     screen.tab = "agents"
     screen.redraw()
-    assert f"{loaded['agent_jett']} `Jett`" in layout_text(screen)
+    assert f"{loaded['agent_jett']} **Jett** • 20 games" in layout_text(screen)

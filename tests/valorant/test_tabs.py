@@ -84,15 +84,15 @@ async def test_tabs_row_and_the_overview(games_repo):
     fields = {f.name: f.value for f in overview.fields}
     assert not any(n in fields for n in ("🧭 Rounds", "👥 Party & lobby"))
     most = fields["🔁 Most played"].splitlines()
-    assert most[0] == "Map **Ascent** • 3 games • `2W-1L` 67%"
+    assert most[0] == "Map **Ascent** • 3 games • 67% wins • ACS 300"
     assert most[1].startswith("Agent **")
     assert (
         names(overview).index("🔁 Most played") == names(overview).index("⭐ Best") - 1
     )
     best = fields["⭐ Best"].splitlines()
-    assert best[0] == "Map **Ascent** • `2W-1L` 67%"
+    assert best[0] == "Map **Ascent** • 3 games • 67% wins • ACS 300"
     assert best[1].startswith("Agent **")
-    assert "Longest 🔥 **2W** • 🧊 **1L**" in fields["📅 Last 10 (newest first)"]
+    assert "Longest 🔥 **2W** • 🧊 **1L**" in fields["📅 Last 10 games"]
     view.tab = "playstyle"  # openers, party and rounds have their own tab
     fields = {f.name: f.value for f in view.embed().fields}
     assert "Pistols   60%" in fields["🧭 Rounds"]  # 3 of 5 games won both
@@ -110,8 +110,8 @@ async def test_maps_tab_and_one_maps_page(games_repo):
     view.redraw()
     maps = view.embed()
     assert not maps.fields  # one table, a row per map
-    assert maps.description.startswith("Best `Ascent` 67% • Most played `Ascent`")
-    rows = maps.description.splitlines()[3:5]  # under "```ansi" and the header
+    assert maps.description.startswith("⭐ Best **Ascent** • 3 games • 67% wins")
+    rows = maps.description.splitlines()[4:6]  # under "```ansi" and the header
     assert rows[0].startswith("\u001b[32mAscent ")  # green: won more
     assert rows[0].split()[1:3] == ["3", "67%"]
     assert rows[1].startswith("Bind ")  # 50%: no colour

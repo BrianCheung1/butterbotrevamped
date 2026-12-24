@@ -23,6 +23,17 @@ def games(n: int) -> str:
     return f"{n} game" if n == 1 else f"{n} games"
 
 
+def summary(name: str, t: rules.Totals) -> str:
+    """ "**Lotus** • 65 games • 49% wins • ACS 201": a map's or agent's line
+    (pass the name with its icon and bold)."""
+    return f"{name} • {games(t.matches)} • {t.win_rate:.0f}% wins • ACS {t.acs:.0f}"
+
+
+def named(name: str, agent: bool) -> str:
+    """A map or agent name in bold, the agent with their face."""
+    return labelled(icons.agent(name) if agent else "", f"**{name}**")
+
+
 def record(t: rules.Totals) -> str:
     return f"{embeds.pill(embeds.record(t.wins, t.losses, t.draws))} {t.win_rate:.0f}%"
 
@@ -328,17 +339,17 @@ def _tab(
     return make(title, color=Color.INFO, footer=text)
 
 
-def _picks(breakdown: dict[str, rules.Totals], what: str, face) -> str:
-    """ "Best `Ascent` 67% • Most played `Bind` 12 games" above a tab's table
-    (an agent with their face: a table can't show one)."""
+def _picks(breakdown: dict[str, rules.Totals], what: str, agent: bool) -> str:
+    """The best and most played above a tab's table, one line each (an agent
+    with their face: a table can't show one)."""
     parts = []
-    if top := best(breakdown):
-        name = labelled(face(top[0]), embeds.pill(top[0]))
-        parts.append(f"Best {name} {pct(top[1].win_rate)}")
-    if most := most_played(breakdown):
-        name = labelled(face(most[0]), embeds.pill(most[0]))
-        parts.append(f"Most played {name} {games(most[1].matches)}")
-    return " • ".join(parts) or f"No {what} yet"
+    for label, found in (
+        ("⭐ Best", best(breakdown)),
+        ("🔁 Most played", most_played(breakdown)),
+    ):
+        if found:
+            parts.append(f"{label} {summary(named(found[0], agent), found[1])}")
+    return "\n".join(parts) or f"No {what} yet"
 
 
 def _group_embed(
@@ -346,8 +357,8 @@ def _group_embed(
 ) -> discord.Embed:
     breakdown = report.breakdown(pick)
     embed = _tab(report, title, footer)
-    face = icons.agent if pick is rules.agent_of else (lambda _name: "")
-    embed.description = _picks(breakdown, heading.lower() + "s", face)
+    agent = pick is rules.agent_of
+    embed.description = _picks(breakdown, heading.lower() + "s", agent)
     if breakdown:
         embed.description += "\n" + group_table(heading, breakdown)
     return embed
