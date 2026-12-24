@@ -92,7 +92,7 @@ async def test_tabs_row_and_the_overview(games_repo):
     best = fields["⭐ Best"].splitlines()
     assert best[0] == "Map **Ascent** • 3 games • 67% wins • ACS 300"
     assert best[1].startswith("Agent **")
-    assert "Longest 🔥 **2W** • 🧊 **1L**" in fields["📅 Last 10 games"]
+    assert fields["🔥 Longest streaks"] == "**2W** • 🧊 **1L**"
     view.tab = "playstyle"  # openers, party and rounds have their own tab
     fields = {f.name: f.value for f in view.embed().fields}
     assert "Pistols   60%" in fields["🧭 Rounds"]  # 3 of 5 games won both

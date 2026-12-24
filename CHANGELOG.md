@@ -19,7 +19,7 @@ A new look for `/valorant stats`: values in boxes and stats in lined-up tables.
 
 ### Changed
 
-- 📊 `/valorant stats` Overview shows your record, K/D/A, ACS, ADR and headshots in one lined-up table, and your rank in boxes. Last 10 games is your record and win % (no more ten squares), and Most played and Best show games, win % and ACS.
+- 📊 `/valorant stats` Overview shows your record, K/D/A, ACS, ADR and headshots in one lined-up table, and your rank in boxes. Last 10 games is your record (no more ten squares), with your longest streaks on their own line, and Most played and Best show games, win % and ACS.
 - 🩸 Playstyle shows openers, the people you play with and rounds as tables, with bars for rounds won by buy.
 - 📜 Matches shows each game in two short lines: 🟩/🟥, the map, score and agent, then your K/D/A, ACS and place in boxes.
 - 🎮 Last game starts with the result ("Victory 13-10") on a green or red card and your line in boxes, then a table per team with your row highlighted, and each player's agent, rank and first bloods under it.

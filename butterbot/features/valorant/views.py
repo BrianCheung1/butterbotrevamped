@@ -84,14 +84,12 @@ OUTCOME_WORD = {"win": "Victory", "loss": "Defeat", "draw": "Draw"}
 
 
 def form_line(matches: list[dict]) -> str:
-    """The newest 10 matches' record and win rate: "3W-7L • 30% wins" (ten
-    squares made the line wrap on a phone)."""
+    """The newest 10 matches' record: "**3W-7L**" (ten squares made the line
+    wrap on a phone)."""
     form = rules.recent_form(matches)
     if not form:
         return ""
-    wins = form.count("win")
-    record = embeds.record(wins, *(form.count(r) for r in ("loss", "draw")))
-    return f"**{record}** • {wins / len(form) * 100:.0f}% wins"
+    return f"**{embeds.record(*(form.count(r) for r in ('win', 'loss', 'draw')))}**"
 
 
 def _decorate(embed: discord.Embed, name: str, tag: str, rank) -> discord.Embed:
@@ -285,9 +283,13 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
             inline=True,
         )
     form = form_line(report.matches) or "–"
-    if t.win_streak or t.loss_streak:
-        form += f"\nLongest 🔥 **{t.win_streak}W** • 🧊 **{t.loss_streak}L**"
     embed.add_field(name="📅 Last 10 games", value=form, inline=True)
+    if t.win_streak or t.loss_streak:  # its own line: both don't fit on a phone
+        embed.add_field(
+            name="🔥 Longest streaks",
+            value=f"**{t.win_streak}W** • 🧊 **{t.loss_streak}L**",
+            inline=True,
+        )
     fields = [
         (title, value)
         for title, value in (
