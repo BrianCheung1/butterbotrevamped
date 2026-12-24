@@ -39,7 +39,7 @@ RESULT_EMOJI = {"win": "✅", "loss": "❌", "draw": "➖"}
 MATCHES_PER_PAGE = 8
 # A scoreboard's parts, so the whole fits in V2's 4000 characters with room
 # for its heading and key: two teams, then "Your game".
-TEAM_LIMIT = 1200
+RANKS_LIMIT = 600  # the line of ranks under a team table
 YOU_LIMIT = 1200
 PER_PAGE = 10
 # /valorant stats tabs built by breakdowns.py; Maps and Agents can open one.
@@ -909,7 +909,7 @@ def scoreboard_cards(
         cards.append(
             layout.card(
                 layout.text(f"**{name}**\n{body}"),  # 5 rows of cut names: always short
-                layout.small(clip(ranks, TEAM_LIMIT)),
+                layout.small(clip(ranks, RANKS_LIMIT)),
                 color=team_color,
             )
         )
