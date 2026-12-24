@@ -942,31 +942,51 @@ def _team_extras(detail: rules.MatchDetail, team: list[str]) -> str:
 # ---------------- /valorant mmr ----------------
 
 
-def _rr_rows(matches: list[dict]) -> list[str]:
-    entries = []
+RR_HEADER = ["RR", "Map", "Rank after", ""]
+
+
+def _history_map(row: dict) -> str:
+    found = row.get("map")
+    name = found.get("name") if isinstance(found, dict) else found
+    return clip(name or "?", MAP_WIDTH)
+
+
+def _rr_rows(matches: list[dict]) -> str:
+    """Each game's RR as a row: ✅/❌ in front, then the RR won or lost, the
+    map and the rank it left them on (↩️ RR refunded behind)."""
+    rows, marks, after = [RR_HEADER], ["🏁"], [""]
     for m in matches:
+        marks.append(RESULT_EMOJI[rules.history_result(m)])
         if rules.is_placement(m):  # its result, but no RR won or lost
-            entries.append(f"{RESULT_EMOJI[rules.history_result(m)]} -")
+            rows.append(["-", _history_map(m), "Placement", ""])
+            after.append("")
             continue
-        change = m.get("last_change", 0)
-        emoji = "✅" if change > 0 else "❌" if change < 0 else "➖"
-        entry = f"{emoji} {change:+d}" if change else f"{emoji} 0"
-        if m.get("refunded_rr"):
-            entry += f" ↩️+{m['refunded_rr']}"
-        entries.append(entry)
-    return ["  ".join(entries[i : i + 5]) for i in range(0, len(entries), 5)]
+        change = m.get("last_change", 0) or 0
+        tier = (m.get("tier") or {}).get("name") or rules.tier_name(
+            rules.elo_tier(m.get("elo", 0))
+        )
+        rows.append(
+            [
+                f"{change:+d}" if change else "0",
+                _history_map(m),
+                tier,
+                str(m.get("elo", 0) % 100),
+            ]
+        )
+        after.append(f"↩️+{m['refunded_rr']}" if m.get("refunded_rr") else "")
+    return embeds.icon_rows(rows, marks, right={0, 3}, after=after)
 
 
 CHART_FILE = "rr.png"  # the chart.rr_chart image the screen shows
-MAX_RR_ENTRIES = 60  # RR per match: the newest this many
+MAX_RR_ENTRIES = 20  # RR per match: the newest this many (a row each)
 
 
 def _per_result(s: rules.MMRSummary) -> str:
     parts = []
     if s.avg_gain is not None:
-        parts.append(f"per win **{s.avg_gain:+.0f} RR**")
+        parts.append(f"per win {embeds.pill(f'{s.avg_gain:+.0f} RR')}")
     if s.avg_loss is not None:
-        parts.append(f"per loss **{s.avg_loss:+.0f} RR**")
+        parts.append(f"per loss {embeds.pill(f'{s.avg_loss:+.0f} RR')}")
     return ("Average " + " • ".join(parts)) if parts else ""
 
 
@@ -986,18 +1006,18 @@ def _mmr_summary_text(s: rules.MMRSummary, rank: rules.Rank) -> str:
     """RR change and record, where the RR went, and RR per win and loss.
     Placement games count in the record when their result is known, never
     in the RR."""
-    record = embeds.record(s.wins, s.losses, s.draws)
+    record = embeds.pill(embeds.record(s.wins, s.losses, s.draws))
     if s.wins + s.losses + s.draws:
-        record += f" • {s.win_rate * 100:.0f}% win rate"
+        record += f" {s.win_rate * 100:.0f}%"
     games = breakdowns.games(len(s.matches))
     if s.placements:
         games += f" ({s.placements} placement)"
     lines = [f"{record} • {games}"]
     if s.rated:
-        lines[0] = f"**{s.rr_change:+d} RR** • " + lines[0]
+        lines[0] = f"{embeds.pill(f'{s.rr_change:+d} RR')} • " + lines[0]
         lines.append(
-            f"📈 {_rank_named(s.start_rank)} {s.start_elo % 100} RR → "
-            f"{_rank_named(rank.name)} {rank.rr} RR"
+            f"📈 {_rank_named(s.start_rank)} {embeds.pill(f'{s.start_elo % 100} RR')} → "
+            f"{_rank_named(rank.name)} {embeds.pill(f'{rank.rr} RR')}"
         )
     if per := _per_result(s):
         lines.append(per)
@@ -1050,11 +1070,11 @@ def mmr_items(
             )
         )
     shown = s.matches[:MAX_RR_ENTRIES]
-    rows = "\n".join(_rr_rows(shown))
+    rows = _rr_rows(shown)
     older = len(s.matches) - len(shown)
     if older:
         rows += f"\n-# …and {older} older"
-    found.append(layout.text(f"**RR per match** (latest → oldest)\n{rows}"))
+    found.append(layout.text(f"**RR per match** (newest first)\n{rows}"))
     notes = [_freshness(updated), link]
     if any(m.get("refunded_rr") for m in shown):
         notes.insert(1, "↩️ = RR refunded")
@@ -1165,12 +1185,16 @@ BOARD_EMPTY = "No ranked players yet. Use `/valorant mmr` to add one."
 def board_lines(players: list[dict], start: int) -> str:
     """One short line per player (no update time: it would wrap on phones),
     numbered from `start` (0-based)."""
-    lines = []
-    for i, p in enumerate(players, start=start + 1):
-        medal = embeds.place_label(p.get("place", i))
-        badge = labelled(icons.rank(p["rank"]), f"**{player(p['name'], p['tag'])}**")
-        lines.append(f"{medal} {badge} • {p['rank']} • {p['elo']} RR")
-    return "\n".join(lines) or BOARD_EMPTY
+    if not players:
+        return BOARD_EMPTY
+    return embeds.board_rows(
+        [
+            (p.get("place", i), player(p["name"], p["tag"]), p["rank"], str(p["elo"]))
+            for i, p in enumerate(players, start=start + 1)
+        ],
+        [icons.rank(p["rank"]) for p in players],
+        "RR",
+    )
 
 
 def updated(players: list[dict]):
@@ -1218,16 +1242,22 @@ def _started(started: str | None):
 
 
 def pi_lines(players: list[dict], start: int, empty: str = PI_BOARD_EMPTY) -> str:
-    """The Games pied tab: one line per player, most games pied first."""
-    lines = []
+    """The Games pied tab, most games pied first: like the Ranks tab's rows
+    (rank icon, then a lined-up box), with the newest pi game behind the box
+    (a Discord time can't go inside it), before any medal so the times line up."""
+    if not players:
+        return empty
+    rows, after = [["#", "Player", "Pied"]], [""]
     for i, p in enumerate(players, start=start + 1):
-        medal = embeds.place_label(p.get("place", i))
-        pied = embeds.plural(p["pi"], "game")
-        line = f"{medal} **{player(p['name'], p['tag'])}** • {pied} pied"
-        if moment := _started(p.get("last_pi")):
-            line += f" • {relative(moment)}"
-        lines.append(line)
-    return "\n".join(lines) or empty
+        place = p.get("place", i)
+        name = embeds.clip(player(p["name"], p["tag"]), embeds.BOARD_NAME_WIDTH)
+        rows.append([str(place), name, str(p["pi"])])
+        medal = embeds.Icon.MEDALS[place - 1] if place <= 3 else ""
+        moment = _started(p.get("last_pi"))
+        after.append(" ".join(x for x in (moment and relative(moment), medal) if x))
+    pi_icon = icons.pi() or PI
+    ranks = [icons.rank(p.get("rank")) for p in players]
+    return embeds.icon_rows(rows, [pi_icon, *ranks], right={0, 2}, after=after)
 
 
 def pi_act_read(board: PiBoard) -> str:

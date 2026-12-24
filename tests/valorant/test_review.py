@@ -80,7 +80,7 @@ def test_the_first_game_counts_when_nothing_came_before_it():
 def test_no_losses_means_no_average_loss():
     s = rules.summarize_mmr(history(20, 15), NOW - timedelta(days=7))
     assert s.avg_loss is None
-    assert views._per_result(s) == "Average per win **+18 RR**"
+    assert views._per_result(s) == "Average per win `+18 RR`"
 
 
 @pytest.mark.parametrize("games, first_elo", [(1, 1150), (3, 1150), (40, 1150),
@@ -235,8 +235,10 @@ def test_placement_games_are_not_draws_and_move_no_rr():
     assert s.win_rate == 1.0  # of the games with a known result
     rank = rules.Rank("Unrated", 0, 3, 0)
     text = views._mmr_summary_text(s, rank)
-    assert text == "1W-0L • 100% win rate • 2 games (2 placement)"
-    assert views._rr_rows(s.matches) == ["✅ -  ➖ -"]
+    assert text == "`1W-0L` 100% • 2 games (2 placement)"
+    rows = views._rr_rows(s.matches).splitlines()[1:]
+    assert [r.split("`")[0] for r in rows] == ["✅ ", "➖ "]  # no RR either way
+    assert all("Placement" in r and "` -" in r for r in rows)
 
 
 def test_rr_moves_from_the_rank_placements_gave():

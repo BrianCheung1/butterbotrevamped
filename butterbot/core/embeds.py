@@ -158,6 +158,31 @@ def table(
     return "```ansi\n" + "\n".join(lines) + "\n```"
 
 
+# name#tag cut to this in a leaderboard row: 30 characters with "Platinum II"
+BOARD_NAME_WIDTH = 11
+
+
+def board_rows(
+    rows: list[tuple[int, str, str, str]], icons: list[str], score: str
+) -> str:
+    """Leaderboard rows (place, name#tag, rank, score) after each player's
+    rank icon, lined up (icon_rows), with 🥇🥈🥉 behind the top three; the
+    name is cut to fit a phone."""
+    medals = [
+        Icon.MEDALS[p - 1] if 1 <= p <= len(Icon.MEDALS) else "" for p, *_ in rows
+    ]
+    return icon_rows(
+        [["#", "Player", "Rank", score]]
+        + [
+            [str(place), clip(name, BOARD_NAME_WIDTH), rank, value]
+            for place, name, rank, value in rows
+        ],
+        ["🏆", *icons],
+        right={0, 3},
+        after=["", *medals],
+    )
+
+
 MISSING_ICON = "❔"  # an icon not loaded yet: something as wide, so rows line up
 
 

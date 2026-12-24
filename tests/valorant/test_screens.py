@@ -279,9 +279,11 @@ def mmr_text(report, chart=True) -> str:
 def test_mmr_card_trend_and_legend():
     text = mmr_text(mmr_report([20, -10, 15]))
     assert "• Last 7 days" in text
-    assert "per win **+18 RR** • per loss **-10 RR**" in text
+    assert "per win `+18 RR` • per loss `-10 RR`" in text
     assert ":f>" in text  # first and latest match as full dates
-    assert "**RR per match** (latest → oldest)\n✅ +20  ❌ -10  ✅ +15" in text
+    assert "**RR per match** (newest first)\n🏁 ` RR  Map" in text
+    rows = text.split("**RR per match**")[1].splitlines()[2:5]
+    assert [r[:6] for r in rows] == ["✅ `+20", "❌ `-10", "✅ `+15"]
     assert "refunded" not in text and "Updated <t:" in text
     assert "refunded" in mmr_text(mmr_report([20, -10], refund=True))
 
@@ -296,12 +298,12 @@ async def test_leaderboard_rows_are_short_and_the_footer_says_when():
     rows = [{"name": "bob", "tag": "na1", "rank": "Gold 3", "elo": 40,
              "last_updated": "2026-01-10 12:00:00"}]  # fmt: skip
     post = layout_text(views.board_post(rows, 0))  # the nightly post
-    assert "🥇 **bob#na1** • Gold 3 • 40 RR" in post
+    assert "❔ `1  bob#na1  Gold 3  40` 🥇" in post
     assert "1 player • Ranks updated <t:" in post and "Page" not in post
     screen = views.LeaderboardScreen(rows, FakeInteraction())
     screen.redraw()
     text = layout_text(screen)
-    assert "🥇 **bob#na1** • Gold 3 • 40 RR" in text
+    assert "❔ `1  bob#na1  Gold 3  40` 🥇" in text
     assert "1 player • Ranks updated <t:" in text and "Page" not in text
     assert not [c for c in screen.walk_children() if isinstance(c, discord.ui.Button)]
     assert "Rank updated <t:" in layout_text(views.placement_card(rows[0], 1, 1))
@@ -332,4 +334,6 @@ async def test_games_pied_says_when_the_last_one_was():
     row = {"name": "me", "tag": "NA1", "pi": 2, "place": 1,
            "last_pi": "2026-12-20T00:00:00Z"}  # fmt: skip
     then = embeds.relative(datetime(2026, 12, 20, tzinfo=UTC))
-    assert views.pi_lines([row], 0) == f"🥇 **me#NA1** • 2 games pied • {then}"
+    header, line = views.pi_lines([row], 0).splitlines()
+    assert "Player" in header and "Pied" in header
+    assert line.endswith(f"` {then} 🥇") and "me#NA1" in line and " 2`" in line
