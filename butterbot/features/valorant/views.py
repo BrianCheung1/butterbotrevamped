@@ -1099,10 +1099,16 @@ def board_post(players: list[dict], page: int) -> layout.Post:
 
 PI_BOARD_EMPTY = "Nobody's been pied yet."
 PI_ACT_EMPTY = "Nobody's been pied this act yet."
-PI_ALL_TIME_NOTE = (
-    "From this act on: older acts only have end-of-game stats. "
-    "More games are read every 6 hours."
-)
+
+
+def pi_all_time_note(board: PiBoard) -> str:
+    """When All time counts from, and why not earlier."""
+    moment = rules.saved_at(board.since)
+    start = f"Counting from {embeds.date(moment)}" if moment else "From this act on"
+    return (
+        f"{start}: older acts only have end-of-game stats. "
+        "More games are read every 6 hours."
+    )
 
 
 def pi_lines(players: list[dict], start: int, empty: str = PI_BOARD_EMPTY) -> str:
@@ -1163,7 +1169,7 @@ class LeaderboardScreen(layout.PagedList):
                     pi_lines(rows, start, PI_ACT_EMPTY if act else PI_BOARD_EMPTY)
                 ),
                 layout.small("π game: your score hit 3 kills, 14 deaths"),
-                *([] if act else [layout.small(PI_ALL_TIME_NOTE)]),
+                *([] if act else [layout.small(pi_all_time_note(self.pied))]),
                 self.footer(
                     embeds.plural(len(self.rows), "player"),
                     pi_act_read(self.pied) if act else pi_read(self.pied),

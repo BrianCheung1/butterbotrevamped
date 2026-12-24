@@ -161,6 +161,7 @@ class PiBoard:
     act: str | None = None  # the act running now ("e11a6"), if any game says
     act_rows: list[dict] = field(default_factory=list)  # the same, this act only
     act_read: int = 0  # their games read from this act
+    since: str | None = None  # the oldest game on their match lists (API time)
 
 
 @dataclass
@@ -895,10 +896,12 @@ class ValorantService:
         act = await self.games.latest_season() if self.games else None
         this_act = [g for season, g in games if act and season == act]
         act_board, act_counted = _pi_board(players, this_act)
-        unread = await self.games.unsaved(sorted(counted.puuids)) if self.games else 0
+        puuids = sorted(counted.puuids)
+        unread = await self.games.unsaved(puuids) if self.games else 0
+        since = await self.games.first_listed(puuids) if self.games else None
         return PiBoard(
             board, counted.games, counted.games + unread,
-            act, act_board, act_counted.games,
+            act, act_board, act_counted.games, since,
         )  # fmt: skip
 
     async def _pi_games(self) -> list[tuple[str | None, tuple[rounds.PiPlayer, ...]]]:

@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.70.1 - 2026-12-24
+
+Games pied's All time says when it starts counting.
+
+### Fixed
+
+- π **Games pied → All time** shows the date it counts games from (when the bot's tracking of leaderboard players starts).
+
 ## 1.70.0 - 2026-12-24
 
 Games pied for this act or all time, tied players share a place, and Games pied opens straight away.
