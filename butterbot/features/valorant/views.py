@@ -267,7 +267,10 @@ def loading_embed(report: StatsReport, loading: bool = True) -> discord.Embed:
 
 def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
     t = report.totals
-    description = f"**{breakdowns.scope(report)}** • {t.matches} Competitive matches"
+    description = (
+        f"**{breakdowns.scope(report)}**{_oldest_note(report)} • "
+        f"{t.matches} Competitive matches"
+    )
     rank = _rank_line(report.rank)
     if rank:
         description = f"{rank}\n{description}"
@@ -410,6 +413,19 @@ def _party_and_lobby(t: rules.Totals) -> str:
     if ranks:
         lines.append("Average rank: " + " • ".join(ranks))
     return "\n".join(lines)
+
+
+def _oldest_note(report: StatsReport) -> str:
+    """All stored matches: how far back HenrikDev's copies go, so totals
+    across acts say where they start."""
+    if report.period != "all" or not report.matches:
+        return ""
+    started = (report.matches[-1].get("meta") or {}).get("started_at")
+    try:
+        moment = rules.parse_time(started) if started else None
+    except ValueError:
+        moment = None
+    return f" • from {embeds.date(moment)}, the oldest HenrikDev has" if moment else ""
 
 
 def _old_act_note(report: StatsReport) -> str:

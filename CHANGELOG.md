@@ -15,11 +15,12 @@ the rebuilt bot.
 
 ## 1.70.1 - 2026-12-24
 
-Games pied's All time says when it starts counting.
+All-time Valorant numbers say when they start counting.
 
 ### Fixed
 
 - π **Games pied → All time** shows the date it counts games from (when the bot's tracking of leaderboard players starts).
+- 📅 `/valorant stats` with **All stored matches** shows the date of the oldest game HenrikDev has, so totals across acts say where they start.
 
 ## 1.70.0 - 2026-12-24
 
