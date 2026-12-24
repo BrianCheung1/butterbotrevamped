@@ -36,7 +36,7 @@ async def test_work_stats_show_an_equipped_tool(db):
     await db.connection.commit()
     page = work_stats_page(await repo.work_stats(1), await repo.equipped(1))
     text = layout_text(page.body)
-    assert "⛏️ Mining • `" in text and "🛠️ Stone Pickaxe +50%" in text
+    assert "⛏️ Mining • **0** / " in text and "\n🛠️ Stone Pickaxe • +50% pay" in text
     table = text.split("```")[1]
     assert table.splitlines()[1].split() == ["Job", "Lvl", "Trips", "Earned"]
     assert all(len(line) <= embeds.TABLE_WIDTH for line in table.splitlines())

@@ -68,9 +68,9 @@ async def test_lottery_stats_and_boards(db):
     assert page.headline == "**16** tickets in **2 draws** • Net **+$50,000**"
     lines = layout_text(page.body).splitlines()
     assert lines[0] == "🎟️ Tickets • **15** bought • 1 free"
-    assert lines[1].startswith("💎 Jackpots • **1** won • biggest $65,000")
-    assert lines[1].endswith("last on <t:1796947200:D>")  # 12-11 00:00
-    assert lines[2].endswith("won $65,000 • spent $15,000")
+    assert lines[1] == "💎 Jackpots • **1** won • biggest $65,000"
+    assert lines[2] == "📅 Last jackpot • <t:1796947200:D>"  # 12-11 00:00
+    assert lines[3].endswith("won $65,000 • spent $15,000")
 
     assert (await stats.lottery_stats(2))["jackpots_won"] == 0
     board = await stats.leaderboard("lottery_winnings")

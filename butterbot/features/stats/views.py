@@ -125,13 +125,14 @@ def work_stats_page(stats: dict, equipped: dict) -> Page:
         rows.append([title, str(level), f"{n:,}", money_short(value)])
         tool = equipped.get(tool_key)
         tool_text = (
-            f"{tool_display_name(tool)} +{int(tool_bonus(tool) * 100)}%"
+            f"{tool_display_name(tool)} • +{int(tool_bonus(tool) * 100)}% pay"
             if tool
             else "no tool"
         )
         lines.append(
-            f"{emoji} {title} • `{embeds.progress_bar(*level_progress(level, xp))}` "
-            f"{xp:,} / {next_level_xp(level):,} XP • {Icon.TOOL} {tool_text}"
+            f"{emoji} {title} • **{xp:,}** / {next_level_xp(level):,} XP "
+            f"`{embeds.progress_bar(*level_progress(level, xp))}`\n"
+            f"{Icon.TOOL} {tool_text}"
         )
     return Page(
         "Work",
@@ -551,7 +552,7 @@ def lottery_stats_page(stats: dict) -> Page:
     won, spent = stats["total_won"], stats["spent"]
     jackpot = (
         f"💎 Jackpots • **{jackpots}** won • biggest {money(stats['biggest_win'])}"
-        + (f" • last on {last}" if last else "")
+        + (f"\n📅 Last jackpot • {last}" if last else "")
         if jackpots
         else "💎 Jackpots • none yet"
     )
