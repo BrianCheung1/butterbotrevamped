@@ -330,10 +330,8 @@ async def test_games_pied_says_when_the_last_one_was():
     game["stats"] = {**game["stats"], "log": {"pi": 1}}
     moment = rules.parse_time(game["meta"]["started_at"])
     field = next(f for f in views.stats_overview(report).fields if "pied" in f.name)
-    assert (
-        field.value == f"• **1** • 50.0% chance to pi • last {embeds.relative(moment)}"
-    )
+    assert field.value == f"• **1** • 50.0% chance to pi • {embeds.relative(moment)}"
     row = {"name": "me", "tag": "NA1", "pi": 2, "place": 1,
            "last_pi": "2026-12-20T00:00:00Z"}  # fmt: skip
     then = embeds.relative(datetime(2026, 12, 20, tzinfo=UTC))
-    assert views.pi_lines([row], 0) == f"🥇 **me#NA1** • 2 games pied • last {then}"
+    assert views.pi_lines([row], 0) == f"🥇 **me#NA1** • 2 games pied • {then}"

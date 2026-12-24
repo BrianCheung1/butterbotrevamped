@@ -418,12 +418,12 @@ def _party_and_lobby(t: rules.Totals) -> str:
 
 
 def _last_pi(report: StatsReport) -> str:
-    """ " • last 3 days ago": the newest pi game in the period (matches are
+    """ " • 3 days ago": the newest pi game in the period (matches are
     newest first), or "" when none."""
     for m in report.matches:
         if is_pi(m.get("stats") or {}):
             moment = _started((m.get("meta") or {}).get("started_at"))
-            return f" • last {relative(moment)}" if moment else ""
+            return f" • {relative(moment)}" if moment else ""
     return ""
 
 
@@ -1151,7 +1151,7 @@ def pi_lines(players: list[dict], start: int, empty: str = PI_BOARD_EMPTY) -> st
         pied = embeds.plural(p["pi"], "game")
         line = f"{medal} **{player(p['name'], p['tag'])}** • {pied} pied"
         if moment := _started(p.get("last_pi")):
-            line += f" • last {relative(moment)}"
+            line += f" • {relative(moment)}"
         lines.append(line)
     return "\n".join(lines) or empty
 

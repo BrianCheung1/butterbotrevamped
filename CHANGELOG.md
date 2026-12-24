@@ -20,7 +20,7 @@ TFT rank emblems, when you were last pied, and tied players share a place on `/l
 ### New
 
 - 🏅 TFT ranks show their emblem beside them on `/tft stats`, the TFT leaderboard and its player lookup.
-- π **Games pied** on the leaderboard and in `/valorant stats` says when each player was last pied ("last 3 days ago").
+- π **Games pied** on the leaderboard and in `/valorant stats` says when each player was last pied ("3 days ago").
 
 ### Changed
 
