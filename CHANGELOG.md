@@ -19,7 +19,7 @@ Games pied for this act or all time, tied players share a place, and Games pied 
 
 ### New
 
-- π The leaderboard's **Games pied** tab has **This act** and **All time**: it opens on this act.
+- π The leaderboard's **Games pied** tab has **This act** and **All time**: it opens on this act. All time counts only games the bot has saved; run `/valorant stats` with time **All stored matches** to add a player's older games.
 
 ### Fixed
 

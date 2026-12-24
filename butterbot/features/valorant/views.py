@@ -1105,6 +1105,11 @@ def board_post(players: list[dict], page: int) -> layout.Post:
 
 PI_BOARD_EMPTY = "Nobody's been pied yet."
 PI_ACT_EMPTY = "Nobody's been pied this act yet."
+PI_ALL_TIME_NOTE = (
+    "All time counts only games the bot has saved. To add a player's older games, "
+    "run `/valorant stats` with time **All stored matches** (the bot also adds a "
+    "few older ones every 6 hours)."
+)
 
 
 def pi_lines(players: list[dict], start: int, empty: str = PI_BOARD_EMPTY) -> str:
@@ -1164,6 +1169,7 @@ class LeaderboardScreen(layout.PagedList):
                     pi_lines(rows, start, PI_ACT_EMPTY if act else PI_BOARD_EMPTY)
                 ),
                 layout.small("A π game: your score hit 3 kills, 14 deaths"),
+                *([] if act else [layout.small(PI_ALL_TIME_NOTE)]),
                 self.footer(
                     embeds.plural(len(self.rows), "player"),
                     pi_act_read(self.pied) if act else pi_read(self.pied),
