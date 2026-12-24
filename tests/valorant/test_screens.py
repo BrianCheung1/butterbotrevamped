@@ -8,7 +8,12 @@ import pytest
 from butterbot.core import app_emojis, embeds
 from butterbot.features.valorant import rules, views
 from butterbot.features.valorant.api import RateLimited
-from butterbot.features.valorant.service import MMRReport, NoMatches, ValorantService
+from butterbot.features.valorant.service import (
+    MMRReport,
+    NoMatches,
+    PiBoard,
+    ValorantService,
+)
 from tests.fakes import FakeInteraction, items, layout_text, page_parts
 from tests.valorant.test_rules import NOW, iso, stored_match
 from tests.valorant.test_tabs import controls
@@ -311,7 +316,21 @@ async def test_leaderboard_rows_are_short_and_the_footer_says_when():
     assert "❔ `1  bob#na1  Gold 3  40` 🥇" in text
     assert "1 player • Ranks updated <t:" in text and "Page" not in text
     assert not [c for c in screen.walk_children() if isinstance(c, discord.ui.Button)]
-    assert "Rank updated <t:" in layout_text(views.placement_card(rows[0], 1, 1))
+
+    async def stats(interaction):
+        pass
+
+    pied = PiBoard([{**rows[0], "pi": 3, "place": 1}], 10, 12, "e9a3", [], 4)
+    card = views.PlacementCard({**rows[0], "place": 1}, 1, pied, stats)
+    card.redraw()
+    text = layout_text(card)
+    assert text.startswith("## 🏆 bob#na1\n-# Leaderboard\n**#1** of 1 player\n")
+    assert "π Games pied • **0** this act • **3** (#1) all time" in text
+    assert "Rank updated <t:" in text
+    [button] = [c for c in card.walk_children() if isinstance(c, discord.ui.Button)]
+    assert button.label == "Stats" and button.anyone  # anyone can open them
+    [top] = [c for c in card.walk_children() if isinstance(c, discord.ui.Section)]
+    assert top.accessory.description == "Gold 3 emblem"
 
 
 async def test_all_stored_matches_says_how_far_back_they_go():

@@ -5,6 +5,7 @@ import asyncio
 import os
 from datetime import UTC
 from datetime import time as clock_time
+from functools import partial
 from pathlib import Path
 
 import discord
@@ -205,6 +206,16 @@ class Valorant(commands.Cog):
         """A linked player's stats (a /profile button, the right-click menu)."""
         await self._stats(
             interaction, link.name, link.tag, link.valorant_region,
+            rules.DEFAULT_PERIOD,
+        )  # fmt: skip
+
+    async def _open_from_board(
+        self, entry: dict, interaction: discord.Interaction
+    ) -> None:
+        """The Stats button on a leaderboard lookup: that player's stats, as a
+        new message for whoever pressed it."""
+        await self._stats(
+            interaction, entry["name"], entry["tag"], entry.get("region"),
             rules.DEFAULT_PERIOD,
         )  # fmt: skip
 
@@ -613,9 +624,13 @@ class Valorant(commands.Cog):
             key = (name.lower(), tag.lower())
             for entry in board:
                 if (entry["name"].lower(), entry["tag"].lower()) == key:
-                    await interaction.followup.send(
-                        view=views.placement_card(entry, entry["place"], len(board))
+                    card = views.PlacementCard(
+                        entry,
+                        len(board),
+                        await self.service.pi_board(),
+                        partial(self._open_from_board, entry),
                     )
+                    await card.open(interaction)
                     return
             await refuse(
                 interaction,

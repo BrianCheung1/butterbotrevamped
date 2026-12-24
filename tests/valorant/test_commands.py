@@ -376,6 +376,7 @@ async def test_finding_one_player_on_the_leaderboard(cog):
     await cog.leaderboard.callback(cog, i := FakeInteraction(), "@AMY ", "#eu2")
     text = layout_text(i.followups[0]["view"])
     assert "**#2** of 2 players\n**Gold 1** • 10 RR" in text
+    assert "Games pied • **3** all time" in text
 
 
 @pytest.mark.parametrize(
