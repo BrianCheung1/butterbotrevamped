@@ -90,13 +90,13 @@ class AccountForm(discord.ui.Modal):
         super().__init__(title=title, timeout=FORM_TIMEOUT)
         self.submit = submit
         self.name = discord.ui.TextInput(
-            default=name or None, max_length=16, placeholder="HeyGMoney"
+            default=name or None, max_length=16, placeholder="Your Riot name"
         )
         self.tag = discord.ui.TextInput(
-            default=tag or None, max_length=5, placeholder="Broke"
+            default=tag or None, max_length=5, placeholder="e.g. NA1"
         )
         self.region = discord.ui.TextInput(
-            required=False, max_length=5, placeholder="na"
+            required=False, max_length=5, placeholder="e.g. eu"
         )
         self.save = discord.ui.Checkbox(default=save)
         for text, description, component in (
