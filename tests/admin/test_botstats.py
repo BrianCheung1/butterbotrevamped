@@ -40,8 +40,8 @@ def fake_bot():
     )
 
 
-def values(embed: discord.Embed) -> str:
-    return "\n".join(f"{f.name}: {f.value}" for f in embed.fields)
+def values(items: list) -> str:
+    return layout_text(items)
 
 
 def test_size_and_uptime():
@@ -72,41 +72,40 @@ async def test_collect_data_counts_every_table(db, tmp_path):
     assert data.tables["users"] == 2 and "valorant_games" in data.tables
     assert data.downtime == timedelta(hours=1) and data.downtimes == 1
     assert data.file_size and data.file_size > 0
-    embed = botstats.data_embed(fake_bot(), data)
-    assert "1,750" in values(embed)
-    assert "Rows in" not in values(embed) and "Messages logged" not in values(embed)
+    text = values(botstats.data_items(fake_bot(), data))
+    assert "Coins" in text and "$1.7K" in text and "1h 0m 0s over 1 outage" in text
+    assert "Rows in" not in text and "Messages logged" not in text
+    tables = [b for b in text.split("```")[1::2]]
+    assert len(tables) == 3
+    assert all(len(line) <= 30 for t in tables for line in t.splitlines())
 
 
 async def test_tabs_build_and_switch():
     bot = fake_bot()
     version = botstats.Version("abc1234", "main", "Merge PR", datetime.now())
     pages = {
-        "overview": botstats.overview_embed(bot),
-        "system": botstats.system_embed(bot, version),
-        "data": botstats.data_embed(bot, botstats.DataStats()),
-        "commands": botstats.commands_embed(bot, {"info": [1, 2], "valorant": [3]}),
+        "overview": botstats.overview_items(bot),
+        "system": botstats.system_items(bot, version),
+        "data": botstats.data_items(bot, botstats.DataStats()),
+        "commands": botstats.commands_items(bot, {"info": [1, 2], "valorant": [3]}),
     }
-    assert "🔖 Version: v1.17.0" in values(pages["overview"])
-    assert all(p.footer.text == "Butterbot v1.17.0" for p in pages.values())
-    assert "**v1.17.0** • `abc1234` on `main`" in values(pages["system"])
-    assert "42 ms" in values(pages["overview"])
-    assert "Apes (12)" in values(pages["overview"])
+    overview = values(pages["overview"])
+    assert "**v1.17.0** • 42 ms ping" in overview
+    assert "Up **2h 0m" in overview and "🏆 Largest • Apes • 12" in overview
+    assert "Shards" not in overview
     system = values(pages["system"])
-    assert "`abc1234` on `main`" in system
-    assert not any(gone in system for gone in ("OS", "Async tasks", "Message cache"))
+    assert "**v1.17.0** • `abc1234` on `main`" in system
+    assert not any(gone in system for gone in ("OS", "PID", "Message cache"))
     commands = values(pages["commands"])
-    assert "`/valorant stats` • 5" in commands and "1 (14.3%)" in commands
-    assert "By feature" not in commands
-    assert "Uptime: 2h 0m" in values(pages["overview"])
+    assert "/valorant stats     5  -" in commands
+    assert "**1 (14.3%)**" in commands and "By feature" not in commands
     view = botstats.BotStatsView(1, pages)
     view.redraw()
     card, tabs = view.children
     assert [c.label for c in tabs.children] == [
         "Overview", "System", "Data", "Commands", "Jobs"
     ]  # fmt: skip
-    assert view.embed() is pages["overview"]
-    text = layout_text(view)
-    assert "**🏓 Ping** 42 ms\n**⏱️ Uptime** 2h 0m" in text  # a line each, not boxes
+    assert "## 📊 Butterbot • Overview" in layout_text(view)
 
 
 async def test_all_time_command_counts(db):
@@ -120,12 +119,12 @@ async def test_all_time_command_counts(db):
     await repo.record_error("valorant stats")
     totals = await repo.totals()
     assert (totals.uses, totals.errors) == (5, 1)
-    assert totals.top == [("ping", 3), ("valorant stats", 2)]
-    embed = botstats.commands_embed(fake_bot(), {"info": [1]}, totals)
-    text = values(embed)
-    assert "5 all time" in text and "7 since start" in text
-    assert "1 (20.0%) all time" in text
-    assert "Most used (all time)" in text and "`/ping` • 3" in text
+    assert totals.top == [("ping", 3, 0), ("valorant stats", 2, 1)]
+    text = values(botstats.commands_items(fake_bot(), {"info": [1]}, totals))
+    assert "▶️ Run • **5** • 7 since start" in text
+    assert "❌ Errors • **1 (20.0%)**" in text
+    assert "Most used (all time)" in text
+    assert "/ping               3  0" in text and "/valorant stats     2  1" in text
 
 
 def test_command_name_includes_subcommands():
@@ -165,16 +164,14 @@ async def test_bot_stats_counts_itself(db):
     await bot.tree.interaction_check(autocomplete)  # not a run
     assert bot.command_uses == Counter({"bot-stats": 1})
     totals = await bot.command_usage.totals()
-    assert totals.top == [("bot-stats", 1)]
+    assert totals.top == [("bot-stats", 1, 0)]
     assert events
 
 
 def test_a_branch_under_test_shows_no_version():
     bot = fake_bot()
     bot.version = None  # main.py's released_version() on a test branch
-    embed = botstats.overview_embed(bot)
-    assert "🔖 Version: –" in values(embed)
-    assert not embed.footer.text
+    assert "A branch under test • 42 ms ping" in values(botstats.overview_items(bot))
 
 
 # ---------------- Jobs ----------------
@@ -263,7 +260,6 @@ async def test_jobs_tab_shows_each_job_and_its_progress(no_jobs):
     assert [o.label for o in menu.options] == [
         "Backups • Nightly", "Valorant • Refetch games", "Valorant • Refresh ranks",
     ]  # fmt: skip
-    assert "Butterbot v1.17.0" in layout_text(view)
     scheduling.activity("Valorant stats loading", None)
     scheduling.note(refetch, None)
     assert scheduling.activities() == {} and scheduling.jobs()[1].note is None

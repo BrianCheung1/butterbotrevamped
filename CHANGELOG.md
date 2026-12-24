@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.76.0 - 2026-12-24
+
+A shorter, easier `/help`.
+
+### Changed
+
+- 📖 `/help` lists each command on one line, so every category fits without scrolling. A command's options show as you type it.
+- 🚀 "New here? Start with this" is now at the top of the `/help` overview, and the right-click menus are listed there too.
+
 ## 1.75.1 - 2026-12-24
 
 Renamed Valorant players stay on the leaderboard.

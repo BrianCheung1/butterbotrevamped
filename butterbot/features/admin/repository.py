@@ -12,7 +12,7 @@ from butterbot.core.database import DatabaseManager
 class UsageTotals:
     uses: int
     errors: int
-    top: list[tuple[str, int]]  # (command, uses), most used first
+    top: list[tuple[str, int, int]]  # (command, uses, errors), most used first
 
 
 class CommandUsageRepository:
@@ -45,10 +45,11 @@ class CommandUsageRepository:
         ) as cursor:
             uses, errors = await cursor.fetchone()
         async with conn.execute(
-            "SELECT name, uses FROM command_usage ORDER BY uses DESC, name LIMIT ?",
+            "SELECT name, uses, errors FROM command_usage "
+            "ORDER BY uses DESC, name LIMIT ?",
             (top,),
         ) as cursor:
-            rows = [(name, count) for name, count in await cursor.fetchall()]
+            rows = [tuple(row) for row in await cursor.fetchall()]
         return UsageTotals(uses, errors, rows)
 
 

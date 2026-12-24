@@ -15,7 +15,7 @@ import discord
 
 from butterbot.core import embeds, git, layout, scheduling
 from butterbot.core.clock import utcnow
-from butterbot.core.embeds import Icon, compact, money
+from butterbot.core.embeds import Icon, money_short, plural
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.views import UNTIL_RESTART, tab_button
 from butterbot.features.admin.repository import DataStats, UsageTotals
@@ -121,144 +121,168 @@ def version() -> Version:
 # ---------------- Tabs ----------------
 
 
-def _header(bot, title: str) -> discord.Embed:
-    embed = embeds.info(f"{Icon.STATS} Butterbot • {title}")
-    embed.set_thumbnail(url=bot.user.display_avatar.url)
-    if version := getattr(bot, "version", None):
-        embed.set_footer(text=f"Butterbot v{version}")
-    return embed
+def _top(bot, title: str, lines: str) -> discord.ui.Item:
+    """The tab's heading and first lines, beside the bot's avatar."""
+    body = f"## {Icon.STATS} Butterbot • {title}\n{lines}"
+    avatar = getattr(getattr(bot, "user", None), "display_avatar", None)
+    if avatar is None:
+        return layout.text(body)
+    return layout.section(body, discord.ui.Thumbnail(avatar.url))
 
 
-def overview_embed(bot) -> discord.Embed:
-    embed = _header(bot, "Overview")
+def _version_line(bot) -> str:
+    version = getattr(bot, "version", None)
+    return f"**v{version}**" if version else "A branch under test"
+
+
+def overview_items(bot) -> list:
     guilds = bot.guilds
     members = sum(g.member_count or 0 for g in guilds)
     text = sum(len(g.text_channels) for g in guilds)
     voice = sum(len(g.voice_channels) for g in guilds)
     largest = max(guilds, key=lambda g: g.member_count or 0, default=None)
-    version = getattr(bot, "version", None)
-    fields = {
-        "🔖 Version": f"v{version}" if version else "–",  # e.g. a test branch
-        "🏓 Ping": f"{bot.latency * 1000:.0f} ms",
-        "⏱️ Uptime": format_uptime(utcnow() - bot.start_time),
-        "📅 Created": embeds.date(bot.user.created_at),
-        "🌐 Servers": f"{len(guilds):,}",
-        "👥 Members": f"{members:,} ({len(bot.users):,} cached users)",
-        "💬 Channels": f"{text:,} text • {voice:,} voice",
-        "😀 Emojis": f"{len(bot.emojis):,}",
-        "🏆 Largest server": f"{largest.name} ({largest.member_count:,})"
-        if largest
-        else "–",
-        "🧵 Shards": str(bot.shard_count or 1),
-    }
-    for name, value in fields.items():
-        embed.add_field(name=name, value=value)
-    return embed
+    top = (
+        f"{_version_line(bot)} • {bot.latency * 1000:.0f} ms ping\n"
+        f"Up **{format_uptime(utcnow() - bot.start_time)}** • "
+        f"made {embeds.date(bot.user.created_at)}"
+    )
+    reach = [
+        f"🌐 Servers • **{len(guilds):,}**",
+        f"👥 Members • **{members:,}** • {len(bot.users):,} cached",
+        f"💬 Channels • {text:,} text • {voice:,} voice",
+        f"😀 Emojis • **{len(bot.emojis):,}**",
+    ]
+    if largest:
+        reach.append(f"🏆 Largest • {largest.name} • {largest.member_count:,}")
+    return [_top(bot, "Overview", top), layout.divider(), layout.text("\n".join(reach))]
 
 
-def system_embed(bot, ver: Version) -> discord.Embed:
-    embed = _header(bot, "System")
+def system_items(bot, ver: Version) -> list:
     memory = memory_used()
-    fields = {
-        "🐍 Python": f"{platform.python_version()} ({platform.python_implementation()})",
-        "📦 discord.py": discord.__version__,
-        "🧠 Memory": size(memory) if memory is not None else "–",
-        "⚙️ CPU": f"{cpu_share():.1f}% of a core (average)\n"
-        f"{os.cpu_count() or '?'} cores on the host",
-        "🔊 Voice connections": str(len(bot.voice_clients)),
-        "🏷️ Process": f"PID {os.getpid()}",
-    }
-    for name, value in fields.items():
-        embed.add_field(name=name, value=value)
+    top = (
+        f"🧠 Memory • **{size(memory) if memory is not None else '–'}**\n"
+        f"⚙️ CPU • **{cpu_share():.1f}%** of a core • {os.cpu_count() or '?'} cores"
+    )
+    runs = [
+        f"🐍 Python • {platform.python_version()} ({platform.python_implementation()})",
+        f"📦 discord.py • {discord.__version__}",
+        f"🔊 Voice • {plural(len(bot.voice_clients), 'connection')}",
+    ]
+    failed = getattr(bot, "failed_cogs", None)
+    runs.append(
+        f"🧩 Features • **{len(bot.cogs)}** loaded • "
+        + (f"⚠️ failed: {', '.join(failed)}" if failed else "none failed")
+    )
+    items = [_top(bot, "System", top), layout.divider(), layout.text("\n".join(runs))]
     if ver.commit:
         when = f" • {embeds.relative(ver.committed)}" if ver.committed else ""
-        embed.add_field(
-            name="🔖 Version",
-            value=(f"**v{bot.version}** • " if getattr(bot, "version", None) else "")
-            + f"`{ver.commit}` on `{ver.branch}`{when}\n"
-            f"{embeds.clip(ver.message or '', 200)}",
-            inline=False,
-        )
-    failed = getattr(bot, "failed_cogs", None)
-    embed.add_field(
-        name="🧩 Features",
-        value=f"{len(bot.cogs)} loaded"
-        + (f" • ⚠️ failed: {', '.join(failed)}" if failed else " • none failed"),
-        inline=False,
-    )
-    return embed
+        items += [
+            layout.divider(),
+            layout.text(
+                f"🔖 {_version_line(bot)} • `{ver.commit}` on `{ver.branch}`{when}\n"
+                f"{embeds.clip(ver.message or '', 200)}"
+            ),
+        ]
+    return items
 
 
-def data_embed(bot, data: DataStats) -> discord.Embed:
-    embed = _header(bot, "Data")
+def _labelled_table(title: str, rows: list[list[str]]) -> discord.ui.Item:
+    """A bold label over a two-column table (names, numbers on the right)."""
+    return layout.text(f"**{title}**\n" + embeds.table(rows, right={1}))
+
+
+def data_items(bot, data: DataStats) -> list:
     g = data.games_played
-    fields = {
-        "🗄️ Database": size(data.file_size) if data.file_size is not None else "–",
-        "👤 Accounts": f"{data.accounts:,}",
-        "💰 Coins": f"{money(data.wallets + data.banks)}\n"
-        f"Wallets {compact(data.wallets)} • Banks {compact(data.banks)}",
-        "🎲 Games played": f"Roll {g.get('rolls', 0):,} • Blackjack "
-        f"{g.get('blackjacks', 0):,}\nSlots {g.get('slots', 0):,}",
-        "🦹 Heists & steals": f"{data.heists:,} heist joins\n{data.steals:,} steals "
-        f"({compact(data.stolen)} taken)",
-        "⛏️ Work": f"{data.mined:,} mined • {data.fished:,} fished",
-        "🎯 Valorant": f"{data.valorant_players:,} players\n"
-        f"{data.valorant_games:,} games saved",
-        "🎬 Movies": f"{data.movies:,}",
-        "📝 Releases announced": f"{data.releases:,}",
-        "📉 Downtime": f"{format_uptime(data.downtime)} over {data.downtimes:,} "
-        "outages",
-    }
-    for name, value in fields.items():
-        embed.add_field(name=name, value=value)
-    return embed
+    file_size = size(data.file_size) if data.file_size is not None else "–"
+    top = (
+        f"🗄️ Database • **{file_size}**\n"
+        f"📉 Downtime • {format_uptime(data.downtime)} over "
+        f"{plural(data.downtimes, 'outage')}"
+    )
+    economy = [
+        ["Accounts", f"{data.accounts:,}"],
+        ["Coins", money_short(data.wallets + data.banks)],
+        [" in wallets", money_short(data.wallets)],
+        [" in banks", money_short(data.banks)],
+        ["Heist joins", f"{data.heists:,}"],
+        ["Steals", f"{data.steals:,}"],
+        [" taken", money_short(data.stolen)],
+    ]
+    games = [
+        ["Roll", f"{g.get('rolls', 0):,}"],
+        ["Blackjack", f"{g.get('blackjacks', 0):,}"],
+        ["Slots", f"{g.get('slots', 0):,}"],
+        ["Mined", f"{data.mined:,}"],
+        ["Fished", f"{data.fished:,}"],
+    ]
+    saved = [
+        ["Valorant players", f"{data.valorant_players:,}"],
+        ["Valorant games", f"{data.valorant_games:,}"],
+        ["Movies", f"{data.movies:,}"],
+        ["Releases announced", f"{data.releases:,}"],
+    ]
+    return [
+        _top(bot, "Data", top),
+        _labelled_table("💰 Economy", economy),
+        _labelled_table("🎲 Played", games),
+        _labelled_table("💾 Saved", saved),
+    ]
 
 
 def _rate(errors: int, runs: int) -> str:
     return f"{errors:,}" + (f" ({errors / runs * 100:.1f}%)" if runs else "")
 
 
-def commands_embed(
+# A command name in the Commands table, cut to fit a phone with its numbers.
+COMMAND_WIDTH = 18
+
+
+def commands_items(
     bot, groups: dict[str, list], all_time: UsageTotals | None = None
-) -> discord.Embed:
-    embed = _header(bot, "Commands")
+) -> list:
     uses: Counter = getattr(bot, "command_uses", Counter())
     errors = getattr(bot, "command_errors", 0)
     total = sum(len(cmds) for cmds in groups.values())
     ran = sum(uses.values())
-    embed.add_field(name="⌨️ Commands", value=f"{total} in {len(groups)} features")
+    lines = [f"⌨️ **{total}** commands in {plural(len(groups), 'feature')}"]
     if all_time is not None:
-        embed.add_field(
-            name="▶️ Run",
-            value=f"{all_time.uses:,} all time\n{ran:,} since start",
-        )
-        embed.add_field(
-            name="❌ Errors",
-            value=f"{_rate(all_time.errors, all_time.uses)} all time\n"
+        lines += [
+            f"▶️ Run • **{all_time.uses:,}** • {ran:,} since start",
+            f"❌ Errors • **{_rate(all_time.errors, all_time.uses)}** • "
             f"{_rate(errors, ran)} since start",
-        )
+        ]
         top, label = all_time.top, "all time"
     else:
-        embed.add_field(name="▶️ Run since start", value=f"{ran:,}")
-        embed.add_field(name="❌ Errors since start", value=_rate(errors, ran))
-        top, label = uses.most_common(10), "since start"
-    embed.add_field(
-        name=f"🔥 Most used ({label})",
-        value="\n".join(f"`/{name}` • {count:,}" for name, count in top)
-        or "Nothing yet.",
-        inline=False,
-    )
+        lines += [
+            f"▶️ Run since start • **{ran:,}**",
+            f"❌ Errors since start • **{_rate(errors, ran)}**",
+        ]
+        top, label = (
+            [(name, n, None) for name, n in uses.most_common(10)],
+            "since start",
+        )
+    items = [_top(bot, "Commands", "\n".join(lines))]
+    if top:
+        rows = [["Command", "Runs", "Err"]] + [
+            ["/" + embeds.clip(name, COMMAND_WIDTH - 1), f"{n:,}",
+             "-" if errs is None else f"{errs:,}"]
+            for name, n, errs in top
+        ]  # fmt: skip
+        items.append(_labelled_table(f"🔥 Most used ({label})", rows))
+    else:
+        items.append(layout.text("🔥 Nothing run yet."))
     api = getattr(bot.get_cog("Valorant"), "api", None)
     if api is not None:
         left = api.quota_left()
-        embed.add_field(
-            name="🎯 Valorant API",
-            value=f"{left} requests left this minute"
-            if left is not None
-            else "Full quota available",
-            inline=False,
-        )
-    return embed
+        items += [
+            layout.divider(),
+            layout.text(
+                f"🎯 Valorant API • **{left}** requests left this minute"
+                if left is not None
+                else "🎯 Valorant API • full quota available"
+            ),
+        ]
+    return items
 
 
 def every(loop) -> str:
@@ -427,8 +451,8 @@ class BotStatsView(OwnedLayout):
     def __init__(
         self,
         owner_id: int,
-        pages: dict[str, discord.Embed],
-        build: Callable[[], Awaitable[dict[str, discord.Embed]]] | None = None,
+        pages: dict[str, list[discord.ui.Item]],
+        build: Callable[[], Awaitable[dict[str, list[discord.ui.Item]]]] | None = None,
         bot=None,
     ) -> None:
         super().__init__(
@@ -440,15 +464,11 @@ class BotStatsView(OwnedLayout):
         self.tab = "overview"
         self.job: str | None = None  # the job picked in the Jobs tab's menu
 
-    def embed(self) -> discord.Embed:
-        return self.pages[self.tab]
-
     def draw(self) -> None:
         if self.tab == "jobs":
             self.add_item(layout.card(*self._jobs_items()))
         else:
-            page = self.embed()
-            self.add_item(layout.card(*layout.from_embed(page), color=page.color))
+            self.add_item(layout.card(*self.pages[self.tab]))
         tabs = [
             tab_button(label, emoji, key == self.tab, self._open(key))
             for key, (label, emoji) in TABS.items()
@@ -465,8 +485,6 @@ class BotStatsView(OwnedLayout):
             menu = discord.ui.Select(placeholder="Job details...", options=options)
             menu.callback = self._pick_job
             items.append(layout.row(menu))
-        if version := getattr(self.bot, "version", None):
-            items.append(layout.small(f"Butterbot v{version}"))
         return items
 
     async def _pick_job(self, interaction: discord.Interaction) -> None:

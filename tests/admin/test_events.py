@@ -38,7 +38,7 @@ async def test_every_command_is_counted_and_never_blocked(events):
     assert await events.bot.tree.interaction_check(i) is True
     assert events.bot.command_uses == Counter({"valorant stats": 1})
     totals = await events.bot.command_usage.totals()
-    assert (totals.uses, totals.top) == (1, [("valorant stats", 1)])
+    assert (totals.uses, totals.top) == (1, [("valorant stats", 1, 0)])
 
 
 async def test_buttons_arent_counted(events):
