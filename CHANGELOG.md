@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.78.0 - 2026-12-24
+
+A new look for `/stats`.
+
+### Changed
+
+- 📊 Every `/stats` page starts with whose stats they are and the headline numbers beside their avatar.
+- 🎲 Games shows Roll, Slots and Blackjack side by side in one table: played, won and net.
+- ⛏️ Work shows Mining and Fishing side by side, with each one's XP and tool under it.
+- 🦹 Heists & steals puts both in one table, with who robbed you and the thieves you caught under it.
+
 ## 1.77.0 - 2026-12-24
 
 `/help` fits a phone, and pictures describe themselves.

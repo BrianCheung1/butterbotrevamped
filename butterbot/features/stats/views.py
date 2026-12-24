@@ -1,14 +1,14 @@
-"""/stats pages (embeds, shared with /player; /stats shows them as V2) and
-/leaderboard."""
+"""/stats pages (V2 card pages, shared with /player) and /leaderboard."""
 
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 import discord
 
 from butterbot.core import embeds, layout
 from butterbot.core.clock import from_db_time, utcnow
-from butterbot.core.embeds import Icon, money, money_short, signed
+from butterbot.core.embeds import Icon, money, money_short, signed, signed_short
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.pagination import (
     LastingChoice,
@@ -50,68 +50,98 @@ LEADERBOARD_TITLES = {
 }
 
 
-def game_stats_embed(user: discord.abc.User, stats: dict) -> discord.Embed:
-    embed = embeds.info(f"{Icon.STATS} Game stats", user=user)
-    total_net = 0
-    for icon, name, key in GAMES:
-        won, lost = stats.get(f"{key}_won", 0), stats.get(f"{key}_lost", 0)
-        played = stats.get(f"{key}_played", 0)
-        winnings = stats.get(f"{key}_total_won", 0)
-        losses = stats.get(f"{key}_total_lost", 0)
-        net = winnings - losses
-        total_net += net
-        rate = f"{won / played:.0%}" if played else "–"
-        embed.add_field(
-            name=f"{icon} {name}",
-            value=(
-                f"**{played:,}** played • {embeds.record(won, lost)} • {rate} won\n"
-                f"Won {money_short(winnings)} • Lost {money_short(losses)} • "
-                f"Net **{signed(net)}**"
-            ),
-            inline=False,
+@dataclass
+class Page:
+    """One /stats page (also a /player tab's page): its name and icon for the
+    heading, 2-3 headline facts beside the avatar, the rest, and a footnote."""
+
+    name: str
+    icon: str
+    headline: str
+    body: list[discord.ui.Item] = field(default_factory=list)
+    footnote: str | None = None
+
+
+def page_items(user: discord.abc.User, page: Page) -> list[discord.ui.Item]:
+    """A page in the shared shape: whose and which page beside the avatar,
+    then the body, then its footnote."""
+    head = f"## {page.icon} {user.display_name}\n-# {page.name}"
+    if page.headline:
+        head += f"\n{page.headline}"
+    avatar = getattr(getattr(user, "display_avatar", None), "url", None)
+    items = [layout.top(head, avatar, f"{user.display_name}'s avatar")]
+    if page.body:
+        items += [layout.divider(), *page.body]
+    if page.footnote:
+        items.append(layout.small(page.footnote))
+    return items
+
+
+def _rate(part: int, whole: int) -> str:
+    return f"{part / whole:.0%}" if whole else "–"
+
+
+def game_stats_page(stats: dict) -> Page:
+    rows = [["Game", "Played", "Won", "Net"]]
+    played = won = winnings = losses = 0
+    for _icon, name, key in GAMES:
+        n, w = stats.get(f"{key}_played", 0), stats.get(f"{key}_won", 0)
+        gained = stats.get(f"{key}_total_won", 0)
+        lost = stats.get(f"{key}_total_lost", 0)
+        rows.append([name, f"{n:,}", _rate(w, n), signed_short(gained - lost)])
+        played, won = played + n, won + w
+        winnings, losses = winnings + gained, losses + lost
+    net = winnings - losses
+    if not played:
+        return Page(
+            "Games", Icon.DICE, "No games played yet.", [layout.text(NEW_PLAYER)]
         )
-    embed.set_footer(
-        text=f"Games net: {signed(total_net)} • Gambling profit on /leaderboard "
-        "also counts heists and the lottery"
+    return Page(
+        "Games",
+        Icon.DICE,
+        f"**{played:,}** played • {_rate(won, played)} won • Net **{signed(net)}**",
+        [
+            layout.text(embeds.table(rows, right={1, 2, 3})),
+            layout.text(f"Won {money_short(winnings)} • Lost {money_short(losses)}"),
+        ],
+        "Gambling profit on /leaderboard also counts heists and the lottery",
     )
-    if not any(stats.get(f"{key}_played", 0) for _, _, key in GAMES):
-        embed.description = NEW_PLAYER
-    return embed
 
 
 NEW_PLAYER = (
-    "No games played yet. **New here?**\n"
-    "-# 💡 Claim /daily, earn with /mine or /fish, keep it safe in /bank, "
+    "**New here?** Claim /daily, earn with /mine or /fish, keep it safe in /bank, "
     "then try /roll, /slots or /blackjack."
 )
 
 
-def work_stats_embed(
-    user: discord.abc.User, stats: dict, equipped: dict
-) -> discord.Embed:
-    embed = embeds.info(f"{Icon.STATS} Work stats", user=user)
+def work_stats_page(stats: dict, equipped: dict) -> Page:
+    rows = [["Job", "Lvl", "Trips", "Earned"]]
+    lines, trips, earned = [], 0, 0
     for emoji, title, key, tool_key in WORK:
         level = stats.get(f"{key}_level", 1)
         xp = stats.get(f"{key}_xp", 0)
-        next_xp = next_level_xp(level)
+        n, value = stats.get(f"total_{key}", 0), stats.get(f"total_{key}_value", 0)
+        trips, earned = trips + n, earned + value
+        rows.append([title, str(level), f"{n:,}", money_short(value)])
         tool = equipped.get(tool_key)
         tool_text = (
-            f"{tool_display_name(tool)} (+{int(tool_bonus(tool) * 100)}%)"
+            f"{tool_display_name(tool)} +{int(tool_bonus(tool) * 100)}%"
             if tool
-            else "None"
+            else "no tool"
         )
-        embed.add_field(
-            name=f"{emoji} {title} • Level {level}",
-            value=(
-                f"`{embeds.progress_bar(*level_progress(level, xp))}` "
-                f"{xp:,} / {next_xp:,} XP\n"
-                f"**{stats.get(f'total_{key}', 0):,}** trips • Earned "
-                f"**{money(stats.get(f'total_{key}_value', 0))}**\n"
-                f"{Icon.TOOL} {tool_text}"
-            ),
-            inline=False,
+        lines.append(
+            f"{emoji} {title} • `{embeds.progress_bar(*level_progress(level, xp))}` "
+            f"{xp:,} / {next_level_xp(level):,} XP • {Icon.TOOL} {tool_text}"
         )
-    return embed
+    return Page(
+        "Work",
+        "⛏️",
+        f"Earned **{money_short(earned)}** from **{trips:,}** trips",
+        [
+            layout.text(embeds.table(rows, right={1, 2, 3})),
+            layout.text("\n".join(lines)),
+        ],
+    )
 
 
 def rank_label(i: int) -> str:
@@ -408,143 +438,136 @@ def favourite_game(game_stats: dict, heist_stats: dict) -> tuple[str, float] | N
     return game, counts[game] / total
 
 
-def records_embed(
-    user: discord.abc.User,
+def records_page(
     records: dict,
     game_stats: dict,
     heist_stats: dict,
     now: datetime | None = None,
-) -> discord.Embed:
+) -> Page:
     since = from_db_time(records.get("since"))
-    embed = embeds.info(
-        f"{Icon.WIN} Records",
-        user=user,
-        description=f"-# Since {embeds.date(since)}" if since else None,
-        footer="Roll, slots, blackjack and heists",
+    footnote = "Roll, slots, blackjack and heists" + (
+        f" since {embeds.date(since)}" if since else ""
     )
     if not records.get("games"):
-        embed.description = "No games played since records started. Go play one!"
-        return embed
+        return Page(
+            "Records",
+            Icon.WIN,
+            "No games played since records started. Go play one!",
+            footnote=footnote,
+        )
     win, loss = records.get("biggest_win", 0), records.get("biggest_loss", 0)
-    embed.add_field(
-        name="Biggest win",
-        value=(
-            f"**{signed(win)}** {GAME_NAMES.get(records.get('biggest_win_game'), '')}"
-            f"{_when(records.get('biggest_win_at'))}"
-            if win
-            else "–"
-        ),
-        inline=False,
+    best = (
+        f"{Icon.WIN} Biggest win • **{signed(win)}** "
+        f"{GAME_NAMES.get(records.get('biggest_win_game'), '')}"
+        f"{_when(records.get('biggest_win_at'))}"
+        if win
+        else f"{Icon.WIN} Biggest win • –"
     )
-    embed.add_field(
-        name="Biggest loss",
-        value=(
-            f"**{signed(-loss)}** {GAME_NAMES.get(records.get('biggest_loss_game'), '')}"
-            f"{_when(records.get('biggest_loss_at'))}"
-            if loss
-            else "–"
-        ),
-        inline=False,
+    worst = (
+        f"📉 Biggest loss • **{signed(-loss)}** "
+        f"{GAME_NAMES.get(records.get('biggest_loss_game'), '')}"
+        f"{_when(records.get('biggest_loss_at'))}"
+        if loss
+        else "📉 Biggest loss • –"
     )
-    current = streak_text(records.get("streak", 0))
-    embed.add_field(
-        name=f"{Icon.STREAK} Streaks",
-        value=f"Best **{embeds.plural(records.get('best_win_streak', 0), 'win')}** • "
-        f"Worst **{embeds.plural(records.get('worst_loss_streak', 0), 'loss', 'losses')}**"
-        + (f"\nNow: {current}" if current else ""),
-        inline=False,
-    )
-    played = (
-        f"Wagered **{money_short(records.get('wagered', 0))}** over "
-        f"{embeds.plural(records.get('games', 0), 'game')}"
-    )
+    streaks = [
+        f"{Icon.STREAK} Best streak • "
+        f"**{embeds.plural(records.get('best_win_streak', 0), 'win')}** • worst "
+        f"{embeds.plural(records.get('worst_loss_streak', 0), 'loss', 'losses')}"
+    ]
+    if current := streak_text(records.get("streak", 0)):
+        streaks.append(f"Now • {current}")
+    play = []
     if fav := favourite_game(game_stats, heist_stats):
-        played += f"\nFavourite: {GAME_NAMES[fav[0]]} ({fav[1]:.0%} of games)"
+        play.append(f"Favourite • {GAME_NAMES[fav[0]]} • {fav[1]:.0%} of games")
     nets = daily_nets(records.get("recent", []), now or utcnow())
     running, total = [], 0
     for net in nets:
         total += net
         running.append(total)
-    played += f"\nLast {len(nets)} days: **{signed(total)}** `{sparkline(running)}`"
-    embed.add_field(name=f"{Icon.DICE} Play", value=played, inline=False)
-    return embed
+    play.append(f"Last {len(nets)} days • **{signed(total)}** `{sparkline(running)}`")
+    return Page(
+        "Records",
+        Icon.WIN,
+        f"**{records.get('games', 0):,}** games • wagered "
+        f"**{money_short(records.get('wagered', 0))}**",
+        [
+            layout.text(f"{best}\n{worst}"),
+            layout.divider(),
+            layout.text("\n".join(streaks)),
+            layout.divider(),
+            layout.text("\n".join(play)),
+        ],
+        footnote,
+    )
 
 
-def heist_steal_embed(
-    user: discord.abc.User, heist: dict, steal: dict
-) -> discord.Embed:
-    embed = embeds.info(f"{Icon.HEIST} Heists & steals", user=user)
+def heist_steal_page(heist: dict, steal: dict) -> Page:
     joined, won = heist.get("heists_joined", 0), heist.get("heists_won", 0)
     gained, lost = heist.get("total_loot_gained", 0), heist.get("total_loot_lost", 0)
-    rate = f" ({won / joined:.0%})" if joined else ""
-    embed.add_field(
-        name=f"{Icon.HEIST} Heists",
-        value=(
-            f"**{joined:,}** joined • {won:,} won{rate}\n"
-            f"Gained {money_short(gained)} • Lost {money_short(lost)}\n"
-            f"Net **{signed(gained - lost)}**"
-        ),
-        inline=False,
-    )
     tried, worked = steal.get("steals_attempted", 0), steal.get("steals_successful", 0)
-    rate = f" ({worked / tried:.0%})" if tried else ""
+    stole = steal.get("total_amount_stolen", 0)
+    failed = steal.get("amount_lost_to_failed_steals", 0)
+    rows = [
+        ["", "Tries", "Won", "Net"],
+        ["Heists", f"{joined:,}", f"{won:,}", signed_short(gained - lost)],
+        ["Steals", f"{tried:,}", f"{worked:,}", signed_short(stole - failed)],
+    ]
     robbed = steal.get("times_stolen_from", 0)
     last = from_db_time(steal.get("last_stolen_from_at"))
-    embed.add_field(
-        name=f"{Icon.STEAL} Steals",
-        value=(
-            f"**{tried:,}** tried • {worked:,} worked{rate}\n"
-            f"Stole {money_short(steal.get('total_amount_stolen', 0))} • "
-            f"Lost {money_short(steal.get('amount_lost_to_failed_steals', 0))} "
-            "on failed tries\n"
-            f"Robbed **{robbed:,}** times for "
-            f"{money_short(steal.get('amount_stolen_by_others', 0))}"
-            + (f" • last {embeds.relative(last)}" if last else "")
-            + "\nCaught thieves for "
-            f"{money_short(steal.get('amount_gained_from_failed_steals', 0))}"
-        ),
-        inline=False,
+    lines = [
+        f"{Icon.HEIST} Heist loot • got {money_short(gained)} • lost "
+        f"{money_short(lost)}",
+        f"{Icon.STEAL} Stole {money_short(stole)} • lost {money_short(failed)} "
+        "on failed tries",
+        f"🚨 Robbed **{embeds.plural(robbed, 'time')}** for "
+        f"{money_short(steal.get('amount_stolen_by_others', 0))}"
+        + (f" • last {embeds.relative(last)}" if last else ""),
+        "🛡️ Caught thieves for "
+        f"{money_short(steal.get('amount_gained_from_failed_steals', 0))}",
+    ]
+    return Page(
+        "Heists & steals",
+        Icon.HEIST,
+        f"Heists **{_rate(won, joined)}** won • Steals **{_rate(worked, tried)}** "
+        "worked",
+        [
+            layout.text(embeds.table(rows, right={1, 2, 3})),
+            layout.text("\n".join(lines)),
+        ],
     )
-    return embed
 
 
-def lottery_stats_embed(user: discord.abc.User, stats: dict) -> discord.Embed:
-    embed = embeds.info("🎟️ Lottery", user=user)
+def lottery_stats_page(stats: dict) -> Page:
     if not stats.get("draws_entered"):
-        embed.description = "No lottery tickets yet. Try `/lottery`!"
-        return embed
+        return Page("Lottery", "🎟️", "No lottery tickets yet. Try `/lottery`!")
     bought, free = stats["tickets_bought"], stats["free_tickets_used"]
-    embed.add_field(
-        name="🎟️ Tickets",
-        value=(
-            f"**{bought:,}** bought • {free:,} free\n"
-            f"In {embeds.plural(stats['draws_entered'], 'draw')}"
-        ),
-        inline=False,
-    )
     jackpots = stats["jackpots_won"]
     last = stats.get("last_win_date")
     if last:  # a draw's date: it's drawn at the next midnight UTC
         last = embeds.date(
             datetime.fromisoformat(last).replace(tzinfo=UTC) + timedelta(days=1)
         )
-    embed.add_field(
-        name="💎 Jackpots",
-        value=(
-            f"**{jackpots}** won\nBiggest {money(stats['biggest_win'])}"
-            + (f"\nLast on {last}" if last else "")
-            if jackpots
-            else "None yet"
-        ),
-        inline=False,
-    )
     won, spent = stats["total_won"], stats["spent"]
-    embed.add_field(
-        name="💰 Money",
-        value=f"Won {money(won)} • Spent {money(spent)}\nNet **{signed(won - spent)}**",
-        inline=False,
+    jackpot = (
+        f"💎 Jackpots • **{jackpots}** won • biggest {money(stats['biggest_win'])}"
+        + (f" • last on {last}" if last else "")
+        if jackpots
+        else "💎 Jackpots • none yet"
     )
-    return embed
+    return Page(
+        "Lottery",
+        "🎟️",
+        f"**{bought + free:,}** tickets in **{embeds.plural(stats['draws_entered'], 'draw')}**"
+        f" • Net **{signed(won - spent)}**",
+        [
+            layout.text(
+                f"🎟️ Tickets • **{bought:,}** bought • {free:,} free\n"
+                f"{jackpot}\n"
+                f"{Icon.WALLET} Money • won {money(won)} • spent {money(spent)}"
+            )
+        ],
+    )
 
 
 # ---------------- The /stats message ----------------
@@ -567,13 +590,13 @@ class StatsScreen(OwnedLayout):
         owner_id: int,
         user: discord.abc.User,
         show: str,
-        build: Callable[[str], Awaitable[discord.Embed]],
+        build: Callable[[str], Awaitable[Page]],
     ) -> None:
         super().__init__(
             owner_id, hint="Run `/stats` to look for yourself.", timeout=UNTIL_RESTART
         )
         self.user, self.tab, self.build = user, show, build
-        self.page: discord.Embed | None = None
+        self.page: Page | None = None
 
     async def load(self, tab: str | None = None) -> None:
         """Build a tab's page (the open one before the first draw), then open
@@ -581,12 +604,10 @@ class StatsScreen(OwnedLayout):
         another tab."""
         tab = tab or self.tab
         page = await self.build(tab)
-        page.title = f"{page.title} • {self.user.display_name}"
-        page.set_thumbnail(url=self.user.display_avatar.url)
         self.tab, self.page = tab, page
 
     def draw(self) -> None:
-        self.add_item(layout.card(*layout.from_embed(self.page), color=self.page.color))
+        self.add_item(layout.card(*page_items(self.user, self.page)))
         tabs = [
             tab_button(label, emoji, key == self.tab, self._flipper(key))
             for key, (label, emoji) in STATS_TABS.items()

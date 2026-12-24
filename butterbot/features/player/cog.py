@@ -44,24 +44,22 @@ class Player(commands.Cog):
     ) -> None:
         stats = self.bot.stats
 
-        async def work() -> list[discord.Embed]:
+        async def work() -> list[stats_views.Page]:
             return [
-                stats_views.work_stats_embed(
-                    user, await stats.work_stats(user.id), await stats.equipped(user.id)
+                stats_views.work_stats_page(
+                    await stats.work_stats(user.id), await stats.equipped(user.id)
                 )
             ]
 
-        async def games() -> list[discord.Embed]:
+        async def games() -> list[stats_views.Page]:
             return [
-                stats_views.game_stats_embed(user, await stats.game_stats(user.id)),
-                stats_views.records_embed(
-                    user,
+                stats_views.game_stats_page(await stats.game_stats(user.id)),
+                stats_views.records_page(
                     await stats.records(user.id),
                     await stats.game_stats(user.id),
                     await stats.heist_stats(user.id),
                 ),
-                stats_views.heist_steal_embed(
-                    user,
+                stats_views.heist_steal_page(
                     await stats.heist_stats(user.id),
                     await stats.steal_stats(user.id),
                 ),

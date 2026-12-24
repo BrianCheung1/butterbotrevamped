@@ -257,7 +257,9 @@ async def test_player_opens_the_panel_with_work_and_games_tabs(db):
     await cog.player.callback(cog, i := FakeInteraction(FakeUser(OWNER)), FakeUser(1))
     [reply] = i.sent
     panel = reply["view"]
-    assert reply["ephemeral"] and "👤 Player:" in layout_text(panel)
+    assert reply["ephemeral"] and layout_text(panel).startswith(
+        "## 👤 Tester\n-# Player\n<@1> • `1`"
+    )
     await button(panel, "Work").callback(FakeInteraction(FakeUser(OWNER)))
     assert panel.tab == "work" and panel.subpages
     await button(panel, "Games").callback(FakeInteraction(FakeUser(OWNER)))

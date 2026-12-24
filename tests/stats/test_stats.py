@@ -1,10 +1,15 @@
-"""Stats embeds and leaderboards."""
+"""/stats pages and leaderboards."""
 
 import discord
 
+from butterbot.core import embeds
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.stats.repository import StatsRepository
-from butterbot.features.stats.views import game_stats_embed, work_stats_embed
+from butterbot.features.stats.views import (
+    game_stats_page,
+    page_items,
+    work_stats_page,
+)
 from tests.fakes import (
     FakeInteraction,
     FakeUser,
@@ -17,11 +22,9 @@ from tests.fakes import (
 
 async def test_work_stats_with_no_tools_dont_crash(db):
     repo = StatsRepository(db)
-    embed = work_stats_embed(
-        FakeUser(), await repo.work_stats(1), await repo.equipped(1)
-    )
-    assert "🛠️ None" in embed.fields[0].value
-    assert "🛠️ None" in embed.fields[1].value
+    page = work_stats_page(await repo.work_stats(1), await repo.equipped(1))
+    lines = layout_text(page.body).splitlines()
+    assert sum(line.endswith("🛠️ no tool") for line in lines) == 2
 
 
 async def test_work_stats_show_an_equipped_tool(db):
@@ -31,10 +34,12 @@ async def test_work_stats_show_an_equipped_tool(db):
         "UPDATE user_equipped_tools SET pickaxe = 'pickaxe_stone' WHERE user_id = 1"
     )
     await db.connection.commit()
-    embed = work_stats_embed(
-        FakeUser(), await repo.work_stats(1), await repo.equipped(1)
-    )
-    assert "Stone Pickaxe (+50%)" in embed.fields[0].value
+    page = work_stats_page(await repo.work_stats(1), await repo.equipped(1))
+    text = layout_text(page.body)
+    assert "⛏️ Mining • `" in text and "🛠️ Stone Pickaxe +50%" in text
+    table = text.split("```")[1]
+    assert table.splitlines()[1].split() == ["Job", "Lvl", "Trips", "Earned"]
+    assert all(len(line) <= embeds.TABLE_WIDTH for line in table.splitlines())
 
 
 async def test_game_stats_read_by_column_name(db):
@@ -44,11 +49,20 @@ async def test_game_stats_read_by_column_name(db):
         "UPDATE user_game_stats SET slots_won = 3, slots_total_won = 1500 WHERE user_id = 1"
     )
     await db.connection.commit()
-    embed = game_stats_embed(FakeUser(), await repo.game_stats(1))
-    slots = embed.fields[2]
-    assert slots.name == "🎰 Slots" and not slots.inline
-    assert "3W-0L" in slots.value
-    assert "Won $1.5K" in slots.value
+    await db.connection.execute(
+        "UPDATE user_game_stats SET slots_played = 4 WHERE user_id = 1"
+    )
+    await db.connection.commit()
+    page = game_stats_page(await repo.game_stats(1))
+    assert page.headline == "**4** played • 75% won • Net **+$1,500**"
+    text = layout_text(page_items(FakeUser(), page))
+    assert "## 🎲 " in text and "\n-# Games\n" in text
+    slots = next(x for x in text.split("```")[1].splitlines() if x.startswith("Slots"))
+    assert slots.split() == ["Slots", "4", "75%", "+$1.5K"]
+    assert "Won $1.5K • Lost $0" in text
+    assert text.endswith(
+        "-# Gambling profit on /leaderboard also counts heists and the lottery"
+    )
 
 
 async def test_leaderboard_ranks_only_the_servers_members(db):
@@ -141,14 +155,13 @@ async def test_leaderboard_overview_then_a_board_and_back():
 
 
 async def test_stats_view_disables_the_page_on_screen():
-    from butterbot.core import embeds
-    from butterbot.features.stats.views import StatsScreen
+    from butterbot.features.stats.views import Page, StatsScreen
 
     async def build(show):
         return None
 
     view = StatsScreen(1, FakeUser(), "work", build)
-    view.page = embeds.info("⛏️ Work stats")
+    view.page = Page("Work", "⛏️", "")
     view.redraw()
     [tabs] = [c for c in view.children if isinstance(c, discord.ui.ActionRow)]
     labels = [b.label for b in tabs.children]
@@ -166,14 +179,14 @@ async def test_records_page_and_new_leaderboards(db):
     from butterbot.features.gambling.repository import GamblingRepository
     from butterbot.features.gambling.service import GamblingService
     from butterbot.features.stats.views import (
-        heist_steal_embed,
-        records_embed,
+        heist_steal_page,
+        records_page,
         sparkline,
     )
 
     repo = StatsRepository(db)
-    empty = records_embed(FakeUser(), await repo.records(1), {}, {})
-    assert "No games played" in empty.description
+    empty = records_page(await repo.records(1), {}, {})
+    assert "No games played" in empty.headline and not empty.body
 
     economy = EconomyRepository(db)
     service = GamblingService(
@@ -182,19 +195,18 @@ async def test_records_page_and_new_leaderboards(db):
     await economy.set_wallet(1, 100_000)
     for _ in range(8):
         await service.play_roll(1, 1_000)
-    embed = records_embed(
-        FakeUser(),
+    page = records_page(
         await repo.records(1),
         await repo.game_stats(1),
         await repo.heist_stats(1),
         now=datetime.now(UTC),
     )
-    names = [f.name for f in embed.fields]
-    assert names == ["Biggest win", "Biggest loss", "🔥 Streaks", "🎲 Play"]
-    assert not any(f.inline for f in embed.fields)
-    play = embed.fields[3].value
-    assert "Favourite: 🎲 Roll (100% of games)" in play and "Last 7 days: **" in play
-    assert "over 8 games" in play
+    assert page.headline.startswith("**8** games • wagered **$8K**")
+    text = layout_text(page.body)
+    assert "🏆 Biggest win • " in text and "📉 Biggest loss • " in text
+    assert "Favourite • 🎲 Roll • 100% of games" in text
+    assert "Last 7 days • **" in text
+    assert page.footnote.startswith("Roll, slots, blackjack and heists since <t:")
 
     profit = await repo.leaderboard("gambling_profit")
     stats = await repo.game_stats(1)
@@ -209,10 +221,10 @@ async def test_records_page_and_new_leaderboards(db):
     assert (await repo.leaderboard("biggest_win"))[0]["biggest_win_game"] == "roll"
     assert isinstance(await repo.leaderboard("best_win_streak"), list)
 
-    heist = heist_steal_embed(
-        FakeUser(), await repo.heist_stats(1), await repo.steal_stats(1)
-    )
-    assert "**0** joined" in heist.fields[0].value
+    heist = heist_steal_page(await repo.heist_stats(1), await repo.steal_stats(1))
+    assert heist.headline == "Heists **–** won • Steals **–** worked"
+    rows = layout_text(heist.body).split("```")[1].splitlines()
+    assert rows[2].split() == ["Heists", "0", "0", "$0"]
     assert sparkline([1, 1]) == "▁▁" and sparkline([0, 7]) == "▁█"
 
 

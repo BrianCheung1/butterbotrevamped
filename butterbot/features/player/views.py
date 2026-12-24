@@ -28,6 +28,7 @@ from butterbot.features.player.service import (
     fixable_items,
     item_name,
 )
+from butterbot.features.stats.views import Page, page_items
 from butterbot.features.steal import rules as steal_rules
 from butterbot.features.work import rules as work_rules
 
@@ -78,7 +79,7 @@ def overview_items(
     user: discord.abc.User, state: PlayerState, now: datetime | None = None
 ) -> list[discord.ui.Item]:
     now = now or utcnow()
-    head = f"## 👤 Player: {user.display_name}\n{user.mention}"
+    head = f"## 👤 {user.display_name}\n-# Player\n{user.mention} • `{user.id}`"
     picture = _avatar(user)
     daily = f"{state.streak}-day streak (best {state.best_streak})"
     if state.last_daily:
@@ -152,7 +153,7 @@ def money_items(
         lines.append(line)
         size += len(line) + 1
     return [
-        layout.heading(f"💸 Money: {user.display_name}"),
+        layout.text(f"## 💸 {user.display_name}\n-# Money"),
         layout.text("\n".join(lines) or "No money has moved since the ledger began."),
         layout.small(
             "Newest first • 🏦 is the bank, the rest the wallet • Kept 90 days"
@@ -176,7 +177,7 @@ def fix_items(fix: Fix, user: discord.abc.User, notify: bool) -> list[discord.ui
 
 def fix_help_items(user: discord.abc.User) -> list[discord.ui.Item]:
     return [
-        layout.heading(f"🛠️ Fix: {user.display_name}"),
+        layout.text(f"## 🛠️ {user.display_name}\n-# Fix"),
         layout.text(
             "Pick what to change. Each fix asks for a reason, shows the change "
             "before it's made, is posted to the error log channel, and (most) "
@@ -338,7 +339,7 @@ class PlayerPanel(layout.OwnedLayout):
         service: PlayerService,
         target: discord.User,
         owner_id: int,
-        pages: dict[str, Callable[[], Awaitable[list[discord.Embed]]]],
+        pages: dict[str, Callable[[], Awaitable[list[Page]]]],
         post_log: Callable[[discord.Embed], Awaitable[None]],
         origin: discord.Interaction,
     ) -> None:
@@ -356,7 +357,7 @@ class PlayerPanel(layout.OwnedLayout):
         self.notify = False
         self.undo: tuple[Fix, Undo, datetime] | None = None
         self.body: list[discord.ui.Item] = []  # the open tab, read by load()
-        self.subpages: list[discord.Embed] = []  # a /stats tab's pages
+        self.subpages: list[Page] = []  # a /stats tab's pages
         self.subpage = 0
 
     # ---- drawing ----
@@ -400,7 +401,7 @@ class PlayerPanel(layout.OwnedLayout):
         if self.notice:
             items.append(layout.text(self.notice.text))
         if self.subpages:
-            items += layout.from_embed(self.subpages[self.subpage])
+            items += page_items(self.target, self.subpages[self.subpage])
             if len(self.subpages) > 1:
                 # The menu picks what the card shows: inside it.
                 items.append(layout.row(self._subpage_menu()))
@@ -434,7 +435,8 @@ class PlayerPanel(layout.OwnedLayout):
         menu = discord.ui.Select(
             options=[
                 discord.SelectOption(
-                    label=embeds.clip(page.title or f"Page {i + 1}", 100),
+                    label=page.name,
+                    emoji=page.icon,
                     value=str(i),
                     default=i == self.subpage,
                 )

@@ -17,7 +17,7 @@ from butterbot.features.gambling.views import (
 from butterbot.features.heist.service import Heist
 from butterbot.features.heist.views import lobby_items
 from butterbot.features.info.help import GETTING_STARTED
-from butterbot.features.stats.views import NEW_PLAYER, game_stats_embed
+from butterbot.features.stats.views import NEW_PLAYER, game_stats_page
 from tests.fakes import FakeInteraction, FakeUser, layout_text
 
 
@@ -68,9 +68,9 @@ async def test_blackjack_rules_button_stays_usable(db):
 
 
 def test_new_players_get_a_starting_point():
-    assert game_stats_embed(FakeUser(), {}).description == NEW_PLAYER
+    assert NEW_PLAYER in layout_text(game_stats_page({}).body)
     played = {"rolls_played": 1, "rolls_won": 1}
-    assert game_stats_embed(FakeUser(), played).description is None
+    assert NEW_PLAYER not in layout_text(game_stats_page(played).body)
     assert "/daily" in GETTING_STARTED
 
 
