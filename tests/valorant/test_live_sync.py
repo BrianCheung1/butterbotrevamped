@@ -201,11 +201,11 @@ async def test_stored_summaries_give_the_totals_at_once(games_repo):
     # n20-n24 and the previous act's first games: one page finds the act's start.
     assert [c for c in api.calls if c[0] != "list"] == [("page", 20)]
     assert not second.complete  # first bloods still loading for the stored 20
-    overview = views.StatsScreen(second, 1, loading=True).embed()
-    assert any("Loading (5 of 25" in f.value for f in overview.fields)
+    style = views.playstyle(second, loading=True)
+    assert any("Loading (5 of 25" in f.value for f in style.fields)
     report = await load_all(api, games_repo)
     assert report.complete and len(report.details) == 25
-    assert any(f.name == "🩸 Openers" for f in views.stats_overview(report).fields)
+    assert any(f.name == "🩸 Openers" for f in views.playstyle(report).fields)
 
 
 async def test_older_games_only_henrikdev_stored(games_repo):
@@ -263,9 +263,7 @@ async def test_a_game_henrikdev_cant_serve_is_skipped(games_repo):
     report = await load_all(api, games_repo)
     assert report.totals_complete and report.details_loaded == 24
     assert ("game", "n3") in api.calls  # tried, failed, others still loaded
-    openers = next(
-        f for f in views.stats_overview(report).fields if "Openers" in f.name
-    )
+    openers = next(f for f in views.playstyle(report).fields if "Openers" in f.name)
     assert openers.name == "🩸 Openers (from 24 of 25 games)"
 
 

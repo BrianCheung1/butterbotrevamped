@@ -91,7 +91,7 @@ def _leaderboards(found: list[tuple[str, int, dict]], in_server: bool) -> str:
             " See `/leaderboard`." if in_server else ""
         )
     lines = [
-        f"{rank_label(rank)} {BOARD_CHOICES[key][0]} — {board_value(key, row)}"
+        f"{rank_label(rank)} {BOARD_CHOICES[key][0]} • {board_value(key, row)}"
         for key, rank, row in found
     ]
     return "\n".join(lines) + ("" if in_server else "\n-# Across every server")

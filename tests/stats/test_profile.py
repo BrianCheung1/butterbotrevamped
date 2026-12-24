@@ -90,7 +90,7 @@ async def test_a_full_profile_in_a_server(db):
     assert "Wallet **$1,550,000**" in shown["💰 Money"]
     assert "⛏️ Mining **Level 12** `" in shown["⚒️ Work"]
     assert "of the way to 13" in shown["⚒️ Work"]
-    assert shown["🏆 Leaderboards"].startswith("🥇 Balance — **$1,550,000**")
+    assert shown["🏆 Leaderboards"].startswith("🥇 Balance • **$1,550,000**")
     assert "🥇 Mining level" in shown["🏆 Leaderboards"]
     owns = f"Owns 1/{len(titles.TITLES)}: 🥈"
     assert shown["🏷️ Titles"] == f"Showing **🥈 Big Shot**\n{owns}"

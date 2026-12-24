@@ -105,8 +105,8 @@ async def test_leaderboard_overview_then_a_board_and_back():
 
     overview = layout_text(view)
     assert overview.startswith("## 🏆 Leaderboards")
-    assert "Cash in your wallet" in overview
-    assert "🥇 P1 — **$50** • You: #2" in overview
+    assert "Cash in your wallet" not in overview  # in the menu instead
+    assert "💰 **Balance** • P1 **$50** • You: #2" in overview
     assert "No one yet" in overview and "Updated <t:" in overview
     assert "Next" not in [getattr(c, "label", None) for c in items(view)]
 

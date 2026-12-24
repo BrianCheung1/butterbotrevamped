@@ -13,6 +13,19 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.72.0 - 2026-12-24
+
+Shorter `/valorant stats` and `/leaderboard` overviews that fit on one screen.
+
+### New
+
+- 🩸 `/valorant stats` has a **Playstyle** tab with your openers, party and lobby, and rounds, so the Overview fits on one screen. Matches moved to the second row of buttons.
+
+### Changed
+
+- 🏆 The `/leaderboard` overview shows each board on one line; what each board ranks is in the menu and on the board's own page.
+- Leaderboards and `/profile` separate a name and its score with "•", like the rest of the bot.
+
 ## 1.71.0 - 2026-12-24
 
 TFT rank emblems, older Valorant games downloaded in full, when you were last pied, and tied places on `/leaderboard`.

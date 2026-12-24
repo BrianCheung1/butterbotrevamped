@@ -152,7 +152,7 @@ def _named(name: str, row: dict) -> str:
 
 
 def _line(i: int, name: str, kind: str, row: dict) -> str:
-    return f"{rank_label(i)} {_named(name, row)} — {board_value(kind, row)}"
+    return f"{rank_label(i)} {_named(name, row)} • {board_value(kind, row)}"
 
 
 OVERVIEW = "overview"
@@ -227,13 +227,13 @@ def overview_leads(
         elif rows:
             top = rows[0]
             name = _named(member_name(guild, top["user_id"]), top)
-            lead = f"🥇 {name} — {board_value(key, top)}"
+            lead = f"{name} {board_value(key, top)}"
         else:
-            lead = "No one yet. Be the first!"
+            lead = "No one yet"
         if viewer_id is not None and rows:
             rank = rank_of(rows, viewer_id)
             lead += f" • You: #{rank}" if rank else " • You: not ranked"
-        found.append((f"{emoji} {label}", about, lead))
+        found.append((f"{emoji} **{label}**", about, lead))
     return found
 
 
@@ -266,15 +266,19 @@ def board_card(
     someone is looking. Returns (card, page shown, pages)."""
     updated = f"Updated {embeds.relative(utcnow())}"
     if kind == OVERVIEW:
-        leads = "\n\n".join(
-            f"**{name}**\n-# {about}\n{lead}"
-            for name, about, lead in overview_leads(boards, guild, viewer_id)
+        # One line a board, so the overview fits on one screen; what each
+        # ranks is in the menu and on the board's own page.
+        leads = "\n".join(
+            f"{name} • {lead}"
+            for name, _, lead in overview_leads(boards, guild, viewer_id)
         )
         card = layout.card(
             layout.heading(OVERVIEW_TITLE),
             layout.text(leads),
             menu,
-            layout.small(f"{updated} • Pick a board to see its full ranking"),
+            layout.small(
+                f"{updated} • Pick a board for its full ranking and how to climb it"
+            ),
         )
         return card, 0, 1
     rows = boards[kind]
