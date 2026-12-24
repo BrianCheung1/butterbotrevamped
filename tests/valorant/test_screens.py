@@ -334,4 +334,6 @@ async def test_games_pied_says_when_the_last_one_was():
     row = {"name": "me", "tag": "NA1", "pi": 2, "place": 1,
            "last_pi": "2026-12-20T00:00:00Z"}  # fmt: skip
     then = embeds.relative(datetime(2026, 12, 20, tzinfo=UTC))
-    assert views.pi_lines([row], 0) == f"🥇 **me#NA1** • 2 games pied • {then}"
+    header, line = views.pi_lines([row], 0).splitlines()
+    assert "Player" in header and "Pied" in header
+    assert line.endswith(f"` 🥇 {then}") and "me#NA1" in line and " 2`" in line

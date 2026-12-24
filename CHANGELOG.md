@@ -23,6 +23,7 @@ the rebuilt bot.
 - 📜 TFT Matches and a comp's games are one lined-up row a game (place, top trait, level) after its medal; Comps shows each comp's games, average, top 4 and wins in boxes; Units is a table with the most built items under it.
 - 🎯 `/valorant mmr` lists RR per match as rows: ✅/❌, the RR, the map and the rank it left you on, with the RR change and record in boxes.
 - 🏆 The Valorant and TFT rank leaderboards are lined-up rows after each player's rank icon, with 🥇🥈🥉 for the top three, and fit a phone.
+- π The Games pied tab is lined up the same way: rank icon, place, player and games pied, then when they last got pied.
 
 ## 1.73.0 - 2026-12-24
 
