@@ -11,11 +11,10 @@ Components V2 and modals (decision 0005), in this order:
 - [ ] **Valorant game-ended alerts:** post a short summary when a linked player finishes a
   Competitive game (poll the match lists, busier players more often). Needs a decision: it
   adds a table for who's watched and where to post.
-- [ ] **Split `valorant/rules.py`** (about 900 lines: ranks, MMR, totals, saved games).
-  Needs a decision: splitting a module.
 
 ## Done
 
+- [x] #152 Split `valorant/rules.py` into a `rules/` package: ranks, mmr, matches, games (decision 0009)
 - [x] #114 Consistency pass: one record format, plurals, quieter `/notifications`, a count beside Last 10, scoreboard key on top (1.53.0)
 - [x] #113 V2 `/movie list` and `/steal`: cards, the target menu inside, no page buttons on one page (1.52.0)
 - [x] #112 V2 `/bank`, `/stats` and `/bot-stats`: lines instead of boxes side by side, tabs under the card (1.51.0)

@@ -169,7 +169,7 @@ Features that need nothing shared (movies, valorant, player) build their own in 
 | `work` | `catalog`, `rules`, `shop`, `repository`, `service`, `errors`, `views`, `cog` | Mining and fishing, levels, the shop and equipping. `catalog.py` holds the items, prices and loot tables; `shop.py` is the `/shop` screen (kept out of `views.py` for size). |
 | `steal` | `rules`, `repository`, `service`, `errors`, `views`, `cog` | Stealing from other players: odds, take, cooldowns and a minimum balance (tuning at the top of `rules.py`); the `/steal` panel in `views.py`. |
 | `stats` | `repository`, `views`, `cog` | `/stats`, `/leaderboard` and the daily leaderboard post. |
-| `valorant` | `rules`, `api`, `repository`, `service`, `views`, `cog` | HenrikDev lookups with a rate limiter, every stored match, stats by period, rank refresh and leaderboard. |
+| `valorant` | `rules` (`ranks`, `mmr`, `matches`, `games`), `api`, `repository`, `service`, `views`, `cog` | HenrikDev lookups with a rate limiter, every stored match, stats by period, rank refresh and leaderboard. |
 | `movies` | `api`, `repository`, `views`, `cog` | OMDb search, a picker to save a movie, and each server's list. |
 | `patchnotes` | `rules`, `repository`, `service`, `views`, `cog` | Announces each new `CHANGELOG.md` version once, from `main`, and pages through them in `/patchnotes`. |
 | `player` | `rules`, `repository`, `service`, `views`, `cog` | `/player`: the owner's view of one player (record, money ledger, stats) and fixes that are logged and can be undone. |
