@@ -32,7 +32,7 @@ def steal_embed(
                 f"You stole **{money(outcome.amount)}** from {target.mention} "
                 f"({percent:.1f}% of their wallet)."
             ),
-            user=thief,
+            stamped=False,
         )
     else:
         embed = embeds.failure(
@@ -41,36 +41,30 @@ def steal_embed(
                 f"{target.mention} caught you. You paid them **{money(outcome.amount)}** "
                 f"({FAIL_PENALTY:g}× what you tried to take)."
             ),
-            user=thief,
+            stamped=False,
         )
-    embed.add_field(
-        name=f"{Icon.WALLET} Your wallet",
-        value=embeds.wallet_line(outcome.thief_after, outcome.thief_balance),
-        inline=True,
-    )
-    embed.add_field(
-        name=f"{Icon.WALLET} {target.display_name}'s wallet",
-        value=embeds.wallet_line(outcome.target_after, outcome.target_balance),
-        inline=True,
-    )
-    embed.add_field(
-        name="🎯 Odds",
-        value=f"**{outcome.chance:.0%}**",
-        inline=True,
-    )
-    if outcome.next_steal_at:
-        embed.add_field(
-            name=f"{Icon.TIME} Steal again",
-            value=embeds.relative(outcome.next_steal_at),
-            inline=True,
+    fact = embeds.fact
+    return embeds.add_lines(
+        embed,
+        fact(
+            f"{Icon.WALLET} Your wallet",
+            embeds.wallet_line(outcome.thief_after, outcome.thief_balance),
+        ),
+        fact(
+            f"{Icon.WALLET} {target.display_name}'s wallet",
+            embeds.wallet_line(outcome.target_after, outcome.target_balance),
+        ),
+        fact("🎯 Odds", f"**{outcome.chance:.0%}**"),
+        fact(f"{Icon.TIME} Steal again", embeds.relative(outcome.next_steal_at))
+        if outcome.next_steal_at
+        else "",
+        fact(
+            f"🛡️ {target.display_name} is safe",
+            f"until {embeds.relative(outcome.protected_until)}",
         )
-    if outcome.protected_until:
-        embed.add_field(
-            name=f"🛡️ {target.display_name} is safe",
-            value=f"until {embeds.relative(outcome.protected_until)}",
-            inline=True,
-        )
-    return embed
+        if outcome.protected_until
+        else "",
+    )
 
 
 PROTECTED_PER_PAGE = 10

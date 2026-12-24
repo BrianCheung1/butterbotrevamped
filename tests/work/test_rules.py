@@ -101,6 +101,6 @@ def test_screens_show_the_real_level_bonus():
     result = WorkResult(
         rules.WorkType.MINING, rules.Catch("Coal", 100, 5), record, None
     )
-    earnings = views.work_embed(FakeUser(), result).fields[0].value
-    assert "Level bonus (40%): +$40" in earnings
+    earnings = views.work_embed(FakeUser(), result).description
+    assert "Level 40%  +$40" in earnings
     assert "**40%**" in views.level_up_embed(FakeUser(), result).description

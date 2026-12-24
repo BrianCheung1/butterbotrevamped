@@ -10,7 +10,7 @@ import pytest
 from butterbot.core import checks
 from butterbot.features.moderation.cog import Moderation
 from butterbot.features.moderation.rules import DEFAULT_MUTE
-from tests.fakes import FakeBot, FakeInteraction, http_error
+from tests.fakes import FakeBot, FakeInteraction, facts, http_error
 
 SERVER_OWNER = 50
 
@@ -75,8 +75,8 @@ async def test_muting_times_the_member_out(cog):
     assert target.timeouts == [(timedelta(minutes=30), "spamming")]
     [reply] = i.sent
     assert reply["ephemeral"] and reply["embed"].title == "🔇 Member muted"
-    fields = {f.name: f.value for f in reply["embed"].fields}
-    assert fields == {"Reason": "spamming", "By": MOD.mention}
+    found = facts(reply["embed"])
+    assert (found["📝 Reason"], found["👮 By"]) == ("spamming", MOD.mention)
 
 
 async def test_no_duration_mutes_for_the_longest_discord_allows(cog):

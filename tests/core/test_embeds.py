@@ -12,7 +12,7 @@ from butterbot.features.heist.service import Heist, HeistResult
 from butterbot.features.heist.views import lobby_items, results_card
 from butterbot.features.steal.repository import StealOutcome
 from butterbot.features.steal.views import steal_embed
-from tests.fakes import FakeUser, layout_text
+from tests.fakes import FakeUser, facts, layout_text
 
 
 def fields(embed):
@@ -51,10 +51,10 @@ def test_add_balance_shows_changes_and_capacity():
         bank_cap=1000,
         bank_before=500,
     )
-    values = fields(embed)
+    values = facts(embed)
     assert values["💰 Wallet"] == "**$900** (−$100)"
     assert values["🏦 Bank"].startswith("**$600** / $1,000 (+$100)")
-    assert "60%" in values["🏦 Bank"]
+    assert "60%" in embed.description and not embed.fields
 
 
 def test_error_embed_drops_a_duplicate_cross():
@@ -76,7 +76,8 @@ def test_deposit_shows_both_balances_before_and_after():
 
 def test_give_shows_both_wallets():
     embed = give_embed(FakeUser(1), FakeUser(2, "bob"), 50, 450, 150)
-    values = fields(embed)
+    values = facts(embed)
+    assert embed.author.name is None and embed.timestamp is None  # Discord shows both
     assert values["💰 Your wallet"] == "**$450** (−$50)"
     assert values["💰 bob's wallet"] == "**$150** (+$50)"
 
@@ -85,8 +86,8 @@ def test_daily_shows_next_claim_and_reset_warning():
     next_claim = datetime(2026, 12, 10, tzinfo=UTC)
     claim = DailyClaim(1000, 0, 1, 5000, True, next_claim)
     embed = daily_embed(FakeUser(), claim)
-    values = fields(embed)
-    assert "Total: $1,000" in values["Reward"]
+    values = facts(embed)
+    assert "Total  $1,000" in embed.description  # the reward table
     assert f"<t:{int(next_claim.timestamp())}:R>" in values["⏳ Next claim"]
     assert embed.color == Color.WARNING
     assert "streak started over" in embed.footer.text
@@ -104,7 +105,7 @@ def test_steal_shows_both_wallets_and_cooldowns():
         now + timedelta(hours=3),
     )
     embed = steal_embed(FakeUser(1), FakeUser(2, "bob"), outcome)
-    values = fields(embed)
+    values = facts(embed)
     assert values["💰 Your wallet"] == "**$1,100** (+$100)"
     assert values["💰 bob's wallet"] == "**$1,900** (−$100)"
     assert values["🎯 Odds"] == "**50%**"

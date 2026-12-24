@@ -125,3 +125,10 @@ code blocks and embeds on phones (checked 2026-12-24).
 
 - An error goes through `replies.refuse` (private) and says what to do next.
 - A result on a panel is one `Notice` line in its card, not a new message.
+- A one-off command reply (/fish, /daily, /give, /steal, a purchase) stays an embed
+  (decision 0005), built like a card: the result in the description, a small
+  `embeds.table` only where numbers add up (catch + bonuses = total), then one
+  `embeds.fact(label, value)` line per fact added with `embeds.add_lines` (and
+  `add_balance` for the wallet). Never a field per fact: a field puts its label on one line and
+  its value on the next, twice as tall on a phone. Make it with `stamped=False` and no
+  `user=`: Discord already shows who used the command and when.

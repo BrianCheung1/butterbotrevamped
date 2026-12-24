@@ -8,7 +8,7 @@ from time import monotonic, time
 import discord
 
 from butterbot.core import embeds
-from butterbot.core.embeds import BLANK, Color, Icon, money, signed
+from butterbot.core.embeds import Color, Icon, money, signed
 from butterbot.core.views import OwnedView
 from butterbot.features.economy.titles import PREFIX as TITLE_PREFIX
 from butterbot.features.work import rules
@@ -17,38 +17,39 @@ from butterbot.features.work.service import Purchase, WorkResult, WorkService
 
 
 def work_embed(user: discord.abc.User, result: WorkResult) -> discord.Embed:
+    """What they caught, the pay adding up in a small table, then one line
+    each for the level, the wallet and the tool."""
     kind, rec, catch = result.kind, result.record, result.catch
+    rows = [["Catch", money(catch.value)]]
+    if rec.pay.level_bonus:
+        rows.append(
+            [f"Level {level_bonus_pct(rec.level)}%", signed(rec.pay.level_bonus)]
+        )
+    if rec.pay.tool_bonus:
+        tool_pct = int(rules.tool_bonus(result.tool) * 100)
+        rows.append([f"Tool {tool_pct}%", signed(rec.pay.tool_bonus)])
+    rows.append(["Total", money(rec.pay.total)])
     embed = embeds.success(
         f"{kind.emoji} {kind.title}",
-        description=f"You {kind.past_tense} a **{catch.item}**!",
-        user=user,
+        description=f"You {kind.past_tense} a **{catch.item}**!\n"
+        + embeds.table(rows, right={1}),
+        stamped=False,
     )
-    tool_pct = int(rules.tool_bonus(result.tool) * 100)
-    embed.add_field(
-        name="💵 Earnings",
-        value=(
-            f"Catch: {money(catch.value)}\n"
-            f"{Icon.LEVEL} Level bonus ({level_bonus_pct(rec.level)}%): "
-            f"{signed(rec.pay.level_bonus)}\n"
-            f"{Icon.TOOL} Tool bonus ({tool_pct}%): {signed(rec.pay.tool_bonus)}\n"
-            f"**Total: {money(rec.pay.total)}**"
+    tool = (
+        rules.tool_display_name(result.tool)
+        if result.tool
+        else "none, buy one in /shop"
+    )
+    embeds.add_lines(
+        embed,
+        embeds.fact(
+            f"{Icon.XP} Level {rec.level}",
+            f"`{embeds.progress_bar(rec.xp, rec.next_level_xp)}` +{catch.xp} XP",
         ),
-        inline=True,
+        f"-# {rec.xp:,} / {rec.next_level_xp:,} XP to level {rec.level + 1}",
     )
-    xp = f"+{catch.xp} XP"
-    embed.add_field(
-        name=f"{Icon.XP} {kind.title} Level {rec.level}",
-        value=(
-            f"`{embeds.progress_bar(rec.xp, rec.next_level_xp)}`\n"
-            f"{rec.xp:,} / {rec.next_level_xp:,} XP\n{xp}"
-        ),
-        inline=True,
-    )
-    embed.add_field(name=BLANK, value=BLANK, inline=False)
     embeds.add_balance(embed, wallet=rec.balance, before=result.prev_balance)
-    tool = rules.tool_display_name(result.tool) if result.tool else "None (see /shop)"
-    embed.add_field(name=f"{Icon.TOOL} Tool", value=tool, inline=True)
-    return embed
+    return embeds.add_lines(embed, embeds.fact(f"{Icon.TOOL} Tool", tool))
 
 
 def level_bonus_pct(level: int) -> int:
@@ -81,20 +82,14 @@ def purchase_embed(
     embed = embeds.success(
         f"{Icon.SHOP} Purchase complete",
         description=f"You bought **{bought.name}** for **{money(bought.price)}**.",
-        user=user,
+        stamped=False,
     )
     embeds.add_balance(embed, wallet=wallet, before=wallet + bought.price)
     if rules.is_tool(bought.key):
-        embed.add_field(
-            name="Next step",
-            value="Press **Equip now**, or use `/equip`.",
-            inline=True,
-        )
+        embeds.add_lines(embed, "-# Press **Equip now**, or use `/equip`.")
     elif bought.key.startswith(TITLE_PREFIX):
-        embed.add_field(
-            name="Showing now",
-            value="It's next to your name. Switch titles in `/equip` → Title.",
-            inline=True,
+        embeds.add_lines(
+            embed, "-# It's next to your name now. Switch titles in `/equip` → Title."
         )
     return embed
 
