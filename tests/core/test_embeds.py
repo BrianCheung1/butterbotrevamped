@@ -167,3 +167,19 @@ def test_next_midnight_is_the_next_utc_day():
     assert embeds.next_midnight(now) == datetime(2026, 1, 2, tzinfo=UTC)
     stamp = int(datetime(2026, 1, 2, tzinfo=UTC).timestamp())
     assert embeds.nightly(now) == f"every night at <t:{stamp}:t>"
+
+
+def test_pill_boxes_a_value():
+    assert embeds.pill("83 RR") == "`83 RR`"
+    assert embeds.pill("a`b") == "`a'b`"  # a backtick would end the box
+
+
+def test_table_lines_up_columns():
+    text = embeds.table([["Map", "Games"], ["Lotus", "65"], ["Bind", "7"]], right={1})
+    assert text == "```\nMap    Games\nLotus     65\nBind       7\n```"
+
+
+def test_table_colours_rows_only_when_asked():
+    text = embeds.table([["W", "Ascent"], ["L", "Bind"]], colors=["green", None])
+    assert text.startswith("```ansi\n\u001b[32mW  Ascent\u001b[0m\nL  Bind")
+    assert embeds.table([["a"]], colors=[None]).startswith("```\n")  # plain

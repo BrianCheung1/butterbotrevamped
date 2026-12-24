@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.73.0 - 2026-12-24
+
+A new look for `/valorant stats`: values in boxes and stats in lined-up tables.
+
+### Changed
+
+- 📊 `/valorant stats` Overview shows your record, K/D/A, ACS, ADR and headshots in one lined-up table, and your rank and records in boxes.
+- 🩸 Playstyle shows openers, the people you play with and rounds as tables, with bars for rounds won by buy.
+- 📜 Matches is a table, one game a line, with wins in green and losses in red on desktop.
+- 🎮 Last game starts with the result ("Victory 13-10") on a green or red card and your line in boxes, then a table per team with your row highlighted.
+
 ## 1.72.0 - 2026-12-24
 
 Shorter `/valorant stats` and `/leaderboard` overviews that fit on one screen.

@@ -30,7 +30,7 @@ def test_rank_shows_peak_and_rr_to_go():
     assert rank.peak == "Platinum 1 (V25 Act 2)"
     assert rank.to_next == 46
     line = views._rank_line(rank)
-    assert line.startswith("**Gold 3** • 54 RR (46 to rank up)")
+    assert line.startswith("`Gold 3` `54 RR` (46 to rank up)")
     assert line.endswith("-# 🏔️ Peak Platinum 1 (V25 Act 2)")
     assert "This act" not in line  # Riot's act record is left out
 
@@ -110,9 +110,9 @@ def played(made, received, red=13, blue=5):
 def test_averages_per_game_and_per_round():
     t = totals(played(3000, 2000), played(1500, 2500, red=5, blue=13))
     text = views.averages(t)
-    assert "K/D/A a game **" in text
-    assert "DDΔ **+0**" in text  # 4500 dealt, 4500 taken
-    assert text.endswith(f"Headshots **{t.hs:.1f}%**")
+    assert "K/D/A   20.0/10.0/5.0" in text  # a game
+    assert "DDΔ   +0" in text  # 4500 dealt, 4500 taken
+    assert f"HS      {t.hs:.1f}%" in text
 
 
 def test_no_ddelta_when_a_game_doesnt_say_damage_taken():

@@ -81,23 +81,23 @@ async def test_tabs_row_and_the_overview(games_repo):
     fields = {f.name: f.value for f in overview.fields}
     assert not any(n in fields for n in ("🧭 Rounds", "👥 Party & lobby"))
     most = fields["🔁 Most played"].splitlines()
-    assert most[0] == "Map **Ascent** • 3 games • **2W-1L** (67%)"
+    assert most[0] == "Map **Ascent** • 3 games • `2W-1L` 67%"
     assert most[1].startswith("Agent **")
     assert (
         names(overview).index("🔁 Most played") == names(overview).index("⭐ Best") - 1
     )
     best = fields["⭐ Best"].splitlines()
-    assert best[0] == "Map **Ascent** • **2W-1L** (67%)"
+    assert best[0] == "Map **Ascent** • `2W-1L` 67%"
     assert best[1].startswith("Agent **")
     assert "Longest 🔥 **2W** • 🧊 **1L**" in fields["📅 Last 10 (newest first)"]
     view.tab = "playstyle"  # openers, party and rounds have their own tab
     fields = {f.name: f.value for f in view.embed().fields}
-    assert "Pistols **60%**" in fields["🧭 Rounds"]  # 3 of 5 games won both
+    assert "Pistols   60%" in fields["🧭 Rounds"]  # 3 of 5 games won both
     openers = next(v for k, v in fields.items() if "Openers" in k)
-    assert "a game" in openers and "MVP **5** • Top 3 **5**" in openers
+    assert "a game" in openers and "MVP `5` • Top 3 `5`" in openers
     assert "Teammates traded your death" in openers
-    assert "Rounds won: " not in fields["🧭 Rounds"]  # only pistol rounds here
-    assert "Average rank: You **Gold 3**" in fields["👥 Party & lobby"]
+    assert "Rounds won by buy" not in fields["🧭 Rounds"]  # only pistol rounds here
+    assert "Average rank • You **Gold 3**" in fields["👥 Party & lobby"]
     assert "Top agents" not in fields and "🗺️ Maps" not in fields
 
 
@@ -108,7 +108,7 @@ async def test_maps_tab_and_one_maps_page(games_repo):
     maps = view.embed()
     assert [f.name for f in maps.fields] == ["Ascent • 3 games", "Bind • 2 games"]
     ascent = maps.fields[0].value
-    assert ascent.startswith("**2W-1L** (67%) • K/D/A **20.0/10.0/4.0**")
+    assert ascent.startswith("`2W-1L` 67% • K/D/A **20.0/10.0/4.0**")
     assert ascent.endswith("Placement **#1.0**")
     assert "Attack **" in ascent and "First bloods **" in ascent
     [card] = [c for c in view.children if isinstance(c, discord.ui.Container)]
@@ -131,7 +131,7 @@ async def test_agents_tab_and_one_agents_page(games_repo):
     view.tab, view.picked = "agents", "Sova"
     view.redraw()
     page = view.embed()
-    assert "**0W-2L** (0%) in 2 games" in page.description
+    assert "`0W-2L` 0% in 2 games" in page.description
     maps = next(f.value for f in page.fields if f.name == "🗺️ Maps")
     assert {line.split("**")[1] for line in maps.splitlines()} == {"Ascent", "Bind"}
 
@@ -323,7 +323,7 @@ async def test_matches_open_any_saved_games_scoreboard(games_repo):
     assert hit.edits[-1]["view"] is view and hit.edits[-1]["embed"] is None
     text = layout_text(view)
     assert (
-        "## 🎮 Ascent\n**Defeat 5-13** • you were 🔴 Red •" in text
+        "## Defeat 5-13\nAscent • Competitive • you were 🔴 Red" in text
         and "-# Played <t:" in text
     )
     # A card for the result, one per team in its colour, then "Your game".
@@ -375,11 +375,11 @@ async def test_last_game_and_a_picked_game_show_your_game(games_repo):
     assert "Rounds won after" not in last
     red = layout_text(view.board[1]).splitlines()[0]
     assert red == "**🔴 Red Team (13) • Avg Gold 3**"
-    assert "Pistols **100%**" in last and "Plants **0** • Defuses **0**" in last
-    assert "a game" not in last
+    assert "Pistols   100%" in last and "Plants    0       Defuses  0" in last
+    assert "a game" not in last  # one game: plants and defuses as they are
 
     summary = view._game_stats("c")  # a lost game
-    assert "Pistols **0%**" in summary
+    assert "Pistols   0%" in summary
     assert view._game_stats("nope") is None
 
 

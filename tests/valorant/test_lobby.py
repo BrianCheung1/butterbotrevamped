@@ -43,13 +43,13 @@ def test_solo_party_and_who_you_queue_with():
     assert t.solo == [1, 0, 0] and t.party == [2, 1, 0]
     assert t.partners == {"mate": [2, 1, 0, "mate#NA1"]}
     text = views._party_and_lobby(t)
-    assert "Solo **1W-0L** (100%) • With a party **2W-1L** (67%)" in text
-    assert "With **mate#NA1** 3 games • **2W-1L** (67%)" in text
+    assert "Solo `1W-0L` 100% • With a party `2W-1L` 67%" in text
+    assert "mate#NA1         3  2W-1L   67%" in text  # a row of the table
 
 
 def test_partners_need_three_games():
     t = totals_for([game("a", party=("me", "mate")), game("b", party=("me", "mate"))])
-    assert "With **mate" not in views._party_and_lobby(t)
+    assert "mate#NA1" not in views._party_and_lobby(t)
 
 
 def test_lobby_ranks_leave_out_unrated():
@@ -57,7 +57,7 @@ def test_lobby_ranks_leave_out_unrated():
     t = totals_for([game("a", tiers=tiers), game("b", tiers={**tiers, "you": 21})])
     assert (t.own_tiers, t.team_tiers, t.enemy_tiers) == ([20, 20], [18, 18], [21])
     assert views._party_and_lobby(t).endswith(
-        "Average rank: You **Diamond 3** • Teammates **Diamond 1** • "
+        "Average rank • You **Diamond 3** • Teammates **Diamond 1** • "
         "Enemies **Ascendant 1**"
     )
 

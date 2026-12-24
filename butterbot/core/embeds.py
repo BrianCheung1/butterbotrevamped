@@ -104,6 +104,44 @@ def progress_bar(current: int | float, total: int | float, width: int = 10) -> s
     return f"{FILLED * filled}{EMPTY * (width - filled)} {int(ratio * 100)}%"
 
 
+def pill(text: str) -> str:
+    """A value in a grey box (`Diamond 1`), so a number stands out from its
+    label. Custom emojis, bold and timestamps don't show inside one."""
+    return f"`{text.replace('`', "'")}`"
+
+
+ANSI = {"green": 32, "red": 31, "yellow": 33, "blue": 34, "grey": 30}
+
+
+def table(
+    rows: list[list[str]],
+    right: set[int] = frozenset(),
+    colors: list[str | None] | None = None,
+) -> str:
+    """Rows in lined-up columns in a code block (columns in `right` lined up
+    on the right, for numbers). `colors` gives each row a colour ("green",
+    "red"...), or None: Discord shows them on desktop; phones may show the
+    table in one colour, so a colour never carries meaning alone. Custom
+    emojis, bold and timestamps don't show inside a table."""
+    widths = [max(len(r[i]) for r in rows if i < len(r)) for i in range(len(rows[0]))]
+
+    def line(row: list[str]) -> str:
+        cells = [
+            cell.rjust(widths[i]) if i in right else cell.ljust(widths[i])
+            for i, cell in enumerate(row)
+        ]
+        return "  ".join(cells).rstrip()
+
+    lines = [line(r) for r in rows]
+    if not colors or not any(colors):
+        return "```\n" + "\n".join(lines) + "\n```"
+    lines = [
+        f"\u001b[{ANSI[c]}m{text}\u001b[0m" if c else text
+        for text, c in zip(lines, colors + [None] * len(lines))
+    ]
+    return "```ansi\n" + "\n".join(lines) + "\n```"
+
+
 def clip(text: str, limit: int = 1024) -> str:
     """Fit text in an embed field (1024 characters) or another limit."""
     return text if len(text) <= limit else text[: limit - 1] + "…"

@@ -24,7 +24,7 @@ def games(n: int) -> str:
 
 
 def record(t: rules.Totals) -> str:
-    return f"**{embeds.record(t.wins, t.losses, t.draws)}** ({t.win_rate:.0f}%)"
+    return f"{embeds.pill(embeds.record(t.wins, t.losses, t.draws))} {t.win_rate:.0f}%"
 
 
 def kda(t: rules.Totals) -> str:
@@ -86,18 +86,20 @@ def rounds_summary(t: rules.Totals) -> str | None:
     x, n = t.extras, t.extras_games
     multi = x.get("multi") or {}
     won, played = x.get("clutch", [0, 0])
-    return (
-        f"{sides(t)} • Pistols **{pct(t.rate('pistol'))}** • KAST **{pct(t.kast)}**\n"
-        f"Clutches won **{won}** (last alive {played} times) • "
-        f"3K **{multi.get('3', 0)}** • 4K **{multi.get('4', 0)}** • "
-        f"Aces **{multi.get('5', 0)}**\n"
-        + (
-            f"Plants **{x.get('plants', 0)}** • Defuses **{x.get('defuses', 0)}**"
-            if n == 1
-            else f"Plants **{rules.ratio(x.get('plants', 0), n):.1f}** • "
-            f"Defuses **{rules.ratio(x.get('defuses', 0), n):.1f}** a game"
-        )
-    ) + (f"\n{buys}" if (buys := buys_line(t)) else "")
+    per = (lambda v: str(v)) if n == 1 else (lambda v: f"{rules.ratio(v, n):.1f}")
+    grid = embeds.table(
+        [
+            ["Attack", pct(t.rate("atk")), "Defense", pct(t.rate("def"))],
+            ["Pistols", pct(t.rate("pistol")), "KAST", pct(t.kast)],
+            ["Clutches", f"{won} of {played}", "Aces", str(multi.get("5", 0))],
+            ["3K", str(multi.get("3", 0)), "4K", str(multi.get("4", 0))],
+            ["Plants", per(x.get("plants", 0)), "Defuses", per(x.get("defuses", 0))],
+        ]
+    )
+    note = "Clutches: won of times last alive" + (
+        "" if n == 1 else " • Plants and defuses a game"
+    )
+    return grid + f"\n-# {note}" + (f"\n{buys}" if (buys := buys_line(t)) else "")
 
 
 def _share(row: list[int] | None) -> str:
@@ -131,12 +133,12 @@ BUY_LABELS = {"eco": "Eco", "force": "Force buy", "full": "Full buy"}
 def buys_line(t: rules.Totals) -> str | None:
     """Round win rate by their team's buy (pistols are already shown)."""
     buys = t.log.get("buy") or {}
-    parts = [
-        f"{label} {_share(row)} ({row[1]})"
+    rows = [
+        [label, embeds.progress_bar(row[0], row[1]), f"{row[1]} rounds"]
         for key, label in BUY_LABELS.items()
         if (row := buys.get(key)) and row[1]
     ]
-    return "Rounds won: " + " • ".join(parts) if parts else None
+    return "Rounds won by buy\n" + embeds.table(rows, right={2}) if rows else None
 
 
 def spike_lines(t: rules.Totals) -> list[str]:

@@ -31,7 +31,9 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
 - Reuse what's in `core/` instead of writing it again:
   - `embeds.*` for every reply (`success`, `failure`, `make`, money formats); `embeds.plural(n,
     word)` for a count ("3 tickets", never "ticket(s)") and `embeds.record(w, l, d)` for a
-    win/loss record ("5W-3L", "-1D" only with draws)
+    win/loss record ("5W-3L", "-1D" only with draws); `embeds.pill(text)` for a value
+    in a grey box and `embeds.table(rows, right, colors)` for lined-up columns in a code
+    block (colours show on desktop only, so never carry meaning alone)
   - `OwnedView` for buttons and menus that belong to one person; `PaginatedView` for pages
     (`page_buttons()` when the view rebuilds its own items); `tab_button` for every tab
     (open tab blue and not pressable, the rest grey)
