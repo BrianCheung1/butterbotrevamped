@@ -469,7 +469,7 @@ def test_log_stats_reach_the_totals_and_the_pages():
         "Teammates traded your death **0** times (**0%**)\n"
         "You traded a teammate's death **0** times"
     )
-    assert breakdowns.spike_lines(t) == ["Retakes (they planted): **0%** won (1)"]
+    assert breakdowns.spike_lines(t).splitlines()[2] == "Retakes   0%       1"
     assert breakdowns.log_note(t) == ("π, trades, buys, spike sites: 1 of 2 games")
     assert breakdowns.log_note(t, all_time=True).endswith(
         "(the rest aren't downloaded in full yet)"
@@ -479,7 +479,7 @@ def test_log_stats_reach_the_totals_and_the_pages():
 def test_no_log_means_no_new_lines():
     t = rules.Totals(matches=3)
     assert breakdowns.trades_line(t) is None and breakdowns.buys_line(t) is None
-    assert breakdowns.spike_lines(t) == [] and breakdowns.log_note(t) is None
+    assert breakdowns.spike_lines(t) is None and breakdowns.log_note(t) is None
     assert breakdowns.first_death_lost(t) is None
 
 

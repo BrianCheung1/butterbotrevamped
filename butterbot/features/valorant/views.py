@@ -34,11 +34,13 @@ logger = setup_logger("Valorant")
 RED = discord.Color.from_rgb(220, 20, 60)
 BLUE = discord.Color.from_rgb(65, 105, 225)
 GREY = discord.Color.from_rgb(128, 128, 128)
-RESULT_EMOJI = {"win": "✅", "loss": "❌", "draw": "➖"}
+RESULTS = ("win", "loss", "draw")
+# A game's result everywhere (/valorant mmr, Matches): shapes, not only colours
+RESULT_EMOJI = {"win": "✅", "loss": "❌", "draw": "➖", None: "➖"}
 MATCHES_PER_PAGE = 8
 # A scoreboard's parts, so the whole fits in V2's 4000 characters with room
 # for its heading and key: two teams, then "Your game".
-TEAM_LIMIT = 1200
+RANKS_LIMIT = 800  # the players' agents, ranks and openers under a team table
 YOU_LIMIT = 1200
 PER_PAGE = 10
 # /valorant stats tabs built by breakdowns.py; Maps and Agents can open one.
@@ -60,7 +62,8 @@ def _rank_line(rank: rules.Rank | None) -> str:
     """The rank, RR to the next one and shields; then the peak."""
     if rank is None:
         return ""
-    line = f"**{rank.name}** • {rank.rr} RR"
+    name = labelled(icons.rank(rank.name), embeds.pill(rank.name))
+    line = f"{name} {embeds.pill(f'{rank.rr} RR')}"
     if rank.games_needed:
         line += f" • {rank.games_needed} placement games left"
     elif rank.to_next is not None:
@@ -77,30 +80,16 @@ def _rank_line(rank: rules.Rank | None) -> str:
     return line
 
 
-FORM = {"win": "🟩", "loss": "🟥", "draw": "🟨"}  # no ⬜: it vanishes in light mode
 OUTCOME_WORD = {"win": "Victory", "loss": "Defeat", "draw": "Draw"}
 
 
 def form_line(matches: list[dict]) -> str:
-    """🟩🟩🟥🟩🟨 for the newest 10 matches, newest first, then their
-    record ("3W-1L-1D") so the squares needn't be counted."""
+    """The newest 10 matches' record: "**3W-7L**" (ten squares made the line
+    wrap on a phone)."""
     form = rules.recent_form(matches)
     if not form:
         return ""
-    squares = "".join(FORM[r] for r in form)
-    record = embeds.record(*(form.count(r) for r in ("win", "loss", "draw")))
-    return f"{squares}\n{record}"
-
-
-def averages(t: rules.Totals) -> str:
-    """Per game K/D/A, then ACS, ADR and DDΔ, which are per round by definition."""
-    per_game = " / ".join(
-        f"**{t.per_game(v):.1f}**" for v in (t.kills, t.deaths, t.assists)
-    )
-    per_round = f"ACS **{t.acs:.0f}** • ADR **{t.adr:.0f}**"
-    if (delta := t.dd_delta) is not None:
-        per_round += f" • DDΔ **{delta:+.0f}**"
-    return f"K/D/A a game {per_game}\n{per_round} a round\nHeadshots **{t.hs:.1f}%**"
+    return f"**{embeds.record(*(form.count(r) for r in ('win', 'loss', 'draw')))}**"
 
 
 def _decorate(embed: discord.Embed, name: str, tag: str, rank) -> discord.Embed:
@@ -157,33 +146,45 @@ def is_pi(stats: dict) -> bool:
     return bool((stats.get("log") or {}).get("pi"))
 
 
-def _match_line(match: dict, report: StatsReport) -> str:
+MAP_WIDTH = 7  # map names cut to this in the Matches rows, so they fit a phone
+MATCH_HEADER = ["Map", "Score", "K/D/A", "ACS", "#"]
+MATCH_ICONS = "🏁🧑‍🚀"  # over the result and agent columns
+
+
+def _match_row(match: dict, report: StatsReport) -> tuple[list[str], str, str]:
+    """One game on the Matches tab: its row (map, score, K/D/A, ACS, lobby
+    place), the icons in front (✅/❌ and the agent's face) and π behind.
+    HS and the full scoreboard are in the game menu."""
     meta = match.get("meta") or {}
     stats = match.get("stats") or {}
-    shots = stats.get("shots") or {}
     o = rules.outcome(match)
-    hs = rules.hs_percent(
-        shots.get("head", 0), shots.get("body", 0), shots.get("leg", 0)
-    )
     acs = round(rules.ratio(stats.get("score", 0), o.rounds))
-    adr = round(rules.ratio((stats.get("damage") or {}).get("made", 0) or 0, o.rounds))
-    opener = ""
+    place = ""
     detail = report.details.get(meta.get("id"))
-    if detail and report.puuid:
-        place = detail.placement(report.puuid)
-        fb = detail.first_bloods.get(report.puuid, 0)
-        fd = detail.first_deaths.get(report.puuid, 0)
-        opener = " ".join(
-            b for b in (place and f"#{place}", fb and f"🩸{fb}", fd and f"💀{fd}") if b
-        )
-    # Placement, openers and π get a line of their own, so the stats line
-    # fits a phone screen.
-    extra = " • ".join(b for b in (opener, is_pi(stats) and pi_mark()) if b)
+    if detail and report.puuid and (found := detail.placement(report.puuid)):
+        place = f"#{found}"
+    row = [
+        clip((meta.get("map") or {}).get("name", "Unknown"), MAP_WIDTH),
+        f"{o.team_score}-{o.enemy_score}",
+        f"{stats.get('kills', 0)}/{stats.get('deaths', 0)}/{stats.get('assists', 0)}",
+        str(acs),
+        place,
+    ]
+    face = icons.agent(_agent(stats)) or embeds.MISSING_ICON
     return (
-        f"{RESULT_EMOJI[o.result]} **{(meta.get('map') or {}).get('name', 'Unknown')}** "
-        f"{o.team_score}-{o.enemy_score} • {_agent_named(stats)}{_when(match)}\n"
-        f"└ `{stats.get('kills', 0)}/{stats.get('deaths', 0)}/{stats.get('assists', 0)}`"
-        f" • ACS {acs} • ADR {adr} • HS {hs:.0f}%" + (f"\n└ {extra}" if extra else "")
+        row,
+        RESULT_EMOJI.get(o.result, "➖") + face,
+        pi_mark() if is_pi(stats) else "",
+    )
+
+
+def _match_rows(chunk: list[dict], report: StatsReport) -> str:
+    rows = [_match_row(m, report) for m in chunk]
+    return embeds.icon_rows(
+        [MATCH_HEADER] + [r for r, _, _ in rows],
+        [MATCH_ICONS] + [i for _, i, _ in rows],
+        right={3},
+        after=[""] + [a for _, _, a in rows],
     )
 
 
@@ -282,16 +283,8 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         color=Color.INFO,
         footer=_detail_note(report) or None,
     )
-    embed.add_field(
-        name="🏆 Record",
-        value=f"**{embeds.record(t.wins, t.losses, t.draws)}**\n{t.win_rate:.1f}% wins",
-        inline=True,
-    )
-    embed.add_field(
-        name="🔫 K/D/A",
-        value=f"**{t.kills}/{t.deaths}/{t.assists}**\nKD {t.kd:.2f}",
-        inline=True,
-    )
+    # K/D/A is a game, ACS a round: the totals' sums mean little on their own
+    embed.add_field(name="📈 Numbers", value=breakdowns.numbers(t), inline=False)
     if t.log_games:  # replayed from round logs: games saved before them can't say
         # Its own line under K/D/A (each inline field is a line on the card).
         pied = t.log.get("pi", 0)
@@ -304,10 +297,13 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
             inline=True,
         )
     form = form_line(report.matches) or "–"
-    if t.win_streak or t.loss_streak:
-        form += f"\nLongest 🔥 **{t.win_streak}W** • 🧊 **{t.loss_streak}L**"
-    embed.add_field(name="📅 Last 10 (newest first)", value=form, inline=True)
-    embed.add_field(name="📈 Averages", value=averages(t), inline=False)
+    embed.add_field(name="📅 Last 10 games", value=form, inline=True)
+    if t.win_streak or t.loss_streak:  # its own line: both don't fit on a phone
+        embed.add_field(
+            name="🔥 Longest streaks",
+            value=f"**{t.win_streak}W** • 🧊 **{t.loss_streak}L**",
+            inline=True,
+        )
     fields = [
         (title, value)
         for title, value in (
@@ -351,20 +347,21 @@ def playstyle(report: StatsReport, loading: bool = False) -> discord.Embed:
     elif not report.details_skipped and report.details:
         fb, fd, games = t.fb, t.fd, t.fb_games
         avg = breakdowns.placement(t) or "–"
-        lines = [
-            f"First bloods **{fb}** ({rules.ratio(fb, games):.1f} a game) • "
-            f"First deaths **{fd}** ({rules.ratio(fd, games):.1f} a game)",
-            f"Average placement **{avg}** • MVP **{t.mvp}** • Top 3 **{t.top3}**",
+        rows = [
+            ["First bloods", str(fb), f"{rules.ratio(fb, games):.1f} a game"],
+            ["First deaths", str(fd), f"{rules.ratio(fd, games):.1f} a game"],
         ]
-        after = []
         if (won := t.fb_conversion) is not None:
-            after.append(f"Rounds won after your first blood **{won:.0f}%**")
+            rows.append(["After FB", f"{won:.0f}%", "rounds won"])
         if (lost := breakdowns.first_death_lost(t)) is not None:
-            after.append(f"lost after your first death {lost}")
-        if after:
-            lines.insert(1, " • ".join(after))
+            rows.append(["After FD", lost.strip("*"), "rounds lost"])
+        lines = [embeds.table(rows, right={1})]
         if trades := breakdowns.trades_line(t):
-            lines.insert(len(lines) - 1, trades)
+            lines.append(trades)
+        lines.append(
+            f"Average place {embeds.pill(avg)} • MVP {embeds.pill(str(t.mvp))} • "
+            f"Top 3 {embeds.pill(str(t.top3))}"
+        )
         embed.add_field(
             name="🩸 Openers"
             + (
@@ -405,8 +402,8 @@ MIN_PARTNER_GAMES = 3
 def _wld(row: list[int]) -> str:
     """**5W-3L** (63%), with draws when there are any."""
     wins, losses, draws = row[:3]
-    text = f"**{embeds.record(wins, losses, draws)}**"
-    return f"{text} ({rules.ratio(wins, wins + losses + draws) * 100:.0f}%)"
+    text = embeds.pill(embeds.record(wins, losses, draws))
+    return f"{text} {rules.ratio(wins, wins + losses + draws) * 100:.0f}%"
 
 
 def _party_and_lobby(t: rules.Totals) -> str:
@@ -424,10 +421,21 @@ def _party_and_lobby(t: rules.Totals) -> str:
         key=lambda row: (sum(row[:3]), row[0]),
         reverse=True,
     )[:PARTNERS_SHOWN]
-    lines += [
-        f"With **{row[3]}** {breakdowns.games(sum(row[:3]))} • {_wld(row)}"
-        for row in mates
-    ]
+    if mates:
+        lines.append(
+            embeds.table(
+                [["Played with", "Record", "Win"]]
+                + [
+                    [
+                        clip(row[3], PLAYER_WIDTH),
+                        embeds.record(*row[:3]),
+                        f"{rules.ratio(row[0], sum(row[:3])) * 100:.0f}%",
+                    ]
+                    for row in mates
+                ],
+                right={2},
+            )
+        )
     ranks = [
         f"{label} {labelled(icons.rank(name), f'**{name}**')}"
         for label, tiers in (
@@ -438,7 +446,7 @@ def _party_and_lobby(t: rules.Totals) -> str:
         if (name := rules.avg_tier(tiers))
     ]
     if ranks:
-        lines.append("Average rank: " + " • ".join(ranks))
+        lines.append("Average rank • " + " • ".join(ranks))
     return "\n".join(lines)
 
 
@@ -477,32 +485,25 @@ def _old_act_note(report: StatsReport) -> str:
 MAP_AND_AGENT = (("Map", rules.map_of), ("Agent", rules.agent_of))
 
 
-def _named(key, name: str) -> str:
-    """A map or agent name in bold, the agent with their face."""
-    icon = icons.agent(name) if key is rules.agent_of else ""
-    return labelled(icon, f"**{name}**")
-
-
 def _most_played_line(report: StatsReport) -> str:
-    """The most-played map and agent, with their games and record."""
-    parts = []
-    for label, key in MAP_AND_AGENT:
-        if found := breakdowns.most_played(report.breakdown(key)):
-            name, s = found
-            parts.append(
-                f"{label} {_named(key, name)} • {breakdowns.games(s.matches)} • "
-                f"{breakdowns.record(s)}"
-            )
-    return "\n".join(parts)
+    """The most-played map and agent: games, win rate, ACS."""
+    return _map_and_agent(report, breakdowns.most_played)
 
 
 def _best_line(report: StatsReport) -> str:
     """The best map and agent (win rate over 3+ games); the tabs show the rest."""
+    return _map_and_agent(report, breakdowns.best)
+
+
+def _map_and_agent(report: StatsReport, choose) -> str:
     parts = []
     for label, key in MAP_AND_AGENT:
-        if found := breakdowns.best(report.breakdown(key)):
+        if found := choose(report.breakdown(key)):
             name, s = found
-            parts.append(f"{label} {_named(key, name)} • {breakdowns.record(s)}")
+            agent = key is rules.agent_of
+            parts.append(
+                f"{label} {breakdowns.summary(breakdowns.named(name, agent), s)}"
+            )
     return "\n".join(parts)
 
 
@@ -513,17 +514,25 @@ def match_pages(report: StatsReport) -> list[discord.Embed]:
     pages = []
     for i in range(total):
         chunk = matches[i * MATCHES_PER_PAGE : (i + 1) * MATCHES_PER_PAGE]
+        record = embeds.record(
+            *(sum(rules.outcome(m).result == r for m in chunk) for r in RESULTS)
+        )
         embed = make(
             f"📜 {player(report.name, report.tag)} • Matches",
-            description=clip(
-                "\n".join(_match_line(m, report) for m in chunk) or "No matches.",
-                4096,
+            description=(
+                f"**{breakdowns.scope(report)}** • newest first • "
+                f"this page {embeds.pill(record)}"
+                if chunk
+                else "No matches."
             ),
             color=Color.INFO,
-            footer=f"Page {i + 1}/{total} • {breakdowns.scope(report)} • "
-            "# placement • 🩸 first bloods • 💀 first deaths • "
-            f"{icons.pi() or PI} hit 3/14",
+            footer=f"Page {i + 1}/{total} • # place in the lobby • {PI} hit 3/14 "
+            "at some point",
         )
+        if chunk:  # a field: beside the rank picture the rows would wrap
+            embed.add_field(
+                name="🎮 Games", value=_match_rows(chunk, report), inline=False
+            )
         pages.append(_decorate(embed, report.name, report.tag, report.rank))
     return pages
 
@@ -799,61 +808,62 @@ def scoreboard_cards(
     red, blue = rules.match_scores(details)
     rounds = red + blue
     parsed = detail or rules.match_detail(details)
-    color = RED if red > blue else BLUE if blue > red else GREY
+    color = GREY  # not in the game: no win or loss to colour
     yours = parsed.teams.get(puuid) if puuid else None
     side = ""
     if yours in ("red", "blue"):  # how it went for them, their score first
         o = rules.Outcome(*((red, blue) if yours == "red" else (blue, red)))
         result = f"{OUTCOME_WORD[o.result]} {o.team_score}-{o.enemy_score}"
         side = f" • you were {'🔴 Red' if yours == 'red' else '🔵 Blue'}"
-        color = RED if yours == "red" else BLUE  # their team, like the text
+        color = OUTCOME_COLOR[o.result]  # the card says how it went
     elif red == blue:
         result = f"Draw {red}-{blue}"
     else:  # not in the game: say who won
         result = f"{'Red' if red > blue else 'Blue'} Victory {max(red, blue)}-{min(red, blue)}"
     map_name = meta.get("map")
     map_name = map_name.get("name") if isinstance(map_name, dict) else map_name
-    head = (
-        f"## 🎮 {map_name or 'Unknown map'}\n"
-        f"**{result}**{side} • {meta.get('mode', 'Unknown')}"
-    )
+    players = rules.match_players(details)
+    head = f"## {result}\n{map_name or 'Unknown map'} • {meta.get('mode', 'Unknown')}{side}"
     if meta.get("started_at"):
         try:
             head += f"\n-# Played {embeds.full(rules.parse_time(meta['started_at']))}"
         except ValueError:
             pass  # no time, then
+    if me := next((p for p in players if puuid and p.get("puuid") == puuid), None):
+        head += "\n" + _your_pills(me, parsed)
     cards = [
         layout.card(
             layout.text(head),
             layout.small(
-                f"Rounds {rounds} • ➤ you • # ACS place (1-10) • "
-                "🩸 first bloods • 💀 first deaths"
+                f"Rounds {rounds} • ➤ you • # place by ACS (1-10) • "
+                "🩸 first bloods • 💀 first deaths (under each team)"
             ),
             color=color,
         )
     ]
-    players = rules.match_players(details)
 
-    def line(p: dict) -> str:
+    def row(p: dict) -> list[str]:
         stats = p.get("stats") or {}
         pid = p.get("puuid", "")
-        hs = rules.hs_percent(
-            stats.get("headshots", 0),
-            stats.get("bodyshots", 0),
-            stats.get("legshots", 0),
-        )
+        mark = "➤" if pid == puuid else ""
+        return [
+            mark + clip(p.get("name", "?"), PLAYER_WIDTH - len(mark)),
+            f"{stats.get('kills', 0)}/{stats.get('deaths', 0)}/{stats.get('assists', 0)}",
+            str(parsed.acs.get(pid, 0)),
+            str(parsed.placement(pid) or "?"),
+        ]
+
+    def who(p: dict) -> str:
+        """A player under the table: rank, first bloods and deaths."""
+        pid = p.get("puuid", "")
         fb = parsed.first_bloods.get(pid, 0)
         fd = parsed.first_deaths.get(pid, 0)
-        return (
-            f"{'**➤**' if pid == puuid else '  '} "
-            f"`{stats.get('kills', 0):2d}/{stats.get('deaths', 0):2d}/"
-            f"{stats.get('assists', 0):2d}` **{p.get('name', '?')}#{p.get('tag', '')}**"
-            f" | {_agent_named(p)} [{_rank_named(p.get('currenttier_patched'))}]\n"
-            f"         HS: {hs:2.0f}% | ACS: {parsed.acs.get(pid, 0):3d} • "
-            f"#{parsed.placement(pid) or '?'}"
-            + (f" 🩸{fb}" if fb else "")
-            + (f" 💀{fd}" if fd else "")
-        )
+        parts = [
+            p.get("name", "?"),
+            _rank_named(p.get("currenttier_patched")),
+            " ".join(b for b in (fb and f"🩸{fb}", fd and f"💀{fd}") if b),
+        ]
+        return " • ".join(part for part in parts if part)
 
     teams = (("red", "🔴", red, RED), ("blue", "🔵", blue, BLUE))
     for team, emoji, score, team_color in teams:
@@ -865,13 +875,50 @@ def scoreboard_cards(
         name = f"{emoji} {team.title()} Team ({score})" + _team_extras(
             parsed, [p.get("puuid", "") for p in members]
         )
-        body = clip("\n".join(line(p) for p in members) or "No players", TEAM_LIMIT)
-        cards.append(layout.card(layout.text(f"**{name}**\n{body}"), color=team_color))
+        body = (
+            embeds.icon_rows(  # each player's agent face in front of their row
+                [SCOREBOARD_HEADER] + [row(p) for p in members],
+                ["🧑‍🚀"] + [icons.agent(_agent(p)) for p in members],
+                right={2, 3},
+            )
+            if members
+            else "No players"
+        )
+        ranks = "\n".join(who(p) for p in members)
+        cards.append(
+            layout.card(
+                layout.text(f"**{name}**\n{body}"),  # 5 rows of cut names: always short
+                layout.small(clip(ranks, RANKS_LIMIT)),
+                color=team_color,
+            )
+        )
     if you:
         cards.append(
             layout.card(layout.text(f"**📊 Your game**\n{clip(you, YOU_LIMIT)}"))
         )
     return cards
+
+
+PLAYER_WIDTH = 12  # names cut to this in a scoreboard, so a row fits a phone
+SCOREBOARD_HEADER = ["Player", "K/D/A", "ACS", "#"]  # # = place
+OUTCOME_COLOR = {"win": Color.SUCCESS, "loss": Color.FAILURE, "draw": GREY}
+
+
+def _your_pills(me: dict, parsed: rules.MatchDetail) -> str:
+    """Your game at a glance: `18/12/4` `ACS 260` `HS 25%` `#2`."""
+    stats = me.get("stats") or {}
+    pid = me.get("puuid", "")
+    hs = rules.hs_percent(
+        stats.get("headshots", 0), stats.get("bodyshots", 0), stats.get("legshots", 0)
+    )
+    pills = [
+        f"{stats.get('kills', 0)}/{stats.get('deaths', 0)}/{stats.get('assists', 0)}",
+        f"ACS {parsed.acs.get(pid, 0)}",
+        f"HS {hs:.0f}%",
+    ]
+    if place := parsed.placement(pid):
+        pills.append("MVP" if place == 1 else f"#{place} of 10")
+    return labelled(icons.agent(_agent(me)), " ".join(map(embeds.pill, pills)))
 
 
 def _team_extras(detail: rules.MatchDetail, team: list[str]) -> str:
@@ -893,9 +940,6 @@ def _team_extras(detail: rules.MatchDetail, team: list[str]) -> str:
 
 
 # ---------------- /valorant mmr ----------------
-
-
-RESULT_EMOJI = {"win": "✅", "loss": "❌", "draw": "➖", None: "➖"}
 
 
 def _rr_rows(matches: list[dict]) -> list[str]:

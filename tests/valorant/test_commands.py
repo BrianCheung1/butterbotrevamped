@@ -6,6 +6,7 @@ import dataclasses
 import discord
 import pytest
 
+from butterbot.core.embeds import Color
 from butterbot.features.valorant import cog as cog_module
 from butterbot.features.valorant import rules, views
 from butterbot.features.valorant.api import (
@@ -229,9 +230,17 @@ def test_a_full_scoreboard_fits_on_one_message():
 @pytest.mark.parametrize(
     "puuid, header, color",
     [
-        ("p7", "**Defeat 11-13** • you were 🔵 Blue • Competitive", views.BLUE),
-        ("p0", "**Victory 13-11** • you were 🔴 Red • Competitive", views.RED),
-        (None, "**Red Victory 13-11** • Competitive", views.RED),  # not in it
+        (
+            "p7",
+            "## Defeat 11-13\nAscent • Competitive • you were 🔵 Blue",
+            Color.FAILURE,
+        ),
+        (
+            "p0",
+            "## Victory 13-11\nAscent • Competitive • you were 🔴 Red",
+            Color.SUCCESS,
+        ),
+        (None, "## Red Victory 13-11\nAscent • Competitive", views.GREY),  # not in it
     ],
 )
 def test_the_scoreboard_says_how_the_game_went_for_you(puuid, header, color):
@@ -247,7 +256,7 @@ def test_the_scoreboard_says_how_the_game_went_for_you(puuid, header, color):
                                   "blue": {"rounds_won": 11}}}}  # fmt: skip
     cards = views.scoreboard_cards(details, puuid, rules.match_detail(details))
     assert header in layout_text(cards[0])
-    assert cards[0].accent_colour == color  # their team's colour, like the text
+    assert cards[0].accent_colour == color  # green won, red lost, grey not in it
 
 
 async def test_stats_and_mmr_screens_last_until_the_bot_stops(cog):

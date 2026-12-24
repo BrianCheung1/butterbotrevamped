@@ -104,6 +104,92 @@ def progress_bar(current: int | float, total: int | float, width: int = 10) -> s
     return f"{FILLED * filled}{EMPTY * (width - filled)} {int(ratio * 100)}%"
 
 
+def pill(text: str) -> str:
+    """A value in a grey box (`Diamond 1`), so a number stands out from its
+    label. Custom emojis, bold and timestamps don't show inside one."""
+    return f"`{text.replace('`', "'")}`"
+
+
+ANSI = {"green": 32, "red": 31, "yellow": 33, "blue": 34, "grey": 30}
+# The widest a table row may be: Discord wraps a longer code-block line instead
+# of scrolling it, which breaks the columns. A thread panel fits about 30
+# characters, a phone about 25-30.
+TABLE_WIDTH = 30
+
+
+def _columns(rows: list[list[str]], right: set[int], gap: int) -> list[str]:
+    """Rows as lined-up text, columns in `right` on the right, `gap` spaces
+    apart; one space when two would make a row wider than TABLE_WIDTH."""
+    widths = [max(len(r[i]) for r in rows if i < len(r)) for i in range(len(rows[0]))]
+
+    def line(row: list[str], gap: int) -> str:
+        cells = [
+            cell.rjust(widths[i]) if i in right else cell.ljust(widths[i])
+            for i, cell in enumerate(row)
+        ]
+        return (" " * gap).join(cells).rstrip()
+
+    lines = [line(r, gap) for r in rows]
+    if gap > 1 and max(map(len, lines)) > TABLE_WIDTH:  # one space fits more
+        lines = [line(r, 1) for r in rows]
+    return lines
+
+
+def table(
+    rows: list[list[str]],
+    right: set[int] = frozenset(),
+    colors: list[str | None] | None = None,
+    gap: int = 2,
+) -> str:
+    """Rows in lined-up columns in a code block (columns in `right` lined up
+    on the right, for numbers), `gap` spaces apart. `colors` gives each row a
+    colour ("green", "red"...), or None: Discord shows them on desktop; phones
+    may show the table in one colour, so a colour never carries meaning
+    alone. Custom emojis, bold and timestamps don't show inside a table.
+    A row wider than TABLE_WIDTH closes the gap to one space; keep rows
+    within it even then."""
+    lines = _columns(rows, right, gap)
+    if not colors or not any(colors):
+        return "```\n" + "\n".join(lines) + "\n```"
+    lines = [
+        f"\u001b[{ANSI[c]}m{text}\u001b[0m" if c else text
+        for text, c in zip(lines, colors + [None] * len(lines))
+    ]
+    return "```ansi\n" + "\n".join(lines) + "\n```"
+
+
+MISSING_ICON = "❔"  # an icon not loaded yet: something as wide, so rows line up
+
+
+def icon_rows(
+    rows: list[list[str]],
+    icons: list[str],
+    right: set[int] = frozenset(),
+    after: list[str] | None = None,
+    limit: int = 1000,
+) -> str:
+    """A table whose rows each start with an icon (an agent's face), which a
+    code block can't show: each row is its own grey box (like a pill) after
+    its icon, columns lined up because the boxes are monospace. The first row
+    is the header and its icon (a plain emoji) stands over the column of
+    icons. `after` goes behind a row's box (π). No colours, and rows past
+    `limit` characters become "+3 more"."""
+    lines = []
+    for i, (icon, text) in enumerate(zip(icons, _columns(rows, right, 2))):
+        line = f"{icon or MISSING_ICON} {pill(text)}"
+        if after and i < len(after) and after[i]:
+            line += f" {after[i]}"
+        lines.append(line)
+    shown, total = [], 0
+    for i, line in enumerate(lines):
+        if total + len(line) > limit - 20:  # room for "+N more"
+            shown.append(f"-# +{len(lines) - i} more")
+            break
+        shown.append(line)
+        total += len(line) + 1
+    return "\n".join(shown)
+
+
 def clip(text: str, limit: int = 1024) -> str:
     """Fit text in an embed field (1024 characters) or another limit."""
     return text if len(text) <= limit else text[: limit - 1] + "…"

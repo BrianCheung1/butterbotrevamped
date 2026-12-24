@@ -28,6 +28,27 @@ against it, on a phone-width window as well as desktop.
 - Numbers use the `embeds` formats (money, `plural`, `record`, places); times are Discord
   timestamps.
 
+## Numbers
+
+- **Pills for the values a player looks for**: rank, RR, records, a game's line
+  (`embeds.pill`: `Diamond 1` `83 RR`). Not for whole sentences.
+- **Tables for numbers that compare** (several stats side by side, a list of games, a
+  scoreboard): `embeds.table`, columns lined up, numbers on the right. Keep every row
+  within `embeds.TABLE_WIDTH` (30 characters): Discord wraps a longer code line instead of
+  scrolling it, and a thread panel fits about 30 (measured: 440px fits 35, 400px 30,
+  360px 25). Cut long names, drop a column, or move it under the table. `table` closes
+  its gaps to one space when a row is too wide.
+- **Never put a table beside the picture**: text next to a thumbnail gets about two thirds
+  of the width, so the table wraps on a phone. Put it in a field; `from_embed` keeps a
+  field with a table below the picture row.
+- **A table that needs an icon per row is `embeds.icon_rows`** (agents, the Matches tab, a
+  scoreboard): each row is its own monospace box after its icon, so the columns still line
+  up. No colours there; same width limit. Maps, with no icons, stay a code block.
+- **Colour in a table only repeats what the text says** (W green, L red, your row yellow):
+  phones may show the table in one colour.
+- Inside pills and tables there are no custom emojis, bold or Discord timestamps: put
+  icons and times outside them.
+
 ## Sections
 
 - **Put a divider wherever the topic changes**: rank, then performance, then Games pied.

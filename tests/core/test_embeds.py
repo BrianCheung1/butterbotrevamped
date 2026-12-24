@@ -167,3 +167,49 @@ def test_next_midnight_is_the_next_utc_day():
     assert embeds.next_midnight(now) == datetime(2026, 1, 2, tzinfo=UTC)
     stamp = int(datetime(2026, 1, 2, tzinfo=UTC).timestamp())
     assert embeds.nightly(now) == f"every night at <t:{stamp}:t>"
+
+
+def test_pill_boxes_a_value():
+    assert embeds.pill("83 RR") == "`83 RR`"
+    assert embeds.pill("a`b") == "`a'b`"  # a backtick would end the box
+
+
+def test_table_lines_up_columns():
+    text = embeds.table([["Map", "Games"], ["Lotus", "65"], ["Bind", "7"]], right={1})
+    assert text == "```\nMap    Games\nLotus     65\nBind       7\n```"
+
+
+def test_table_colours_rows_only_when_asked():
+    text = embeds.table([["W", "Ascent"], ["L", "Bind"]], colors=["green", None])
+    assert text.startswith("```ansi\n\u001b[32mW  Ascent\u001b[0m\nL  Bind")
+    assert embeds.table([["a"]], colors=[None]).startswith("```\n")  # plain
+
+
+def test_a_wide_table_closes_its_gaps_to_fit_a_thread():
+    wide = [
+        ["Clutches", "12/30", "Defense", "100%"],
+        ["First bloods", "1", "KAST", "5"],
+    ]
+    assert len("First bloods  12/30  Defense  100%") > embeds.TABLE_WIDTH
+    lines = embeds.table(wide).splitlines()[1:-1]
+    assert lines[0] == "Clutches     12/30 Defense 100%"  # one space apart
+
+
+def test_icon_rows_line_up_boxes_after_their_icons():
+    text = embeds.icon_rows(
+        [["Agent", "Games"], ["Jett", "12"], ["Sova", "3"]],
+        ["🧑‍🚀", "<:jett:1>", ""],
+        right={1},
+        after=["", "π", ""],
+    )
+    assert text.splitlines() == [
+        "🧑‍🚀 `Agent  Games`",
+        "<:jett:1> `Jett      12` π",
+        "❔ `Sova       3`",  # no icon yet: one as wide, so the rows line up
+    ]
+
+
+def test_icon_rows_past_the_limit_say_how_many_more():
+    rows = [["x" * 20]] * 10
+    text = embeds.icon_rows(rows, ["❔"] * 10, limit=100)
+    assert text.splitlines()[-1].startswith("-# +") and len(text) <= 100

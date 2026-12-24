@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 
 from butterbot.features.valorant import api as api_module
-from butterbot.features.valorant import chart, rules, views
+from butterbot.features.valorant import breakdowns, chart, rules, views
 from butterbot.features.valorant.api import ApiUnavailable, PlayerNotFound
 from butterbot.features.valorant.service import ValorantService
 from tests.valorant.test_rules import NOW, iso, stored_match
@@ -30,7 +30,7 @@ def test_rank_shows_peak_and_rr_to_go():
     assert rank.peak == "Platinum 1 (V25 Act 2)"
     assert rank.to_next == 46
     line = views._rank_line(rank)
-    assert line.startswith("**Gold 3** • 54 RR (46 to rank up)")
+    assert line.startswith("`Gold 3` `54 RR` (46 to rank up)")
     assert line.endswith("-# 🏔️ Peak Platinum 1 (V25 Act 2)")
     assert "This act" not in line  # Riot's act record is left out
 
@@ -109,23 +109,23 @@ def played(made, received, red=13, blue=5):
 
 def test_averages_per_game_and_per_round():
     t = totals(played(3000, 2000), played(1500, 2500, red=5, blue=13))
-    text = views.averages(t)
-    assert "K/D/A a game **" in text
-    assert "DDΔ **+0**" in text  # 4500 dealt, 4500 taken
-    assert text.endswith(f"Headshots **{t.hs:.1f}%**")
+    text = breakdowns.numbers(t)
+    assert "K/D/A `20.0/10.0/5.0` a game" in text
+    assert "DDΔ     +0" in text  # 4500 dealt, 4500 taken
+    assert f"HS    {t.hs:.0f}%" in text
 
 
 def test_no_ddelta_when_a_game_doesnt_say_damage_taken():
     old = played(3000, 0)
     old["stats"]["damage"] = {"made": 3000}  # saved before damage taken was kept
     assert totals(old, played(3000, 2000)).dd_delta is None
-    assert "DDΔ" not in views.averages(totals(old))
+    assert "DDΔ" not in breakdowns.numbers(totals(old))
 
 
 def test_recent_form_newest_first():
     games = [stored_match(str(i), i, red=r, blue=b)
              for i, (r, b) in enumerate([(13, 5), (5, 13), (12, 12)])]  # fmt: skip
-    assert views.form_line(games) == "🟩🟥🟨\n1W-1L-1D"
+    assert views.form_line(games) == "**1W-1L-1D**"
 
 
 # ---------------- Region and puuid ----------------
