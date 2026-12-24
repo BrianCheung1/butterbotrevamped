@@ -1369,19 +1369,69 @@ class LeaderboardScreen(layout.PagedList):
             await super().open(interaction, **send)
 
 
-def placement_card(entry: dict, position: int, total: int) -> layout.Still:
-    """One player's place on the board (/valorant leaderboard name tag)."""
-    name, tag = entry["name"], entry["tag"]
-    moment = rules.saved_at(entry.get("last_updated"))
-    items = [
-        layout.heading(f"{Icon.WIN} {player(name, tag)}"),
-        layout.text(
-            f"**#{position}** of {embeds.plural(total, 'player')}\n"
-            f"{labelled(icons.rank(entry['rank']), f'**{entry["rank"]}**')} "
-            f"• {entry['elo']} RR"
-        ),
-    ]
-    if moment:
-        items.append(layout.small(f"Rank updated {relative(moment)}"))
-    link = discord.ui.Button(label="Tracker.gg", url=rules.tracker_link(name, tag))
-    return layout.Still(layout.card(*items, layout.row(link)))
+def _pied_line(entry: dict, board: PiBoard | None) -> str:
+    """ "π Games pied • 2 this act (#4) • 5 all time (#2)", or "" before any
+    game is read."""
+    if board is None or not board.read:
+        return ""
+    key = (entry["name"].lower(), entry["tag"].lower())
+
+    def find(rows: list[dict]) -> str:
+        for row in rows:
+            if (row["name"].lower(), row["tag"].lower()) == key:
+                place = row.get("place")
+                return f"**{row['pi']}**" + (f" (#{place})" if place else "")
+        return "**0**"
+
+    parts = [f"{find(board.act_rows)} this act"] if board.act else []
+    parts.append(f"{find(board.rows)} all time")
+    return embeds.fact(f"{icons.pi() or PI} Games pied", " • ".join(parts))
+
+
+class PlacementCard(OwnedLayout):
+    """One player's place on the board (/valorant leaderboard name tag):
+    their place, rank and games pied beside the rank's emblem, and a Stats
+    button anyone can press (it opens the player's /valorant stats for them)."""
+
+    def __init__(
+        self,
+        entry: dict,
+        total: int,
+        pied: PiBoard | None,
+        open_stats: Callable[[discord.Interaction], Awaitable[None]],
+    ) -> None:
+        super().__init__(None, timeout=UNTIL_RESTART)
+        self.entry, self.total, self.pied = entry, total, pied
+        self.open_stats = open_stats
+
+    def draw(self) -> None:
+        entry = self.entry
+        rank = f"{labelled(icons.rank(entry['rank']), f'**{entry["rank"]}**')}"
+        lines = [
+            f"**#{entry['place']}** of {embeds.plural(self.total, 'player')}",
+            f"{rank} • {entry['elo']} RR",
+        ]
+        moment = rules.saved_at(entry.get("last_updated"))
+        page = layout.Page(
+            "Leaderboard",
+            Icon.WIN,
+            headline="\n".join(lines),
+            body=[layout.text(line)] if (line := _pied_line(entry, self.pied)) else [],
+            footnote=f"Rank updated {relative(moment)}" if moment else None,
+        )
+        # RANK_ORDER counts one above the API's tier numbers; Unrated has none
+        value = rules.rank_value(entry["rank"])
+        icon = rules.rank_icon(value - 1) if value > 0 else None
+        self.add_item(
+            layout.card(
+                *layout.page_items(
+                    player(entry["name"], entry["tag"]),
+                    page,
+                    icon,
+                    f"{entry['rank']} emblem",
+                )
+            )
+        )
+        stats = layout.button("Stats", self.open_stats, emoji=Icon.STATS)
+        stats.anyone = True
+        self.add_item(layout.row(stats))
