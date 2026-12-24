@@ -13,6 +13,16 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.82.1 - 2026-12-24
+
+Clearer loading text on `/valorant stats`.
+
+### Fixed
+
+- While `/valorant stats` loads, it says which games it's reading: "Reading the match
+  list for this act…", "…for the last 7 days…", "…for all stored matches…", then
+  "Loading the games for this act…".
+
 ## 1.82.0 - 2026-12-24
 
 Looking up one player on `/valorant leaderboard` shows more.

@@ -62,6 +62,11 @@ class ApiUnavailable(TftError):
     pass
 
 
+class KeyExpired(ApiUnavailable):
+    """401/403: RIOT_KEY is wrong or has expired (a dev key lasts a day), so
+    every request fails the same way until the owner renews it."""
+
+
 class Limiter:
     """Riot's limits: at most `n` requests per `seconds`, for each window."""
 
@@ -166,6 +171,8 @@ class RiotClient:
                         else ""
                     )
                 )
+                if response.status in (401, 403):
+                    raise KeyExpired(f"status {response.status}")
                 raise ApiUnavailable(f"status {response.status}")
         except (aiohttp.ClientError, TimeoutError) as e:
             raise ApiUnavailable(str(e) or type(e).__name__) from e

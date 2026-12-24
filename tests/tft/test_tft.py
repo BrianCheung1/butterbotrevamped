@@ -13,6 +13,7 @@ from butterbot.features.tft import breakdowns, names, rules, views
 from butterbot.features.tft.api import (
     LATER,
     NOW,
+    KeyExpired,
     Limiter,
     PlayerNotFound,
     RateLimited,
@@ -514,6 +515,12 @@ async def test_the_leaderboard_and_the_rank_refresh(db):
 
     service.api.league_entries = RateLimited(5)
     assert (await service.refresh_ranks()).stopped
+
+    # An expired key fails every request alike: one try, every rank kept
+    service.api.league_entries = KeyExpired("status 401")
+    result = await service.refresh_ranks()
+    assert (result.updated, result.kept, result.stopped) == (0, 0, True)
+    assert [p["rank"] for p in await service.leaderboard()] == ["Gold II"] * 3
 
 
 async def test_the_leaderboard_pages_and_medals(db):
