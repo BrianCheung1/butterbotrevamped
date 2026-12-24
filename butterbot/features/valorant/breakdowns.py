@@ -359,8 +359,13 @@ def _group_embed(
     embed = _tab(report, title, footer)
     agent = pick is rules.agent_of
     embed.description = _picks(breakdown, heading.lower() + "s", agent)
-    if breakdown:
-        embed.description += "\n" + group_table(heading, breakdown)
+    if breakdown:  # a field: in the description it'd share a row with the
+        # rank picture and wrap on a phone
+        embed.add_field(
+            name=f"📋 Every {heading.lower()}",
+            value=clip(group_table(heading, breakdown), 1024),
+            inline=False,
+        )
     return embed
 
 

@@ -368,3 +368,14 @@ async def test_a_click_waits_for_a_background_redraw_to_reach_discord():
     await asyncio.gather(background, clicked)
     order.append("click" if click.edits else "missing")
     assert order == ["update", "click"]
+
+
+def test_a_table_never_sits_beside_the_picture():
+    embed = discord.Embed(title="Maps", description="Best Ascent")
+    embed.set_thumbnail(url="https://example.com/rank.png")
+    embed.add_field(name="Every map", value="```\nAscent  3\n```", inline=False)
+    embed.add_field(name="Note", value="short", inline=False)
+    section, *rest = layout.from_embed(embed)
+    assert isinstance(section, discord.ui.Section)
+    assert "```" not in layout_text([section])  # beside it, it'd wrap on a phone
+    assert "```" in layout_text(rest[:1])

@@ -86,6 +86,9 @@ def fit(parts: list[str], budget: int) -> list[str]:
 SECTION_TEXTS = 3  # the most text items Discord allows in a section
 
 
+TABLE = "```"  # a code block: embeds.table, which needs the full width
+
+
 def from_embed(embed: discord.Embed) -> list[discord.ui.Item]:
     """An embed's title (without its link), description, fields and footer
     as card items, the thumbnail beside the title and the first fields (so
@@ -114,9 +117,13 @@ def from_embed(embed: discord.Embed) -> list[discord.ui.Item]:
     head, *fields = parts
     picture = embed.thumbnail.url
     found: list[discord.ui.Item] = []
-    if head and picture:
-        # A row is as tall as its picture: fill it, up to Discord's 3 texts.
-        beside, fields = fields[: SECTION_TEXTS - 1], fields[SECTION_TEXTS - 1 :]
+    if head and picture and TABLE not in head:
+        # A row is as tall as its picture: fill it, up to Discord's 3 texts,
+        # but never with a table (beside the picture it gets about two
+        # thirds of the width and wraps on a phone).
+        beside = []
+        while fields and len(beside) < SECTION_TEXTS - 1 and TABLE not in fields[0]:
+            beside.append(fields.pop(0))
         found.append(
             discord.ui.Section(
                 *map(text, [head, *beside]), accessory=discord.ui.Thumbnail(picture)

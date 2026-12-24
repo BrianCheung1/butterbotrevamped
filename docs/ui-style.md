@@ -38,6 +38,9 @@ against it, on a phone-width window as well as desktop.
   scrolling it, and a thread panel fits about 30 (measured: 440px fits 35, 400px 30,
   360px 25). Cut long names, drop a column, or move it under the table. `table` closes
   its gaps to one space when a row is too wide.
+- **Never put a table beside the picture**: text next to a thumbnail gets about two thirds
+  of the width, so the table wraps on a phone. Put it in a field; `from_embed` keeps a
+  field with a table below the picture row.
 - **A list that needs icons or many values per item is pills, not a table** (the Matches
   tab: two short lines a game). Pills wrap cleanly at any width; a table can't.
 - **Colour in a table only repeats what the text says** (W green, L red, your row yellow):

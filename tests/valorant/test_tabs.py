@@ -109,9 +109,10 @@ async def test_maps_tab_and_one_maps_page(games_repo):
     view.tab = "maps"
     view.redraw()
     maps = view.embed()
-    assert not maps.fields  # one table, a row per map
+    # One table, a row per map, under the picture (beside it, it'd wrap)
+    assert [f.name for f in maps.fields] == ["📋 Every map"]
     assert maps.description.startswith("⭐ Best **Ascent** • 3 games • 67% wins")
-    rows = maps.description.splitlines()[4:6]  # under "```ansi" and the header
+    rows = maps.fields[0].value.splitlines()[2:4]  # under "```ansi" and the header
     assert rows[0].startswith("\u001b[32mAscent ")  # green: won more
     assert rows[0].split()[1:3] == ["3", "67%"]
     assert rows[1].startswith("Bind ")  # 50%: no colour
@@ -440,3 +441,15 @@ async def test_every_table_fits_a_thread(games_repo):
     assert lines  # the tables were found
     too_wide = [line for line in lines if len(line) > embeds.TABLE_WIDTH]
     assert not too_wide
+
+
+async def test_no_table_shares_a_row_with_the_picture(games_repo):
+    # A section's text sits beside its picture, so a table there gets about
+    # two thirds of the width and wraps on a phone.
+    view = views.StatsScreen(await report_for(games_repo), owner_id=1)
+    for tab, key in [(t, None) for t in views.TAB_KEY] + [("maps", "Ascent")]:
+        view.tab, view.picked = tab, key
+        view.redraw()
+        for item in view.walk_children():
+            if isinstance(item, discord.ui.Section):
+                assert "```" not in layout_text(item), tab
