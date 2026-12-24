@@ -213,3 +213,11 @@ def test_icon_rows_past_the_limit_say_how_many_more():
     rows = [["x" * 20]] * 10
     text = embeds.icon_rows(rows, ["❔"] * 10, limit=100)
     assert text.splitlines()[-1].startswith("-# +") and len(text) <= 100
+
+
+def test_a_full_leaderboard_row_fits_a_thread():
+    text = embeds.board_rows(
+        [(10, "HeyGMoney#Broke", "Platinum II", "100")], ["<:r:1>"], "LP"
+    )
+    row = text.splitlines()[1].split("`")[1]
+    assert len(row) <= embeds.TABLE_WIDTH and "HeyGMoney#…" in row

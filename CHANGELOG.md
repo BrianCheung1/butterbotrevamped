@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.74.0 - 2026-12-24
+
+`/tft stats`, `/valorant mmr` and the rank leaderboards get the new look.
+
+### Changed
+
+- 🧩 `/tft stats` Overview shows your rank in boxes, your average place, top 4 and wins in a lined-up table, your last 10 places as numbers and every place as bars (top 4 green, the rest red on desktop), then your most played comp and unit.
+- 📜 TFT Matches and a comp's games are one lined-up row a game (place, top trait, level) after its medal; Comps shows each comp's games, average, top 4 and wins in boxes; Units is a table with the most built items under it.
+- 🎯 `/valorant mmr` lists RR per match as rows: ✅/❌, the RR, the map and the rank it left you on, with the RR change and record in boxes.
+- 🏆 The Valorant and TFT rank leaderboards are lined-up rows after each player's rank icon, with 🥇🥈🥉 for the top three, and fit a phone.
+
 ## 1.73.0 - 2026-12-24
 
 A new look for `/valorant stats`: values in boxes and stats in lined-up tables.

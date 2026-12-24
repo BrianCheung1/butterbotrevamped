@@ -51,14 +51,14 @@ def test_cards_show_names_alone_until_the_emojis_load(monkeypatch):
     lines = views.board_lines(
         [{"name": "BoB", "tag": "NA1", "rank": "Gold 3", "elo": 40}], 0
     )
-    assert lines == "🥇 **BoB#NA1** • Gold 3 • 40 RR"
+    assert lines.splitlines()[1] == "❔ `1  BoB#NA1  Gold 3  40` 🥇"  # ❔ until loaded
 
 
 async def test_cards_show_agents_ranks_and_guns(loaded):
     lines = views.board_lines(
         [{"name": "BoB", "tag": "NA1", "rank": "Gold 3", "elo": 40}], 0
     )
-    assert lines == f"🥇 {loaded['rank_14']} **BoB#NA1** • Gold 3 • 40 RR"
+    assert lines.splitlines()[1] == f"{loaded['rank_14']} `1  BoB#NA1  Gold 3  40` 🥇"
     report = await stats_report()
     row, front, _ = views._match_row(report.matches[0], report)
     assert front == f"✅{loaded['agent_jett']}"  # the face in front of the row

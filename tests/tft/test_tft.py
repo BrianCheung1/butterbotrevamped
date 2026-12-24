@@ -3,6 +3,7 @@ on sample matches in the shape of Riot's tft-match-v1."""
 
 import asyncio
 import json
+import re
 from datetime import UTC, datetime, timedelta
 
 import discord
@@ -291,17 +292,27 @@ async def test_no_games_and_no_rank(db):
 
 async def test_overview_shows_placements_and_the_best_comp(service):
     report = await service.stats("me", "na1", "na", "all")
-    embed = views.overview_embed(report, rules.comps(report.games, report.puuid))
+    embed = views.overview_embed(
+        report,
+        rules.comps(report.games, report.puuid),
+        rules.units(report.games, report.puuid),
+    )
     fields = {f.name: f.value for f in embed.fields}
-    assert embed.description.startswith("**Gold II** │ 45 LP │ 42 ranked games")
-    assert fields["🏆 Placements"] == "Avg **4.0** │ Top 4 **60%** │ Wins **1**"
+    assert embed.description == "`Gold II` `45 LP` • 42 ranked games this set"
+    numbers = fields["📈 Numbers"]
+    assert "Avg place  4.0" in numbers and "Top 4  60%" in numbers
+    assert "Wins       1" in numbers and "Win %  20%" in numbers
     chart = fields["📊 Every place"].split("\n")
-    assert chart[0] == "`1st` 🟦 **1**" and chart[3] == "`4th` ⬛ **0**"
-    assert fields["📅 Last 5 (newest first)"] == (
-        "🥇 1st · 🥉 3rd · 🟥 6th · 🥈 2nd · 🟥 8th"
+    assert chart[1] == "\u001b[32m1st  ▰  1\u001b[0m"  # top 4: green
+    assert chart[4] == "\u001b[32m4th  ▱  0\u001b[0m"
+    assert chart[8].startswith("\u001b[31m8th")  # the rest: red
+    assert fields["📅 Last 5 (newest first)"] == "`1` `3` `6` `2` `8`"
+    assert fields["🔁 Most played"] == (
+        "Comp **Bruiser • Sniper** • 4 games • avg 4.5 • 50% top 4\n"
+        "Unit **Jinx** • 5 games • avg 4.0 • 60% top 4"
     )
     assert fields["⭐ Best comp"] == (
-        "**Bruiser • Sniper**\n└ 4 games │ Avg **4.5** │ Top 4 **50%** │ Wins **1**"
+        "**Bruiser • Sniper** • 4 games • avg 4.5 • 50% top 4"
     )
     assert embed.url is None  # the link is a button, not in the heading
 
@@ -328,8 +339,7 @@ async def test_matches_open_a_games_board(service):
     await press(view, "Matches", FakeInteraction())
     page = layout_text(view)
     assert page.startswith("## 📜 Me#NA1 • Matches")
-    assert "🥇 **1st** │ 6 Bruiser • 2 Sniper │ Level 8 │ <t:" in page
-    assert "└ Jinx ⭐⭐⭐ • Vi ⭐⭐" in page
+    assert "🏁 `Place  Top trait  Lv`\n🥇 `1st    6 Bruiser   8`" in page
     [menu] = menus(view)
     assert [o.value for o in menu.options] == ["m1", "m2", "m4", "m5"]
 
@@ -387,10 +397,7 @@ async def test_comps_and_units_tabs(service):
     await press(view, "Comps", FakeInteraction())
     page = layout_text(view)
     assert page.startswith("## 🧩 Me#NA1 • Comps")
-    assert (
-        "**Bruiser • Sniper**\n└ 4 games │ Avg **4.5** │ Top 4 **50%** │ Wins **1**"
-        in page
-    )
+    assert "**Bruiser • Sniper**\n`4 games` `Avg 4.5` `Top 4 50%` `Wins 1`" in page
     [menu] = menus(view)
     assert [o.label for o in menu.options] == ["Bruiser • Sniper", "Mage • Sniper"]
 
@@ -399,12 +406,13 @@ async def test_comps_and_units_tabs(service):
     fields = {f.name: f.value for f in comp.fields}
     assert comp.title == "🧩 Bruiser • Sniper"
     assert fields["🛡️ Core units"].startswith(
-        "**Jinx** in 4 of 4\n-# Infinity Edge ×4\n**Vi** in 4 of 4"
+        "**Jinx** `4 of 4`\n-# Infinity Edge ×4\n**Vi** `4 of 4`"
     )
-    assert fields["📅 Games (newest first)"].startswith(
-        "🥇 **1st** │ 6 Bruiser • 2 Sniper │ Level 8 │ <t:"
+    assert (
+        fields["📅 Games (newest first)"].splitlines()[1] == "🥇 `1st    6 Bruiser   8`"
     )
-    assert "`1st` 🟦 **1**" in fields["📊 Every place"]
+    assert "1st  ▰  1" in fields["📊 Every place"]
+    assert "Avg place  4.5" in comp.description
 
     await press(view, "Comps", FakeInteraction())
     assert view.picked is None and "• Comps" in layout_text(view)
@@ -412,10 +420,11 @@ async def test_comps_and_units_tabs(service):
     await press(view, "Units", FakeInteraction())
     units = view.embed()
     assert units.title == "🛡️ Me#NA1 • Units"
-    assert units.description.startswith(
-        "**Jinx**  ⭐⭐⭐ ×5\n└ 5 games │ Avg **4.0** │ Top 4 **60%** │ Wins **1**\n"
-        "-# Infinity Edge ×5\n**Vi**\n"
-    )
+    fields = {f.name: f.value for f in units.fields}
+    table = fields["📋 Every unit"].splitlines()
+    assert table[1].split() == ["Unit", "Games", "Avg", "Top", "4", "3★"]
+    assert table[2].split() == ["Jinx", "5", "4.0", "60%", "5"]
+    assert fields["🧰 Most built items"].startswith("**Jinx** Infinity Edge ×5")
     assert not menus(view)
 
 
@@ -504,8 +513,8 @@ async def test_the_leaderboard_pages_and_medals(db):
         for i in range(12)
     ]  # fmt: skip
     post = layout_text(views.board_post(players, 0))  # the nightly post
-    assert "🥇 **P0#NA1** • Gold I • 99 LP\n" in post
-    assert "`10.` **P9#NA1**" in post
+    assert "❔ ` 1  P0#NA1  Gold I  99` 🥇\n" in post  # rank icon, row, medal
+    assert "❔ `10  P9#NA1  Gold I  90`\n" in post
     assert "-# Page 1/2 • 12 players • Ranks updated <t:" in post
     assert "No ranked players" in layout_text(views.board_post([], 0))
 
@@ -514,7 +523,7 @@ async def test_the_leaderboard_pages_and_medals(db):
     assert "-# Page 1/2 • 12 players • Ranks updated <t:" in layout_text(screen)
     await press(screen, "Next", i)
     text = layout_text(screen)
-    assert "`11.` **P10#NA1**" in text and "P0#" not in text
+    assert "❔ `11  P10#NA1  Gold I  89`" in text and "P0#" not in text
     assert "Page 2/2" in text
 
 
@@ -546,16 +555,17 @@ async def test_the_refresh_keeps_a_newer_rank_from_a_lookup(db):
     assert saved["rank"] == "Gold I"
 
 
-def test_the_place_chart_has_a_box_per_game_up_to_ten():
-    small = breakdowns.spread_chart(rules.Totals((1, 1, 1, 2, 8, 8))).split("\n")
-    assert small[0] == "`1st` 🟦🟦🟦 **3**"
-    assert small[1] == "`2nd` 🟦⬛⬛ **1**"
-    assert small[2] == "`3rd` ⬛⬛⬛ **0**"
-    big = breakdowns.spread_chart(rules.Totals((1,) * 25 + (2,) * 5 + (8,)))
-    rows = big.split("\n")
-    assert rows[0] == "`1st` " + "🟦" * 10 + " **25**"
-    assert rows[1] == "`2nd` " + "🟦" * 2 + "⬛" * 8 + " **5**"
-    assert rows[7] == "`8th` 🟦" + "⬛" * 9 + " **1**"  # one game still shows
+def test_the_place_chart_has_a_bar_per_game_up_to_ten():
+    def rows(*places):
+        text = breakdowns.spread_chart(rules.Totals(places))
+        return [re.sub(r"\x1b\[\d+m", "", r) for r in text.splitlines()[1:-1]]
+
+    small = rows(1, 1, 1, 2, 8, 8)
+    assert small[:3] == ["1st  ▰▰▰  3", "2nd  ▰▱▱  1", "3rd  ▱▱▱  0"]
+    big = rows(*((1,) * 25 + (2,) * 5 + (8,)))
+    assert big[0] == "1st  " + "▰" * 10 + "  25"
+    assert big[1] == "2nd  " + "▰" * 2 + "▱" * 8 + "   5"
+    assert big[7] == "8th  ▰" + "▱" * 9 + "   1"  # one game still shows
 
 
 def test_a_crowded_board_fits_on_one_message():
@@ -606,3 +616,22 @@ async def test_no_region_uses_the_players_saved_one(service):
     service.api.match_ids = match_ids
     await service.stats("me", "na1", None, "ranked")
     assert regions == ["euw"]
+
+
+async def test_every_tft_table_fits_a_thread(service):
+    from butterbot.core import embeds
+    from tests.valorant.test_tabs import _code_lines
+
+    report = await service.stats("me", "na1", "na", "all")
+    view = screen(report, service)
+    texts = []
+    for tab in ("overview", "comps", "units", "matches", "last"):
+        view.tab, view.picked = tab, None
+        view.redraw()
+        texts.append(layout_text(view))
+    view.tab, view.picked = "comps", "0"
+    view.redraw()
+    texts.append(layout_text(view))
+    lines = [line for text in texts for line in _code_lines(text)]
+    assert lines
+    assert not [line for line in lines if len(line) > embeds.TABLE_WIDTH]

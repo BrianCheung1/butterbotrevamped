@@ -9,7 +9,7 @@ import discord
 from butterbot.core import embeds, layout
 from butterbot.core.app_emojis import labelled
 from butterbot.core.clock import from_db_time
-from butterbot.core.embeds import Color, clip, full, make, relative
+from butterbot.core.embeds import Color, full, make, relative
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.pagination import page_buttons
 from butterbot.core.replies import refuse
@@ -23,7 +23,6 @@ from butterbot.features.tft.breakdowns import (
     player,
     recent,
     spread_chart,
-    summary,
 )
 from butterbot.features.tft.service import TftReport
 
@@ -55,8 +54,10 @@ def _rank_line(report: TftReport) -> str:
         return (
             "Unranked this set" if report.rank_known else "Rank unavailable right now"
         )
-    label = labelled(icons.rank(rank.label), f"**{rank.label}**")
-    return f"{label}{SEP}{rank.lp} LP{SEP}{rank.games} ranked games this set"
+    label = labelled(icons.rank(rank.label), embeds.pill(rank.label))
+    return (
+        f"{label} {embeds.pill(f'{rank.lp} LP')} • {rank.games} ranked games this set"
+    )
 
 
 def _footer(report: TftReport) -> str:
@@ -66,7 +67,17 @@ def _footer(report: TftReport) -> str:
     return " · ".join(parts)
 
 
-def overview_embed(report: TftReport, comps: list[rules.CompStats]) -> discord.Embed:
+def _about(name: str, t: rules.Totals) -> str:
+    """ "**Jinx** • 27 games • avg 4.0 • 56% top 4", like /valorant stats."""
+    avg = f"{t.average:.1f}" if t.average else "–"
+    return f"**{name}** • {games(t.games)} • avg {avg} • {t.top_four_rate:.0f}% top 4"
+
+
+def overview_embed(
+    report: TftReport,
+    comps: list[rules.CompStats],
+    units: list[rules.UnitStats] | None = None,
+) -> discord.Embed:
     t = report.totals
     embed = make(
         f"{ICON} {player(report.name, report.tag)}",
@@ -74,34 +85,33 @@ def overview_embed(report: TftReport, comps: list[rules.CompStats]) -> discord.E
         color=Color.INFO,
         footer=_footer(report),
     )
-    embed.add_field(name="🏆 Placements", value=summary(t, count=False), inline=False)
-    embed.add_field(name="📊 Every place", value=spread_chart(t), inline=False)
+    if not t.games:
+        return embed
+    embed.add_field(name="📈 Numbers", value=breakdowns.numbers(t), inline=False)
     embed.add_field(
         name=f"📅 Last {min(LAST_N, t.games)} (newest first)",
         value=recent(t.placements[:LAST_N]),
         inline=False,
     )
+    embed.add_field(name="📊 Every place", value=spread_chart(t), inline=False)
+    most = []
+    if comps:
+        most.append(
+            f"Comp {_about(rules.comp_label(comps[0].key, report.names), comps[0].totals)}"
+        )
+    if units:
+        most.append(
+            f"Unit {_about(rules.named(report.names, units[0].unit), units[0].totals)}"
+        )
+    if most:
+        embed.add_field(name="🔁 Most played", value="\n".join(most), inline=False)
     if best := rules.best_comp(comps):
         embed.add_field(
             name="⭐ Best comp",
-            value=f"**{rules.comp_label(best.key, report.names)}**\n"
-            f"└ {summary(best.totals)}",
+            value=_about(rules.comp_label(best.key, report.names), best.totals),
             inline=False,
         )
     return embed
-
-
-def _match_line(game: dict, report: TftReport) -> str:
-    me = report.me(game)
-    if me is None:
-        return ""
-    when = from_db_time(game["started_at"])
-    return (
-        f"{place_icon(me['place'])} **{ordinal(me['place'])}**{SEP}"
-        f"{rules.comp(me, report.names)}{SEP}Level {me['level']}{SEP}"
-        f"{relative(when)}\n"
-        f"└ {_units(me, report.names, UNITS_ON_LINE)}"
-    )
 
 
 def match_pages(report: TftReport) -> list[discord.Embed]:
@@ -112,12 +122,16 @@ def match_pages(report: TftReport) -> list[discord.Embed]:
         chunk = games[i * MATCHES_PER_PAGE : (i + 1) * MATCHES_PER_PAGE]
         embed = make(
             f"📜 {player(report.name, report.tag)} • Matches",
-            description=clip(
-                "\n".join(_match_line(g, report) for g in chunk) or "No games.", 4096
-            ),
+            description="Newest first • pick a game below for its board"
+            if chunk
+            else "No games.",
             color=Color.INFO,
             footer=f"Page {i + 1}/{total} · {_footer(report)}",
         )
+        if chunk:
+            embed.add_field(
+                name="🎮 Games", value=breakdowns.game_rows(chunk, report), inline=False
+            )
         pages.append(embed)
     return pages
 
@@ -222,7 +236,9 @@ class TftStatsScreen(OwnedLayout):
             return breakdowns.units_embed(self.report, self.units)
         if self.tab == "matches":
             return self.pages[self.page]
-        return overview_embed(self.report, self.comps)
+        if self.units is None:
+            self.units = rules.units(self.report.games, self.report.puuid)
+        return overview_embed(self.report, self.comps, self.units)
 
     def open_board(self) -> discord.ui.Container | None:
         """A game's board when the open tab shows one: Last game, or a game
@@ -365,14 +381,16 @@ BOARD_EMPTY = "No ranked players yet. Use `/tft stats` to add one."
 def board_lines(players: list[dict], start: int) -> str:
     """One short line per player (no update time: it would wrap on phones),
     numbered from `start` (0-based)."""
-    lines = []
-    for i, p in enumerate(players, start + 1):
-        medal = embeds.place_label(p.get("place", i))
-        lines.append(
-            f"{medal} {labelled(icons.rank(p['rank']), f'**{player(p["name"], p["tag"])}**')}"
-            f" • {p['rank']} • {p['lp']} LP"
-        )
-    return "\n".join(lines) or BOARD_EMPTY
+    if not players:
+        return BOARD_EMPTY
+    return embeds.board_rows(
+        [
+            (p.get("place", i), player(p["name"], p["tag"]), p["rank"], str(p["lp"]))
+            for i, p in enumerate(players, start + 1)
+        ],
+        [icons.rank(p["rank"]) for p in players],
+        "LP",
+    )
 
 
 def updated(players: list[dict]):

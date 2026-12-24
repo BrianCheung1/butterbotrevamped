@@ -34,7 +34,8 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
     win/loss record ("5W-3L", "-1D" only with draws); `embeds.pill(text)` for a value
     in a grey box and `embeds.table(rows, right, colors)` for lined-up columns in a code
     block (colours show on desktop only, so never carry meaning alone); `embeds.icon_rows(rows, icons, right)` for
-    the same with an icon in front of each row (agents' faces). Keep both out of the row
+    the same with an icon in front of each row (agents' faces), and `embeds.board_rows` for a
+    rank leaderboard's rows. Keep both out of the row
     beside a thumbnail (`layout.is_table`)
   - `OwnedView` for buttons and menus that belong to one person; `PaginatedView` for pages
     (`page_buttons()` when the view rebuilds its own items); `tab_button` for every tab
