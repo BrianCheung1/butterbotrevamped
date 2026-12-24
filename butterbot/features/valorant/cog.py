@@ -134,8 +134,9 @@ class Valorant(commands.Cog):
         if not is_live(self.bot):
             return  # tests: nothing to resume, and the jobs would wait forever
         start_jobs(
-            self.bot, self.daily_leaderboard, self.refresh_ranks, self.refetch_games
-        )
+            self.bot, self.daily_leaderboard, self.refresh_ranks, self.refetch_games,
+            self.backfill_stored,
+        )  # fmt: skip
         self._track(self._resume_loading())
         self._track(self._load_emojis())
         self._track(self._read_pied())
@@ -164,6 +165,7 @@ class Valorant(commands.Cog):
         self.daily_leaderboard.cancel()
         self.refresh_ranks.cancel()
         self.refetch_games.cancel()
+        self.backfill_stored.cancel()
         await self.api.close()
 
     # ---------------- Autocomplete ----------------
@@ -606,9 +608,25 @@ class Valorant(commands.Cog):
         if not result.left:
             self.refetch_games.stop()  # all done; new games already have them
 
+    @tasks.loop(hours=1)
+    @keep_running
+    async def backfill_stored(self) -> None:
+        """Downloads a few of leaderboard players' older stored games in full,
+        so older acts get rounds, guns and Games pied."""
+        result = await self.service.backfill_stored()
+        if result.saved:
+            logger.info(f"[VALORANT] stored games backfill: {result}")
+        note(
+            self.backfill_stored,
+            f"Downloaded **{plural(result.saved, 'stored game')}** in full"
+            + (f", {result.left} left" if result.left else ", all done for now")
+            + (" (paused: the API is busy)" if result.rate_limited else ""),
+        )
+
     @daily_leaderboard.before_loop
     @refresh_ranks.before_loop
     @refetch_games.before_loop
+    @backfill_stored.before_loop
     async def _wait_until_ready(self) -> None:
         await self.bot.wait_until_ready()
 

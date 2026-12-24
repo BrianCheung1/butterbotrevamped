@@ -466,7 +466,7 @@ async def test_games_pied_switches_between_this_act_and_all_time(cog):
     text = layout_text(screen)
     assert "🥇 **amy#EU2** • 3 games pied" in text
     assert "40/52 games read" in text
-    assert "Counting from <t:1791943969:D>: older acts only have" in text
+    assert "Counting from <t:1791943969:D>. A game counts once" in text
     await press(screen, "This act", FakeInteraction())
     text = layout_text(screen)
-    assert "amy" not in text and "older acts" not in text
+    assert "amy" not in text and "Counting from" not in text

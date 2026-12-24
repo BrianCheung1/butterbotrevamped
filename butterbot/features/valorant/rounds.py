@@ -277,6 +277,7 @@ class PiCounts:
     games: int  # saved games with a tracked player in them
     puuids: set[str]  # the tracked players' puuids, as seen in those games
     last: dict[tuple[str, str], str] = field(default_factory=dict)  # newest pi game
+    first: str | None = None  # the oldest game counted (a tracked player in it)
 
 
 PiPlayer = tuple[str, str, str, bool]  # puuid, name, tag (lower-case), pied
@@ -309,16 +310,18 @@ def pi_counts(games: list[PiGame], tracked: set[tuple[str, str]]) -> PiCounts:
     }
     counts = dict.fromkeys(tracked, 0)
     last: dict[tuple[str, str], str] = {}
-    counted = 0
+    counted, first = 0, None
     for started, game in games:
         mine = [(puuid, pied) for puuid, *_, pied in game if puuid in puuids]
-        counted += bool(mine)
+        if mine:
+            counted += 1
+            first = min(first or started, started)
         for puuid, pied in mine:
             if pied:
                 key = puuids[puuid]
                 counts[key] += 1
                 last[key] = max(last.get(key, started), started)
-    return PiCounts(counts, counted, set(puuids), last)
+    return PiCounts(counts, counted, set(puuids), last, first)
 
 
 def hit_score(

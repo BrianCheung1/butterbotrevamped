@@ -168,9 +168,9 @@ async def test_some_games_without_round_data_are_noted(games_repo):
     footer = views.stats_overview(report).footer.text
     assert footer.count("2 of 3 games") == 1
     assert "Rounds, guns, π, trades, buys: 2 of 3 games (more coming)" in footer
-    report.period = "all"  # older acts won't come
+    report.period = "all"  # some may never come
     assert views.stats_overview(report).footer.text.endswith(
-        "Rounds, guns, π, trades, buys: 2 of 3 games (older acts: end-of-game stats only)"
+        "Rounds, guns, π, trades, buys: 2 of 3 games (the rest aren't downloaded in full yet)"
     )
 
 

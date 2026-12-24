@@ -56,6 +56,11 @@ SYNC_DAYS = 14
 # each run also reads one page further back on every list that isn't read to
 # its end (about 2 requests a player).
 BACKFILL_GAMES = 20
+# The hourly job downloads this many of leaderboard players' HenrikDev stored
+# games in full (about 2 requests each, in the background), so older acts get
+# rounds, guns and Games pied. It reads their stored lists again this often.
+STORED_GAMES = 20
+STORED_LISTS_EVERY = timedelta(hours=24)
 
 
 class NoMatches(ValorantError):
@@ -161,7 +166,7 @@ class PiBoard:
     act: str | None = None  # the act running now ("e11a6"), if any game says
     act_rows: list[dict] = field(default_factory=list)  # the same, this act only
     act_read: int = 0  # their games read from this act
-    since: str | None = None  # the oldest game on their match lists (API time)
+    since: str | None = None  # the oldest game counted (API time)
 
 
 @dataclass
@@ -170,6 +175,13 @@ class SyncResult:
     saved: int = 0  # games downloaded and saved
     left: int = 0  # recent games still to download (the next run)
     old: int = 0  # older games saved by the backfill
+    rate_limited: bool = False
+
+
+@dataclass
+class StoredBackfill:
+    saved: int = 0  # stored games downloaded in full this run
+    left: int = 0  # stored games still to download
     rate_limited: bool = False
 
 
@@ -265,6 +277,10 @@ class ValorantService:
         # Old games HenrikDev wouldn't serve, so the backfill stops asking
         # (until a restart: a few wasted requests then, no table for it)
         self._unservable: set[str] = set()
+        # Leaderboard players' stored games not saved in full yet, by match id:
+        # (start, region); read from their stored lists at most once a day.
+        self._stored: dict[str, tuple[str, str]] = {}
+        self._stored_read: datetime | None = None
         self.refreshes = Cooldown(REFRESH_EVERY)  # keyed (screen, name, tag)
         # Each saved game's rounds.pi_players by match id, so Games pied
         # reads a game's JSON once, not on every board
@@ -801,6 +817,38 @@ class ValorantService:
         logger.info(f"[VALORANT] leaderboard games: {result}")
         return result
 
+    async def backfill_stored(
+        self, now: datetime | None = None, budget: int = STORED_GAMES
+    ) -> StoredBackfill:
+        """Download up to `budget` of leaderboard players' HenrikDev stored
+        games in full, newest first, skipping ones already saved (a lookup may
+        have saved them) and ones HenrikDev won't serve. Their stored lists are
+        read once a day (one request a player)."""
+        result = StoredBackfill()
+        if self.games is None:
+            return result
+        now = now or utcnow()
+        if self._stored_read is None or now - self._stored_read >= STORED_LISTS_EVERY:
+            found: dict[str, tuple[str, str]] = {}
+            for p in await self.repo.all():
+                try:
+                    region, puuid = await self.locate(p["name"], p["tag"])
+                except RateLimited:
+                    result.rate_limited = True
+                    return result  # the lists are read again next run
+                except ValorantError:
+                    continue
+                stored = await self._stored_records(p["name"], p["tag"], region, puuid)
+                for mid, m in stored.items():
+                    found.setdefault(mid, (m["meta"]["started_at"], region))
+            self._stored, self._stored_read = found, now
+        todo = await self._unsaved_newest_first(self._stored)
+        todo = [g for g in todo if g[1] not in self._unservable]
+        result.saved, result.left, result.rate_limited = await self._save_games(
+            todo, budget, unservable=True
+        )
+        return result
+
     async def _unsaved_newest_first(
         self, games: dict[str, tuple[str, str]]
     ) -> list[tuple[str, str, str]]:
@@ -898,10 +946,9 @@ class ValorantService:
         act_board, act_counted = _pi_board(players, this_act)
         puuids = sorted(counted.puuids)
         unread = await self.games.unsaved(puuids) if self.games else 0
-        since = await self.games.first_listed(puuids) if self.games else None
         return PiBoard(
             board, counted.games, counted.games + unread,
-            act, act_board, act_counted.games, since,
+            act, act_board, act_counted.games, counted.first,
         )  # fmt: skip
 
     async def _pi_games(self) -> list[tuple[str | None, rounds.PiGame]]:

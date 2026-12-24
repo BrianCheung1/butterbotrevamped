@@ -1123,12 +1123,12 @@ PI_ACT_EMPTY = "Nobody's been pied this act yet."
 
 
 def pi_all_time_note(board: PiBoard) -> str:
-    """When All time counts from, and why not earlier."""
-    moment = rules.saved_at(board.since)
-    start = f"Counting from {embeds.date(moment)}" if moment else "From this act on"
+    """When All time counts from: its oldest game with full data."""
+    moment = _started(board.since)
+    start = f"Counting from {embeds.date(moment)}" if moment else "Saved games only"
     return (
-        f"{start}: older acts only have end-of-game stats. "
-        "More games are read every 6 hours."
+        f"{start}. A game counts once it's downloaded in full; "
+        "more are downloaded every hour."
     )
 
 
