@@ -13,9 +13,13 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
-## 1.69.2 - 2026-12-23
+## 1.70.0 - 2026-12-24
 
-Tied players share a place, and Games pied opens straight away.
+Games pied for this act or all time, tied players share a place, and Games pied opens straight away.
+
+### New
+
+- π The leaderboard's **Games pied** tab has **This act** and **All time**: it opens on this act.
 
 ### Fixed
 

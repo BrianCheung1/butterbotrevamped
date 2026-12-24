@@ -156,6 +156,9 @@ class PiBoard:
     rows: list[dict]  # pied leaderboard players, most games pied first
     read: int  # their games the bot has downloaded (and counted)
     known: int  # their games it knows of: downloaded, or on their match lists
+    act: str | None = None  # the act running now ("e11a6"), if any game says
+    act_rows: list[dict] = field(default_factory=list)  # the same, this act only
+    act_read: int = 0  # their games read from this act
 
 
 @dataclass
@@ -262,7 +265,7 @@ class ValorantService:
         self.refreshes = Cooldown(REFRESH_EVERY)  # keyed (screen, name, tag)
         # Each saved game's rounds.pi_players by match id, so Games pied
         # reads a game's JSON once, not on every board
-        self._pied: dict[str, tuple[rounds.PiPlayer, ...]] = {}
+        self._pied: dict[str, tuple[str | None, tuple[rounds.PiPlayer, ...]]] = {}
         self._pied_lock = asyncio.Lock()
 
     async def locate(
@@ -878,15 +881,22 @@ class ValorantService:
 
     async def pi_board(self) -> PiBoard:
         """Leaderboard players who've been pied, most games pied first, from
-        every saved game, with how many of their games are read out of the
-        ones the bot knows of (no API calls)."""
+        every saved game and from this act's, with how many of their games are
+        read out of the ones the bot knows of (no API calls)."""
         players = await self.repo.all()
-        board, counted = _pi_board(players, await self._pi_games())
+        games = await self._pi_games()
+        board, counted = _pi_board(players, [g for _, g in games])
+        act = await self.games.latest_season() if self.games else None
+        this_act = [g for season, g in games if act and season == act]
+        act_board, act_counted = _pi_board(players, this_act)
         unread = await self.games.unsaved(sorted(counted.puuids)) if self.games else 0
-        return PiBoard(board, counted.games, counted.games + unread)
+        return PiBoard(
+            board, counted.games, counted.games + unread,
+            act, act_board, act_counted.games,
+        )  # fmt: skip
 
-    async def _pi_games(self) -> list[tuple[rounds.PiPlayer, ...]]:
-        """Every saved game's pi_players, reading only games not read before
+    async def _pi_games(self) -> list[tuple[str | None, tuple[rounds.PiPlayer, ...]]]:
+        """Every saved game's act and pi_players, reading only games not read before
         (all of them the first time, off the event loop: a few seconds)."""
         if self.games is None:
             return []
@@ -969,10 +979,10 @@ class ValorantService:
         return result
 
 
-def _read_pi(rows: list[tuple[str, str, str]]) -> dict:
+def _read_pi(rows: list[tuple[str, str | None, str, str]]) -> dict:
     return {
-        match_id: rounds.pi_players(json.loads(game), json.loads(log))
-        for match_id, game, log in rows
+        match_id: (act, rounds.pi_players(json.loads(game), json.loads(log)))
+        for match_id, act, game, log in rows
     }
 
 

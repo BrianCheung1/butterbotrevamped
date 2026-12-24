@@ -441,3 +441,29 @@ async def test_autocomplete_ignores_a_typed_at_and_hash(cog):
     assert [c.value for c in names] == ["bob"]
     i.namespace = type("Namespace", (), {"name": "@bob"})()
     assert [c.value for c in await cog.tag_autocomplete(i, "#n")] == ["na1"]
+
+
+async def test_games_pied_switches_between_this_act_and_all_time(cog):
+    from butterbot.features.valorant.service import PiBoard
+
+    cog.service = Service()
+    everyone = [{**BOARD[1], "pi": 3, "place": 1}, {**BOARD[0], "pi": 1, "place": 2}]
+
+    async def pi_board():
+        return PiBoard(
+            everyone, 40, 52, "e11a6", [{**BOARD[0], "pi": 1, "place": 1}], 9
+        )
+
+    cog.service.pi_board = pi_board
+    await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
+    screen = i.followups[0]["view"]
+    await press(screen, "π Games pied", FakeInteraction())
+    text = layout_text(screen)  # opens on this act
+    assert "🥇 **BoB#NA1** • 1 game pied" in text and "amy" not in text
+    assert "1 player • V26 Act 6 • Read 9 games from leaderboard players" in text
+    await press(screen, "All time", FakeInteraction())
+    text = layout_text(screen)
+    assert "🥇 **amy#EU2** • 3 games pied" in text
+    assert "Read 40/52 games" in text
+    await press(screen, "This act", FakeInteraction())
+    assert "amy" not in layout_text(screen)

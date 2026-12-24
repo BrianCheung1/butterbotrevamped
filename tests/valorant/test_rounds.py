@@ -570,3 +570,23 @@ async def test_the_pi_board_reads_each_saved_game_once(db, games_repo, monkeypat
     assert [(p["pi"], p["place"]) for p in board.rows] == [(3, 1)]
     assert read == [["a", "b"], ["c"]]  # only the new game the second time
     assert (await service.pi_board()).read == 3 and len(read) == 2
+
+
+async def test_the_pi_board_also_counts_this_act_alone(db, games_repo):
+    named = [{**p, "name": p["puuid"].title(), "tag": "NA1"} for p in PLAYERS]
+    three_kills = [shot(0, 2, 100), shot(0, 3, 200), shot(0, 4, 300)]
+    pied = pi_log(three_kills, [shot(2, 0)])
+
+    def game(match_id, season, day):
+        return {"id": match_id, "started_at": f"2026-12-{day}T00:00:00Z",
+                "season": season, "players": named, "r": pied}  # fmt: skip
+
+    await games_repo.save_games(
+        [game("a", "e11a5", "01"), game("b", "e11a5", "02"), game("c", "e11a6", "20")]
+    )
+    players = PlayerRepository(db)
+    await players.save("Me", "NA1", "Gold 1", 10)
+    board = await ValorantService(None, players, games_repo).pi_board()
+    assert [p["pi"] for p in board.rows] == [3] and board.read == 3
+    assert board.act == "e11a6"  # the newest game's act
+    assert [p["pi"] for p in board.act_rows] == [1] and board.act_read == 1

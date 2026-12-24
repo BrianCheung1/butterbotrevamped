@@ -1104,16 +1104,23 @@ def board_post(players: list[dict], page: int) -> layout.Post:
 
 
 PI_BOARD_EMPTY = "Nobody's been pied yet."
+PI_ACT_EMPTY = "Nobody's been pied this act yet."
 
 
-def pi_lines(players: list[dict], start: int) -> str:
+def pi_lines(players: list[dict], start: int, empty: str = PI_BOARD_EMPTY) -> str:
     """The Games pied tab: one line per player, most games pied first."""
     lines = []
     for i, p in enumerate(players, start=start + 1):
         medal = embeds.place_label(p.get("place", i))
         pied = embeds.plural(p["pi"], "game")
         lines.append(f"{medal} **{player(p['name'], p['tag'])}** • {pied} pied")
-    return "\n".join(lines) or PI_BOARD_EMPTY
+    return "\n".join(lines) or empty
+
+
+def pi_act_read(board: PiBoard) -> str:
+    """The This act footer: which act, and how many of its games are read."""
+    games = embeds.plural(board.act_read, "game")
+    return f"{rules.act_label(board.act)} • Read {games} from leaderboard players"
 
 
 def pi_read(board: PiBoard) -> str:
@@ -1126,7 +1133,8 @@ def pi_read(board: PiBoard) -> str:
 
 class LeaderboardScreen(layout.PagedList):
     """/valorant leaderboard in pages of 10, for the person who asked: the
-    Ranks tab, and Games pied (read from saved games the first time it opens)."""
+    Ranks tab, and Games pied (read from saved games the first time it opens),
+    this act or all time."""
 
     def __init__(
         self,
@@ -1144,16 +1152,21 @@ class LeaderboardScreen(layout.PagedList):
         self.updated = updated(players)
         self.ranks, self.pied, self.load_pied = players, None, pi_board
         self.tab = "ranks"
+        self.all_time = False  # Games pied: this act (if known) or all time
 
     def page_items(self, rows: list[dict], start: int) -> list[discord.ui.Item]:
         if self.tab == "pi":
+            act = not self.all_time and bool(self.pied.act)
             return [
                 layout.heading(f"{icons.pi() or PI} Most games pied"),
-                layout.text(pi_lines(rows, start)),
+                *([self._spans()] if self.pied.act else []),
+                layout.text(
+                    pi_lines(rows, start, PI_ACT_EMPTY if act else PI_BOARD_EMPTY)
+                ),
                 layout.small("A π game: your score hit 3 kills, 14 deaths"),
                 self.footer(
                     embeds.plural(len(self.rows), "player"),
-                    pi_read(self.pied),
+                    pi_act_read(self.pied) if act else pi_read(self.pied),
                 ),
             ]
         return [
@@ -1178,13 +1191,31 @@ class LeaderboardScreen(layout.PagedList):
         if self.pages > 1:
             self.add_item(layout.row(*page_buttons(self.page, self.pages, self._turn)))
 
+    def _spans(self) -> discord.ui.ActionRow:
+        """This act / All time, inside the Games pied card."""
+
+        def span(label: str, all_time: bool) -> discord.ui.Button:
+            async def switch(interaction: discord.Interaction) -> None:
+                self.all_time, self.page = all_time, 0
+                self.rows = self._pied_rows()
+                await self.show(interaction)
+
+            return tab_button(label, None, self.all_time == all_time, switch)
+
+        return layout.row(span("This act", False), span("All time", True))
+
+    def _pied_rows(self) -> list[dict]:
+        if self.all_time or not self.pied.act:
+            return self.pied.rows
+        return self.pied.act_rows
+
     def _tab(self, label: str, emoji: str | None, tab: str) -> discord.ui.Button:
         async def switch(interaction: discord.Interaction) -> None:
             if tab == "pi" and self.pied is None:
                 await interaction.response.defer()  # reads every saved game
                 self.pied = await self.load_pied()
             self.tab, self.page = tab, 0
-            self.rows = self.pied.rows if tab == "pi" else self.ranks
+            self.rows = self._pied_rows() if tab == "pi" else self.ranks
             await self.show(interaction)
 
         if not emoji and tab == "pi":
