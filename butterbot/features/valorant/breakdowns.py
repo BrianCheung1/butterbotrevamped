@@ -42,13 +42,6 @@ def placement(t: rules.Totals) -> str | None:
     return f"#{t.avg_place:.1f}" if t.avg_place is not None else None
 
 
-def sides(t: rules.Totals) -> str | None:
-    """Attack and defense round win %, or None before any round data."""
-    if not t.extras_games:
-        return None
-    return f"Attack **{pct(t.rate('atk'))}** • Defense **{pct(t.rate('def'))}**"
-
-
 def from_games(part: int, total: int) -> str:
     """ " (from 3 of 5 games)" when a stat comes from only some of the games
     (the rest still downloading), else ""."""
@@ -64,18 +57,52 @@ def rounds_field(t: rules.Totals) -> tuple[str, str] | None:
     return "🧭 Rounds" + from_games(t.extras_games, t.matches), summary
 
 
-def group_line(t: rules.Totals) -> str:
-    """A map's or agent's line: record, K/D/A, ACS; then sides (with the
-    games they come from, while some lack round data) and openers."""
-    first = f"{record(t)} • K/D/A **{kda(t)}** • ACS **{t.acs:.0f}**"
-    second = (
-        [side + from_games(t.extras_games, t.matches)] if (side := sides(t)) else []
+def numbers(t: rules.Totals) -> str:
+    """K/D/A a game in a pill, then the key numbers in lined-up columns:
+    record and win rate, KD and ACS, ADR and HS, DDΔ (per round)."""
+    delta = t.dd_delta
+    grid = embeds.table(
+        [
+            [
+                "Record",
+                embeds.record(t.wins, t.losses, t.draws),
+                "Wins",
+                pct(t.win_rate),
+            ],
+            ["KD", f"{t.kd:.2f}", "ACS", f"{t.acs:.0f}"],
+            ["ADR", f"{t.adr:.0f}", "HS", f"{t.hs:.0f}%"],
+            *([["DDΔ", f"{delta:+.0f}"]] if delta is not None else []),
+        ]
     )
-    if (fb := fb_per_game(t)) is not None:
-        second.append(f"First bloods **{fb}** a game")
-    if place := placement(t):
-        second.append(f"Placement **{place}**")
-    return first + ("\n" + " • ".join(second) if second else "")
+    return f"K/D/A {embeds.pill(kda(t))} a game\n{grid}"
+
+
+GROUP_WIDTH = 8  # map and agent names cut to this in a table
+
+
+def win_color(t: rules.Totals) -> str | None:
+    """Green over 50% wins, red under (the Win column says the same)."""
+    return None if t.win_rate == 50 else "green" if t.win_rate > 50 else "red"
+
+
+def group_table(heading: str, breakdown: dict[str, rules.Totals]) -> str:
+    """Maps or agents in lined-up columns: games, win rate, KD, ACS."""
+    shown = list(breakdown.items())[:FIELDS_SHOWN]
+    return embeds.table(
+        [[heading, "Games", "Win", "KD", "ACS"]]
+        + [
+            [
+                clip(name, GROUP_WIDTH),
+                str(t.matches),
+                pct(t.win_rate),
+                f"{t.kd:.2f}",
+                f"{t.acs:.0f}",
+            ]
+            for name, t in shown
+        ],
+        right={1, 2, 3, 4},
+        colors=[None] + [win_color(t) for _, t in shown],
+    )
 
 
 def rounds_summary(t: rules.Totals) -> str | None:
@@ -91,7 +118,7 @@ def rounds_summary(t: rules.Totals) -> str | None:
         [
             ["Attack", pct(t.rate("atk")), "Defense", pct(t.rate("def"))],
             ["Pistols", pct(t.rate("pistol")), "KAST", pct(t.kast)],
-            ["Clutches", f"{won} of {played}", "Aces", str(multi.get("5", 0))],
+            ["Clutches", f"{won}/{played}", "Aces", str(multi.get("5", 0))],
             ["3K", str(multi.get("3", 0)), "4K", str(multi.get("4", 0))],
             ["Plants", per(x.get("plants", 0)), "Defuses", per(x.get("defuses", 0))],
         ]
@@ -127,31 +154,37 @@ def trades_line(t: rules.Totals) -> str | None:
     return "\n".join(lines + [mine])
 
 
-BUY_LABELS = {"eco": "Eco", "force": "Force buy", "full": "Full buy"}
+BUY_LABELS = {"eco": "Eco", "force": "Force", "full": "Full"}
+BUY_BAR = 8  # the win bar's width, so a row fits a thread
 
 
 def buys_line(t: rules.Totals) -> str | None:
     """Round win rate by their team's buy (pistols are already shown)."""
     buys = t.log.get("buy") or {}
     rows = [
-        [label, embeds.progress_bar(row[0], row[1]), f"{row[1]} rounds"]
+        [label, embeds.progress_bar(row[0], row[1], BUY_BAR), str(row[1])]
         for key, label in BUY_LABELS.items()
         if (row := buys.get(key)) and row[1]
     ]
-    return "Rounds won by buy\n" + embeds.table(rows, right={2}) if rows else None
+    if not rows:
+        return None
+    table = embeds.table([["Buy", "Rounds won", "Of"]] + rows, right={2})
+    return "Rounds won by buy\n" + table
 
 
-def spike_lines(t: rules.Totals) -> list[str]:
-    """Rounds won after planting on each site, and retakes."""
+def spike_lines(t: rules.Totals) -> str | None:
+    """Rounds won after planting on each site, and retakes, as a table."""
     sites = t.log.get("site") or {}
-    lines = [
-        f"Planted on **{site}**: {_share(row)} won ({row[1]})"
+    rows = [
+        [f"Planted {site}", pct(rules.ratio(*row) * 100), str(row[1])]
         for site, row in sorted(sites.items())
         if row[1]
     ]
     if (row := t.log.get("retake")) and row[1]:
-        lines.append(f"Retakes (they planted): {_share(row)} won ({row[1]})")
-    return lines
+        rows.append(["Retakes", pct(rules.ratio(*row) * 100), str(row[1])])
+    if not rows:
+        return None
+    return embeds.table([["", "Won", "Rounds"]] + rows, right={1, 2})
 
 
 def game_summary(t: rules.Totals) -> str | None:
@@ -159,7 +192,10 @@ def game_summary(t: rules.Totals) -> str | None:
     that game), or None when it has neither saved."""
     lines = []
     if t.fb_games:
-        lines.append(f"First bloods **{t.fb}** • First deaths **{t.fd}**")
+        lines.append(
+            f"First bloods {embeds.pill(str(t.fb))} • "
+            f"First deaths {embeds.pill(str(t.fd))}"
+        )
     if summary := rounds_summary(t):
         lines.append(summary)
     return clip("\n".join(lines), 1024) if lines else None
@@ -242,13 +278,14 @@ def guns(t: rules.Totals, n: int = LINES_SHOWN) -> list[str]:
         noun = "kill" if kills == 1 else "kills"
         shown_name = labelled(icons.gun(name), f"**{name}**")
         line = (
-            f"{shown_name} • **{kills}** {noun} ({'<1' if tiny else f'{share:.0f}'}%)"
+            f"{shown_name} {embeds.pill(f'{kills} {noun}')} "
+            f"{'<1' if tiny else f'{share:.0f}'}%"
         )
         if held:
             lost = held - won
             line += (
                 f"\n-# Main gun in {held} rounds • {embeds.record(won, lost)} "
-                f"({won / held * 100:.0f}% won)"
+                f"• {won / held * 100:.0f}% won"
             )
         lines.append(line)
     return lines
@@ -291,24 +328,49 @@ def _tab(
     return make(title, color=Color.INFO, footer=text)
 
 
-def maps_embed(report: StatsReport, who: str) -> discord.Embed:
-    embed = _tab(report, f"🗺️ {who} • Maps", "Pick a map below for agents and guns")
-    for name, t in list(report.breakdown(rules.map_of).items())[:FIELDS_SHOWN]:
-        embed.add_field(
-            name=f"{name} • {games(t.matches)}", value=group_line(t), inline=False
-        )
+def _picks(breakdown: dict[str, rules.Totals], what: str, face) -> str:
+    """ "Best `Ascent` 67% • Most played `Bind` 12 games" above a tab's table
+    (an agent with their face: a table can't show one)."""
+    parts = []
+    if top := best(breakdown):
+        name = labelled(face(top[0]), embeds.pill(top[0]))
+        parts.append(f"Best {name} {pct(top[1].win_rate)}")
+    if most := most_played(breakdown):
+        name = labelled(face(most[0]), embeds.pill(most[0]))
+        parts.append(f"Most played {name} {games(most[1].matches)}")
+    return " • ".join(parts) or f"No {what} yet"
+
+
+def _group_embed(
+    report: StatsReport, title: str, footer: str, heading: str, pick
+) -> discord.Embed:
+    breakdown = report.breakdown(pick)
+    embed = _tab(report, title, footer)
+    face = icons.agent if pick is rules.agent_of else (lambda _name: "")
+    embed.description = _picks(breakdown, heading.lower() + "s", face)
+    if breakdown:
+        embed.description += "\n" + group_table(heading, breakdown)
     return embed
+
+
+def maps_embed(report: StatsReport, who: str) -> discord.Embed:
+    return _group_embed(
+        report,
+        f"🗺️ {who} • Maps",
+        "Pick a map below for agents, sides and guns",
+        "Map",
+        rules.map_of,
+    )
 
 
 def agents_embed(report: StatsReport, who: str) -> discord.Embed:
-    embed = _tab(report, f"🧑‍🚀 {who} • Agents", "Pick an agent below for maps")
-    for name, t in list(report.breakdown(rules.agent_of).items())[:FIELDS_SHOWN]:
-        embed.add_field(
-            name=f"{labelled(icons.agent(name), name)} • {games(t.matches)}",
-            value=group_line(t) + f"\nADR **{t.adr:.0f}** • HS **{t.hs:.0f}%**",
-            inline=False,
-        )
-    return embed
+    return _group_embed(
+        report,
+        f"🧑‍🚀 {who} • Agents",
+        "Pick an agent below for maps and rounds",
+        "Agent",
+        rules.agent_of,
+    )
 
 
 def weapons_embed(report: StatsReport, who: str) -> discord.Embed:
@@ -332,16 +394,13 @@ def detail_embed(report: StatsReport, who: str, kind: str, key: str) -> discord.
     )
     matches = [m for m in report.matches if pick(m) == key]
     t = rules.totals(matches, report.details, report.puuid)
-    summary = [
-        f"{record(t)} in {games(t.matches)}",
-        f"K/D/A **{kda(t)}** a game • ACS **{t.acs:.0f}** • ADR **{t.adr:.0f}** "
-        f"• HS **{t.hs:.0f}%**",
-    ]
+    summary = [f"{record(t)} in {games(t.matches)}", numbers(t)]
     openers = []
     if (fb := fb_per_game(t)) is not None:
-        openers.append(f"First bloods **{fb}** a game")
+        openers.append(f"First bloods {embeds.pill(fb)} a game")
     if place := placement(t):
-        openers.append(f"Average placement **{place}** • MVP **{t.mvp}**")
+        openers.append(f"Average place {embeds.pill(place)}")
+        openers.append(f"MVP {embeds.pill(str(t.mvp))}")
     if openers:
         summary.append(" • ".join(openers))
     if kind == "agent":
@@ -350,16 +409,14 @@ def detail_embed(report: StatsReport, who: str, kind: str, key: str) -> discord.
     embed.description = "\n".join(summary)
     if field := rounds_field(t):
         embed.add_field(name=field[0], value=field[1], inline=False)
-    face = icons.agent if split is rules.agent_of else (lambda _name: "")
-    rows = [
-        f"{labelled(face(name), f'**{name}**')} {games(s.matches)} • "
-        f"{s.win_rate:.0f}% wins • KD {s.kd:.2f} "
-        f"• ACS {s.acs:.0f}"
-        for name, s in report.breakdown(split, matches).items()
-    ]
-    embed.add_field(name=other, value=clip("\n".join(rows), 1024), inline=False)
+    heading = "Agent" if split is rules.agent_of else "Map"
+    embed.add_field(
+        name=other,
+        value=clip(group_table(heading, report.breakdown(split, matches)), 1024),
+        inline=False,
+    )
     if kind == "map" and (spike := spike_lines(t)):
-        embed.add_field(name="💣 Spike", value="\n".join(spike), inline=False)
+        embed.add_field(name="💣 Spike", value=spike, inline=False)
     if kind == "map" and (top := guns(t, 3)):
         embed.add_field(
             name="🔫 Top guns" + from_games(t.extras_games, t.matches),

@@ -1,8 +1,11 @@
 """/valorant stats Maps, Agents and Weapons tabs, and one map's or agent's page."""
 
+import re
+
 import discord
 import pytest
 
+from butterbot.core import embeds
 from butterbot.features.valorant import breakdowns, rules, views
 from tests.fakes import items, layout_text
 from tests.valorant.test_live_sync import FakeApi, load_all, v4
@@ -106,11 +109,12 @@ async def test_maps_tab_and_one_maps_page(games_repo):
     view.tab = "maps"
     view.redraw()
     maps = view.embed()
-    assert [f.name for f in maps.fields] == ["Ascent • 3 games", "Bind • 2 games"]
-    ascent = maps.fields[0].value
-    assert ascent.startswith("`2W-1L` 67% • K/D/A **20.0/10.0/4.0**")
-    assert ascent.endswith("Placement **#1.0**")
-    assert "Attack **" in ascent and "First bloods **" in ascent
+    assert not maps.fields  # one table, a row per map
+    assert maps.description.startswith("Best `Ascent` 67% • Most played `Ascent`")
+    rows = maps.description.splitlines()[3:5]  # under "```ansi" and the header
+    assert rows[0].startswith("\u001b[32mAscent ")  # green: won more
+    assert rows[0].split()[1:3] == ["3", "67%"]
+    assert rows[1].startswith("Bind ")  # 50%: no colour
     [card] = [c for c in view.children if isinstance(c, discord.ui.Container)]
     [picker] = [c for c in card.walk_children() if isinstance(c, discord.ui.Select)]
     assert [o.label for o in picker.options] == ["Ascent", "Bind"]  # in the card
@@ -120,7 +124,8 @@ async def test_maps_tab_and_one_maps_page(games_repo):
     page = view.embed()
     assert page.title.startswith("🗺️ Ascent")
     agents = next(f.value for f in page.fields if f.name == "🧑‍🚀 Agents")
-    assert agents.splitlines()[0].startswith("**Jett** 2 games • 100% wins")
+    assert agents.splitlines()[2].split()[1:3] == ["2", "100%"]
+    assert "K/D/A `" in page.description and "Record" in page.description
     assert "Vandal" in next(f.value for f in page.fields if f.name == "🔫 Top guns")
     maps_button = next(c for c in controls(view) if getattr(c, "label", 0) == "Maps")
     assert not maps_button.disabled  # back to the list
@@ -133,7 +138,7 @@ async def test_agents_tab_and_one_agents_page(games_repo):
     page = view.embed()
     assert "`0W-2L` 0% in 2 games" in page.description
     maps = next(f.value for f in page.fields if f.name == "🗺️ Maps")
-    assert {line.split("**")[1] for line in maps.splitlines()} == {"Ascent", "Bind"}
+    assert "Ascent" in maps and "Bind" in maps and maps.startswith("```ansi\nMap ")
 
 
 async def test_weapons_tab(games_repo):
@@ -142,10 +147,10 @@ async def test_weapons_tab(games_repo):
     lines = view.embed().description.splitlines()
     assert lines[0] == "**10** kills in all • the % is each gun's share"
     assert lines[2:4] == [
-        "**Phantom** • **5** kills (50%)",
-        "-# Main gun in 5 rounds • 3W-2L (60% won)",
+        "**Phantom** `5 kills` 50%",
+        "-# Main gun in 5 rounds • 3W-2L • 60% won",
     ]
-    assert lines[4].startswith("**Vandal** • **5** kills")
+    assert lines[4].startswith("**Vandal** `5 kills`")
 
 
 async def test_switching_tabs_closes_the_open_map(games_repo):
@@ -196,18 +201,12 @@ async def test_lines_say_which_games_their_rounds_come_from(games_repo):
     assert "🧭 Rounds (from 2 of 4 games)" in names(view.embed())
 
     view.tab = "maps"
-    fields = {f.name: f.value for f in view.embed().fields}
-    assert "Defense **100%** (from 2 of 3 games)" in fields["Ascent • 3 games"]
-    assert "Attack" not in fields["Bind • 1 game"]  # no round data, no sides
+    assert "guns, π, trades, buys: 2 of 4 games" in view.embed().footer.text
 
     view.picked = "Ascent"
     assert {"🧭 Rounds (from 2 of 3 games)", "🔫 Top guns (from 2 of 3 games)"} <= set(
         names(view.embed())
     )
-
-    view.tab, view.picked = "agents", None
-    fields = {f.name: f.value for f in view.embed().fields}
-    assert "(from 2 of 4 games)" in fields["Jett • 4 games"]
 
 
 async def test_lines_with_every_game_downloaded_have_no_note(games_repo):
@@ -270,13 +269,9 @@ def test_gun_lines_keep_abilities_and_show_tiny_shares():
     }})  # fmt: skip
     lines = breakdowns.guns(t, n=1)
     assert lines[0] == (
-        "**Vandal** • **300** kills (98%)"
-        "\n-# Main gun in 200 rounds • 100W-100L (50% won)"
+        "**Vandal** `300 kills` 98%\n-# Main gun in 200 rounds • 100W-100L • 50% won"
     )
-    assert lines[1:] == [
-        "**Abilities** • **4** kills (1%)",
-        "**Melee** • **1** kill (<1%)",
-    ]
+    assert lines[1:] == ["**Abilities** `4 kills` 1%", "**Melee** `1 kill` <1%"]
     assert breakdowns.guns_heading(t).startswith("**306** kills in all")
     assert not any("Classic" in line for line in breakdowns.guns(t))  # 1 round
 
@@ -370,12 +365,12 @@ async def test_last_game_and_a_picked_game_show_your_game(games_repo):
     )
     assert view.board is not None
     last = layout_text(view.board[-1]).split("\n", 1)[1]  # under "📊 Your game"
-    assert last.startswith("First bloods **2** • First deaths **0**")
+    assert last.startswith("First bloods `2` • First deaths `0`")
     assert "traded" not in last and "Planted" not in last
     assert "Rounds won after" not in last
     red = layout_text(view.board[1]).splitlines()[0]
     assert red == "**🔴 Red Team (13) • Avg Gold 3**"
-    assert "Pistols   100%" in last and "Plants    0       Defuses  0" in last
+    assert "Pistols   100%" in last and "Plants    0     Defuses  0" in last
     assert "a game" not in last  # one game: plants and defuses as they are
 
     summary = view._game_stats("c")  # a lost game
@@ -394,7 +389,7 @@ async def test_a_picked_game_without_report_details_uses_the_saved_game(games_re
     view = views.StatsScreen(report, owner_id=1)
     game = (await games_repo.games(["c"]))["c"]
     assert not view._game_stats("c").startswith("First bloods")
-    assert view._game_stats("c", game).startswith("First bloods **")
+    assert view._game_stats("c", game).startswith("First bloods `")
 
 
 def test_team_headers_show_average_rank_and_parties():
@@ -420,3 +415,28 @@ async def test_a_placement_games_result_comes_from_its_saved_game(games_repo):
     assert rules.history_result(rows[0]) == "loss"
     assert rules.history_result(rows[1]) is None
     assert "result" not in placement  # the cached row is left alone
+
+
+def _code_lines(text: str) -> list[str]:
+    """Every line inside a code block, without its colour codes."""
+    blocks = re.findall(r"```(?:ansi)?\n(.*?)```", text, re.S)
+    return [re.sub(r"\x1b\[\d+m", "", line) for b in blocks for line in b.splitlines()]
+
+
+async def test_every_table_fits_a_thread(games_repo):
+    # Discord wraps a code line wider than the panel, which breaks the columns.
+    view = views.StatsScreen(await report_for(games_repo), owner_id=1)
+    screens = []
+    for tab in ("overview", "playstyle", "maps", "agents", "weapons", "matches"):
+        view.tab, view.picked = tab, None
+        view.redraw()
+        screens.append(layout_text(view))
+    for tab, key in (("maps", "Ascent"), ("agents", "Jett")):
+        view.tab, view.picked = tab, key
+        view.redraw()
+        screens.append(layout_text(view))
+    screens += [layout_text(card) for card in view.board]
+    lines = [line for text in screens for line in _code_lines(text)]
+    assert lines  # the tables were found
+    too_wide = [line for line in lines if len(line) > embeds.TABLE_WIDTH]
+    assert not too_wide

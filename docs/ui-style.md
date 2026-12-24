@@ -33,8 +33,13 @@ against it, on a phone-width window as well as desktop.
 - **Pills for the values a player looks for**: rank, RR, records, a game's line
   (`embeds.pill`: `Diamond 1` `83 RR`). Not for whole sentences.
 - **Tables for numbers that compare** (several stats side by side, a list of games, a
-  scoreboard): `embeds.table`, columns lined up, numbers on the right. Keep a row under
-  about 45 characters so it fits a phone, cutting long names.
+  scoreboard): `embeds.table`, columns lined up, numbers on the right. Keep every row
+  within `embeds.TABLE_WIDTH` (30 characters): Discord wraps a longer code line instead of
+  scrolling it, and a thread panel fits about 30 (measured: 440px fits 35, 400px 30,
+  360px 25). Cut long names, drop a column, or move it under the table. `table` closes
+  its gaps to one space when a row is too wide.
+- **A list that needs icons or many values per item is pills, not a table** (the Matches
+  tab: two short lines a game). Pills wrap cleanly at any width; a table can't.
 - **Colour in a table only repeats what the text says** (W green, L red, your row yellow):
   phones may show the table in one colour.
 - Inside pills and tables there are no custom emojis, bold or Discord timestamps: put

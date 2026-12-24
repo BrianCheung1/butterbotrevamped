@@ -44,7 +44,7 @@ def test_solo_party_and_who_you_queue_with():
     assert t.partners == {"mate": [2, 1, 0, "mate#NA1"]}
     text = views._party_and_lobby(t)
     assert "Solo `1W-0L` 100% • With a party `2W-1L` 67%" in text
-    assert "mate#NA1         3  2W-1L   67%" in text  # a row of the table
+    assert "mate#NA1     2W-1L   67%" in text  # a row of the table
 
 
 def test_partners_need_three_games():

@@ -183,3 +183,13 @@ def test_table_colours_rows_only_when_asked():
     text = embeds.table([["W", "Ascent"], ["L", "Bind"]], colors=["green", None])
     assert text.startswith("```ansi\n\u001b[32mW  Ascent\u001b[0m\nL  Bind")
     assert embeds.table([["a"]], colors=[None]).startswith("```\n")  # plain
+
+
+def test_a_wide_table_closes_its_gaps_to_fit_a_thread():
+    wide = [
+        ["Clutches", "12/30", "Defense", "100%"],
+        ["First bloods", "1", "KAST", "5"],
+    ]
+    assert len("First bloods  12/30  Defense  100%") > embeds.TABLE_WIDTH
+    lines = embeds.table(wide).splitlines()[1:-1]
+    assert lines[0] == "Clutches     12/30 Defense 100%"  # one space apart

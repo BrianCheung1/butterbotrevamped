@@ -203,9 +203,9 @@ async def test_overview_and_matches_mark_pi_games():
 
     game = {**report.matches[0]}
     game["stats"] = {**game["stats"], "log": {"pi": 1}}
-    assert views._match_row(game, report)[0][-1] == "#1 π"
+    assert views._match_entry(game, report).endswith("`#1` **π**")
     assert views._match_option(game)[1].endswith(" • π")
-    assert "π" not in views._match_row(report.matches[1], report)[0][-1]
+    assert "π" not in views._match_entry(report.matches[1], report)
 
 
 async def test_pi_games_use_the_bots_emoji_once_loaded(monkeypatch):
@@ -216,8 +216,7 @@ async def test_pi_games_use_the_bots_emoji_once_loaded(monkeypatch):
     assert "**<:pi:123> Games pied** • **1** • 50.0% chance to pi" in card
     game = {**report.matches[0]}
     game["stats"] = {**game["stats"], "log": {"pi": 1}}
-    # A table can't show the emoji: π, like its footnote
-    assert views._match_row(game, report)[0][-1] == "#1 π"
+    assert views._match_entry(game, report).endswith("`#1` <:pi:123>")
     assert "π hit 3/14" in views.match_pages(report)[0].footer.text
     assert views._match_option(game)[1].endswith(" • π")  # menus show no emojis
 

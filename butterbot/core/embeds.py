@@ -111,18 +111,25 @@ def pill(text: str) -> str:
 
 
 ANSI = {"green": 32, "red": 31, "yellow": 33, "blue": 34, "grey": 30}
+# The widest a table row may be: Discord wraps a longer code-block line instead
+# of scrolling it, which breaks the columns. A thread panel fits about 30
+# characters, a phone about 25-30.
+TABLE_WIDTH = 30
 
 
 def table(
     rows: list[list[str]],
     right: set[int] = frozenset(),
     colors: list[str | None] | None = None,
+    gap: int = 2,
 ) -> str:
     """Rows in lined-up columns in a code block (columns in `right` lined up
-    on the right, for numbers). `colors` gives each row a colour ("green",
-    "red"...), or None: Discord shows them on desktop; phones may show the
-    table in one colour, so a colour never carries meaning alone. Custom
-    emojis, bold and timestamps don't show inside a table."""
+    on the right, for numbers), `gap` spaces apart. `colors` gives each row a
+    colour ("green", "red"...), or None: Discord shows them on desktop; phones
+    may show the table in one colour, so a colour never carries meaning
+    alone. Custom emojis, bold and timestamps don't show inside a table.
+    A row wider than TABLE_WIDTH closes the gap to one space; keep rows
+    within it even then."""
     widths = [max(len(r[i]) for r in rows if i < len(r)) for i in range(len(rows[0]))]
 
     def line(row: list[str]) -> str:
@@ -130,9 +137,11 @@ def table(
             cell.rjust(widths[i]) if i in right else cell.ljust(widths[i])
             for i, cell in enumerate(row)
         ]
-        return "  ".join(cells).rstrip()
+        return (" " * gap).join(cells).rstrip()
 
     lines = [line(r) for r in rows]
+    if gap > 1 and max(map(len, lines)) > TABLE_WIDTH:  # one space fits more
+        return table(rows, right, colors, gap=1)
     if not colors or not any(colors):
         return "```\n" + "\n".join(lines) + "\n```"
     lines = [
