@@ -8,7 +8,7 @@ import pytest
 from butterbot.core import embeds, layout
 from butterbot.core.layout import ICON_ROW
 from butterbot.features.valorant import breakdowns, rules, views
-from tests.fakes import items, layout_text
+from tests.fakes import items, layout_text, page_parts
 from tests.valorant.test_live_sync import FakeApi, load_all, v4
 from tests.valorant.test_rounds import kill, rnd
 
@@ -52,8 +52,8 @@ async def report_for(games_repo, games=GAMES):
     return await load_all(FakeApi(games), games_repo)
 
 
-def names(embed):
-    return [f.name for f in embed.fields]
+def names(page):
+    return list(page_parts(page))
 
 
 def labels(view):
@@ -81,8 +81,8 @@ async def test_tabs_row_and_the_overview(games_repo):
         "Weapons",
         "Matches",
     ]
-    overview = view.embed()
-    fields = {f.name: f.value for f in overview.fields}
+    overview = view.current()
+    fields = page_parts(overview)
     assert not any(n in fields for n in ("🧭 Rounds", "👥 Party & lobby"))
     most = fields["🔁 Most played"].splitlines()
     assert most[0] == "Map **Ascent** • 3 games • 67% wins • ACS 300"
@@ -95,7 +95,7 @@ async def test_tabs_row_and_the_overview(games_repo):
     assert best[1].startswith("Agent **")
     assert fields["🔥 Longest streaks"] == "**2W** • 🧊 **1L**"
     view.tab = "playstyle"  # openers, party and rounds have their own tab
-    fields = {f.name: f.value for f in view.embed().fields}
+    fields = page_parts(view.current())
     assert "Pistols   60%" in fields["🧭 Rounds"]  # 3 of 5 games won both
     openers = next(v for k, v in fields.items() if "Openers" in k)
     assert "a game" in openers and "MVP `5` • Top 3 `5`" in openers
@@ -109,11 +109,13 @@ async def test_maps_tab_and_one_maps_page(games_repo):
     view = views.StatsScreen(await report_for(games_repo), owner_id=1)
     view.tab = "maps"
     view.redraw()
-    maps = view.embed()
+    maps = view.current()
     # One table, a row per map, under the picture (beside it, it'd wrap)
-    assert [f.name for f in maps.fields] == ["📋 Every map"]
-    assert maps.description.startswith("⭐ Best **Ascent** • 3 games • 67% wins")
-    rows = maps.fields[0].value.splitlines()[2:4]  # under "```ansi" and the header
+    assert names(maps) == ["📋 Every map"]
+    assert maps.headline.startswith("⭐ Best **Ascent** • 3 games • 67% wins")
+    rows = page_parts(maps)["📋 Every map"].splitlines()[
+        2:4
+    ]  # under "```ansi" and the header
     assert rows[0].startswith("\u001b[32mAscent ")  # green: won more
     assert rows[0].split()[1:3] == ["3", "67%"]
     assert rows[1].startswith("Bind ")  # 50%: no colour
@@ -123,14 +125,14 @@ async def test_maps_tab_and_one_maps_page(games_repo):
 
     view.picked = "Ascent"
     view.redraw()
-    page = view.embed()
-    assert page.title.startswith("🗺️ Ascent")
-    agents = next(f.value for f in page.fields if f.name == "🧑‍🚀 Agents")
+    page = view.current()
+    assert (page.icon, page.name) == ("🗺️", "Ascent • Episode 9 Act 3")
+    agents = page_parts(page)["🧑‍🚀 Agents"]
     # The face goes in front of each row (❔ until the emojis are loaded)
     assert agents.splitlines()[1].startswith("❔ `Jett ")
     assert agents.splitlines()[1].split()[2:4] == ["2", "100%"]
-    assert "K/D/A `" in page.description and "Record" in page.description
-    assert "Vandal" in next(f.value for f in page.fields if f.name == "🔫 Top guns")
+    assert "K/D/A `" in page_parts(page)["📈 Numbers"]
+    assert "Vandal" in page_parts(page)["🔫 Top guns"]
     maps_button = next(c for c in controls(view) if getattr(c, "label", 0) == "Maps")
     assert not maps_button.disabled  # back to the list
 
@@ -139,22 +141,23 @@ async def test_agents_tab_and_one_agents_page(games_repo):
     view = views.StatsScreen(await report_for(games_repo), owner_id=1)
     view.tab, view.picked = "agents", "Sova"
     view.redraw()
-    page = view.embed()
-    assert "`0W-2L` 0% in 2 games" in page.description
-    maps = next(f.value for f in page.fields if f.name == "🗺️ Maps")
+    page = view.current()
+    assert "`0W-2L` 0% in 2 games" in page.headline
+    maps = page_parts(page)["🗺️ Maps"]
     assert "Ascent" in maps and "Bind" in maps and maps.startswith("```ansi\nMap ")
 
 
 async def test_weapons_tab(games_repo):
     view = views.StatsScreen(await report_for(games_repo), owner_id=1)
     view.tab = "weapons"
-    lines = view.embed().description.splitlines()
-    assert lines[0] == "**10** kills in all • the % is each gun's share"
-    assert lines[2:4] == [
+    page = view.current()
+    assert page.headline == "**10** kills in all • the % is each gun's share"
+    lines = page.body[0].content.splitlines()
+    assert lines[0:2] == [
         "**Phantom** `5 kills` 50%",
         "-# Main gun in 5 rounds • 3W-2L • 60% won",
     ]
-    assert lines[4].startswith("**Vandal** `5 kills`")
+    assert lines[2].startswith("**Vandal** `5 kills`")
 
 
 async def test_switching_tabs_closes_the_open_map(games_repo):
@@ -172,9 +175,9 @@ async def test_no_weapons_tab_or_rounds_without_round_data(games_repo):
     report = await report_for(games_repo, games)
     view = views.StatsScreen(report, owner_id=1)
     assert "Weapons" not in labels(view)
-    assert "🧭 Rounds" not in [f.name for f in view.embed().fields]
+    assert "🧭 Rounds" not in names(view.current())
     view.tab = "maps"
-    assert "full games not saved yet" in view.embed().footer.text
+    assert "full games not saved yet" in view.current().footnote
 
 
 async def test_some_games_without_round_data_are_noted(games_repo):
@@ -184,11 +187,11 @@ async def test_some_games_without_round_data_are_noted(games_repo):
         "Rounds, sides, guns: 2 of 3 games"
     )
     # Round logs come with the same games: one note, not the count twice.
-    footer = views.stats_overview(report).footer.text
+    footer = views.stats_overview(report).footnote
     assert footer.count("2 of 3 games") == 1
     assert "Rounds, guns, π, trades, buys: 2 of 3 games (more coming)" in footer
     report.period = "all"  # some may never come
-    assert views.stats_overview(report).footer.text.endswith(
+    assert views.stats_overview(report).footnote.endswith(
         "Rounds, guns, π, trades, buys: 2 of 3 games (the rest aren't downloaded in full yet)"
     )
 
@@ -202,14 +205,14 @@ async def test_lines_say_which_games_their_rounds_come_from(games_repo):
     report = await report_for(games_repo, games)
     view = views.StatsScreen(report, owner_id=1)
     view.tab = "playstyle"
-    assert "🧭 Rounds (from 2 of 4 games)" in names(view.embed())
+    assert "🧭 Rounds (from 2 of 4 games)" in names(view.current())
 
     view.tab = "maps"
-    assert "guns, π, trades, buys: 2 of 4 games" in view.embed().footer.text
+    assert "guns, π, trades, buys: 2 of 4 games" in view.current().footnote
 
     view.picked = "Ascent"
     assert {"🧭 Rounds (from 2 of 3 games)", "🔫 Top guns (from 2 of 3 games)"} <= set(
-        names(view.embed())
+        names(view.current())
     )
 
 
@@ -217,7 +220,7 @@ async def test_lines_with_every_game_downloaded_have_no_note(games_repo):
     report = await report_for(games_repo)
     view = views.StatsScreen(report, owner_id=1)
     view.tab = "maps"
-    assert all("(from" not in f.value for f in view.embed().fields)
+    assert all("(from" not in v for v in page_parts(view.current()).values())
 
 
 def test_best_needs_three_games():
@@ -241,10 +244,10 @@ def test_most_played_counts_games_and_breaks_ties_on_win_rate():
 
 async def test_the_tabs_hint_moves_to_most_played_without_a_best(games_repo):
     games = [played("x", 1, "Ascent", "Jett"), played("y", 2, "Bind", "Sova")]
-    fields = {f.name: f.value for f in views.stats_overview(
-        await report_for(games_repo, games)).fields}  # fmt: skip
-    assert "⭐ Best" not in fields  # nothing has 3 games yet
-    assert fields["🔁 Most played"].endswith("are in the tabs below")
+    page = views.stats_overview(await report_for(games_repo, games))
+    assert "⭐ Best" not in names(page)  # nothing has 3 games yet
+    assert "⭐ Best" not in layout_text(page.body)
+    assert "🔁 Most played" in names(page)
 
 
 async def test_a_maps_page_notes_only_its_own_games(games_repo):
@@ -252,18 +255,16 @@ async def test_a_maps_page_notes_only_its_own_games(games_repo):
     view = views.StatsScreen(await report_for(games_repo, games), owner_id=1)
     view.tab, view.picked = "maps", "Ascent"
     view.redraw()
-    assert "of 3 games" not in (view.embed().footer.text or "")
+    assert "of 3 games" not in (view.current().footnote or "")
     view.picked = "Bind"
-    assert "full games not saved yet" in view.embed().footer.text
+    assert "full games not saved yet" in view.current().footnote
 
 
 async def test_no_gun_promise_without_round_data(games_repo):
     games = [played(f"x{i}", i + 1, "Ascent", "Jett", rounds=False) for i in range(3)]
     report = await report_for(games_repo, games)
-    best = next(
-        f.value for f in views.stats_overview(report).fields if "Best" in f.name
-    )
-    assert "every map and agent are in the tabs below" in best
+    footnote = views.stats_overview(report).footnote
+    assert "every map and agent are in the tabs" in footnote
 
 
 def test_gun_lines_keep_abilities_and_show_tiny_shares():
@@ -290,7 +291,7 @@ async def test_act_with_no_games_says_it_shows_the_last_act(games_repo):
     await games_repo.save_games([newer])
     report = await report_for(games_repo)
     assert report.season == "e9a3" and report.current_act == "e9a4"
-    text = views.stats_overview(report).description
+    text = views.stats_overview(report).headline
     assert "No games in Episode 9 Act 4 yet." in text
     assert "Showing Episode 9 Act 3, the last act they played (last game <t:" in text
     assert breakdowns.scope(report) == "Episode 9 Act 3 (last act played)"
@@ -299,7 +300,7 @@ async def test_act_with_no_games_says_it_shows_the_last_act(games_repo):
 async def test_current_act_has_no_note(games_repo):
     report = await report_for(games_repo)
     assert report.current_act is None
-    assert "No games in" not in views.stats_overview(report).description
+    assert "No games in" not in views.stats_overview(report).headline
 
 
 async def test_matches_open_any_saved_games_scoreboard(games_repo):
@@ -336,7 +337,7 @@ async def test_matches_open_any_saved_games_scoreboard(games_repo):
 
     back = FakeInteraction()
     await press(view, "Matches", back)  # enabled while a game is open
-    assert view.picked is None and "📜 me#NA1 • Matches" in layout_text(view)
+    assert view.picked is None and "## 📜 me#NA1\n-# Matches" in layout_text(view)
 
 
 async def test_a_game_that_isnt_saved_is_refused(games_repo):

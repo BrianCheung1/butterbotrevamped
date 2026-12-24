@@ -56,8 +56,7 @@ against it, on a phone-width window as well as desktop.
   360px 25). Cut long names, drop a column, or move it under the table. `table` closes
   its gaps to one space when a row is too wide.
 - **Never put a table beside the picture**: text next to a thumbnail gets about two thirds
-  of the width, so the table wraps on a phone. Put it in a field; `from_embed` keeps a
-  field with a table below the picture row.
+  of the width, so the table wraps on a phone. Put it in the page's body, under the top.
 - **A table that needs an icon per row is `embeds.icon_rows`** (agents, the Matches tab, a
   scoreboard): each row is its own monospace box after its icon, so the columns still line
   up. No colours there; same width limit. Maps, with no icons, stay a code block.

@@ -91,11 +91,13 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
   A plain list in pages (a leaderboard) extends `layout.PagedList`: it draws
   `page_items(rows, start)` in a card, `footer(...)` adds "Page 2/3" when there are pages,
   and Previous/Next show only with more than one page.
-  A screen whose pages were built as embeds before V2 shows each one with
-  `layout.from_embed(embed)` (title, fields as lines, footer; cut to fit Discord's 4000
-  characters), and background work redraws it with `update()` (it stays greyed out after a
-  timeout); the first edit also clears the embed, so a loading embed can become the screen.
-  `from_embed` is a bridge for those pages: a new screen builds its items directly.
+  A screen with tabs builds each tab as a `layout.Page` (name, icon, headline, body items,
+  footnote) and draws `layout.page_items(subject, page, url, alt)`: `## icon subject`, the
+  page's name and headline beside the picture, the body, the footnote last (`/stats`,
+  `/player`, `/tft stats`, `/valorant stats`). Background work redraws a screen with
+  `update()` (it stays greyed out after a timeout); the first edit also clears the embed,
+  so a loading embed can become the screen. No screen uses `layout.from_embed` any more:
+  build items directly.
   Two other bases: `layout.Still(*items)` for a card with nothing to press
   (`/profile`: not a panel, so never greyed out), and `layout.LastingLayout` for a
   public panel whose buttons must work after a restart (the lottery panel: fixed

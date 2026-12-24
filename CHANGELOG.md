@@ -13,6 +13,18 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.80.0 - 2026-12-24
+
+`/valorant stats` in the new look.
+
+### Changed
+
+- `/valorant stats` has the same top as the other stats screens: your name, the tab and
+  period, then your rank and games beside your rank's emblem. Tables, icons and buttons
+  are where they were.
+- Notes on where the numbers come from (API busy, games still downloading) sit at the
+  bottom of every tab.
+
 ## 1.79.0 - 2026-12-24
 
 `/tft stats` in the new look.
