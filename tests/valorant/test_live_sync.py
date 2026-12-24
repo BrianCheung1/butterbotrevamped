@@ -503,20 +503,27 @@ async def test_the_hourly_job_downloads_stored_games_in_full(db, games_repo):
     assert lists == ["me", "me"]
 
 
-async def test_stored_lists_are_read_again_next_run_when_the_api_is_busy(
-    db, games_repo
+async def test_a_busy_stored_list_is_retried_then_left_for_the_next_run(
+    db, games_repo, monkeypatch
 ):
     from datetime import timedelta
 
+    from butterbot.features.valorant import service as service_module
     from butterbot.features.valorant.repository import PlayerRepository
 
+    waits = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(service_module.asyncio, "sleep", sleep)
     games = [v4("o0", 24 * 100)]
     api = FakeApi(games, listed=0, stored=[stored_match("o0", 24 * 100, 13, 5)])
     real = api.matches
-    busy = [True]
+    busy = [True, True, True]  # three 429s in a row
 
     async def matches(*args, **kwargs):
-        if busy.pop(0) if busy else False:
+        if busy and busy.pop(0):
             raise RateLimited(30)
         return await real(*args, **kwargs)
 
@@ -526,5 +533,8 @@ async def test_stored_lists_are_read_again_next_run_when_the_api_is_busy(
     service = ValorantService(api, players, games_repo)
     result = await service.backfill_stored(T0)
     assert result.rate_limited and result.saved == 0
+    assert waits == [30, 30]  # waited twice, gave up on the third
+    busy[:] = [True]  # one 429: waited out within the run
     result = await service.backfill_stored(T0 + timedelta(hours=1))  # not a day
     assert (result.saved, result.rate_limited) == (1, False)
+    assert waits == [30, 30, 30]

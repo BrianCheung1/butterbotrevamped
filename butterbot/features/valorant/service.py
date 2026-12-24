@@ -61,6 +61,7 @@ BACKFILL_GAMES = 20
 # rounds, guns and Games pied. It reads their stored lists again this often.
 STORED_GAMES = 20
 STORED_LISTS_EVERY = timedelta(hours=24)
+STORED_LIST_TRIES = 3  # 429s in a row before a stored list waits for the next run
 
 
 class NoMatches(ValorantError):
@@ -838,10 +839,7 @@ class ValorantService:
             found: dict[str, tuple[str, str]] = {}
             for p in await self.repo.all():
                 try:
-                    region, puuid = await self.locate(p["name"], p["tag"])
-                    stored = await self._stored_records(
-                        p["name"], p["tag"], region, puuid, busy_raises=True
-                    )
+                    stored, region = await self._stored_list(p["name"], p["tag"])
                 except RateLimited:
                     # Keep what's read, and read every list again next run.
                     self._stored.update(found)
@@ -858,6 +856,29 @@ class ValorantService:
             todo, budget, unservable=True
         )
         return result
+
+    async def _stored_list(
+        self, name: str, tag: str, tries: int = STORED_LIST_TRIES
+    ) -> tuple[dict[str, dict], str]:
+        """One player's stored summaries and region, for the background
+        backfill: on a 429 it waits as long as HenrikDev asks and tries again
+        (people's commands don't wait on it), then gives up with RateLimited."""
+        for attempt in range(tries):
+            try:
+                region, puuid = await self.locate(name, tag)
+                stored = await self._stored_records(
+                    name, tag, region, puuid, busy_raises=True
+                )
+                return stored, region
+            except RateLimited as e:
+                logger.info(
+                    f"[VALORANT] {name}#{tag} stored list busy, waiting "
+                    f"{e.retry_after:.0f}s (try {attempt + 1} of {tries})"
+                )
+                if attempt + 1 == tries:
+                    raise
+                await asyncio.sleep(e.retry_after)
+        raise RateLimited(0)  # tries == 0
 
     async def _unsaved_newest_first(
         self, games: dict[str, tuple[str, str]]
