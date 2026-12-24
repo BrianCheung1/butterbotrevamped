@@ -212,7 +212,7 @@ def units_embed(report: TftReport, found: list[rules.UnitStats]) -> discord.Embe
             str(u.totals.games),
             f"{u.totals.average:.1f}",
             f"{u.totals.top_four_rate:.0f}%",
-            str(u.three_stars or ""),
+            str(u.three_stars or "-"),
         ]
         for u in shown
     ]

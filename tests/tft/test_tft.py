@@ -424,6 +424,7 @@ async def test_comps_and_units_tabs(service):
     table = fields["📋 Every unit"].splitlines()
     assert table[1].split() == ["Unit", "Games", "Avg", "Top", "4", "3★"]
     assert table[2].split() == ["Jinx", "5", "4.0", "60%", "5"]
+    assert table[3].split()[-1] == "-"  # never reached 3 stars
     assert fields["🧰 Most built items"].startswith("**Jinx** Infinity Edge ×5")
     assert not menus(view)
 
