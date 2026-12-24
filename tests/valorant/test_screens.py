@@ -336,4 +336,4 @@ async def test_games_pied_says_when_the_last_one_was():
     then = embeds.relative(datetime(2026, 12, 20, tzinfo=UTC))
     header, line = views.pi_lines([row], 0).splitlines()
     assert "Player" in header and "Pied" in header
-    assert line.endswith(f"` 🥇 {then}") and "me#NA1" in line and " 2`" in line
+    assert line.endswith(f"` {then} 🥇") and "me#NA1" in line and " 2`" in line
