@@ -105,6 +105,8 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
   private message can only be edited for 15 minutes, so it couldn't grey out later). Background work that redraws a panel goes through `update()`, which keeps a
   stopped panel greyed. Buttons under a card switch its page or act on the whole message
   (tabs, Refresh); a menu that changes what the card shows goes inside it.
+- How a screen should look (lines, sections, which control to use, pictures) is in
+  `docs/ui-style.md`: check a new or changed screen against it.
 - Forms (modals): each input goes in a `discord.ui.Label` whose description says what the
   player can enter right now (their wallet, tickets left today); `TextDisplay` for context
   above them. A money amount uses `economy.views.AmountModal`. Give every modal

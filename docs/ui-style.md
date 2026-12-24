@@ -1,0 +1,65 @@
+# How screens look
+
+House rules for every Butterbot screen (Components V2 cards, decision 0005). CLAUDE.md says
+how to build a screen; this file says how it should look. Check a new or changed screen
+against it, on a phone-width window as well as desktop.
+
+## The card
+
+- **One card per message.** Everything the screen shows sits inside it; only tabs, Refresh
+  and Previous/Next go under it.
+- **One heading** at the top, naming the subject: the player, the board, the game
+  (`## heymoney#Broke`, `## Valorant leaderboard`). No second `##` lower down.
+- **A thumbnail beside the heading** when the screen is about one thing that has a picture:
+  a player's avatar or card, a rank emblem, an agent. Not on lists of many people.
+- **Small grey text (`-#`)** for footnotes only: data coverage ("Counting from ..."), page
+  numbers, "Updated 2 minutes ago". Never for something the player came to read.
+- **Card color says the outcome, not the feature** (`embeds.Color`): blue for information,
+  green done or won, red refused or lost, orange waiting or careful. Don't invent new colors.
+
+## Lines
+
+- **One fact per line**: `Label • value • context`, three parts at most, so a line doesn't
+  wrap on a phone. A fourth part goes on its own line.
+- **Bold the value that matters**, not the label: `Rank • **Gold 2** • 45 RR`.
+- **Icons go before the name, never instead of it** (`labelled(icon, text)`): app emojis may
+  be missing until loaded, and a line must still read without them.
+- Numbers use the `embeds` formats (money, `plural`, `record`, places); times are Discord
+  timestamps.
+
+## Sections
+
+- **Put a divider wherever the topic changes**: rank, then performance, then Games pied.
+  Lines about the same thing stay together, without dividers between them.
+- **About 15 lines per card at most.** Past that, split the screen into tabs (by topic) or
+  pages (a list). A player should never have to scroll past one card.
+- A section with a button beside it (`layout.section`) is for an action on that one line
+  (View, Remove). Not for decoration.
+
+## Controls
+
+| Use | For | Where |
+| --- | --- | --- |
+| Buttons | an action, or switching between up to 5 views (tabs, This act / All time) | tabs and Refresh under the card; a switch that changes the card's content inside it |
+| Dropdown | picking one thing from a longer list (agents, acts, players, matches) | inside the card, under what it changes |
+| Multi-select dropdown | ticking several things in a message (the remove checklists) | inside the card, with a Remove button |
+| Radio buttons, checkboxes, text boxes | settings and amounts | forms (modals) only; Discord doesn't allow them in messages |
+| Right-click menu | an action on a member or message (View profile, Give money) | Apps menu |
+
+- The open tab stays blue and can't be pressed; the others are grey (`tab_button`).
+- Green and red buttons only for a choice with consequences (Confirm, Cancel, Remove).
+- Buttons say what happens (`Refresh`, `Remove 3`), one or two words.
+- A screen nobody can use any more greys out; it never just stops answering.
+
+## Pictures
+
+- **Thumbnail:** the subject of the screen (see "The card").
+- **Large image (media gallery):** only when the picture is the point (a map, a movie
+  poster, an emote being copied). Never as a banner.
+- **App emojis inline:** ranks, agents, guns, π. One per line at the start, not sprinkled
+  through the text.
+
+## Errors and results
+
+- An error goes through `replies.refuse` (private) and says what to do next.
+- A result on a panel is one `Notice` line in its card, not a new message.
