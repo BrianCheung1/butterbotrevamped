@@ -363,10 +363,7 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         fields[-1] = (title, f"{value}\n-# Every {things} is in the tabs below")
     for title, value in fields:
         embed.add_field(name=title, value=value, inline=False)
-    for note in (
-        breakdowns.coverage_note(t) if t.extras_games else None,
-        breakdowns.log_note(t, report.period == "all"),
-    ):
+    for note in breakdowns.data_notes(t, report.period == "all", overview=True):
         if note:
             footer = embed.footer.text
             embed.set_footer(text=f"{footer} • {note}" if footer else note)

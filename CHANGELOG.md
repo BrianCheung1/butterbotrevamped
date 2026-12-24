@@ -26,6 +26,10 @@ TFT rank emblems, when you were last pied, and tied players share a place on `/l
 
 - 🏆 On `/leaderboard`'s boards (money, levels, streaks...), players with the same score share a place, and your rank shows the shared place too.
 
+### Fixed
+
+- 📝 `/valorant stats` no longer lists the same game count twice in its footer: rounds, guns, π, trades and buys share one note when they come from the same games, and **All stored matches** no longer says more games are coming for older acts.
+
 ## 1.70.1 - 2026-12-24
 
 All-time Valorant numbers say when they start counting.

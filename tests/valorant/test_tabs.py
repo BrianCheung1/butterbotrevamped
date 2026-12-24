@@ -161,9 +161,17 @@ async def test_no_weapons_tab_or_rounds_without_round_data(games_repo):
 async def test_some_games_without_round_data_are_noted(games_repo):
     games = GAMES[:2] + [played("x", 9, "Bind", "Jett", rounds=False)]
     report = await report_for(games_repo, games)
-    note = breakdowns.coverage_note(report.totals)
-    assert note.startswith("Rounds, sides, guns: 2 of 3 games")
-    assert note in views.stats_overview(report).footer.text
+    assert breakdowns.coverage_note(report.totals).startswith(
+        "Rounds, sides, guns: 2 of 3 games"
+    )
+    # Round logs come with the same games: one note, not the count twice.
+    footer = views.stats_overview(report).footer.text
+    assert footer.count("2 of 3 games") == 1
+    assert "Rounds, guns, π, trades, buys: 2 of 3 games (more coming)" in footer
+    report.period = "all"  # older acts won't come
+    assert views.stats_overview(report).footer.text.endswith(
+        "Rounds, guns, π, trades, buys: 2 of 3 games (older acts: end-of-game stats only)"
+    )
 
 
 async def test_lines_say_which_games_their_rounds_come_from(games_repo):
