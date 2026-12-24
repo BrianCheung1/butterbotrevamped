@@ -163,7 +163,7 @@ def game_summary(t: rules.Totals) -> str | None:
     return clip("\n".join(lines), 1024) if lines else None
 
 
-OLDER_ACTS = "older acts only have end-of-game stats"
+OLDER_ACTS = "older acts: end-of-game stats only"
 
 
 def log_note(t: rules.Totals, all_time: bool = False) -> str | None:
@@ -171,7 +171,7 @@ def log_note(t: rules.Totals, all_time: bool = False) -> str | None:
     (on All stored matches: why the older ones have none)."""
     if not t.log_games or t.log_games >= t.matches:
         return None
-    note = f"π, trades, buys and spike sites from {t.log_games} of {games(t.matches)}"
+    note = f"π, trades, buys, spike sites: {t.log_games} of {games(t.matches)}"
     return f"{note} ({OLDER_ACTS})" if all_time else note
 
 
@@ -180,11 +180,8 @@ def coverage_note(t: rules.Totals) -> str | None:
     if t.extras_games >= t.matches:
         return None
     if not t.extras_games:
-        return "Rounds, sides and guns need the full games, which aren't saved yet."
-    return (
-        f"Rounds, sides and guns from {t.extras_games} of {games(t.matches)}: "
-        "older games are still being downloaded."
-    )
+        return "Rounds, sides, guns: full games not saved yet"
+    return f"Rounds, sides, guns: {t.extras_games} of {games(t.matches)} (more coming)"
 
 
 def best(breakdown: dict[str, rules.Totals]) -> tuple[str, rules.Totals] | None:

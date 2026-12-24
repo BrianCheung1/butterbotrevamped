@@ -182,7 +182,7 @@ async def test_new_player_with_nothing_stored_loads_then_shows_totals(games_repo
     assert second.loaded == 10 and not second.totals_complete  # no partial totals
     embed = views.StatsScreen(second, 1, loading=True).embed()
     assert "10 / up to 40" in embed.description
-    assert "updates by itself" in embed.footer.text
+    assert "Updates by itself" in embed.footer.text
     assert not embed.fields
     report = await load_all(api, games_repo)
     assert report.complete and report.totals.matches == 25
@@ -282,7 +282,7 @@ async def test_busy_api_shows_saved_games(games_repo):
     report = await stats(api, games_repo)
     assert report.source == "saved" and report.totals.matches == 25
     assert report.complete
-    assert "saved so far" in views.stats_overview(report).footer.text
+    assert "saved games only" in views.stats_overview(report).footer.text
 
 
 async def test_busy_api_with_nothing_saved_uses_the_stored_list(games_repo):

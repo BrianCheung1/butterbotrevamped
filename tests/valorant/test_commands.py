@@ -353,7 +353,7 @@ async def test_the_leaderboards_games_pied_tab(cog):
     await press(screen, "π Games pied", click := FakeInteraction())
     text = layout_text(screen)
     assert "🥇 **amy#EU2** • 3 games pied\n🥈 **BoB#NA1** • 1 game pied" in text
-    assert "2 players • Read 40/52 games from leaderboard players" in text
+    assert "2 players • 40/52 games read" in text
     assert click.response.is_done()  # deferred while it reads the saved games
     await press(screen, "Ranks", FakeInteraction())
     await press(screen, "π Games pied", FakeInteraction())
@@ -460,12 +460,12 @@ async def test_games_pied_switches_between_this_act_and_all_time(cog):
     await press(screen, "π Games pied", FakeInteraction())
     text = layout_text(screen)  # opens on this act
     assert "🥇 **BoB#NA1** • 1 game pied" in text and "amy" not in text
-    assert "1 player • V26 Act 6 • Read 9 games from leaderboard players" in text
+    assert "1 player • V26 Act 6 • 9 games read" in text
     await press(screen, "All time", FakeInteraction())
     text = layout_text(screen)
     assert "🥇 **amy#EU2** • 3 games pied" in text
-    assert "Read 40/52 games" in text
-    assert "Older acts only have end-of-game stats" in text
+    assert "40/52 games read" in text
+    assert "older acts only have end-of-game stats" in text
     await press(screen, "This act", FakeInteraction())
     text = layout_text(screen)
-    assert "amy" not in text and "All stored matches" not in text
+    assert "amy" not in text and "older acts" not in text

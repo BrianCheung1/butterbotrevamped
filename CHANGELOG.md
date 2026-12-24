@@ -22,6 +22,7 @@ Games pied for this act or all time, tied players share a place, and Games pied 
 - π The leaderboard's **Games pied** tab has **This act** and **All time**: it opens on this act. All time counts the games saved round by round, from this act on: older acts only have end-of-game stats.
 - 📥 The bot now reads further back through leaderboard players' games every 6 hours, so more of this act's games count for Games pied.
 - 📝 `/valorant stats` says which games its π, trades, buys and spike sites come from, and on **All stored matches** that older acts only have end-of-game stats.
+- ✂️ Shorter notes and footers on the Valorant screens.
 
 ### Fixed
 

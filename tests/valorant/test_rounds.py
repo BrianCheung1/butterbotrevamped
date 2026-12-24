@@ -470,11 +470,9 @@ def test_log_stats_reach_the_totals_and_the_pages():
         "You traded a teammate's death **0** times"
     )
     assert breakdowns.spike_lines(t) == ["Retakes (they planted): **0%** won (1)"]
-    assert breakdowns.log_note(t) == (
-        "π, trades, buys and spike sites from 1 of 2 games"
-    )
+    assert breakdowns.log_note(t) == ("π, trades, buys, spike sites: 1 of 2 games")
     assert breakdowns.log_note(t, all_time=True).endswith(
-        "(older acts only have end-of-game stats)"
+        "(older acts: end-of-game stats only)"
     )
 
 
@@ -542,10 +540,8 @@ def test_the_pi_footer_says_when_every_game_is_read():
     from butterbot.features.valorant.service import PiBoard
     from butterbot.features.valorant.views import pi_read
 
-    assert (
-        pi_read(PiBoard([], 875, 901)) == "Read 875/901 games from leaderboard players"
-    )
-    assert pi_read(PiBoard([], 1, 1)) == "Read all 1 game from leaderboard players"
+    assert pi_read(PiBoard([], 875, 901)) == "875/901 games read"
+    assert pi_read(PiBoard([], 1, 1)) == "All 1 game read"
 
 
 async def test_the_pi_board_reads_each_saved_game_once(db, games_repo, monkeypatch):

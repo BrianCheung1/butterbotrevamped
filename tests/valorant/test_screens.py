@@ -220,7 +220,7 @@ async def test_pi_games_use_the_bots_emoji_once_loaded(monkeypatch):
     game = {**report.matches[0]}
     game["stats"] = {**game["stats"], "log": {"pi": 1}}
     assert views._match_line(game, report).endswith("\n└ #1 • <:pi:123>")
-    assert "<:pi:123> = hit 3/14" in views.match_pages(report)[0].footer.text
+    assert "<:pi:123> hit 3/14" in views.match_pages(report)[0].footer.text
     assert views._match_option(game)[1].endswith(" • π")  # menus show no emojis
 
 

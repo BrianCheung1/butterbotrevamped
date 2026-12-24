@@ -155,14 +155,14 @@ async def test_no_weapons_tab_or_rounds_without_round_data(games_repo):
     assert "Weapons" not in labels(view)
     assert "🧭 Rounds" not in [f.name for f in view.embed().fields]
     view.tab = "maps"
-    assert "aren't saved yet" in view.embed().footer.text
+    assert "full games not saved yet" in view.embed().footer.text
 
 
 async def test_some_games_without_round_data_are_noted(games_repo):
     games = GAMES[:2] + [played("x", 9, "Bind", "Jett", rounds=False)]
     report = await report_for(games_repo, games)
     note = breakdowns.coverage_note(report.totals)
-    assert note.startswith("Rounds, sides and guns from 2 of 3 games")
+    assert note.startswith("Rounds, sides, guns: 2 of 3 games")
     assert note in views.stats_overview(report).footer.text
 
 
@@ -232,7 +232,7 @@ async def test_a_maps_page_notes_only_its_own_games(games_repo):
     view.redraw()
     assert "of 3 games" not in (view.embed().footer.text or "")
     view.picked = "Bind"
-    assert "aren't saved yet" in view.embed().footer.text
+    assert "full games not saved yet" in view.embed().footer.text
 
 
 async def test_no_gun_promise_without_round_data(games_repo):
