@@ -158,6 +158,36 @@ class TftService:
         await self.repo.save_games(games)
         return games, 0
 
+    async def find_account(
+        self, name: str, tag: str, region: str | None = None
+    ) -> tuple[str, str, str, str]:
+        """A Riot ID's account, for /link: (name and tag as Riot writes them,
+        region, puuid), saved to the leaderboard. Raises PlayerNotFound."""
+        account = await self.api.account(name, tag, region or DEFAULT_REGION)
+        puuid = account["puuid"]
+        region = region or await self.repo.region_of(puuid) or DEFAULT_REGION
+        shown = (account.get("gameName") or name, account.get("tagLine") or tag)
+        rank, known = await self._rank(puuid, region)
+        await self.repo.save_player(
+            *shown,
+            region,
+            puuid,
+            rank.label if rank else None,
+            rank.lp if rank else None,
+            update_rank=known,
+        )
+        return shown[0], shown[1], region, puuid
+
+    async def renamed(self, puuid: str) -> tuple[str, str] | None:
+        """The account's Riot ID now, or None if Riot can't say."""
+        try:
+            account = await self.api.account_by_puuid(puuid)
+        except TftError:
+            return None
+        if account.get("gameName") and account.get("tagLine"):
+            return account["gameName"], account["tagLine"]
+        return None
+
     async def _rank(self, puuid: str, region: str) -> tuple[rules.Rank | None, bool]:
         """(The ranked entry or None if unranked, whether Riot answered)."""
         try:

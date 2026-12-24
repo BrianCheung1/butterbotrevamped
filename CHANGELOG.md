@@ -13,6 +13,21 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.75.0 - 2026-12-24
+
+Link your Riot account and stop typing your name and tag.
+
+### New
+
+- 🔗 `/link name tag` links your Riot account. `/valorant stats`, `/valorant mmr` and `/tft stats` then show it when you leave the name out. `/link` on its own shows your link, with Unlink.
+- 📝 Leave the name out without a link, or type only half of it, and a short form asks for it. Tick "Save as my account" to link it at the same time.
+- 🖱️ Right-click someone, Apps, **Valorant stats** to see their linked account.
+- 👤 `/profile` shows a linked player's Valorant and TFT rank, with buttons to open their stats.
+
+### Changed
+
+- If you change your Riot name, your link follows you.
+
 ## 1.74.1 - 2026-12-24
 
 A small fix to `/tft stats` Units.

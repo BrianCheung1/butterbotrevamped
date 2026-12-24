@@ -288,3 +288,51 @@ async def test_tft_remove_takes_players_off_the_board(cog):
     await press(panel, "Remove 1 player", FakeInteraction())
     assert "✅ Removed **1 player**: Me#NA1" in layout_text(panel)
     assert await cog.service.leaderboard() == []
+
+
+# ---------------- Linked accounts (/link) ----------------
+
+
+async def test_stats_without_a_name_shows_your_linked_account(cog):
+    from butterbot.features.riot.rules import Link
+
+    await cog.bot.riot_links.save(Link(1, "Me", "NA1", tft_puuid="me", tft_region="na"))
+    i = FakeInteraction()
+    await cog.stats.callback(cog, i, None, None, None, None)
+    [reply] = i.followups
+    assert layout_text(reply["view"]).startswith("## 🧩 Me#NA1")
+
+
+async def test_linking_finds_the_tft_account_and_saves_it_to_the_board(cog):
+    found = await cog._find("me", "na1", "eu")  # a Valorant region: TFT finds its own
+    assert (found.name, found.tag, found.puuid, found.region) == (
+        "Me",
+        "NA1",
+        "me",
+        "na",
+    )
+    assert [p["name"] for p in await cog.repo.players()] == ["Me"]
+    assert await cog._find("nobody", "x", None) is None
+
+
+async def test_a_linked_tft_player_who_renamed_is_followed(cog):
+    from butterbot.features.riot.rules import Link
+
+    await cog.bot.riot_links.save(
+        Link(1, "Old", "NA1", tft_puuid="me", tft_region="na")
+    )
+    looked_up = []
+
+    async def lookup(name, tag):
+        looked_up.append(name)
+        if name == "Old":
+            raise PlayerNotFound("account")
+        return "report"
+
+    async def renamed(puuid):
+        return ("Me", "NA1")
+
+    cog.service.renamed = renamed
+    link = await cog.bot.riot_links.get(1)
+    assert await cog._follow(link, lookup, "Old", "NA1") == "report"
+    assert looked_up == ["Old", "Me"]

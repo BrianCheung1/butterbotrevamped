@@ -156,6 +156,7 @@ class MyBot(commands.Bot):
         self.channels = services.channels
         self.message_logs = services.message_logs
         self.command_usage = services.command_usage
+        self.riot_links = services.riot_links
         resized = await self.economy.resize_banks()
         if resized:
             self.logger.info(f"Gave {resized} banks the space their level has now.")

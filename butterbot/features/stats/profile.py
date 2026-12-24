@@ -1,7 +1,7 @@
 """The /profile card: who someone is, their money, progress and bragging rights,
 in one public V2 card. The details stay in /stats, /balance and /leaderboard."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import discord
 
@@ -9,6 +9,8 @@ from butterbot.core import embeds, layout
 from butterbot.core.embeds import Color, Icon, money
 from butterbot.features.economy import titles
 from butterbot.features.economy.service import Profile
+from butterbot.features.riot.rules import Link
+from butterbot.features.riot.views import link_lines
 from butterbot.features.stats.views import (
     BOARD_CHOICES,
     WORK,
@@ -28,6 +30,7 @@ class ProfileData:
     work: dict  # the user_work_stats row
     titles_owned: set[str]
     boards: dict[str, list[dict]]  # every leaderboard, as /leaderboard ranks it
+    riot: Link | None = field(default=None)  # their linked Riot account (/link)
 
 
 def placings(
@@ -141,6 +144,8 @@ def profile_card(
         ),
         layout.text(f"**🏷️ Titles**\n{_titles(data.titles_owned, data.money.title)}"),
     ]
+    if data.riot is not None:
+        items.append(layout.text(f"**🎮 Riot account**\n{link_lines(data.riot)}"))
     if roles := _roles(getattr(user, "roles", [])):  # only a server member has them
         items.append(layout.text(f"**{roles[0]}**\n{roles[1]}"))
     items.append(

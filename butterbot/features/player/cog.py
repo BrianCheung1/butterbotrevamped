@@ -21,7 +21,9 @@ logger = setup_logger("Player")
 class Player(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
-        self.service = PlayerService(PlayerRepository(bot.database, bot.economy.repo))
+        self.service = PlayerService(
+            PlayerRepository(bot.database, bot.economy.repo), links=bot.riot_links
+        )
 
     async def _post_log(self, embed: discord.Embed) -> None:
         logger.info(

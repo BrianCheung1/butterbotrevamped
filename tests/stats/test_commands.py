@@ -244,3 +244,12 @@ async def test_right_click_menus_open_stats_and_the_profile(bot):
     assert layout_text(i.sent[0]["view"]).startswith("## 📊 Game stats • Bob")
     await stats.profile_menu(p := FakeInteraction(ALICE), BOB)
     assert p.deferred and p.followups  # the same public card as /profile
+
+
+async def test_right_click_valorant_stats_on_someone_unlinked_says_so(bot):
+    stats = Stats(bot)
+    await stats.valorant_menu(i := FakeInteraction(ALICE), BOB)
+    [refusal] = i.sent
+    assert (
+        refusal["ephemeral"] and "**Bob** hasn't linked" in refusal["embed"].description
+    )

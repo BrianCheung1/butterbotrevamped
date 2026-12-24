@@ -61,6 +61,9 @@ class Service:
     async def saved_game(self, match_id):
         return None
 
+    async def renamed(self, puuid):
+        return None  # a test that renames sets its own
+
     async def mmr(self, name, tag, region, period, fresh=False):
         self.asked.append(("mmr", name, tag, period, fresh))
         if isinstance(self._mmr, Exception):
@@ -479,3 +482,94 @@ async def test_games_pied_switches_between_this_act_and_all_time(cog):
     await press(screen, "This act", FakeInteraction())
     text = layout_text(screen)
     assert "amy" not in text and "Counting from" not in text
+
+
+# ---------------- Linked accounts (/link) ----------------
+
+
+async def link(cog, name="HeyGMoney", tag="Broke", puuid="vp"):
+    from butterbot.features.riot.rules import Link
+
+    await cog.bot.riot_links.save(Link(1, name, tag, puuid, "na"))
+
+
+async def test_stats_without_a_name_shows_your_linked_account(cog):
+    await link(cog)
+    cog.service = Service(await saved_report())
+    await cog.stats.callback(cog, FakeInteraction(), None, None, None, None)
+    assert cog.service.asked == [("HeyGMoney", "Broke", "na", "act")]
+
+
+async def test_stats_without_a_name_or_a_link_asks_in_the_form(cog):
+    from butterbot.features.riot.views import AccountForm
+    from tests.fakes import fill
+
+    cog.service = Service(await saved_report())
+    i = FakeInteraction()
+    await cog.stats.callback(cog, i, None, None, None, None)
+    [form] = i.modals
+    assert isinstance(form, AccountForm) and form.save.default  # offers to link
+    fill(form, "name", "Amy")
+    fill(form, "tag", "EU2")
+    fill(form, "region", "")
+    form.save._value = False
+    answered = FakeInteraction()
+    await form.on_submit(answered)
+    assert cog.service.asked == [("Amy", "EU2", None, "act")]
+    assert await cog.bot.riot_links.get(1) is None  # not saved
+    assert "Amy" in answered.sent[0]["embed"].title  # its loading screen
+
+
+async def test_the_forms_save_box_links_before_showing(cog):
+    from butterbot.features.riot.rules import Found
+    from butterbot.features.riot.service import Game
+    from tests.fakes import fill
+
+    async def find(name, tag, region):
+        return Found("Amy", "EU2", "vp", "eu")
+
+    cog.bot.riot_links.register("valorant", Game(find, None))
+    cog.service = Service(await saved_report())
+    i = FakeInteraction()
+    await cog.stats.callback(cog, i, "Amy", None, None, None)  # half a Riot ID
+    [form] = i.modals
+    assert form.name.default == "Amy"
+    fill(form, "name", "amy")
+    fill(form, "tag", "eu2")
+    fill(form, "region", "")
+    form.save._value = True
+    answered = FakeInteraction()
+    await form.on_submit(answered)
+    assert (await cog.bot.riot_links.get(1)).riot_id == "Amy#EU2"
+    assert answered.deferred and answered.followups  # answered, then shown
+
+
+async def test_a_linked_player_who_renamed_is_followed(cog):
+    await link(cog)
+    cog.service = Service([PlayerNotFound(), await saved_report()])
+
+    async def renamed(puuid):
+        assert puuid == "vp"
+        return ("NewName", "Broke")
+
+    cog.service.renamed = renamed
+    await cog.stats.callback(cog, FakeInteraction(), None, None, None, None)
+    assert [a[:2] for a in cog.service.asked] == [
+        ("HeyGMoney", "Broke"),
+        ("NewName", "Broke"),
+    ]
+
+
+async def test_a_typed_name_that_isnt_found_isnt_followed(cog):
+    await link(cog)
+    cog.service = Service(PlayerNotFound())
+    i = FakeInteraction()
+    await cog.stats.callback(cog, i, "HeyGMoney", "Broke", None, None)
+    assert len(cog.service.asked) == 1 and i.followups[0]["ephemeral"]
+
+
+async def test_mmr_without_a_name_shows_your_linked_account(cog):
+    await link(cog)
+    cog.service = Service(mmr=mmr_report([12, -14]))
+    await cog.mmr.callback(cog, FakeInteraction(), None, None, None, None)
+    assert cog.service.asked[0][:3] == ("mmr", "HeyGMoney", "Broke")

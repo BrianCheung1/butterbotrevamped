@@ -306,6 +306,29 @@ class ValorantService:
         found = (account.get("region") or "").lower()
         return region or found or rules.DEFAULT_REGION, account.get("puuid")
 
+    async def find_account(
+        self, name: str, tag: str, region: str | None = None
+    ) -> tuple[str, str, str, str | None]:
+        """A Riot ID's account, for /link: (name and tag as Riot writes them,
+        region, puuid), saved to the leaderboard when it has a rank. Raises
+        PlayerNotFound when there's no such player."""
+        region, puuid = await self.locate(name, tag, region)
+        mmr = await self._rank(name, tag, region, puuid)
+        shown = rules.account_name(mmr) or (name, tag)
+        await self._remember(shown[0], shown[1], self._parse_rank(mmr))
+        return shown[0], shown[1], region, puuid or self._puuid(mmr)
+
+    async def renamed(self, puuid: str) -> tuple[str, str] | None:
+        """The account's Riot ID now (for a linked player who renamed), or
+        None if the API can't say."""
+        try:
+            data = (await self.api.account_by_puuid(puuid)).get("data") or {}
+        except ValorantError:
+            return None
+        if data.get("name") and data.get("tag"):
+            return data["name"], data["tag"]
+        return None
+
     async def _rank(
         self,
         name: str,

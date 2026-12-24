@@ -29,6 +29,9 @@ from butterbot.core.scheduling import (
     start_jobs,
 )
 from butterbot.features.channels import rules as channel_rules
+from butterbot.features.riot.accounts import following, with_account
+from butterbot.features.riot.rules import Found, Link
+from butterbot.features.riot.service import Game, LinkError
 from butterbot.features.valorant import rules, views
 from butterbot.features.valorant.api import (
     ApiUnavailable,
@@ -89,6 +92,14 @@ def error_title(error: Exception) -> str:
     return "Can't do that"
 
 
+async def _answer(interaction: discord.Interaction, **send) -> discord.Message:
+    """Reply, also after a defer (the form's "Save as my account" links first)."""
+    if interaction.response.is_done():
+        return await interaction.followup.send(wait=True, **send)
+    await interaction.response.send_message(**send)
+    return await interaction.original_response()
+
+
 def _choices(periods: dict) -> list[app_commands.Choice[str]]:
     return [
         app_commands.Choice(name=label, value=key)
@@ -129,6 +140,7 @@ class Valorant(commands.Cog):
 
     async def cog_load(self) -> None:
         lasting(self.bot, views.BOARD_KEY, self._board_page)
+        self.bot.riot_links.register("valorant", Game(self._find, self._open_linked))
         if not self.api.configured:
             logger.warning("VAL_KEY is not set; Valorant commands will say so.")
             return
@@ -161,6 +173,7 @@ class Valorant(commands.Cog):
 
     async def cog_unload(self) -> None:
         forget(views.BOARD_KEY)
+        self.bot.riot_links.forget("valorant")
         for task in self._loading:
             task.cancel()
         self.daily_leaderboard.cancel()
@@ -168,6 +181,31 @@ class Valorant(commands.Cog):
         self.refetch_games.cancel()
         self.backfill_stored.cancel()
         await self.api.close()
+
+    # ---------------- Linked accounts (/link) ----------------
+
+    async def _find(self, name: str, tag: str, region: str | None) -> Found | None:
+        """The account in Valorant for /link, or None if there's no such player."""
+        try:
+            *riot_id, region, puuid = await self.service.find_account(name, tag, region)
+        except PlayerNotFound:
+            return None
+        except ValorantError as e:
+            raise LinkError(error_text(e, name, tag)) from e
+        return Found(*riot_id, puuid, region)
+
+    async def _follow(self, link: Link | None, lookup, name: str, tag: str):
+        puuid = link.valorant_puuid if link else None
+        return await following(
+            lookup, name, tag, puuid, self.service.renamed, PlayerNotFound
+        )
+
+    async def _open_linked(self, interaction: discord.Interaction, link: Link) -> None:
+        """A linked player's stats (a /profile button, the right-click menu)."""
+        await self._stats(
+            interaction, link.name, link.tag, link.valorant_region,
+            rules.DEFAULT_PERIOD,
+        )  # fmt: skip
 
     # ---------------- Autocomplete ----------------
 
@@ -195,7 +233,7 @@ class Valorant(commands.Cog):
 
     @group.command(name="stats", description="See a player's Competitive stats.")
     @app_commands.describe(
-        name="Riot name (without the #tag)",
+        name="Riot name (without the #tag); leave empty for your linked account",
         tag="Riot tag (the part after #)",
         time="Which matches to count (default: this act)",
         region="Region: na, eu, ap, kr, latam or br (default: the player's own)",
@@ -205,19 +243,41 @@ class Valorant(commands.Cog):
     async def stats(
         self,
         interaction: discord.Interaction,
-        name: str,
-        tag: str,
+        name: str | None = None,
+        tag: str | None = None,
         time: app_commands.Choice[str] | None = None,
         region: str | None = None,
     ) -> None:
-        name, tag, region = _clean(name, tag, region)
+        _, _, region = _clean("", "", region)
         period = time.value if time else rules.DEFAULT_PERIOD
+
+        async def run(answered, name, tag, region, link) -> None:
+            await self._stats(answered, name, tag, region, period, link)
+
+        await with_account(
+            interaction, self.bot.riot_links, "valorant", name, tag, region, run
+        )
+
+    async def _stats(
+        self,
+        interaction: discord.Interaction,
+        name: str,
+        tag: str,
+        region: str | None,
+        period: str,
+        link: Link | None = None,
+    ) -> None:
         # Show the loading screen at once; the match list takes a few seconds.
-        await interaction.response.send_message(
-            embed=views.starting_embed(name, tag, period)
+        message = await _answer(
+            interaction, embed=views.starting_embed(name, tag, period)
         )
         try:
-            report = await self.service.stats(name, tag, region, period)
+            report = await self._follow(
+                link,
+                lambda n, t: self.service.stats(n, t, region, period),
+                name,
+                tag,
+            )
         except ValorantError as e:
             logger.info(f"[VALORANT] {name}#{tag} failed: {type(e).__name__}: {e}")
             await refuse(interaction, error_text(e, name, tag), error_title(e))
@@ -228,9 +288,15 @@ class Valorant(commands.Cog):
             f"{report.details_loaded}/{report.details_expected} detailed, "
             f"source={report.source}"
         )
+        if link is not None:
+            await self.bot.riot_links.seen(
+                link,
+                "valorant",
+                Found(report.name, report.tag, report.puuid, report.region),
+            )
         loading = report.more_to_load
         view = self._stats_view(report, interaction.user.id, loading)
-        view.message = await interaction.original_response()
+        view.message = message
         await view.update()  # the loading embed becomes the screen
         if loading:
             await self._keep_loading(view, interaction)
@@ -422,7 +488,7 @@ class Valorant(commands.Cog):
 
     @group.command(name="mmr", description="See a player's rank and recent RR changes.")
     @app_commands.describe(
-        name="Riot name (without the #tag)",
+        name="Riot name (without the #tag); leave empty for your linked account",
         tag="Riot tag (the part after #)",
         time="How far back to look (default: last 8 hours)",
         region="Region: na, eu, ap, kr, latam or br (default: the player's own)",
@@ -432,27 +498,56 @@ class Valorant(commands.Cog):
     async def mmr(
         self,
         interaction: discord.Interaction,
-        name: str,
-        tag: str,
+        name: str | None = None,
+        tag: str | None = None,
         time: app_commands.Choice[str] | None = None,
         region: str | None = None,
     ) -> None:
-        await interaction.response.defer()
-        name, tag, region = _clean(name, tag, region)
+        _, _, region = _clean("", "", region)
         period = time.value if time else rules.DEFAULT_MMR_PERIOD
-        report = await self._mmr_or_refuse(interaction, name, tag, region, period)
+
+        async def run(answered, name, tag, region, link) -> None:
+            await self._mmr(answered, name, tag, region, period, link)
+
+        await with_account(
+            interaction, self.bot.riot_links, "valorant", name, tag, region, run
+        )
+
+    async def _mmr(
+        self,
+        interaction: discord.Interaction,
+        name: str,
+        tag: str,
+        region: str | None,
+        period: str,
+        link: Link | None,
+    ) -> None:
+        if not interaction.response.is_done():
+            await interaction.response.defer()
+        report = await self._mmr_or_refuse(
+            interaction, name, tag, region, period, link=link
+        )
         if isinstance(report, Exception):
             return
+        if link is not None:
+            await self.bot.riot_links.seen(
+                link, "valorant", Found(report.name, report.tag, None, region)
+            )
         screen = views.MMRScreen(report, interaction.user.id, region, self._refresh_mmr)
         file = await screen.chart()
         await screen.open(interaction, **({"file": file} if file else {}))
 
     async def _mmr_or_refuse(
-        self, interaction, name, tag, region, period, fresh: bool = False
+        self, interaction, name, tag, region, period, fresh: bool = False, link=None
     ) -> MMRReport | Exception:
         """The lookup, or the error after telling the player privately."""
         try:
-            report = await self.service.mmr(name, tag, region, period, fresh=fresh)
+            report = await self._follow(
+                link,
+                lambda n, t: self.service.mmr(n, t, region, period, fresh=fresh),
+                name,
+                tag,
+            )
         except ValorantError as e:
             logger.info(f"[VALORANT] {name}#{tag} failed: {type(e).__name__}: {e}")
             await refuse(interaction, error_text(e, name, tag), error_title(e))

@@ -181,6 +181,20 @@ CREATE TABLE IF NOT EXISTS tft_names (
 );
 
 -- Live Valorant games, saved once each with all 10 players (compact JSON).
+-- Riot accounts people linked with /link (decision 0010): one per Discord user,
+-- used when they leave the name out of /valorant and /tft commands. name and
+-- tag as Riot writes them; each game's own puuid (they differ) and region.
+CREATE TABLE IF NOT EXISTS riot_links (
+    user_id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    tag TEXT NOT NULL,
+    valorant_puuid TEXT,
+    valorant_region TEXT,
+    tft_puuid TEXT,
+    tft_region TEXT,
+    linked_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS valorant_games (
     match_id TEXT PRIMARY KEY,
     started_at TEXT NOT NULL,

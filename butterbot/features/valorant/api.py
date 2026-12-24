@@ -345,6 +345,12 @@ class HenrikClient:
             f"/v1/account/{name}/{tag}", _key("account", name, tag), TTL["account"]
         )
 
+    async def account_by_puuid(self, puuid: str) -> dict:
+        """The account's current name and tag (a renamed linked player)."""
+        return await self._get(
+            f"/v1/by-puuid/account/{puuid}", _key("account", puuid), TTL["account"]
+        )
+
     async def history(
         self, puuid: str, region: str, start: int, priority: int = NOW
     ) -> dict:

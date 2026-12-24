@@ -23,6 +23,8 @@ from butterbot.features.lottery.repository import LotteryRepository
 from butterbot.features.lottery.service import LotteryService
 from butterbot.features.patchnotes.repository import PatchNoteRepository
 from butterbot.features.patchnotes.service import PatchNoteService
+from butterbot.features.riot.repository import LinkRepository
+from butterbot.features.riot.service import LinkService
 from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.steal.repository import StealRepository
 from butterbot.features.steal.service import StealService
@@ -43,6 +45,7 @@ class Services:
     channels: ChannelService
     message_logs: MessageLogRepository
     command_usage: CommandUsageRepository
+    riot_links: LinkService  # /link; Valorant and TFT register themselves on it
 
 
 def build_services(
@@ -68,4 +71,5 @@ def build_services(
         channels=ChannelService(GuildSettingsRepository(db)),
         message_logs=MessageLogRepository(db),
         command_usage=CommandUsageRepository(db),
+        riot_links=LinkService(LinkRepository(db)),
     )
