@@ -35,7 +35,8 @@ RED = discord.Color.from_rgb(220, 20, 60)
 BLUE = discord.Color.from_rgb(65, 105, 225)
 GREY = discord.Color.from_rgb(128, 128, 128)
 RESULTS = ("win", "loss", "draw")
-RESULT_EMOJI = {"win": "✅", "loss": "❌", "draw": "➖"}
+# A game's result everywhere (/valorant mmr, Matches): shapes, not only colours
+RESULT_EMOJI = {"win": "✅", "loss": "❌", "draw": "➖", None: "➖"}
 MATCHES_PER_PAGE = 8
 # A scoreboard's parts, so the whole fits in V2's 4000 characters with room
 # for its heading and key: two teams, then "Your game".
@@ -79,7 +80,6 @@ def _rank_line(rank: rules.Rank | None) -> str:
     return line
 
 
-FORM = {"win": "🟩", "loss": "🟥", "draw": "🟨"}  # no ⬜: it vanishes in light mode
 OUTCOME_WORD = {"win": "Victory", "loss": "Defeat", "draw": "Draw"}
 
 
@@ -153,7 +153,7 @@ MATCH_ICONS = "🏁🧑‍🚀"  # over the result and agent columns
 
 def _match_row(match: dict, report: StatsReport) -> tuple[list[str], str, str]:
     """One game on the Matches tab: its row (map, score, K/D/A, ACS, lobby
-    place), the icons in front (🟩/🟥 and the agent's face) and π behind.
+    place), the icons in front (✅/❌ and the agent's face) and π behind.
     HS and the full scoreboard are in the game menu."""
     meta = match.get("meta") or {}
     stats = match.get("stats") or {}
@@ -171,7 +171,11 @@ def _match_row(match: dict, report: StatsReport) -> tuple[list[str], str, str]:
         place,
     ]
     face = icons.agent(_agent(stats)) or embeds.MISSING_ICON
-    return row, FORM.get(o.result, "🟨") + face, pi_mark() if is_pi(stats) else ""
+    return (
+        row,
+        RESULT_EMOJI.get(o.result, "➖") + face,
+        pi_mark() if is_pi(stats) else "",
+    )
 
 
 def _match_rows(chunk: list[dict], report: StatsReport) -> str:
@@ -936,9 +940,6 @@ def _team_extras(detail: rules.MatchDetail, team: list[str]) -> str:
 
 
 # ---------------- /valorant mmr ----------------
-
-
-RESULT_EMOJI = {"win": "✅", "loss": "❌", "draw": "➖", None: "➖"}
 
 
 def _rr_rows(matches: list[dict]) -> list[str]:
