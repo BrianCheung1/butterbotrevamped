@@ -145,7 +145,7 @@ class Admin(commands.Cog):
         await interaction.response.defer()
         pages = await self._bot_stats_pages()
         await botstats.BotStatsView(
-            interaction.user.id, pages, self._bot_stats_pages
+            interaction.user.id, pages, self._bot_stats_pages, bot=self.bot
         ).open(interaction)
 
     async def _bot_stats_pages(self) -> dict[str, discord.Embed]:
@@ -164,7 +164,6 @@ class Admin(commands.Cog):
             "commands": botstats.commands_embed(
                 bot, command_groups(bot.tree), all_time
             ),
-            "jobs": botstats.jobs_embed(bot),
         }
 
 

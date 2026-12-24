@@ -56,9 +56,11 @@ SYNC_DAYS = 14
 # each run also reads one page further back on every list that isn't read to
 # its end (about 2 requests a player).
 BACKFILL_GAMES = 20
-# The hourly job downloads this many of leaderboard players' HenrikDev stored
-# games in full (about 2 requests each, in the background), so older acts get
-# rounds, guns and Games pied. It reads their stored lists again this often.
+# Each stored backfill run (every STORED_EVERY minutes, in the cog) downloads
+# this many of leaderboard players' HenrikDev stored games in full (2 requests
+# each, in the background), so older acts get rounds, guns and Games pied:
+# 240 games, about 27% of a 30-a-minute key, an hour while there's a backlog,
+# then only the few new ones. It reads their stored lists again this often.
 STORED_GAMES = 20
 STORED_LISTS_EVERY = timedelta(hours=24)
 STORED_LIST_TRIES = 3  # 429s in a row before a stored list waits for the next run

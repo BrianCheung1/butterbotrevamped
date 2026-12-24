@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import discord
 import pytest
 
+from butterbot.core import embeds
 from butterbot.features.admin import botstats, repository
 from tests.fakes import layout_text
 
@@ -229,36 +230,65 @@ async def test_jobs_tab_shows_each_job_and_its_progress(no_jobs):
     scheduling.note(refetch, "**371 of 371** saved games checked")
     scheduling.activity("Valorant stats loading", "2 screens still downloading games")
 
-    embed = botstats.jobs_embed(fake_bot())
-    fields = {f.name: f.value for f in embed.fields}
-    assert list(fields)[:3] == [
-        "🟢 Backups • Nightly",
-        "✅ Valorant • Refetch games",
-        "⚠️ Valorant • Refresh ranks",
-    ]
-    assert fields["🟢 Backups • Nightly"].startswith(
-        "Daily • hasn't run yet • next <t:"
+    now = datetime(2029, 12, 31, 18, tzinfo=UTC)  # 6 hours before next runs
+    text = "\n".join(
+        i.content for i in _texts(botstats.jobs_items(fake_bot(), now=now))
     )
-    done = fields["✅ Valorant • Refetch games"]
-    assert done.startswith(
-        "-# Downloads old games again; stops when done.\nEvery 2 min"
-    )
-    assert "last ran <t:" in done and "• finished" in done and "detail" not in done
-    assert done.endswith("\n**371 of 371** saved games checked")
-    failed = fields["⚠️ Valorant • Refresh ranks"]
-    assert "Every 6 h • last run **failed** <t:" in failed and "next <t:" in failed
-    assert fields["⏳ Other background work"] == (
-        "**Valorant stats loading** • 2 screens still downloading games"
-    )
+    assert "**2** running • 1 stopped • ⚠️ **1** failed" in text
+    table = text[text.index("```") : text.rindex("```")]
+    lines = [line.rstrip() for line in table.splitlines()[1:]]
+    assert lines[0].startswith("Job")
+    assert [line.split()[0] for line in lines[1:]] == [
+        "Backups", "Nightly", "Valorant", "Refetch", "\x1b[31m!Refresh",
+    ]  # fmt: skip
+    assert lines[2].split()[-2:] == ["1d", "6h"]
+    assert lines[4].split()[-2:] == ["2m", "done"]
+    assert all(len(line) <= embeds.TABLE_WIDTH for line in lines if "\x1b" not in line)
+    assert "**Valorant • Refetch games** • **371 of 371** saved games checked" in text
+    assert "⏳ **Valorant stats loading** • 2 screens still downloading games" in text
+    assert "Downloads old games again" not in text  # only once picked
+
+    picked = botstats.jobs_items(fake_bot(), "Valorant • Refresh ranks", now=now)
+    details = _texts(picked)[-1].content
+    assert details.startswith("**⚠️ Valorant • Refresh ranks**")
+    assert "Every 6 h • last run **failed** <t:" in details and "next <t:" in details
+    done = botstats.job_details(scheduling.jobs()[1])
+    assert done.splitlines()[1] == "Downloads old games again; stops when done."
+    assert "• finished" in done and done.endswith("**371 of 371** saved games checked")
+
+    view = botstats.BotStatsView(1, {}, bot=fake_bot())
+    view.tab = "jobs"
+    view.redraw()
+    menu = next(i for i in view.walk_children() if isinstance(i, discord.ui.Select))
+    assert [o.label for o in menu.options] == [
+        "Backups • Nightly", "Valorant • Refetch games", "Valorant • Refresh ranks",
+    ]  # fmt: skip
+    assert "Butterbot v1.17.0" in layout_text(view)
     scheduling.activity("Valorant stats loading", None)
     scheduling.note(refetch, None)
     assert scheduling.activities() == {} and scheduling.jobs()[1].note is None
 
 
 def test_no_jobs_running(no_jobs):
-    assert (
-        botstats.jobs_embed(fake_bot()).description == "No scheduled jobs are running."
-    )
+    (item,) = botstats.jobs_items(fake_bot())
+    assert item.content.endswith("No scheduled jobs are running.")
+
+
+def test_spans_are_short():
+    assert [botstats.span(s) for s in (5, 300, 21600, 172800)] == [
+        "5s", "5m", "6h", "2d",
+    ]  # fmt: skip
+
+
+def _texts(items) -> list:
+    """The text displays among the items, sections' texts included."""
+    found = []
+    for item in items:
+        if isinstance(item, discord.ui.Section):
+            found += [c for c in item.children if isinstance(c, discord.ui.TextDisplay)]
+        elif isinstance(item, discord.ui.TextDisplay):
+            found.append(item)
+    return found
 
 
 async def test_bot_stats_has_a_tab_for_each_page(db):

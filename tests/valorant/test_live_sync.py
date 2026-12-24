@@ -469,7 +469,7 @@ async def test_the_6_hour_job_reads_one_page_further_back_each_run(db, games_rep
     assert (await games_repo.sync_state("me")).list_end
 
 
-async def test_the_hourly_job_downloads_stored_games_in_full(db, games_repo):
+async def test_the_stored_backfill_downloads_stored_games_in_full(db, games_repo):
     from datetime import timedelta
 
     from butterbot.features.valorant.repository import PlayerRepository

@@ -62,6 +62,7 @@ REFRESH_PAUSE = 60  # seconds between refresh batches, to leave room for command
 FINISH_FOR = 13 * 60
 
 STORED_START_DELAY = 10 * 60  # seconds after startup before the stored backfill
+STORED_EVERY = 5  # minutes between stored backfill runs (service.STORED_GAMES each)
 EMOJIS = Path(__file__).with_name("emojis")  # agents, ranks, guns, π
 
 logger = setup_logger("Valorant")
@@ -704,7 +705,7 @@ class Valorant(commands.Cog):
         if not result.left:
             self.refetch_games.stop()  # all done; new games already have them
 
-    @tasks.loop(hours=1)
+    @tasks.loop(minutes=STORED_EVERY)
     @keep_running
     async def backfill_stored(self) -> None:
         """Downloads a few of leaderboard players' older stored games in full,
@@ -713,7 +714,7 @@ class Valorant(commands.Cog):
         if result.saved:
             logger.info(f"[VALORANT] stored games backfill: {result}")
         if result.rate_limited and not result.saved:
-            text = "Paused: the API is busy, so it tries again next hour"
+            text = "Paused: the API is busy, so it tries again next run"
         else:
             text = f"Downloaded **{plural(result.saved, 'stored game')}** in full" + (
                 f", {result.left:,} left" if result.left else ", all done for now"
