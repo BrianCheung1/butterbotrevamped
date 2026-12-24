@@ -131,9 +131,10 @@ def profile_card(
     color = getattr(user, "color", None)
     head = f"## 👤 {user.display_name}" + (f" • {shown.label}" if shown else "")
     items: list[discord.ui.Item] = [
-        layout.section(
+        layout.top(
             f"{head}\n{_account(user)}",
-            discord.ui.Thumbnail(user.display_avatar.url),
+            user.display_avatar.url,
+            f"{user.display_name}'s avatar",
         ),
         layout.divider(),
         layout.text(f"**{Icon.WALLET} Money**\n{_money(data.money)}"),

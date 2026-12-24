@@ -529,3 +529,17 @@ def test_custom_emojis_come_from_app_emojis():
     for path, tree in _files():
         found += [_where(path, n) for n in _strings(tree) if custom.search(n.value)]
     assert found == []
+
+
+def test_pictures_have_alt_text():
+    """Every thumbnail is made by layout.picture (or layout.top), which needs
+    the alt text a screen reader says for it, so no picture goes without."""
+    allowed = {CORE / "layout.py"}
+    found = [
+        _where(path, node)
+        for path, tree in _files()
+        if path not in allowed
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and node.attr == "Thumbnail"
+    ]
+    assert found == []

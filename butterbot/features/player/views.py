@@ -103,9 +103,7 @@ def overview_items(
         f"🕵️ **Steal** {_steal_line(state, now)}",
     ]
     items = [
-        layout.section(head, discord.ui.Thumbnail(picture))
-        if picture
-        else layout.text(head),
+        layout.top(head, picture, f"{user.display_name}'s avatar"),
         layout.text("\n".join(lines)),
     ]
     bets = [

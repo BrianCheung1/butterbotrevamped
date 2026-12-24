@@ -52,6 +52,18 @@ def row(*items: discord.ui.Item) -> discord.ui.ActionRow:
     return discord.ui.ActionRow(*items)
 
 
+def picture(url: str, alt: str) -> discord.ui.Thumbnail:
+    """A thumbnail with its alt text (what a screen reader says for it):
+    every screen's picture goes through here so none goes without."""
+    return discord.ui.Thumbnail(url, description=alt[:1024])
+
+
+def top(body: str, url: str | None, alt: str) -> discord.ui.Item:
+    """A screen's heading lines beside its picture, or alone when there's
+    no picture."""
+    return section(body, picture(url, alt)) if url else text(body)
+
+
 def section(body: str, accessory: discord.ui.Item) -> discord.ui.Section:
     """A line of text with a button (or picture) beside it."""
     return discord.ui.Section(text(body), accessory=accessory)
@@ -125,9 +137,9 @@ def from_embed(embed: discord.Embed) -> list[discord.ui.Item]:
     footer = small(embed.footer.text).content if embed.footer.text else ""
     parts = fit(parts, MAX_TEXT - len(footer))
     head, *fields = parts
-    picture = embed.thumbnail.url
+    image = embed.thumbnail.url
     found: list[discord.ui.Item] = []
-    if head and picture and not is_table(head):
+    if head and image and not is_table(head):
         # A row is as tall as its picture: fill it, up to Discord's 3 texts,
         # but never with a table (beside the picture it gets about two
         # thirds of the width and wraps on a phone).
@@ -136,7 +148,8 @@ def from_embed(embed: discord.Embed) -> list[discord.ui.Item]:
             beside.append(fields.pop(0))
         found.append(
             discord.ui.Section(
-                *map(text, [head, *beside]), accessory=discord.ui.Thumbnail(picture)
+                *map(text, [head, *beside]),
+                accessory=picture(image, embed.title or "Picture"),
             )
         )
     elif head:

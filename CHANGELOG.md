@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.77.0 - 2026-12-24
+
+`/help` fits a phone, and pictures describe themselves.
+
+### Changed
+
+- 📖 Each category on the `/help` overview fits on one line, even on a phone.
+- 🖼️ Every picture on the bot's screens (avatars, rank emblems, movie posters) now has a description for screen readers.
+
 ## 1.76.0 - 2026-12-24
 
 A shorter, easier `/help`.

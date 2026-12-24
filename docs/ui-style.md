@@ -8,12 +8,23 @@ against it, on a phone-width window as well as desktop.
 
 - **One card per message.** Everything the screen shows sits inside it; only tabs, Refresh
   and Previous/Next go under it.
-- **One heading** at the top, naming the subject: the player, the board, the game
-  (`## heymoney#Broke`, `## Valorant leaderboard`). No second `##` lower down.
+- **The top of every screen** is the same shape: one heading naming the subject (the
+  player, the board, the game), a small grey line saying which page this is, then 2-3
+  headline facts, all beside the thumbnail (`layout.top`):
+
+  ```
+  ## 📊 butter                        [avatar]
+  -# Games
+  **186** played • 52% won • Net **+$12.4K**
+  ```
+
+  No second `##` lower down; a part of the card gets a bold label (`**🎲 Played**`).
 - **A thumbnail beside the heading** when the screen is about one thing that has a picture:
   a player's avatar or card, a rank emblem, an agent. Not on lists of many people.
-- **Small grey text (`-#`)** for footnotes only: data coverage ("Counting from ..."), page
-  numbers, "Updated 2 minutes ago". Never for something the player came to read.
+- **Small grey text (`-#`)** for the page line under the heading and for footnotes only:
+  data coverage ("Counting from ..."), page numbers, "Updated 2 minutes ago". A footnote
+  is one line at the very bottom of the card, never in the middle. Never for something
+  the player came to read.
 - **Card color says the outcome, not the feature** (`embeds.Color`): blue for information,
   green done or won, red refused or lost, orange waiting or careful. Don't invent new colors.
 
@@ -27,11 +38,17 @@ against it, on a phone-width window as well as desktop.
   be missing until loaded, and a line must still read without them.
 - Numbers use the `embeds` formats (money, `plural`, `record`, places); times are Discord
   timestamps.
+- **Inline code only for something worth copying**: tapping it on a phone copies it (a
+  Discord id on `/player`). Not for decoration, and not for names in headings.
 
 ## Numbers
 
 - **Pills for the values a player looks for**: rank, RR, records, a game's line
   (`embeds.pill`: `Diamond 1` `83 RR`). Not for whole sentences.
+- **Several things with the same numbers make a table; one thing makes lines.** Roll,
+  Slots and Blackjack each with played, won and net is a table; a page about one
+  thing (biggest win, streaks) stays as `Label • value` lines. Facts that are only about
+  one row (an XP bar, a tool) go on a line under the table.
 - **Tables for numbers that compare** (several stats side by side, a list of games, a
   scoreboard): `embeds.table`, columns lined up, numbers on the right. Keep every row
   within `embeds.TABLE_WIDTH` (30 characters): Discord wraps a longer code line instead of
@@ -80,6 +97,30 @@ against it, on a phone-width window as well as desktop.
   poster, an emote being copied). Never as a banner.
 - **App emojis inline:** ranks, agents, guns, π. One per line at the start, not sprinkled
   through the text.
+- **Alt text on every picture**: `layout.picture(url, alt)` or `layout.top(body, url,
+  alt)`, never `discord.ui.Thumbnail` directly (a test checks). Say what it shows:
+  "butter's avatar", "Diamond 1 emblem".
+- **No drawn image cards for stats** (a PNG of the numbers, like some Valorant bots make):
+  a screen reader can't read them, nothing can be copied, they're slow to draw, and
+  their text gets tiny on a phone. Stats are always text; a picture only adds to it.
+
+## Discord's limits
+
+- One message holds at most **40 components** (every text, divider, button and menu
+  counts, inside cards too) and **4000 characters of text** across all of them.
+  A long list goes in pages or a menu, never a section per row.
+- A thumbnail only fits beside text at the top of a section; a card can't hold another
+  card; a row holds 5 buttons or one menu.
+- Discord's collapsible block (a labelled part that opens on a tap) would suit long
+  details, but discord.py 2.7.1 can't send it yet: use a menu until it can.
+- Older Discord apps don't show V2 cards at all; nothing to do about it, but it's why a
+  screen never relies on an embed sent next to a card (Discord refuses that anyway).
+
+Where these come from: Discord's component reference
+(https://docs.discord.com/developers/components/reference), PluralKit's move to V2
+(https://pluralkit.me/posts/2025-09-08-components-v2/), Dank Memer's dev blog
+(https://dankmemer.lol/blogs/pixel-progression-28) and Discord's own feedback threads on
+code blocks and embeds on phones (checked 2026-12-24).
 
 ## Errors and results
 
