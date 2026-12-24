@@ -96,8 +96,8 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
   page's name and headline beside the picture, the body, the footnote last (`/stats`,
   `/player`, `/tft stats`, `/valorant stats`). Background work redraws a screen with
   `update()` (it stays greyed out after a timeout); the first edit also clears the embed,
-  so a loading embed can become the screen. No screen uses `layout.from_embed` any more:
-  build items directly.
+  so a loading embed can become the screen. Build a screen's items directly (never an
+  embed turned into a card).
   Two other bases: `layout.Still(*items)` for a card with nothing to press
   (`/profile`: not a panel, so never greyed out), and `layout.LastingLayout` for a
   public panel whose buttons must work after a restart (the lottery panel: fixed

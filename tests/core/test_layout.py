@@ -109,33 +109,39 @@ async def test_a_private_screen_greys_out_through_the_newest_click():
     assert command.original_edits == []
 
 
-def test_an_embed_becomes_card_items():
-    embed = discord.Embed(title="Bob", url="https://x.gg", description="Gold 2")
-    embed.set_thumbnail(url="https://x.gg/rank.png")
-    embed.add_field(name="Record", value="5W-3L\n62%")
-    embed.add_field(name="K/D", value="1.2")
-    embed.add_field(name="Averages", value="ACS 250\nADR 160", inline=False)
-    embed.set_footer(text="Saved games")
-    head, footer = layout.from_embed(embed)
-    # The picture beside the title, and the fields beside it too, so they
-    # don't start below the picture.
-    assert isinstance(head, discord.ui.Section) and len(head.children) == 3
-    assert head.accessory.media.url == "https://x.gg/rank.png"
-    assert layout_text([head, footer]) == (
-        "## Bob\nGold 2\n"  # no link: Discord showed it raw in a heading
-        "**Record** 5W-3L • 62%\n**K/D** 1.2\n"  # inline fields: a line each
-        "**Averages**\nACS 250\nADR 160\n-# Saved games"
+def test_a_page_becomes_card_items():
+    page = layout.Page(
+        "Overview • This act",
+        "📊",
+        headline="Gold 2",
+        body=[layout.block("Numbers", "```\nKD 1.2\n```")],
+        footnote="Saved games",
     )
+    top, rule, numbers, footer = layout.page_items(
+        "Bob", page, "https://x.gg/r.png", "Gold 2 emblem"
+    )
+    # The heading, the page's name and its headline beside the picture
+    assert isinstance(top, discord.ui.Section)
+    assert (top.accessory.media.url, top.accessory.description) == (
+        "https://x.gg/r.png",
+        "Gold 2 emblem",
+    )
+    assert isinstance(rule, discord.ui.Separator)
+    assert layout_text([top, numbers, footer]) == (
+        "## 📊 Bob\n-# Overview • This act\nGold 2\n"
+        "**Numbers**\n```\nKD 1.2\n```\n-# Saved games"
+    )
+    # No picture: the top is plain text; no body: no line under it
+    assert [type(i) for i in layout.page_items("Bob", layout.Page("Games", "🎲"))] == [
+        discord.ui.TextDisplay
+    ]
 
 
-def test_an_embed_too_long_for_a_card_is_cut_from_its_longest_part():
-    embed = discord.Embed(title="Maps", description="short")
-    embed.add_field(name="Ascent", value="a" * 3000, inline=False)
-    embed.add_field(name="Bind", value="b" * 3000, inline=False)
-    found = layout.from_embed(embed)
-    assert sum(len(i.content) for i in found) <= MAX_TEXT
-    assert found[0].content == "## Maps\nshort"  # only the long parts are cut
-    assert all(i.content.endswith("…") for i in found[1:])
+def test_text_too_long_for_a_card_is_cut_from_its_longest_part():
+    parts = layout.fit(["short", "a" * 3000, "b" * 3000], MAX_TEXT)
+    assert sum(map(len, parts)) <= MAX_TEXT
+    assert parts[0] == "short"  # only the long parts are cut
+    assert all(p.endswith("…") for p in parts[1:])
 
 
 async def test_update_redraws_onto_the_message_and_stays_grey_after_timeout():
@@ -370,15 +376,10 @@ async def test_a_click_waits_for_a_background_redraw_to_reach_discord():
     assert order == ["update", "click"]
 
 
-def test_a_table_never_sits_beside_the_picture():
-    embed = discord.Embed(title="Maps", description="Best Ascent")
-    embed.set_thumbnail(url="https://example.com/rank.png")
-    embed.add_field(name="Every map", value="```\nAscent  3\n```", inline=False)
-    embed.add_field(name="Note", value="short", inline=False)
-    section, *rest = layout.from_embed(embed)
-    assert isinstance(section, discord.ui.Section)
-    assert "```" not in layout_text([section])  # beside it, it'd wrap on a phone
-    assert "```" in layout_text(rest[:1])
+def test_tables_and_icon_rows_are_spotted():
+    # Neither goes beside a picture: there it gets two thirds of the width
+    assert layout.is_table("```\nAscent  3\n```")
+    assert not layout.is_table("Best **Ascent** • 3 games")
 
 
 def test_spotting_a_table_is_quick_on_a_long_word():

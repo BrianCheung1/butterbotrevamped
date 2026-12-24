@@ -127,11 +127,8 @@ class CommandEvents(commands.Cog):
     async def on_app_command_error(
         self, interaction: discord.Interaction, error: AppCommandError
     ) -> None:
-        if hasattr(self.bot, "command_errors"):
-            self.bot.command_errors += 1
-        if interaction.command:
-            await self._record(interaction.command.qualified_name, error=True)
-        # A cog's own error handler already answered this one.
+        # A cog's own error handler already answered this one: a refusal
+        # (not enough money), not a failure, so it isn't counted either.
         if interaction.extras.get("error_handled"):
             return
         name = (
@@ -141,9 +138,13 @@ class CommandEvents(commands.Cog):
         )
         if isinstance(error, USER_ERRORS) and not isinstance(
             error, BotMissingPermissions
-        ):
+        ):  # a cooldown or a missing permission: the player's, not the bot's
             logger.warning(f"{where(interaction)} {interaction.user}: {name} — {error}")
         else:
+            if hasattr(self.bot, "command_errors"):
+                self.bot.command_errors += 1
+            if interaction.command:
+                await self._record(interaction.command.qualified_name, error=True)
             logger.error(
                 f"{RED}{where(interaction)} {interaction.user}: ERROR in {name} — "
                 f"{error}{RESET}",

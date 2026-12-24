@@ -62,13 +62,16 @@ async def test_a_refusal_is_answered_too(events):
     i = command()
     await events.on_app_command_error(i, CheckFailure())
     assert "permission" in i.sent[0]["embed"].description
+    # The player's refusal, not the bot's failure: /bot-stats doesn't count it
+    assert events.bot.command_errors == 0
+    assert (await events.bot.command_usage.totals()).errors == 0
 
 
-async def test_an_error_a_cog_already_answered_isnt_answered_again(events):
+async def test_an_error_a_cog_already_answered_isnt_answered_or_counted(events):
     i = command()
     i.extras["error_handled"] = True
     await events.on_app_command_error(i, failed())
-    assert i.sent == [] and events.bot.command_errors == 1
+    assert i.sent == [] and events.bot.command_errors == 0  # a refusal
 
 
 async def test_a_broken_database_is_reported(events, caplog):

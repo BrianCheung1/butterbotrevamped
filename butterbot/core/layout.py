@@ -131,9 +131,6 @@ def fit(parts: list[str], budget: int) -> list[str]:
     return [clip(p, low) for p in parts]
 
 
-SECTION_TEXTS = 3  # the most text items Discord allows in a section
-
-
 # A row of embeds.icon_rows: icons, then a box. Two or more make a table.
 # Each repeat takes one emoji or one character, at most 12 (a few emojis):
 # a nested repeat here backtracks without end on a long word such as a link.
@@ -144,55 +141,6 @@ def is_table(text: str) -> bool:
     """A code block (embeds.table) or icon rows (embeds.icon_rows): both need
     the full width, so never beside a picture, where they'd wrap on a phone."""
     return "```" in text or len(ICON_ROW.findall(text)) > 1
-
-
-def from_embed(embed: discord.Embed) -> list[discord.ui.Item]:
-    """An embed's title (without its link), description, fields and footer
-    as card items, the thumbnail beside the title and the first fields (so
-    the text doesn't wait below the picture), inline fields one line each: for a screen whose pages were built as embeds before V2 (a new
-    screen builds its items directly). Text past Discord's limit is cut from
-    the longest parts."""
-    # The title's link is dropped: Discord shows a link in a heading as raw
-    # text, so a screen gives the link its own button instead.
-    title = embed.title or ""
-    parts = [
-        "\n".join(p for p in (f"## {title}" if title else "", embed.description) if p)
-    ]
-    for f, prev in zip(embed.fields, [None, *embed.fields]):
-        if not f.inline:
-            parts.append(f"**{f.name}**\n{f.value}")
-            continue
-        # An inline field (a small box beside others) becomes one line,
-        # sharing a block with the inline fields next to it.
-        line = f"**{f.name}** " + " • ".join(f.value.splitlines())
-        if prev is not None and prev.inline:
-            parts[-1] += "\n" + line
-        else:
-            parts.append(line)
-    footer = small(embed.footer.text).content if embed.footer.text else ""
-    parts = fit(parts, MAX_TEXT - len(footer))
-    head, *fields = parts
-    image = embed.thumbnail.url
-    found: list[discord.ui.Item] = []
-    if head and image and not is_table(head):
-        # A row is as tall as its picture: fill it, up to Discord's 3 texts,
-        # but never with a table (beside the picture it gets about two
-        # thirds of the width and wraps on a phone).
-        beside = []
-        while fields and len(beside) < SECTION_TEXTS - 1 and not is_table(fields[0]):
-            beside.append(fields.pop(0))
-        found.append(
-            discord.ui.Section(
-                *map(text, [head, *beside]),
-                accessory=picture(image, embed.title or "Picture"),
-            )
-        )
-    elif head:
-        found.append(text(head))
-    found += [text(f) for f in fields]
-    if footer:
-        found.append(text(footer))
-    return found
 
 
 class Still(discord.ui.LayoutView):  # nothing to redraw: no draw()
