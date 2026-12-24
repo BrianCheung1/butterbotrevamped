@@ -103,4 +103,5 @@ def test_screens_show_the_real_level_bonus():
     )
     earnings = views.work_embed(FakeUser(), result).description
     assert "Level 40%  +$40" in earnings
+    assert "\nCoal       $100\n" in earnings  # the find, not "Catch"
     assert "**40%**" in views.level_up_embed(FakeUser(), result).description

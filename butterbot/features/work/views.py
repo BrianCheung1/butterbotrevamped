@@ -20,7 +20,9 @@ def work_embed(user: discord.abc.User, result: WorkResult) -> discord.Embed:
     """What they caught, the pay adding up in a small table, then one line
     each for the level, the wallet and the tool."""
     kind, rec, catch = result.kind, result.record, result.catch
-    rows = [["Catch", money(catch.value)]]
+    # The find itself names the first row ("Coal", "Tropical fish"): "Catch"
+    # made no sense for mining
+    rows = [[embeds.clip(catch.item.capitalize(), 18), money(catch.value)]]
     if rec.pay.level_bonus:
         rows.append(
             [f"Level {level_bonus_pct(rec.level)}%", signed(rec.pay.level_bonus)]
