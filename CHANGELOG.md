@@ -15,6 +15,8 @@ the rebuilt bot.
 
 ## 1.74.1 - 2026-12-24
 
+A small fix to `/tft stats` Units.
+
 ### Fixed
 
 - 🛡️ `/tft stats` Units shows "-" for a unit that never reached 3 stars, instead of a blank.
