@@ -501,3 +501,30 @@ async def test_the_hourly_job_downloads_stored_games_in_full(db, games_repo):
     assert lists == ["me"]  # the stored list is read once a day
     await service.backfill_stored(T0 + timedelta(hours=25))
     assert lists == ["me", "me"]
+
+
+async def test_stored_lists_are_read_again_next_run_when_the_api_is_busy(
+    db, games_repo
+):
+    from datetime import timedelta
+
+    from butterbot.features.valorant.repository import PlayerRepository
+
+    games = [v4("o0", 24 * 100)]
+    api = FakeApi(games, listed=0, stored=[stored_match("o0", 24 * 100, 13, 5)])
+    real = api.matches
+    busy = [True]
+
+    async def matches(*args, **kwargs):
+        if busy.pop(0) if busy else False:
+            raise RateLimited(30)
+        return await real(*args, **kwargs)
+
+    api.matches = matches
+    players = PlayerRepository(db)
+    await players.save("me", "NA1", "Gold 3", 40)
+    service = ValorantService(api, players, games_repo)
+    result = await service.backfill_stored(T0)
+    assert result.rate_limited and result.saved == 0
+    result = await service.backfill_stored(T0 + timedelta(hours=1))  # not a day
+    assert (result.saved, result.rate_limited) == (1, False)

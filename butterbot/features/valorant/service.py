@@ -477,11 +477,17 @@ class ValorantService:
     # ---------------- Games ----------------
 
     async def _stored_records(
-        self, name, tag, region, puuid: str | None = None
+        self, name, tag, region, puuid: str | None = None, *, busy_raises=False
     ) -> dict[str, dict]:
-        """HenrikDev's stored Competitive summaries by match id ({} if busy)."""
+        """HenrikDev's stored Competitive summaries by match id ({} if busy,
+        or RateLimited with `busy_raises`)."""
         try:
             payload = await self.api.matches(name, tag, region, puuid)
+        except RateLimited:
+            if busy_raises:
+                raise
+            logger.info(f"[VALORANT] {name}#{tag} stored list: RateLimited")
+            return {}
         except ValorantError as e:
             logger.info(f"[VALORANT] {name}#{tag} stored list: {type(e).__name__}")
             return {}
@@ -833,12 +839,16 @@ class ValorantService:
             for p in await self.repo.all():
                 try:
                     region, puuid = await self.locate(p["name"], p["tag"])
+                    stored = await self._stored_records(
+                        p["name"], p["tag"], region, puuid, busy_raises=True
+                    )
                 except RateLimited:
+                    # Keep what's read, and read every list again next run.
+                    self._stored.update(found)
                     result.rate_limited = True
-                    return result  # the lists are read again next run
+                    return result
                 except ValorantError:
                     continue
-                stored = await self._stored_records(p["name"], p["tag"], region, puuid)
                 for mid, m in stored.items():
                     found.setdefault(mid, (m["meta"]["started_at"], region))
             self._stored, self._stored_read = found, now
