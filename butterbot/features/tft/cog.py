@@ -1,13 +1,16 @@
 """/tft stats and /tft leaderboard, and three jobs: unit, item and trait names
 from Community Dragon, the 6-hour rank refresh and the midnight leaderboard post."""
 
+import asyncio
 from datetime import UTC
 from datetime import time as clock_time
+from pathlib import Path
 
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from butterbot.core import app_emojis
 from butterbot.core.checklist import Entry, RemoveChecklist
 from butterbot.core.checks import DEV_GUILD, is_owner_or_mod_check
 from butterbot.core.layout import begin_refresh
@@ -31,6 +34,7 @@ from butterbot.features.tft.service import NoGames, TftService
 
 logger = setup_logger("Tft")
 
+EMOJIS = Path(__file__).with_name("emojis")  # rank emblems
 NAMES_AT = clock_time(10, 0, tzinfo=UTC)  # a quiet hour for the daily name refresh
 BOARD_AT = clock_time(0, 0, tzinfo=UTC)  # with the other nightly leaderboards
 
@@ -67,6 +71,7 @@ class Tft(commands.Cog):
         self.api = RiotClient()
         self.repo = TftRepository(bot.database)
         self.service = TftService(self.api, self.repo)
+        self._emojis: asyncio.Task | None = None  # loading the rank emblems
 
     async def cog_load(self) -> None:
         lasting(self.bot, views.BOARD_KEY, self._board_page)
@@ -76,9 +81,20 @@ class Tft(commands.Cog):
             start_jobs(
                 self.bot, self.refresh_names, self.refresh_ranks, self.daily_leaderboard
             )
+            self._emojis = asyncio.create_task(self._load_emojis())
+
+    async def _load_emojis(self) -> None:
+        """Find the bot's TFT rank emojis, uploading any it doesn't have yet.
+        Until they're loaded, cards show rank names without emblems."""
+        try:
+            await app_emojis.load(self.bot, EMOJIS)
+        except discord.HTTPException as e:
+            logger.warning(f"TFT emojis not loaded, cards show names only: {e}")
 
     async def cog_unload(self) -> None:
         forget(views.BOARD_KEY)
+        if self._emojis:
+            self._emojis.cancel()
         self.refresh_names.cancel()
         self.refresh_ranks.cancel()
         self.daily_leaderboard.cancel()

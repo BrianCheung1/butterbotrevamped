@@ -297,8 +297,10 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         pied = t.log.get("pi", 0)
         embed.add_field(
             name=f"{icons.pi() or PI} Games pied",
-            # "Games pied • 6 • 1.9% chance to pi": of the games with round logs
-            value=f"• **{pied}** • {100 * pied / t.log_games:.1f}% chance to pi",
+            # "Games pied • 6 • 1.9% chance to pi": of the games with round logs,
+            # then when the newest one was
+            value=f"• **{pied}** • {100 * pied / t.log_games:.1f}% chance to pi"
+            + _last_pi(report),
             inline=True,
         )
     form = form_line(report.matches) or "–"
@@ -361,10 +363,7 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         fields[-1] = (title, f"{value}\n-# Every {things} is in the tabs below")
     for title, value in fields:
         embed.add_field(name=title, value=value, inline=False)
-    for note in (
-        breakdowns.coverage_note(t) if t.extras_games else None,
-        breakdowns.log_note(t, report.period == "all"),
-    ):
+    for note in breakdowns.data_notes(t, report.period == "all", overview=True):
         if note:
             footer = embed.footer.text
             embed.set_footer(text=f"{footer} • {note}" if footer else note)
@@ -415,16 +414,22 @@ def _party_and_lobby(t: rules.Totals) -> str:
     return "\n".join(lines)
 
 
+def _last_pi(report: StatsReport) -> str:
+    """ " • 3 days ago": the newest pi game in the period (matches are
+    newest first), or "" when none."""
+    for m in report.matches:
+        if is_pi(m.get("stats") or {}):
+            moment = _started((m.get("meta") or {}).get("started_at"))
+            return f" • {relative(moment)}" if moment else ""
+    return ""
+
+
 def _oldest_note(report: StatsReport) -> str:
     """All stored matches: how far back HenrikDev's copies go, so totals
     across acts say where they start."""
     if report.period != "all" or not report.matches:
         return ""
-    started = (report.matches[-1].get("meta") or {}).get("started_at")
-    try:
-        moment = rules.parse_time(started) if started else None
-    except ValueError:
-        moment = None
+    moment = _started((report.matches[-1].get("meta") or {}).get("started_at"))
     return f" • from {embeds.date(moment)}, the oldest HenrikDev has" if moment else ""
 
 
@@ -1118,13 +1123,21 @@ PI_ACT_EMPTY = "Nobody's been pied this act yet."
 
 
 def pi_all_time_note(board: PiBoard) -> str:
-    """When All time counts from, and why not earlier."""
-    moment = rules.saved_at(board.since)
-    start = f"Counting from {embeds.date(moment)}" if moment else "From this act on"
+    """When All time counts from: its oldest game with full data."""
+    moment = _started(board.since)
+    start = f"Counting from {embeds.date(moment)}" if moment else "Saved games only"
     return (
-        f"{start}: older acts only have end-of-game stats. "
-        "More games are read every 6 hours."
+        f"{start}. A game counts once it's downloaded in full; "
+        "more are downloaded every hour."
     )
+
+
+def _started(started: str | None):
+    """A game's start from the API's time (None when unknown or unreadable)."""
+    try:
+        return rules.parse_time(started) if started else None
+    except ValueError:
+        return None
 
 
 def pi_lines(players: list[dict], start: int, empty: str = PI_BOARD_EMPTY) -> str:
@@ -1133,7 +1146,10 @@ def pi_lines(players: list[dict], start: int, empty: str = PI_BOARD_EMPTY) -> st
     for i, p in enumerate(players, start=start + 1):
         medal = embeds.place_label(p.get("place", i))
         pied = embeds.plural(p["pi"], "game")
-        lines.append(f"{medal} **{player(p['name'], p['tag'])}** • {pied} pied")
+        line = f"{medal} **{player(p['name'], p['tag'])}** • {pied} pied"
+        if moment := _started(p.get("last_pi")):
+            line += f" • {relative(moment)}"
+        lines.append(line)
     return "\n".join(lines) or empty
 
 

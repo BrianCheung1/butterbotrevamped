@@ -183,7 +183,11 @@ BOARD_CHOICES = {
 
 
 def rank_of(rows: list[dict], user_id: int | None) -> int | None:
-    return next((i for i, r in enumerate(rows, 1) if r["user_id"] == user_id), None)
+    """The user's place on a board (shared with anyone on the same score)."""
+    return next(
+        (r.get("place", i) for i, r in enumerate(rows, 1) if r["user_id"] == user_id),
+        None,
+    )
 
 
 PICK = "Choose a leaderboard"
@@ -240,7 +244,7 @@ def board_body(rows: list[dict], kind: str, page: int, guild) -> str:
     """One page of one board's ranking."""
     start = page * PER_PAGE
     lines = [
-        _line(i, member_name(guild, row["user_id"]), kind, row)
+        _line(row.get("place", i), member_name(guild, row["user_id"]), kind, row)
         for i, row in enumerate(rows[start : start + PER_PAGE], start=start + 1)
     ]
     body = "\n".join(lines) if lines else "No one yet. Be the first!"

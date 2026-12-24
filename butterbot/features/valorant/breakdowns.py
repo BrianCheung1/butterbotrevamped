@@ -163,25 +163,39 @@ def game_summary(t: rules.Totals) -> str | None:
     return clip("\n".join(lines), 1024) if lines else None
 
 
-OLDER_ACTS = "older acts: end-of-game stats only"
+NOT_IN_FULL = "the rest aren't downloaded in full yet"  # All stored matches
 
 
 def log_note(t: rules.Totals, all_time: bool = False) -> str | None:
     """Which games π, trades, buys and spike sites come from, when not all
-    (on All stored matches: why the older ones have none)."""
+    (on All stored matches: that the others aren't downloaded in full)."""
     if not t.log_games or t.log_games >= t.matches:
         return None
     note = f"π, trades, buys, spike sites: {t.log_games} of {games(t.matches)}"
-    return f"{note} ({OLDER_ACTS})" if all_time else note
+    return f"{note} ({NOT_IN_FULL})" if all_time else note
 
 
-def coverage_note(t: rules.Totals) -> str | None:
-    """Which games the round numbers come from, when it isn't all of them."""
+def coverage_note(t: rules.Totals, all_time: bool = False) -> str | None:
+    """Which games the round numbers come from, when it isn't all of them
+    (more are coming; on All stored matches, some may never be)."""
     if t.extras_games >= t.matches:
         return None
     if not t.extras_games:
         return "Rounds, sides, guns: full games not saved yet"
-    return f"Rounds, sides, guns: {t.extras_games} of {games(t.matches)} (more coming)"
+    note = f"Rounds, sides, guns: {t.extras_games} of {games(t.matches)}"
+    return f"{note} ({NOT_IN_FULL})" if all_time else f"{note} (more coming)"
+
+
+def data_notes(t: rules.Totals, all_time: bool, overview: bool = False) -> list[str]:
+    """The footer's notes on games without full data: one note when both
+    kinds cover the same games ("Rounds, guns, π, trades, buys: 130 of 331").
+    The overview leaves out "full games not saved yet" (it shows no rounds)."""
+    partial = 0 < t.extras_games < t.matches
+    if partial and t.extras_games == t.log_games:
+        note = f"Rounds, guns, π, trades, buys: {t.log_games} of {games(t.matches)}"
+        return [f"{note} ({NOT_IN_FULL})" if all_time else f"{note} (more coming)"]
+    rounds = coverage_note(t, all_time) if t.extras_games or not overview else None
+    return [n for n in (rounds, log_note(t, all_time)) if n]
 
 
 def best(breakdown: dict[str, rules.Totals]) -> tuple[str, rules.Totals] | None:
@@ -270,8 +284,8 @@ def _tab(
     """A tab's embed; the footer notes games without round data among
     `totals` (default: the whole period)."""
     t = totals or report.totals
-    note, log = coverage_note(t), log_note(t, report.period == "all")
-    text = " • ".join(p for p in (scope(report), footer, note, log) if p)
+    notes = data_notes(t, report.period == "all")
+    text = " • ".join(p for p in (scope(report), footer, *notes) if p)
     return make(title, color=Color.INFO, footer=text)
 
 

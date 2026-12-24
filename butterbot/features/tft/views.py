@@ -7,13 +7,14 @@ from functools import partial
 import discord
 
 from butterbot.core import embeds, layout
+from butterbot.core.app_emojis import labelled
 from butterbot.core.clock import from_db_time
 from butterbot.core.embeds import Color, clip, full, make, relative
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.pagination import page_buttons
 from butterbot.core.replies import refuse
 from butterbot.core.views import UNTIL_RESTART, tab_button
-from butterbot.features.tft import breakdowns, rules
+from butterbot.features.tft import breakdowns, icons, rules
 from butterbot.features.tft.breakdowns import (
     SEP,
     games,
@@ -54,7 +55,8 @@ def _rank_line(report: TftReport) -> str:
         return (
             "Unranked this set" if report.rank_known else "Rank unavailable right now"
         )
-    return f"**{rank.label}**{SEP}{rank.lp} LP{SEP}{rank.games} ranked games this set"
+    label = labelled(icons.rank(rank.label), f"**{rank.label}**")
+    return f"{label}{SEP}{rank.lp} LP{SEP}{rank.games} ranked games this set"
 
 
 def _footer(report: TftReport) -> str:
@@ -367,7 +369,8 @@ def board_lines(players: list[dict], start: int) -> str:
     for i, p in enumerate(players, start + 1):
         medal = embeds.place_label(p.get("place", i))
         lines.append(
-            f"{medal} **{player(p['name'], p['tag'])}** • {p['rank']} • {p['lp']} LP"
+            f"{medal} {labelled(icons.rank(p['rank']), f'**{player(p["name"], p["tag"])}**')}"
+            f" • {p['rank']} • {p['lp']} LP"
         )
     return "\n".join(lines) or BOARD_EMPTY
 
@@ -401,7 +404,8 @@ def placement_card(entry: dict, place: int, total: int) -> layout.Still:
         layout.heading(f"{ICON} {player(name, tag)}"),
         layout.text(
             f"**#{place}** of {embeds.plural(total, 'player')}\n"
-            f"**{entry['rank']}** • {entry['lp']} LP"
+            f"{labelled(icons.rank(entry['rank']), f'**{entry["rank"]}**')} • "
+            f"{entry['lp']} LP"
         ),
     ]
     if moment := from_db_time(entry.get("updated_at")):

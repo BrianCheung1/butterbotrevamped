@@ -13,6 +13,25 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.71.0 - 2026-12-24
+
+TFT rank emblems, older Valorant games downloaded in full, when you were last pied, and tied places on `/leaderboard`.
+
+### New
+
+- 🏅 TFT ranks show their emblem beside them on `/tft stats`, the TFT leaderboard and its player lookup.
+- π **Games pied** on the leaderboard and in `/valorant stats` says when each player was last pied ("3 days ago").
+- 📥 Every hour the bot downloads a few of leaderboard players' older games in full, so older acts get rounds, guns and Games pied too.
+
+### Changed
+
+- 🏆 On `/leaderboard`'s boards (money, levels, streaks...), players with the same score share a place, and your rank shows the shared place too.
+
+### Fixed
+
+- 📝 `/valorant stats` no longer lists the same game count twice in its footer: rounds, guns, π, trades and buys share one note when they come from the same games.
+- π **Games pied → All time** counts from its oldest game with full data, and says older games count once they're downloaded in full.
+
 ## 1.70.1 - 2026-12-24
 
 All-time Valorant numbers say when they start counting.

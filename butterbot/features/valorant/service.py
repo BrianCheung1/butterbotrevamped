@@ -56,6 +56,12 @@ SYNC_DAYS = 14
 # each run also reads one page further back on every list that isn't read to
 # its end (about 2 requests a player).
 BACKFILL_GAMES = 20
+# The hourly job downloads this many of leaderboard players' HenrikDev stored
+# games in full (about 2 requests each, in the background), so older acts get
+# rounds, guns and Games pied. It reads their stored lists again this often.
+STORED_GAMES = 20
+STORED_LISTS_EVERY = timedelta(hours=24)
+STORED_LIST_TRIES = 3  # 429s in a row before a stored list waits for the next run
 
 
 class NoMatches(ValorantError):
@@ -161,7 +167,7 @@ class PiBoard:
     act: str | None = None  # the act running now ("e11a6"), if any game says
     act_rows: list[dict] = field(default_factory=list)  # the same, this act only
     act_read: int = 0  # their games read from this act
-    since: str | None = None  # the oldest game on their match lists (API time)
+    since: str | None = None  # the oldest game counted (API time)
 
 
 @dataclass
@@ -170,6 +176,13 @@ class SyncResult:
     saved: int = 0  # games downloaded and saved
     left: int = 0  # recent games still to download (the next run)
     old: int = 0  # older games saved by the backfill
+    rate_limited: bool = False
+
+
+@dataclass
+class StoredBackfill:
+    saved: int = 0  # stored games downloaded in full this run
+    left: int = 0  # stored games still to download
     rate_limited: bool = False
 
 
@@ -265,10 +278,14 @@ class ValorantService:
         # Old games HenrikDev wouldn't serve, so the backfill stops asking
         # (until a restart: a few wasted requests then, no table for it)
         self._unservable: set[str] = set()
+        # Leaderboard players' stored games not saved in full yet, by match id:
+        # (start, region); read from their stored lists at most once a day.
+        self._stored: dict[str, tuple[str, str]] = {}
+        self._stored_read: datetime | None = None
         self.refreshes = Cooldown(REFRESH_EVERY)  # keyed (screen, name, tag)
         # Each saved game's rounds.pi_players by match id, so Games pied
         # reads a game's JSON once, not on every board
-        self._pied: dict[str, tuple[str | None, tuple[rounds.PiPlayer, ...]]] = {}
+        self._pied: dict[str, tuple[str | None, rounds.PiGame]] = {}  # act, game
         self._pied_lock = asyncio.Lock()
 
     async def locate(
@@ -461,11 +478,17 @@ class ValorantService:
     # ---------------- Games ----------------
 
     async def _stored_records(
-        self, name, tag, region, puuid: str | None = None
+        self, name, tag, region, puuid: str | None = None, *, busy_raises=False
     ) -> dict[str, dict]:
-        """HenrikDev's stored Competitive summaries by match id ({} if busy)."""
+        """HenrikDev's stored Competitive summaries by match id ({} if busy,
+        or RateLimited with `busy_raises`)."""
         try:
             payload = await self.api.matches(name, tag, region, puuid)
+        except RateLimited:
+            if busy_raises:
+                raise
+            logger.info(f"[VALORANT] {name}#{tag} stored list: RateLimited")
+            return {}
         except ValorantError as e:
             logger.info(f"[VALORANT] {name}#{tag} stored list: {type(e).__name__}")
             return {}
@@ -801,6 +824,62 @@ class ValorantService:
         logger.info(f"[VALORANT] leaderboard games: {result}")
         return result
 
+    async def backfill_stored(
+        self, now: datetime | None = None, budget: int = STORED_GAMES
+    ) -> StoredBackfill:
+        """Download up to `budget` of leaderboard players' HenrikDev stored
+        games in full, newest first, skipping ones already saved (a lookup may
+        have saved them) and ones HenrikDev won't serve. Their stored lists are
+        read once a day (one request a player)."""
+        result = StoredBackfill()
+        if self.games is None:
+            return result
+        now = now or utcnow()
+        if self._stored_read is None or now - self._stored_read >= STORED_LISTS_EVERY:
+            found: dict[str, tuple[str, str]] = {}
+            for p in await self.repo.all():
+                try:
+                    stored, region = await self._stored_list(p["name"], p["tag"])
+                except RateLimited:
+                    # Keep what's read, and read every list again next run.
+                    self._stored.update(found)
+                    result.rate_limited = True
+                    return result
+                except ValorantError:
+                    continue
+                for mid, m in stored.items():
+                    found.setdefault(mid, (m["meta"]["started_at"], region))
+            self._stored, self._stored_read = found, now
+        todo = await self._unsaved_newest_first(self._stored)
+        todo = [g for g in todo if g[1] not in self._unservable]
+        result.saved, result.left, result.rate_limited = await self._save_games(
+            todo, budget, unservable=True
+        )
+        return result
+
+    async def _stored_list(
+        self, name: str, tag: str, tries: int = STORED_LIST_TRIES
+    ) -> tuple[dict[str, dict], str]:
+        """One player's stored summaries and region, for the background
+        backfill: on a 429 it waits as long as HenrikDev asks and tries again
+        (people's commands don't wait on it), then gives up with RateLimited."""
+        for attempt in range(tries):
+            try:
+                region, puuid = await self.locate(name, tag)
+                stored = await self._stored_records(
+                    name, tag, region, puuid, busy_raises=True
+                )
+                return stored, region
+            except RateLimited as e:
+                logger.info(
+                    f"[VALORANT] {name}#{tag} stored list busy, waiting "
+                    f"{e.retry_after:.0f}s (try {attempt + 1} of {tries})"
+                )
+                if attempt + 1 == tries:
+                    raise
+                await asyncio.sleep(e.retry_after)
+        raise RateLimited(0)  # tries == 0
+
     async def _unsaved_newest_first(
         self, games: dict[str, tuple[str, str]]
     ) -> list[tuple[str, str, str]]:
@@ -898,14 +977,13 @@ class ValorantService:
         act_board, act_counted = _pi_board(players, this_act)
         puuids = sorted(counted.puuids)
         unread = await self.games.unsaved(puuids) if self.games else 0
-        since = await self.games.first_listed(puuids) if self.games else None
         return PiBoard(
             board, counted.games, counted.games + unread,
-            act, act_board, act_counted.games, since,
+            act, act_board, act_counted.games, counted.first,
         )  # fmt: skip
 
-    async def _pi_games(self) -> list[tuple[str | None, tuple[rounds.PiPlayer, ...]]]:
-        """Every saved game's act and pi_players, reading only games not read before
+    async def _pi_games(self) -> list[tuple[str | None, rounds.PiGame]]:
+        """Every saved game's act, start and pi_players, reading only games not read before
         (all of them the first time, off the event loop: a few seconds)."""
         if self.games is None:
             return []
@@ -988,18 +1066,22 @@ class ValorantService:
         return result
 
 
-def _read_pi(rows: list[tuple[str, str | None, str, str]]) -> dict:
+def _read_pi(rows: list[tuple[str, str | None, str, str, str]]) -> dict:
     return {
-        match_id: (act, rounds.pi_players(json.loads(game), json.loads(log)))
-        for match_id, act, game, log in rows
+        match_id: (act, (started, rounds.pi_players(json.loads(game), json.loads(log))))
+        for match_id, act, started, game, log in rows
     }
 
 
 def _pi_board(
-    players: list[dict], games: list[tuple[rounds.PiPlayer, ...]]
+    players: list[dict], games: list[rounds.PiGame]
 ) -> tuple[list[dict], rounds.PiCounts]:
     tracked = {(p["name"].lower(), p["tag"].lower()): p for p in players}
     counted = rounds.pi_counts(games, set(tracked))
-    board = [{**tracked[key], "pi": n} for key, n in counted.pied.items() if n]
+    board = [
+        {**tracked[key], "pi": n, "last_pi": counted.last.get(key)}
+        for key, n in counted.pied.items()
+        if n
+    ]
     board.sort(key=lambda p: (-p["pi"], p["name"].lower()))
     return placed(board, lambda p: p["pi"]), counted

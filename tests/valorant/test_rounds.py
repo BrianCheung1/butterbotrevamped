@@ -472,7 +472,7 @@ def test_log_stats_reach_the_totals_and_the_pages():
     assert breakdowns.spike_lines(t) == ["Retakes (they planted): **0%** won (1)"]
     assert breakdowns.log_note(t) == ("π, trades, buys, spike sites: 1 of 2 games")
     assert breakdowns.log_note(t, all_time=True).endswith(
-        "(older acts: end-of-game stats only)"
+        "(the rest aren't downloaded in full yet)"
     )
 
 
@@ -534,7 +534,7 @@ async def test_the_pi_board_counts_listed_games_not_read_yet(db, games_repo):
     service = ValorantService(None, players, games_repo)
     board = await service.pi_board()
     assert (board.rows, board.read, board.known) == ([], 1, 3)
-    assert board.since == "2026-11-01T00:00:00Z"  # the oldest on the list
+    assert board.since == "2026-12-20T00:00:00Z"  # the oldest game counted
 
 
 def test_the_pi_footer_says_when_every_game_is_read():
@@ -592,3 +592,14 @@ async def test_the_pi_board_also_counts_this_act_alone(db, games_repo):
     assert [p["pi"] for p in board.rows] == [3] and board.read == 3
     assert board.act == "e11a6"  # the newest game's act
     assert [p["pi"] for p in board.act_rows] == [1] and board.act_read == 1
+
+
+def test_pi_counts_keep_each_players_newest_pi_game():
+    me = ("me", "me", "na1", True)
+    missed = ("me", "me", "na1", False)
+    games = [("2026-12-01T00:00:00Z", (me,)), ("2026-12-20T00:00:00Z", (missed,)),
+             ("2026-12-10T00:00:00Z", (me,))]  # fmt: skip
+    counted = rounds.pi_counts(games, {("me", "na1")})
+    assert counted.pied == {("me", "na1"): 2}
+    assert counted.last == {("me", "na1"): "2026-12-10T00:00:00Z"}  # not the 20th
+    assert counted.first == "2026-12-01T00:00:00Z"  # the oldest game counted

@@ -40,7 +40,8 @@ def placings(
         rows = boards.get(key, [])
         rank = rank_of(rows, user_id)
         if rank is not None and rank <= top:
-            found.append((key, rank, rows[rank - 1]))
+            row = next(r for r in rows if r["user_id"] == user_id)
+            found.append((key, rank, row))
     return sorted(found, key=lambda p: p[1])
 
 

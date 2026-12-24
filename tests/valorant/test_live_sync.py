@@ -469,3 +469,72 @@ async def test_the_6_hour_job_reads_one_page_further_back_each_run(db, games_rep
         assert sum(c[0] == "list" for c in api.calls) <= 4  # 2 players, 2 each
     assert known == [40, 60, 65, 65]  # a page further back each run, to the end
     assert (await games_repo.sync_state("me")).list_end
+
+
+async def test_the_hourly_job_downloads_stored_games_in_full(db, games_repo):
+    from datetime import timedelta
+
+    from butterbot.features.valorant.repository import PlayerRepository
+
+    games = [v4(f"o{i}", 24 * 100 + i) for i in range(5)]  # an older act's
+    stored = [stored_match(f"o{i}", 24 * 100 + i, 13, 5) for i in range(5)]
+    api = FakeApi(games, listed=0, stored=stored)
+    lists = []
+    real = api.matches
+
+    async def matches(*args, **kwargs):
+        lists.append(args[0])
+        return await real(*args, **kwargs)
+
+    api.matches = matches
+    api.missing = {"o3"}  # HenrikDev won't serve this one
+    players = PlayerRepository(db)
+    await players.save("me", "NA1", "Gold 3", 40)
+    service = ValorantService(api, players, games_repo)
+    result = await service.backfill_stored(T0, budget=2)
+    assert (result.saved, result.left) == (2, 3)
+    assert set(await games_repo.games(["o0", "o1"])) == {"o0", "o1"}  # newest first
+    result = await service.backfill_stored(T0 + timedelta(hours=1), budget=2)
+    assert (result.saved, result.left) == (1, 1)  # o2; o3 isn't served
+    result = await service.backfill_stored(T0 + timedelta(hours=2), budget=2)
+    assert (result.saved, result.left) == (1, 0)  # o4; o3 isn't asked for again
+    assert lists == ["me"]  # the stored list is read once a day
+    await service.backfill_stored(T0 + timedelta(hours=25))
+    assert lists == ["me", "me"]
+
+
+async def test_a_busy_stored_list_is_retried_then_left_for_the_next_run(
+    db, games_repo, monkeypatch
+):
+    from datetime import timedelta
+
+    from butterbot.features.valorant import service as service_module
+    from butterbot.features.valorant.repository import PlayerRepository
+
+    waits = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(service_module.asyncio, "sleep", sleep)
+    games = [v4("o0", 24 * 100)]
+    api = FakeApi(games, listed=0, stored=[stored_match("o0", 24 * 100, 13, 5)])
+    real = api.matches
+    busy = [True, True, True]  # three 429s in a row
+
+    async def matches(*args, **kwargs):
+        if busy and busy.pop(0):
+            raise RateLimited(30)
+        return await real(*args, **kwargs)
+
+    api.matches = matches
+    players = PlayerRepository(db)
+    await players.save("me", "NA1", "Gold 3", 40)
+    service = ValorantService(api, players, games_repo)
+    result = await service.backfill_stored(T0)
+    assert result.rate_limited and result.saved == 0
+    assert waits == [30, 30]  # waited twice, gave up on the third
+    busy[:] = [True]  # one 429: waited out within the run
+    result = await service.backfill_stored(T0 + timedelta(hours=1))  # not a day
+    assert (result.saved, result.rate_limited) == (1, False)
+    assert waits == [30, 30, 30]
