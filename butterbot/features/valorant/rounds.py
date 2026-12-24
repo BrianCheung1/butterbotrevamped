@@ -278,27 +278,39 @@ class PiCounts:
     puuids: set[str]  # the tracked players' puuids, as seen in those games
 
 
+PiPlayer = tuple[str, str, str, bool]  # puuid, name, tag (lower-case), pied
+
+
+def pi_players(game: dict, log: list[dict]) -> tuple[PiPlayer, ...]:
+    """Everyone in a saved game and whether they were pied (see hit_score):
+    worked out once per game, as the game never changes once saved."""
+    players = game["players"]
+    team = [(p.get("team") or "").lower() for p in players]
+    return tuple(
+        (p["puuid"], p["name"].lower(), p["tag"].lower(),
+         hit_score(log, team, i, PI_SCORE))
+        for i, p in enumerate(players)
+    )  # fmt: skip
+
+
 def pi_counts(games, tracked: set[tuple[str, str]]) -> PiCounts:
-    """Games pied (see hit_score) for each tracked (name, tag), lower-case,
-    across saved `games` of (game, round log). Players are matched by the
-    puuid their name was seen with, so games from before a rename count."""
+    """Games pied for each tracked (name, tag), lower-case, across saved
+    games (each one's pi_players). Players are matched by the puuid their
+    name was seen with, so games from before a rename count."""
     games = list(games)
-    puuids = {}
-    for game, _log in games:
-        for p in game["players"]:
-            key = (p["name"].lower(), p["tag"].lower())
-            if key in tracked:
-                puuids[p["puuid"]] = key
+    puuids = {
+        puuid: (name, tag)
+        for game in games
+        for puuid, name, tag, _ in game
+        if (name, tag) in tracked
+    }
     counts = dict.fromkeys(tracked, 0)
     counted = 0
-    for game, log in games:
-        players = game["players"]
-        team = [(p.get("team") or "").lower() for p in players]
-        mine = [i for i, p in enumerate(players) if p["puuid"] in puuids]
+    for game in games:
+        mine = [(puuid, pied) for puuid, *_, pied in game if puuid in puuids]
         counted += bool(mine)
-        for i in mine:
-            if hit_score(log, team, i, PI_SCORE):
-                counts[puuids[players[i]["puuid"]]] += 1
+        for puuid, pied in mine:
+            counts[puuids[puuid]] += pied
     return PiCounts(counts, counted, set(puuids))
 
 

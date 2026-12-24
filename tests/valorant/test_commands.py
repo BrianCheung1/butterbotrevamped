@@ -7,7 +7,7 @@ import discord
 import pytest
 
 from butterbot.features.valorant import cog as cog_module
-from butterbot.features.valorant import views
+from butterbot.features.valorant import rules, views
 from butterbot.features.valorant.api import (
     ApiUnavailable,
     PlayerNotFound,
@@ -67,7 +67,7 @@ class Service:
         return self._mmr
 
     async def leaderboard(self):
-        return BOARD
+        return rules.sort_leaderboard([dict(p) for p in BOARD])
 
     async def pi_board(self):
         self.pi_reads = getattr(self, "pi_reads", 0) + 1
@@ -353,7 +353,7 @@ async def test_the_leaderboards_games_pied_tab(cog):
     await press(screen, "π Games pied", click := FakeInteraction())
     text = layout_text(screen)
     assert "🥇 **amy#EU2** • 3 games pied\n🥈 **BoB#NA1** • 1 game pied" in text
-    assert "2 players • Read 40/52 games from leaderboard players" in text
+    assert "2 players • 40/52 games read" in text
     assert click.response.is_done()  # deferred while it reads the saved games
     await press(screen, "Ranks", FakeInteraction())
     await press(screen, "π Games pied", FakeInteraction())
@@ -441,3 +441,31 @@ async def test_autocomplete_ignores_a_typed_at_and_hash(cog):
     assert [c.value for c in names] == ["bob"]
     i.namespace = type("Namespace", (), {"name": "@bob"})()
     assert [c.value for c in await cog.tag_autocomplete(i, "#n")] == ["na1"]
+
+
+async def test_games_pied_switches_between_this_act_and_all_time(cog):
+    from butterbot.features.valorant.service import PiBoard
+
+    cog.service = Service()
+    everyone = [{**BOARD[1], "pi": 3, "place": 1}, {**BOARD[0], "pi": 1, "place": 2}]
+
+    async def pi_board():
+        return PiBoard(
+            everyone, 40, 52, "e11a6", [{**BOARD[0], "pi": 1, "place": 1}], 9
+        )
+
+    cog.service.pi_board = pi_board
+    await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
+    screen = i.followups[0]["view"]
+    await press(screen, "π Games pied", FakeInteraction())
+    text = layout_text(screen)  # opens on this act
+    assert "🥇 **BoB#NA1** • 1 game pied" in text and "amy" not in text
+    assert "1 player • V26 Act 6 • 9 games read" in text
+    await press(screen, "All time", FakeInteraction())
+    text = layout_text(screen)
+    assert "🥇 **amy#EU2** • 3 games pied" in text
+    assert "40/52 games read" in text
+    assert "older acts only have end-of-game stats" in text
+    await press(screen, "This act", FakeInteraction())
+    text = layout_text(screen)
+    assert "amy" not in text and "older acts" not in text

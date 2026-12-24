@@ -64,6 +64,8 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
     who started it: commands, `Owned` clicks and `keep_running` jobs set it, so an error a
     feature logs itself (`logger.error`) gets Who/Where/Options on its card. New ways in
     (a listener, a non-owned panel) call `activity.start(...)`
+  - `core.places.placed(rows, score)` for leaderboard places (equal scores share one: 1, 1,
+    2), shown with `embeds.place_label(row["place"])`; a lookup ("#2 of 9") uses the same place
   - `core.checklist.RemoveChecklist` for a tool that removes saved entries (the
     leaderboard clean-ups): tick them in menus of 25, then Remove; never ask for
     a typed list

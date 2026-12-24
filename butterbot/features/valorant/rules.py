@@ -7,6 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
+from butterbot.core.places import placed
 from butterbot.features.valorant import rounds
 
 DEFAULT_REGION = "na"
@@ -193,9 +194,11 @@ def is_stale(last_updated: str | None, now: datetime, hours: int = 2) -> bool:
 
 
 def sort_leaderboard(players: list[dict]) -> list[dict]:
-    """Rated players, best rank then most RR first."""
+    """Rated players, best rank then most RR first, each with its "place"
+    (the same rank and RR share one)."""
     rated = [p for p in players if (p.get("rank") or "").lower() != "unrated"]
-    return sorted(rated, key=lambda p: (rank_value(p["rank"]), p["elo"]), reverse=True)
+    score = lambda p: (rank_value(p["rank"]), p["elo"])  # noqa: E731
+    return placed(sorted(rated, key=score, reverse=True), score)
 
 
 # ---------------- MMR history ----------------

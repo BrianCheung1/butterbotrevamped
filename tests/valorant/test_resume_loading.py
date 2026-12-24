@@ -106,7 +106,7 @@ async def test_too_old_to_resume_shows_the_final_state(make_cog):
     cog = make_cog(Bot(Channel()))
     await cog.loading.add(entry(30))
     await cog._resume_loading()
-    assert message.edits and "updates by itself" not in layout_text(
+    assert message.edits and "Updates by itself" not in layout_text(
         message.edits[-1]["view"]
     )
     assert await cog.loading.all() == []

@@ -13,6 +13,22 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.70.0 - 2026-12-24
+
+Games pied for this act or all time, tied players share a place, and Games pied opens straight away.
+
+### New
+
+- π The leaderboard's **Games pied** tab has **This act** and **All time**: it opens on this act. All time counts the games saved round by round, from this act on: older acts only have end-of-game stats.
+- 📥 The bot now reads further back through leaderboard players' games every 6 hours, so more of this act's games count for Games pied.
+- 📝 `/valorant stats` says which games its π, trades, buys and spike sites come from, and on **All stored matches** that older acts only have end-of-game stats.
+- ✂️ Shorter notes and footers on the Valorant screens.
+
+### Fixed
+
+- 🏅 On the Valorant, Games pied and TFT leaderboards, players with the same score share a place (🥇 🥈 🥈 🥉), and the next score takes the next number.
+- π The leaderboard's **Games pied** tab no longer pauses for a few seconds before showing the board.
+
 ## 1.69.1 - 2026-12-23
 
 Pick a title straight from `/equip`'s menu.

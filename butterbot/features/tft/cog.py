@@ -205,10 +205,10 @@ class Tft(commands.Cog):
         if name and tag:
             name, tag = name.strip().lstrip("@"), tag.strip().lstrip("#")
             key = (name.lower(), tag.lower())
-            for place, entry in enumerate(board, 1):
+            for entry in board:
                 if (entry["name"].lower(), entry["tag"].lower()) == key:
                     await interaction.followup.send(
-                        view=views.placement_card(entry, place, len(board))
+                        view=views.placement_card(entry, entry["place"], len(board))
                     )
                     return
             await refuse(

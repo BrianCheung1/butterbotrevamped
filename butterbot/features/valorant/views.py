@@ -209,19 +209,13 @@ def _match_option(match: dict) -> tuple[str, str]:
 
 def _detail_note(report: StatsReport) -> str:
     if report.source == "saved":
-        return (
-            "The Valorant API is busy, so these are the games saved so far; "
-            "the newest ones may be missing."
-        )
+        return "API busy: saved games only, the newest may be missing"
     if report.source == "stored":
-        note = (
-            "The Valorant API is busy, so these are HenrikDev's stored matches "
-            "and some games may be missing."
-        )
+        note = "API busy: HenrikDev's stored matches, some may be missing"
         if report.details_skipped:
-            note += " First bloods and placements skipped."
+            note += " • No first bloods or placements"
         elif len(report.details) < report.loaded:
-            note += f" First bloods are from the latest {len(report.details)} games."
+            note += f" • First bloods from the latest {len(report.details)}"
         return note
     return ""
 
@@ -254,7 +248,7 @@ def loading_embed(report: StatsReport, loading: bool = True) -> discord.Embed:
         )
     if loading:
         title, color = f"⏳ Loading {who}", Color.INFO
-        footer = "This message updates by itself. The stats show once every game is in."
+        footer = "Updates by itself; stats show once every game is in"
     else:
         title, color = f"⚠️ Couldn't load all of {who}'s games", Color.WARNING
         status = (
@@ -366,7 +360,7 @@ def stats_overview(report: StatsReport, loading: bool = False) -> discord.Embed:
         embed.add_field(name=title, value=value, inline=False)
     for note in (
         breakdowns.coverage_note(t) if t.extras_games else None,
-        breakdowns.log_note(t),
+        breakdowns.log_note(t, report.period == "all"),
     ):
         if note:
             footer = embed.footer.text
@@ -478,8 +472,8 @@ def match_pages(report: StatsReport) -> list[discord.Embed]:
             ),
             color=Color.INFO,
             footer=f"Page {i + 1}/{total} • {breakdowns.scope(report)} • "
-            "# = placement, 🩸 = first bloods, 💀 = first deaths, "
-            f"{icons.pi() or PI} = hit 3/14 in a game",
+            "# placement • 🩸 first bloods • 💀 first deaths • "
+            f"{icons.pi() or PI} hit 3/14",
         )
         pages.append(_decorate(embed, report.name, report.tag, report.rank))
     return pages
@@ -778,8 +772,8 @@ def scoreboard_cards(
         layout.card(
             layout.text(head),
             layout.small(
-                f"Rounds: {rounds} | ➤ = You | # = ACS placement (1-10) | "
-                "🩸 = First Bloods | 💀 = First Deaths"
+                f"Rounds {rounds} • ➤ you • # ACS place (1-10) • "
+                "🩸 first bloods • 💀 first deaths"
             ),
             color=color,
         )
@@ -1075,7 +1069,7 @@ def board_lines(players: list[dict], start: int) -> str:
     numbered from `start` (0-based)."""
     lines = []
     for i, p in enumerate(players, start=start + 1):
-        medal = Icon.MEDALS[i - 1] if i <= len(Icon.MEDALS) else f"`{i:>2}.`"
+        medal = embeds.place_label(p.get("place", i))
         badge = labelled(icons.rank(p["rank"]), f"**{player(p['name'], p['tag'])}**")
         lines.append(f"{medal} {badge} • {p['rank']} • {p['elo']} RR")
     return "\n".join(lines) or BOARD_EMPTY
@@ -1104,29 +1098,42 @@ def board_post(players: list[dict], page: int) -> layout.Post:
 
 
 PI_BOARD_EMPTY = "Nobody's been pied yet."
+PI_ACT_EMPTY = "Nobody's been pied this act yet."
+PI_ALL_TIME_NOTE = (
+    "From this act on: older acts only have end-of-game stats. "
+    "More games are read every 6 hours."
+)
 
 
-def pi_lines(players: list[dict], start: int) -> str:
+def pi_lines(players: list[dict], start: int, empty: str = PI_BOARD_EMPTY) -> str:
     """The Games pied tab: one line per player, most games pied first."""
     lines = []
     for i, p in enumerate(players, start=start + 1):
-        medal = Icon.MEDALS[i - 1] if i <= len(Icon.MEDALS) else f"`{i:>2}.`"
+        medal = embeds.place_label(p.get("place", i))
         pied = embeds.plural(p["pi"], "game")
         lines.append(f"{medal} **{player(p['name'], p['tag'])}** • {pied} pied")
-    return "\n".join(lines) or PI_BOARD_EMPTY
+    return "\n".join(lines) or empty
+
+
+def pi_act_read(board: PiBoard) -> str:
+    """The This act footer: which act, and how many of its games are read."""
+    return (
+        f"{rules.act_label(board.act)} • {embeds.plural(board.act_read, 'game')} read"
+    )
 
 
 def pi_read(board: PiBoard) -> str:
     """How much of the leaderboard players' games Games pied has read: the
     ones downloaded, out of every one on their match lists."""
     if board.read >= board.known:
-        return f"Read all {embeds.plural(board.read, 'game')} from leaderboard players"
-    return f"Read {board.read:,}/{board.known:,} games from leaderboard players"
+        return f"All {embeds.plural(board.read, 'game')} read"
+    return f"{board.read:,}/{board.known:,} games read"
 
 
 class LeaderboardScreen(layout.PagedList):
     """/valorant leaderboard in pages of 10, for the person who asked: the
-    Ranks tab, and Games pied (read from saved games the first time it opens)."""
+    Ranks tab, and Games pied (read from saved games the first time it opens),
+    this act or all time."""
 
     def __init__(
         self,
@@ -1144,16 +1151,22 @@ class LeaderboardScreen(layout.PagedList):
         self.updated = updated(players)
         self.ranks, self.pied, self.load_pied = players, None, pi_board
         self.tab = "ranks"
+        self.all_time = False  # Games pied: this act (if known) or all time
 
     def page_items(self, rows: list[dict], start: int) -> list[discord.ui.Item]:
         if self.tab == "pi":
+            act = not self.all_time and bool(self.pied.act)
             return [
                 layout.heading(f"{icons.pi() or PI} Most games pied"),
-                layout.text(pi_lines(rows, start)),
-                layout.small("A π game: your score hit 3 kills, 14 deaths"),
+                *([self._spans()] if self.pied.act else []),
+                layout.text(
+                    pi_lines(rows, start, PI_ACT_EMPTY if act else PI_BOARD_EMPTY)
+                ),
+                layout.small("π game: your score hit 3 kills, 14 deaths"),
+                *([] if act else [layout.small(PI_ALL_TIME_NOTE)]),
                 self.footer(
                     embeds.plural(len(self.rows), "player"),
-                    pi_read(self.pied),
+                    pi_act_read(self.pied) if act else pi_read(self.pied),
                 ),
             ]
         return [
@@ -1178,13 +1191,31 @@ class LeaderboardScreen(layout.PagedList):
         if self.pages > 1:
             self.add_item(layout.row(*page_buttons(self.page, self.pages, self._turn)))
 
+    def _spans(self) -> discord.ui.ActionRow:
+        """This act / All time, inside the Games pied card."""
+
+        def span(label: str, all_time: bool) -> discord.ui.Button:
+            async def switch(interaction: discord.Interaction) -> None:
+                self.all_time, self.page = all_time, 0
+                self.rows = self._pied_rows()
+                await self.show(interaction)
+
+            return tab_button(label, None, self.all_time == all_time, switch)
+
+        return layout.row(span("This act", False), span("All time", True))
+
+    def _pied_rows(self) -> list[dict]:
+        if self.all_time or not self.pied.act:
+            return self.pied.rows
+        return self.pied.act_rows
+
     def _tab(self, label: str, emoji: str | None, tab: str) -> discord.ui.Button:
         async def switch(interaction: discord.Interaction) -> None:
             if tab == "pi" and self.pied is None:
                 await interaction.response.defer()  # reads every saved game
                 self.pied = await self.load_pied()
             self.tab, self.page = tab, 0
-            self.rows = self.pied.rows if tab == "pi" else self.ranks
+            self.rows = self._pied_rows() if tab == "pi" else self.ranks
             await self.show(interaction)
 
         if not emoji and tab == "pi":

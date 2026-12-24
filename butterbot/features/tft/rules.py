@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from urllib.parse import quote
 
 from butterbot.core.clock import to_db_time
+from butterbot.core.places import placed
 
 GAME_VERSION = 1
 # Queue choice -> (label, Riot queue ids; empty: every queue).
@@ -293,14 +294,15 @@ def rank_score(label: str | None, lp: int | None) -> int | None:
 
 
 def board(players: list[dict]) -> list[dict]:
-    """Ranked players, best first (ties by name)."""
+    """Ranked players, best first (ties by name), each with its "place"
+    (the same rank and LP share one)."""
     scored = [
         (score, p)
         for p in players
         if (score := rank_score(p["rank"], p["lp"])) is not None
     ]
     scored.sort(key=lambda sp: (-sp[0], sp[1]["name"], sp[1]["tag"]))
-    return [p for _, p in scored]
+    return placed([p for _, p in scored], lambda p: rank_score(p["rank"], p["lp"]))
 
 
 def parse_rank(entries: list[dict] | None) -> Rank | None:

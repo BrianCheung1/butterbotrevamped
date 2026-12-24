@@ -47,6 +47,11 @@ class Icon:
     MEDALS = ("🥇", "🥈", "🥉")
 
 
+def place_label(place: int) -> str:
+    """🥇 🥈 🥉 for the top three places, then a number."""
+    return Icon.MEDALS[place - 1] if place <= len(Icon.MEDALS) else f"`{place:>2}.`"
+
+
 BLANK = "​"
 FILLED, EMPTY = "▰", "▱"
 
