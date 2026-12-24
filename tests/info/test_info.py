@@ -55,20 +55,21 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
 
         server = text(section_items("server", groups))
         assert "### 🔇 Moderation" in server and "### 🎬 Movies" in server
-        assert "**`/mute <member> [duration] [reason]`** • 🛡️ Mods only" in server
+        mute = next(x for x in server.splitlines() if x.startswith("**`/mute`** — "))
+        assert mute.endswith(" • 🛡️ Mods only")
         assert MOD_NOTE in server
         economy = text(section_items("economy", groups))
         assert "/slots" in economy and "/lottery" in economy and "/mine" in economy
-        assert "New here? Start with this" in economy
-        assert "New here? Start with this" not in server
+        assert "New here? Start with this" not in economy
         assert "Mods only" not in economy
+        assert all(len(line) < 120 for line in economy.splitlines())  # a line each
 
         overview = text(overview_items(groups, "1.17.0")).split("\n")
         at = overview.index(next(x for x in overview if x.startswith("**🏠 Server**")))
-        assert overview[at + 1].startswith("-# Movies · Emotes · Moderation · ")
-        assert overview[at + 1].endswith("• 🛡️ 3 for mods")
+        assert overview[at].endswith("• 8 commands • 🛡️ 3 for mods")
         assert "-# Butterbot v1.17.0 • " in overview[-1]
-        assert "Start with 💰 **Economy**" in overview[1]
+        assert "New here? Start with this" in overview[1]
+        assert len(overview) <= 16
 
         view = HelpLayout(1, groups, "1.17.0")  # every page fits Discord's limits
         for key in ["overview", *found]:

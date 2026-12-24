@@ -148,7 +148,7 @@ class Admin(commands.Cog):
             interaction.user.id, pages, self._bot_stats_pages, bot=self.bot
         ).open(interaction)
 
-    async def _bot_stats_pages(self) -> dict[str, discord.Embed]:
+    async def _bot_stats_pages(self) -> dict[str, list[discord.ui.Item]]:
         """Every /bot-stats tab, as things are now."""
         bot = self.bot
         version = await asyncio.to_thread(botstats.version)
@@ -158,10 +158,10 @@ class Admin(commands.Cog):
         usage = getattr(bot, "command_usage", None)
         all_time = await usage.totals() if usage else None
         return {
-            "overview": botstats.overview_embed(bot),
-            "system": botstats.system_embed(bot, version),
-            "data": botstats.data_embed(bot, data),
-            "commands": botstats.commands_embed(
+            "overview": botstats.overview_items(bot),
+            "system": botstats.system_items(bot, version),
+            "data": botstats.data_items(bot, data),
+            "commands": botstats.commands_items(
                 bot, command_groups(bot.tree), all_time
             ),
         }

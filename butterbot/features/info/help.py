@@ -95,7 +95,7 @@ def label(key: str) -> tuple[str, str, str]:
     return CATEGORIES.get(key, ("📁", key.title(), "Other commands"))
 
 
-GETTING_STARTED = (  # shown at the top of the Economy section
+GETTING_STARTED = (  # shown on the overview
     "**🚀 New here? Start with this**\n"
     "1. Claim **/daily** every day: the reward grows with your streak.\n"
     "2. Earn with **/mine** and **/fish**, and buy better tools in **/shop**.\n"
@@ -117,26 +117,25 @@ def count_line(cmds: list) -> str:
 
 
 def overview_items(groups: dict[str, list], version: str | None = None) -> list:
+    """Getting started, then one line per section (its commands are a pick
+    away in the menu), then the right-click menus."""
     lines = []
     for key, features in sections(groups).items():
         icon, name, about = section_label(key)
         cmds = [c for f in features for c in groups[f]]
-        parts = " · ".join(label(f)[1] for f in features)
-        lines.append(f"**{icon} {name}** — {about}\n-# {parts} • {count_line(cmds)}")
+        lines.append(f"**{icon} {name}** — {about} • {count_line(cmds)}")
     total = sum(len(c) for c in groups.values())
     about = f"Butterbot v{version} • " if version else ""
     return [
         layout.heading("📖 Butterbot Help"),
-        layout.text(
-            "Everything Butterbot can do, by category. Pick one from the "
-            "menu to see its commands. New here? Start with 💰 **Economy**."
-        ),
+        layout.text(GETTING_STARTED),
         layout.divider(),
         layout.text("\n".join(lines)),
+        layout.divider(),
         layout.text(
-            "🖱️ **Right-click a member**, then **Apps**: View profile, Stats, "
-            "Give money (and Mute, for mods). **Right-click a message** with a "
-            "custom emoji, then **Apps** → Copy emoji."
+            "🖱️ **Right-click a member** → **Apps**: View profile, Stats, Give "
+            "money, Valorant stats (and Mute, for mods)\n"
+            "🖱️ **Right-click a message** with a custom emoji → **Apps**: Copy emoji"
         ),
         layout.small(
             f"{about}{total} commands • Pick a category below, or type / to see them all"
@@ -144,21 +143,15 @@ def overview_items(groups: dict[str, list], version: str | None = None) -> list:
     ]
 
 
-def usage(cmd: app_commands.Command) -> str:
-    options = " ".join(
-        f"<{p.name}>" if p.required else f"[{p.name}]" for p in cmd.parameters
-    )
-    return f"/{cmd.qualified_name} {options}".strip()
-
-
 def feature_text(key: str, cmds: list) -> str:
-    """One feature's commands under its own small heading."""
-    icon, name, about = label(key)
-    lines = [f"### {icon} {name}\n-# {about}"]
+    """One feature's commands under its own small heading, one line each:
+    the options show in Discord as you type the command."""
+    icon, name, _about = label(key)
+    lines = [f"### {icon} {name}"]
     for cmd in sorted(cmds, key=lambda c: c.qualified_name):
         tag = restriction(cmd)
-        title = f"**`{usage(cmd)}`**" + (f" • {tag}" if tag else "")
-        lines.append(f"{title}\n{cmd.description or 'No description'}")
+        line = f"**`/{cmd.qualified_name}`** — {cmd.description or 'No description'}"
+        lines.append(line + (f" • {tag}" if tag else ""))
     return "\n".join(lines)
 
 
@@ -166,11 +159,9 @@ def section_items(key: str, groups: dict[str, list]) -> list:
     icon, name, about = section_label(key)
     features = sections(groups)[key]
     items = [layout.heading(f"{icon} {name}"), layout.text(about)]
-    if key == "economy":
-        items += [layout.divider(), layout.text(GETTING_STARTED)]
     for feature in features:
         items += [layout.divider(), layout.text(feature_text(feature, groups[feature]))]
-    footer = "<required> [optional]"
+    footer = "Type the command to see its options"
     if any(restriction(c) == MOD_ONLY for f in features for c in groups[f]):
         footer += f" • {MOD_NOTE}"
     return [*items, layout.small(footer)]
