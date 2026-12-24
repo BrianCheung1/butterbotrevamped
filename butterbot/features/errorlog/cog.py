@@ -40,9 +40,10 @@ class ErrorLogHandler(logging.Handler):
         super().__init__(level=logging.WARNING)
         self.pending: deque[logging.LogRecord] = deque(maxlen=keep)
         self.dropped = 0
+        self.lag = report.LagFilter()
 
     def emit(self, record: logging.LogRecord) -> None:
-        if not report.forwards(record):
+        if not report.forwards(record) or not self.lag.allows(record):
             return
         report.add_activity(record, activity.current())
         if len(self.pending) == self.pending.maxlen:

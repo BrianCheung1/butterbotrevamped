@@ -50,6 +50,45 @@ def test_errors_and_connection_warnings_are_forwarded_nothing_else():
     assert not report.forwards(record(name=report.OWN_LOGGER))
 
 
+def lag(at: float):
+    rec = record(
+        name="discord.gateway",
+        level=logging.WARNING,
+        msg="Can't keep up, shard ID None websocket is 41.3s behind.",
+    )
+    rec.created = at
+    return rec
+
+
+def test_a_one_off_lag_warning_stays_quiet():
+    lags = report.LagFilter()
+    assert not lags.allows(lag(0))
+    assert not lags.allows(lag(report.LAG_WINDOW + 1))  # far apart: two one-offs
+
+
+def test_lag_warnings_close_together_post_once_per_window():
+    lags = report.LagFilter()
+    allowed = [lags.allows(lag(t)) for t in (0, 60, 120, 300, 700, 1350)]
+    # 1350 is over 10 minutes after the last one: a new one-off
+    assert allowed == [False, True, False, False, True, False]
+
+
+def test_other_gateway_warnings_always_post():
+    lags = report.LagFilter()
+    blocked = record(
+        name="discord.gateway", level=logging.WARNING, msg="heartbeat blocked"
+    )
+    assert lags.allows(blocked) and lags.allows(blocked)
+
+
+def test_the_handler_skips_a_one_off_lag():
+    handler = ErrorLogHandler()
+    handler.emit(lag(0))
+    assert handler.take() == ([], 0)
+    handler.emit(lag(30))
+    assert len(handler.take()[0]) == 1
+
+
 def test_repeats_collapse_into_one_report():
     reports = report.group(
         [record(msg="db locked"), record(msg="db locked"), record(msg="other")]

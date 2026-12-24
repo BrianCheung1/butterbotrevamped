@@ -36,6 +36,38 @@ def forwards(record: logging.LogRecord) -> bool:
     return record.levelno >= logging.WARNING and record.name == "discord.gateway"
 
 
+LAG_WINDOW = 600  # seconds: lag warnings closer than this count as one spell
+
+
+def is_lag(record: logging.LogRecord) -> bool:
+    """discord.py's "Can't keep up, websocket is 41.3s behind": the bot was
+    busy for a moment. Once is noise; a frozen bot logs "heartbeat blocked"."""
+    return record.name == "discord.gateway" and record.getMessage().startswith(
+        "Can't keep up"
+    )
+
+
+class LagFilter:
+    """Lets a lag warning through only when another came in the last 10
+    minutes, and then at most one every 10 minutes."""
+
+    def __init__(self) -> None:
+        self.last_seen: float | None = None
+        self.last_posted: float | None = None
+
+    def allows(self, record: logging.LogRecord) -> bool:
+        if not is_lag(record):
+            return True
+        now, before = record.created, self.last_seen
+        self.last_seen = now
+        if before is None or now - before > LAG_WINDOW:
+            return False  # a one-off
+        if self.last_posted is not None and now - self.last_posted < LAG_WINDOW:
+            return False  # already said
+        self.last_posted = now
+        return True
+
+
 def add_activity(record: logging.LogRecord, doing: Activity | None) -> None:
     """What the bot was doing when it logged this (a command, a click, a job),
     unless the record already says (a failed command's own report)."""

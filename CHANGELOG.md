@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.74.1 - 2026-12-24
+
+A small fix to `/tft stats` Units.
+
+### Fixed
+
+- 🛡️ `/tft stats` Units shows "-" for a unit that never reached 3 stars, instead of a blank.
+
 ## 1.74.0 - 2026-12-24
 
 `/tft stats`, `/valorant mmr` and the rank leaderboards get the new look.
