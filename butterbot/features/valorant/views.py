@@ -908,8 +908,8 @@ def scoreboard_cards(
         )
         cards.append(
             layout.card(
-                layout.text(f"**{name}**\n{clip(body, TEAM_LIMIT)}"),
-                layout.small(clip(ranks, 1000)),
+                layout.text(f"**{name}**\n{body}"),  # 5 rows of cut names: always short
+                layout.small(clip(ranks, TEAM_LIMIT)),
                 color=team_color,
             )
         )
