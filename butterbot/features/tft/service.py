@@ -16,6 +16,7 @@ from butterbot.features.tft.api import (
     LATER,
     NOW,
     ApiUnavailable,
+    KeyExpired,
     PlayerNotFound,
     RateLimited,
     RiotClient,
@@ -202,14 +203,14 @@ class TftService:
 
     async def refresh_ranks(self) -> RankRefresh:
         """Ask Riot for every saved player's rank, in the background (it leaves
-        room for people's commands). Stops at a rate limit."""
+        room for people's commands). Stops at a rate limit or an expired key."""
         result, ranks, started = RankRefresh(), [], to_db_time(utcnow())
         for p in await self.repo.players():
             try:
                 entries = await self.api.league(p["puuid"], p["region"], LATER)
             except PlayerNotFound:
                 entries = []
-            except RateLimited:
+            except (RateLimited, KeyExpired):  # the rest would fail the same way
                 result.stopped = True
                 break
             except ApiUnavailable as e:

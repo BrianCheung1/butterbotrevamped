@@ -5,6 +5,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from butterbot.core import embeds
+from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
 from butterbot.features.economy import titles
 from butterbot.features.economy.hints import EconomyRefusals
@@ -22,6 +23,8 @@ from butterbot.features.work.views import (
     purchase_embed,
     work_embed,
 )
+
+logger = setup_logger("Work")
 
 TITLE_PREFIX = "title:"  # /equip menu values that are titles
 
@@ -186,8 +189,12 @@ class Work(EconomyRefusals, commands.Cog):
         """Your tools, then your titles (and No title)."""
         user_id = interaction.user.id
         typed = current.lower()
-        tools = await self.service.owned_tools(user_id)
-        owned, _ = await self.bot.economy.repo.titles(user_id)
+        try:
+            tools = await self.service.owned_tools(user_id)
+            owned, _ = await self.bot.economy.repo.titles(user_id)
+        except Exception as e:  # autocomplete must never raise
+            logger.warning(f"Equip autocomplete failed: {e}")
+            return []
         choices = [
             app_commands.Choice(name=f"🛠️ {rules.tool_display_name(t)}", value=t)
             for t in tools

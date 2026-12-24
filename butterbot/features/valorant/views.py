@@ -212,11 +212,24 @@ def _detail_note(report: StatsReport) -> str:
     return ""
 
 
+def period_phrase(period: str) -> str:
+    """The period inside a sentence: "this act", "the last 7 days", "all
+    stored matches"."""
+    label = rules.period_label(period).lower()
+    return label if label.startswith(("this", "all")) else f"the {label}"
+
+
+def reading_list(period: str) -> str:
+    """ "Reading the match list for this act…": says which games are being
+    looked for while the list loads."""
+    return f"Reading the match list for {period_phrase(period)}…"
+
+
 def starting_embed(name: str, tag: str, period: str) -> discord.Embed:
     """Sent the moment the command runs, before anything is fetched."""
     return make(
         f"⏳ Loading {player(name, tag)}",
-        description=f"**{rules.period_label(period)}**\nReading the match list…",
+        description=reading_list(period),
         color=Color.INFO,
         url=rules.tracker_link(name, tag),
     )
@@ -225,7 +238,7 @@ def starting_embed(name: str, tag: str, period: str) -> discord.Embed:
 def loading_page(report: StatsReport, loading: bool = True) -> layout.Page:
     """Shown until every game in the period is loaded: no partial totals."""
     if report.expected is None:
-        bar, status = "", "Reading the match list…"
+        bar, status = "", reading_list(report.period)
     else:
         up_to = "" if report.expected_exact else "up to "
         bar = (
@@ -233,9 +246,9 @@ def loading_page(report: StatsReport, loading: bool = True) -> layout.Page:
             f"**{report.loaded} / {up_to}{report.expected}** games\n"
         )
         status = (
-            "Getting the games HenrikDev doesn't have…"
+            f"Loading the games for {period_phrase(report.period)}…"
             if report.expected_exact
-            else "Getting older games until the start of the act is found…"
+            else "Loading older games until the start of the act is found…"
         )
     scope = breakdowns.scope(report)
     if loading:

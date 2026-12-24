@@ -243,7 +243,7 @@ async def test_a_looked_up_player_is_saved_for_autocomplete(db, games_repo):
     svc = ValorantService(FakeApi(season_games()), players, games_repo)
     await svc.stats("me", "NA1", "na", "act", T0)
     assert await players.search_names("m") == ["me"]
-    assert await players.search_tags("me", "") == ["na1"]
+    assert await players.search_tags("me", "") == ["NA1"]  # as Riot writes it
 
 
 async def test_every_game_is_saved_even_past_100(games_repo):
@@ -310,7 +310,8 @@ async def test_stats_message_finishes_loading_by_itself(games_repo):
             edits.append(layout_text(kwargs["view"]))
 
     assert (
-        "Reading the match list" in views.starting_embed("me", "NA1", "act").description
+        views.starting_embed("me", "NA1", "act").description
+        == "Reading the match list for this act…"
     )
     view = views.StatsScreen(first, 1, loading=True)
     view.redraw()
@@ -535,3 +536,9 @@ async def test_a_busy_stored_list_is_retried_then_left_for_the_next_run(
     result = await service.backfill_stored(T0 + timedelta(hours=1))  # not a day
     assert (result.saved, result.rate_limited) == (1, False)
     assert waits == [30, 30, 30]
+
+
+def test_loading_says_which_games_it_reads():
+    assert views.reading_list("week") == "Reading the match list for the last 7 days…"
+    assert views.reading_list("all") == "Reading the match list for all stored matches…"
+    assert views.period_phrase("session") == "the last 8 hours"

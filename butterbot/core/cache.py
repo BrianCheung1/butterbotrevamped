@@ -1,7 +1,12 @@
-"""A small in-memory cache: bounded in size, each entry with its own expiry."""
+"""A small in-memory cache: bounded in size, each entry with its own expiry.
+`save` and `load` carry its live entries over a restart (a JSON file)."""
 
+import asyncio
+import json
 import time
 from collections import OrderedDict
+from collections.abc import Callable
+from pathlib import Path
 
 
 class TTLCache:
@@ -34,3 +39,56 @@ class TTLCache:
 
     def __len__(self) -> int:
         return len(self._items)
+
+    def save(self, path: Path, keep: Callable[[str], bool] = lambda key: True) -> int:
+        """Write the entries still valid (and `keep`-ed) to `path` with how
+        long each has left; returns how many. A value JSON can't hold is
+        skipped. Blocking: run it in a thread."""
+        now = self.clock()
+        items = []
+        for key, (expires, value) in self._items.items():
+            if expires <= now or not keep(key):
+                continue
+            try:
+                json.dumps(value)
+            except (TypeError, ValueError):
+                continue
+            items.append([key, expires - now, value])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_suffix(".tmp")
+        temp.write_text(json.dumps({"saved": time.time(), "items": items}))
+        temp.replace(path)  # never a half-written file
+        return len(items)
+
+    def load(self, path: Path) -> int:
+        """Read entries `save` wrote, less the time since (a missing or broken
+        file loads nothing); returns how many are still valid. Blocking."""
+        try:
+            data = json.loads(path.read_text())
+            gone = max(0.0, time.time() - float(data["saved"]))
+            items = list(data["items"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return 0
+        loaded = 0
+        for key, left, value in items:
+            if left - gone > 0:
+                self.set(key, value, left - gone)
+                loaded += 1
+        return loaded
+
+
+# Where caches wait out a restart (gitignored, next to the database).
+CACHE_DIR = Path(__file__).resolve().parents[2] / "database" / "cache"
+
+
+async def restore(cache: TTLCache, name: str) -> int:
+    """At startup: the entries `stash` kept from before the restart."""
+    return await asyncio.to_thread(cache.load, CACHE_DIR / f"{name}.json")
+
+
+async def stash(
+    cache: TTLCache, name: str, keep: Callable[[str], bool] = lambda key: True
+) -> int:
+    """At shutdown: keep the live entries for the next start, so the first
+    lookups after a deploy don't all go to the API again."""
+    return await asyncio.to_thread(cache.save, CACHE_DIR / f"{name}.json", keep)

@@ -178,6 +178,7 @@ database/database.db
 .vscode/settings.json
 database/backups
 database/last_crash.txt
+database/cache/
 database/database.db-shm
 database/database.db-wal
 

@@ -9,17 +9,22 @@ from butterbot.core.database import DatabaseManager, like
 from butterbot.features.valorant import rounds
 
 UPSERT = (
-    "INSERT INTO valorant_players (name, tag, rank, elo, last_updated, puuid) "
-    "VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ?) "
+    "INSERT INTO valorant_players (name, tag, rank, elo, last_updated, puuid, "
+    "shown_name, shown_tag) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?) "
     "ON CONFLICT(name, tag) DO UPDATE SET rank = excluded.rank, "
     "elo = excluded.elo, last_updated = CURRENT_TIMESTAMP, "
-    "puuid = coalesce(excluded.puuid, valorant_players.puuid)"
+    "puuid = coalesce(excluded.puuid, valorant_players.puuid), "
+    "shown_name = excluded.shown_name, shown_tag = excluded.shown_tag"
 )
 # A player is one account: a row under an old Riot ID (they renamed) goes.
 DROP_OLD_NAME = (
     "DELETE FROM valorant_players WHERE puuid = ? AND NOT (name = ? AND tag = ?)"
 )
-COLUMNS = "name, tag, rank, elo, last_updated, puuid"
+# Names as Riot writes them ("HeyGMoney"); the key columns stay lower-case.
+COLUMNS = (
+    "coalesce(shown_name, name) AS name, coalesce(shown_tag, tag) AS tag, "
+    "rank, elo, last_updated, puuid"
+)
 # A saved game older than the version given as the parameter, that HenrikDev
 # hasn't already failed to serve again.
 OUTDATED = (
@@ -57,13 +62,17 @@ class PlayerRepository:
     async def save_many(
         self, players: list[tuple[str, str, str, int, str | None]]
     ) -> None:
-        """Save players (name, tag, rank, elo, puuid). An unknown puuid (None)
+        """Save players (name, tag, rank, elo, puuid), the name as given for
+        showing (callers pass Riot's own spelling). An unknown puuid (None)
         keeps the saved one."""
         if not players:
             return
-        rows = [(*_clean(n, t), rank, elo, puuid) for n, t, rank, elo, puuid in players]
+        rows = [
+            (*_clean(n, t), rank, elo, puuid, n.strip(), t.strip())
+            for n, t, rank, elo, puuid in players
+        ]
         async with self.db.transaction():
-            for name, tag, *_, puuid in rows:
+            for name, tag, _, _, puuid, *_ in rows:
                 if puuid:
                     await self._conn.execute(DROP_OLD_NAME, (puuid, name, tag))
             await self._conn.executemany(UPSERT, rows)
@@ -94,16 +103,16 @@ class PlayerRepository:
 
     async def search_names(self, prefix: str, limit: int = 25) -> list[str]:
         rows = await self._rows(
-            "SELECT DISTINCT name FROM valorant_players WHERE name LIKE ? ESCAPE '\\' "
-            "ORDER BY name LIMIT ?",
-            (like(prefix), limit),
+            "SELECT DISTINCT coalesce(shown_name, name) AS name FROM valorant_players "
+            "WHERE name LIKE ? ESCAPE '\\' ORDER BY name LIMIT ?",
+            (like(prefix.lower()), limit),
         )
         return [r["name"] for r in rows]
 
     async def search_tags(self, name: str, prefix: str, limit: int = 25) -> list[str]:
         rows = await self._rows(
-            "SELECT tag FROM valorant_players WHERE name = ? AND tag LIKE ? ESCAPE '\\' "
-            "ORDER BY tag LIMIT ?",
+            "SELECT coalesce(shown_tag, tag) AS tag FROM valorant_players "
+            "WHERE name = ? AND tag LIKE ? ESCAPE '\\' ORDER BY tag LIMIT ?",
             (name.strip().lower(), like(prefix), limit),
         )
         return [r["tag"] for r in rows]
