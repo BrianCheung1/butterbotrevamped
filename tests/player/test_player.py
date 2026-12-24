@@ -415,3 +415,36 @@ async def test_a_double_click_on_confirm_makes_the_fix_once(service, economy):
     await confirm.callback(FakeInteraction(FakeUser(OWNER)))
     await confirm.callback(FakeInteraction(FakeUser(OWNER)))  # the stale button
     assert await economy.wallet(1) == 1_500
+
+
+async def test_linking_and_unlinking_a_riot_account_can_be_undone(db, economy):
+    from butterbot.features.riot.repository import LinkRepository
+    from butterbot.features.riot.rules import Found
+    from butterbot.features.riot.service import Game, LinkService
+
+    async def find(name, tag, region):
+        return Found("Amy", "EU2", "vp", "eu") if name.lower() == "amy" else None
+
+    links = LinkService(LinkRepository(db))
+    links.register("valorant", Game(find, None))
+    service = PlayerService(PlayerRepository(db, economy), lambda: NOW, links)
+    with pytest.raises(BadInput, match="haven't linked"):
+        await service.riot_link(1, "-", OWNER, "troll link")
+    with pytest.raises(BadInput, match="wasn't found"):
+        await service.riot_link(1, "nobody#x", OWNER, "wrong")
+
+    fix = await service.riot_link(1, "amy#eu2", OWNER, "asked in chat")
+    assert (fix.before, fix.after) == ("Not linked", "Amy#EU2")
+    assert await links.get(1) is None  # only a preview so far
+    undo = await fix.run()
+    assert (await links.get(1)).riot_id == "Amy#EU2"
+    await undo()
+    assert await links.get(1) is None
+
+    await links.save(await links.find(1, "amy", "eu2"))
+    fix = await service.riot_link(1, "-", OWNER, "troll link")
+    assert (fix.before, fix.after) == ("Amy#EU2", "Not linked")
+    undo = await fix.run()
+    assert await links.get(1) is None
+    await undo()
+    assert (await links.get(1)).riot_id == "Amy#EU2"

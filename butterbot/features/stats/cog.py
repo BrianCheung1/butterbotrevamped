@@ -6,13 +6,14 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core.layout import Still
+from butterbot.core.layout import Post, Still
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import LOOKUP_ERRORS, find_postable
 from butterbot.core.pagination import forget, lasting
 from butterbot.core.replies import refuse
 from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.channels import rules as channel_rules
+from butterbot.features.riot.views import stats_buttons
 from butterbot.features.stats.profile import ProfileData, profile_card
 from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.stats.views import (
@@ -64,6 +65,13 @@ class Stats(commands.Cog):
                 allowed_installs=EVERYWHERE_INSTALLS,
                 allowed_contexts=EVERYWHERE_CONTEXTS,
             ),
+            # Their linked Riot account's Valorant stats (/link).
+            app_commands.ContextMenu(
+                name="Valorant stats",
+                callback=self.valorant_menu,
+                allowed_installs=EVERYWHERE_INSTALLS,
+                allowed_contexts=EVERYWHERE_CONTEXTS,
+            ),
         ]
 
     async def cog_load(self) -> None:
@@ -73,6 +81,14 @@ class Stats(commands.Cog):
     async def cog_unload(self) -> None:
         for menu in self.menus:
             self.bot.tree.remove_command(menu.name, type=menu.type)
+
+    async def valorant_menu(
+        self, interaction: discord.Interaction, user: discord.User
+    ) -> None:
+        who = f"**{user.display_name}**"
+        links = self.bot.riot_links
+        if problem := await links.open("valorant", interaction, user.id, who):
+            await refuse(interaction, problem)
 
     async def profile_menu(
         self, interaction: discord.Interaction, user: discord.User
@@ -171,10 +187,12 @@ class Stats(commands.Cog):
             work=await self.repo.work_stats(user.id),
             titles_owned=owned,
             boards=await load_all(board),
+            riot=await self.bot.riot_links.get(user.id),
         )
-        await interaction.followup.send(
-            view=Still(profile_card(user, data, in_server=members is not None))
-        )
+        card = profile_card(user, data, in_server=members is not None)
+        # A linked player's stats buttons last for good, so the card stays a Post.
+        view = Post(card, stats_buttons(data.riot)) if data.riot else Still(card)
+        await interaction.followup.send(view=view)
 
 
 class Leaderboard(commands.Cog):

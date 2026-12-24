@@ -477,6 +477,9 @@ class PlayerPanel(layout.OwnedLayout):
              lambda v, r: self.service.toggle_item(target, v, owner, r)),
             ("Refund bet", "↩️", "Refund a stuck bet", BETS(self),
              lambda v, r: self.service.refund_bet(target, int(v), owner, r)),
+            ("Riot link", "🔗", "Link or unlink Riot account",
+             typed("Riot ID", "name#tag, or - to unlink"),
+             lambda v, r: self.service.riot_link(target, v, owner, r)),
         ]  # fmt: skip
         buttons = [
             layout.button(label, self._form(title, build, field), emoji=emoji)

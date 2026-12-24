@@ -177,6 +177,13 @@ class RiotClient:
             "account",
         )
 
+    async def account_by_puuid(self, puuid: str) -> dict:
+        """{puuid, gameName, tagLine} now (a renamed linked player)."""
+        return await self._get(
+            f"{ACCOUNT_HOST}/riot/account/v1/accounts/by-puuid/{quote(puuid, safe='')}",
+            "account",
+        )
+
     async def match_ids(
         self, puuid: str, region: str, count: int = 20, priority: int = NOW
     ) -> list[str]:

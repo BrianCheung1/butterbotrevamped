@@ -168,3 +168,22 @@ def test_the_level_bar_starts_where_the_level_started():
     start, end = xp_for_level(12), next_level_xp(12)
     assert level_progress(12, start) == (0, end - start)
     assert level_progress(12, end - 1) == (end - start - 1, end - start)
+
+
+async def test_a_linked_player_shows_their_riot_account_and_stats_buttons(db):
+    from butterbot.core.layout import Post
+    from butterbot.features.riot.rules import Link
+    from butterbot.features.riot.views import StatsButton
+
+    bot = FakeBot(db)
+    await bot.riot_links.save(Link(1, "HeyGMoney", "Broke"))
+    card = await profile(bot, member())
+    assert isinstance(card, Post)  # its buttons work after a restart
+    assert fields(card)["🎮 Riot account"].startswith("🔗 **HeyGMoney#Broke**")
+    buttons = [c for c in card.walk_children() if isinstance(c, StatsButton)]
+    assert [b.item.custom_id for b in buttons] == ["rs:valorant:1", "rs:tft:1"]
+
+
+async def test_an_unlinked_player_has_no_riot_block(db):
+    card = await profile(FakeBot(db), member())
+    assert isinstance(card, Still) and "🎮 Riot account" not in fields(card)

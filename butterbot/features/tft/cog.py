@@ -19,6 +19,9 @@ from butterbot.core.pagination import forget, lasting
 from butterbot.core.replies import refuse
 from butterbot.core.scheduling import is_live, keep_running, note, start_jobs
 from butterbot.features.channels import rules as channel_rules
+from butterbot.features.riot.accounts import following, with_account
+from butterbot.features.riot.rules import Found, Link
+from butterbot.features.riot.service import Game, LinkError
 from butterbot.features.tft import rules, views
 from butterbot.features.tft.api import (
     REGIONS,
@@ -75,6 +78,7 @@ class Tft(commands.Cog):
 
     async def cog_load(self) -> None:
         lasting(self.bot, views.BOARD_KEY, self._board_page)
+        self.bot.riot_links.register("tft", Game(self._find, self._open_linked))
         if not self.api.configured:
             logger.warning("RIOT_KEY is not set; TFT commands will say so.")
         if is_live(self.bot):
@@ -93,12 +97,38 @@ class Tft(commands.Cog):
 
     async def cog_unload(self) -> None:
         forget(views.BOARD_KEY)
+        self.bot.riot_links.forget("tft")
         if self._emojis:
             self._emojis.cancel()
         self.refresh_names.cancel()
         self.refresh_ranks.cancel()
         self.daily_leaderboard.cancel()
         await self.api.close()
+
+    # ---------------- Linked accounts (/link) ----------------
+
+    async def _find(self, name: str, tag: str, region: str | None) -> Found | None:
+        """The account in TFT for /link, or None if there's no such player."""
+        region = region if region in REGIONS else None
+        try:
+            *riot_id, region, puuid = await self.service.find_account(name, tag, region)
+        except PlayerNotFound:
+            return None
+        except TftError as e:
+            raise LinkError(error_text(e, name, tag)) from e
+        return Found(*riot_id, puuid, region)
+
+    async def _follow(self, link: Link | None, lookup, name: str, tag: str):
+        puuid = link.tft_puuid if link else None
+        return await following(
+            lookup, name, tag, puuid, self.service.renamed, PlayerNotFound
+        )
+
+    async def _open_linked(self, interaction: discord.Interaction, link: Link) -> None:
+        """A linked player's TFT stats (a /profile button)."""
+        await self._stats(
+            interaction, link.name, link.tag, link.tft_region, rules.DEFAULT_QUEUE
+        )
 
     # ---------------- Autocomplete ----------------
 
@@ -127,7 +157,7 @@ class Tft(commands.Cog):
 
     @group.command(name="stats", description="See a player's TFT placements and games.")
     @app_commands.describe(
-        name="Riot name (without the #tag)",
+        name="Riot name (without the #tag); leave empty for your linked account",
         tag="Riot tag (the part after #)",
         queue="Which games to count (default: Ranked)",
         region="The player's region (default: where they were last found, else NA)",
@@ -143,19 +173,36 @@ class Tft(commands.Cog):
     async def stats(
         self,
         interaction: discord.Interaction,
-        name: str,
-        tag: str,
+        name: str | None = None,
+        tag: str | None = None,
         queue: app_commands.Choice[str] | None = None,
         region: app_commands.Choice[str] | None = None,
     ) -> None:
-        name, tag = name.strip().lstrip("@"), tag.strip().lstrip("#")
-        await interaction.response.defer()
+        picked = queue.value if queue else rules.DEFAULT_QUEUE
+
+        async def run(answered, name, tag, region, link) -> None:
+            await self._stats(answered, name, tag, region, picked, link)
+
+        await with_account(
+            interaction, self.bot.riot_links, "tft", name, tag,
+            region.value if region else None, run,
+        )  # fmt: skip
+
+    async def _stats(
+        self,
+        interaction: discord.Interaction,
+        name: str,
+        tag: str,
+        region: str | None,
+        queue: str,
+        link: Link | None = None,
+    ) -> None:
+        if not interaction.response.is_done():
+            await interaction.response.defer()
+        region = region if region in REGIONS else None  # None: the player's saved one
         try:
-            report = await self.service.stats(
-                name,
-                tag,
-                region.value if region else None,  # the player's saved one
-                queue.value if queue else rules.DEFAULT_QUEUE,
+            report = await self._follow(
+                link, lambda n, t: self.service.stats(n, t, region, queue), name, tag
             )
         except TftError as e:
             logger.info(f"[TFT] {name}#{tag} failed: {type(e).__name__}: {e}")
@@ -165,6 +212,10 @@ class Tft(commands.Cog):
             f"[TFT] stats {report.name}#{report.tag} {report.queue}: "
             f"{report.totals.games} games, {report.missing} missing"
         )
+        if link is not None:
+            await self.bot.riot_links.seen(
+                link, "tft", Found(report.name, report.tag, report.puuid, report.region)
+            )
         screen = views.TftStatsScreen(
             report,
             interaction.user.id,

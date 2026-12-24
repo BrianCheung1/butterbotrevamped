@@ -24,6 +24,7 @@ CATEGORIES = {
     "movies": ("🎬", "Movies", "The server's movie list"),
     "valorant": ("🎯", "Valorant", "Ranks, matches and leaderboards"),
     "tft": ("♟️", "TFT", "Ranks, games and leaderboards"),
+    "riot": ("🔗", "Riot account", "Link yours: Valorant and TFT show it by default"),
     "emotes": ("😀", "Emotes", "Copy and remove emotes"),
     "moderation": ("🔇", "Moderation", "Mute and unmute"),
     "channels": ("⚙️", "Server settings", "Choose which channels the bot posts in"),
@@ -38,7 +39,7 @@ SECTIONS = {
         ("economy", "work", "gambling", "heist", "lottery", "steal"),
     ),
     "stats": ("🏆", "Stats", "Your profile, stats and the leaderboards", ("stats",)),
-    "gaming": ("🎮", "Gaming", "Valorant and TFT ranks and games", ("valorant", "tft")),
+    "gaming": ("🎮", "Gaming", "Valorant and TFT ranks and games", ("valorant", "tft", "riot")),
     "server": (
         "🏠", "Server", "Movies, emotes, moderation and where the bot posts",
         ("movies", "emotes", "moderation", "channels"),

@@ -24,6 +24,7 @@ GLOBAL_COMMANDS = {
     "help",
     "invite",
     "leaderboard",
+    "link",
     "lottery",
     "mine",
     "movie add",
@@ -70,7 +71,13 @@ async def test_every_cog_loads_with_every_command(tmp_path):
         menus = {
             c.name for c in bot.tree.get_commands(type=discord.AppCommandType.user)
         }
-        assert menus == {"View profile", "Stats", "Give money", "Mute"}  # at most 5
+        assert menus == {
+            "View profile",
+            "Stats",
+            "Valorant stats",
+            "Give money",
+            "Mute",
+        }  # at most 5
         on_messages = {
             c.name for c in bot.tree.get_commands(type=discord.AppCommandType.message)
         }

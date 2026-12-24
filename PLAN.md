@@ -14,6 +14,7 @@ Components V2 and modals (decision 0005), in this order:
 
 ## Done
 
+- [x] #153 `/link`: Riot account links for Valorant and TFT, the account form, Valorant stats right-click, ranks on `/profile`, `/player` fix (1.75.0, decision 0010)
 - [x] #152 Split `valorant/rules.py` into a `rules/` package: ranks, mmr, matches, games (decision 0009)
 - [x] #114 Consistency pass: one record format, plurals, quieter `/notifications`, a count beside Last 10, scoreboard key on top (1.53.0)
 - [x] #113 V2 `/movie list` and `/steal`: cards, the target menu inside, no page buttons on one page (1.52.0)

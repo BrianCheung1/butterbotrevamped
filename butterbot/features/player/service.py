@@ -21,6 +21,7 @@ from butterbot.features.player.repository import (
     PlayerState,
     WorkLevel,
 )
+from butterbot.features.riot.service import LinkError, LinkService
 from butterbot.features.work import rules as work_rules
 
 Undo = Callable[[], Awaitable[None]]
@@ -56,10 +57,14 @@ def fixable_items() -> list[str]:
 
 class PlayerService:
     def __init__(
-        self, repo: PlayerRepository, clock: Callable[[], datetime] = utcnow
+        self,
+        repo: PlayerRepository,
+        clock: Callable[[], datetime] = utcnow,
+        links: LinkService | None = None,
     ) -> None:
         self.repo = repo
         self.clock = clock
+        self.links = links  # Riot account links (/link)
 
     async def state(self, user_id: int) -> PlayerState:
         return await self.repo.load(user_id, lottery_rules.draw_date(self.clock()))
@@ -237,6 +242,48 @@ class PlayerService:
             "Clear steal cooldowns",
             "Steal cooldown and protection as they are",
             "Both cleared",
+            reason,
+            run,
+        )
+
+    async def riot_link(self, user_id: int, text: str, by: int, reason: str) -> Fix:
+        """Link the player's Riot account ("name#tag", looked up now) or, with
+        "-", unlink it. Undo puts the old link back."""
+        reason = rules.reason_text(reason)
+        if self.links is None:
+            raise rules.BadInput("Riot links aren't set up.")
+        old = await self.links.get(user_id)
+        unlink = text.strip() in ("-", "")
+        if unlink and old is None:
+            raise rules.BadInput("They haven't linked a Riot account.")
+        try:
+            new = None if unlink else await self.links.find(user_id, text, "")
+        except LinkError as e:
+            raise rules.BadInput(str(e)) from e
+        if new and old and new.riot_id == old.riot_id:
+            raise rules.BadInput(f"They're already linked to {old.riot_id}.")
+        links = self.links
+
+        async def run() -> Undo:
+            if new is None:
+                await links.unlink(user_id)
+            else:
+                await links.save(new)
+
+            async def undo() -> None:
+                if old is None:
+                    await links.unlink(user_id)
+                else:
+                    await links.save(old)
+
+            return undo
+
+        return Fix(
+            user_id,
+            by,
+            "Riot account",
+            old.riot_id if old else "Not linked",
+            new.riot_id if new else "Not linked",
             reason,
             run,
         )
