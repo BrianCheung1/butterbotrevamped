@@ -13,6 +13,14 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.75.1 - 2026-12-24
+
+Renamed Valorant players stay on the leaderboard.
+
+### Fixed
+
+- 🏆 A Valorant player who changes their Riot name keeps their place on the rank leaderboard, under the new name, instead of dropping off it.
+
 ## 1.75.0 - 2026-12-24
 
 Link your Riot account and stop typing your name and tag.

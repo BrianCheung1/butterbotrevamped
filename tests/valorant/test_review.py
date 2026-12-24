@@ -147,6 +147,9 @@ class Accounts:
             raise self.answer
         return {"data": self.answer}
 
+    async def account_by_puuid(self, puuid):
+        return {"data": self.by_puuid}
+
     async def mmr(self, name, tag, region, puuid=None, fresh=False):
         self.mmr_calls.append((region, puuid))
         if region != self.home:
@@ -185,6 +188,13 @@ async def test_the_refresh_finds_players_outside_na(na_answer):
     api = Accounts({"puuid": "p1", "region": "eu"}, home="eu", na_answer=na_answer)
     assert await ValorantService(api, None)._current_rank("bob", "1")
     assert api.mmr_calls == [("na", None), ("eu", "p1")]
+
+
+async def test_a_saved_puuid_finds_the_region_by_account():
+    api = Accounts(PlayerNotFound(), home="eu")
+    api.by_puuid = {"puuid": "p1", "region": "EU"}
+    assert await ValorantService(api, None)._current_rank("bob", "1", "p1")
+    assert api.mmr_calls == [("na", "p1"), ("eu", "p1")] and api.account_calls == 0
 
 
 async def test_the_refresh_drops_only_players_the_account_lookup_cant_find():

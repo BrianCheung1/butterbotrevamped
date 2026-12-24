@@ -53,8 +53,11 @@ class FakeSession:
         pass
 
 
-def mmr_body(rank="Gold 2", rr=40):
-    return {"data": {"current": {"tier": {"name": rank}, "rr": rr}}}
+def mmr_body(rank="Gold 2", rr=40, account=None):
+    data = {"current": {"tier": {"name": rank}, "rr": rr}}
+    if account:
+        data["account"] = account
+    return {"data": data}
 
 
 def client(answers, key="k"):
@@ -188,8 +191,43 @@ async def test_refresh_removes_only_players_the_api_does_not_know(repo, monkeypa
     assert (rows["good"]["rank"], rows["good"]["elo"]) == ("Gold 3", 77)
 
 
+async def test_repository_keeps_the_puuid_and_drops_an_old_riot_id(repo):
+    await repo.save("bob", "1", "Gold 1", 10, "p1")
+    await repo.save("Bob", "1", "Gold 2", 20)  # puuid unknown this time: kept
+    assert [(r["name"], r["puuid"]) for r in await repo.all()] == [("bob", "p1")]
+    await repo.save("Robert", "2", "Gold 3", 30, "p1")  # bob renamed
+    assert [(r["name"], r["tag"], r["puuid"]) for r in await repo.all()] == [
+        ("robert", "2", "p1")
+    ]
+
+
+async def test_refresh_fills_in_a_missing_puuid_even_when_fresh(repo):
+    await repo.save("bob", "1", "Iron 1", 0)
+    api, _ = client({
+        "/bob/1": FakeResponse(200, mmr_body(account={"name": "Bob", "tag": "1", "puuid": "p1"})),
+    })  # fmt: skip
+    result = await ValorantService(api, repo).refresh()
+    assert result.updated == 1
+    assert [(r["name"], r["puuid"]) for r in await repo.all()] == [("bob", "p1")]
+
+
+async def test_refresh_follows_a_renamed_player_by_puuid(repo):
+    await repo.save("bob", "1", "Iron 1", 0, "p1")
+    api, session = client({
+        "/by-puuid/mmr/na/pc/p1": FakeResponse(
+            200, mmr_body("Gold 3", 77, {"name": "Robert", "tag": "2", "puuid": "p1"})
+        ),
+    })  # fmt: skip
+    later = datetime(2099, 1, 1, tzinfo=UTC)
+    result = await ValorantService(api, repo).refresh(now=later)
+    assert (result.updated, result.removed) == (1, 0)
+    assert [(r["name"], r["tag"], r["rank"]) for r in await repo.all()] == [
+        ("robert", "2", "Gold 3")
+    ]
+
+
 async def test_refresh_skips_fresh_players(repo):
-    await repo.save("fresh", "1", "Iron 1", 0)
+    await repo.save("fresh", "1", "Iron 1", 0, "p1")
     api, session = client({})
     result = await ValorantService(api, repo).refresh()
     assert result.skipped == 1 and session.requests == []

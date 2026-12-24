@@ -9,12 +9,17 @@ from butterbot.core.database import DatabaseManager, like
 from butterbot.features.valorant import rounds
 
 UPSERT = (
-    "INSERT INTO valorant_players (name, tag, rank, elo, last_updated) "
-    "VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP) "
+    "INSERT INTO valorant_players (name, tag, rank, elo, last_updated, puuid) "
+    "VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ?) "
     "ON CONFLICT(name, tag) DO UPDATE SET rank = excluded.rank, "
-    "elo = excluded.elo, last_updated = CURRENT_TIMESTAMP"
+    "elo = excluded.elo, last_updated = CURRENT_TIMESTAMP, "
+    "puuid = coalesce(excluded.puuid, valorant_players.puuid)"
 )
-COLUMNS = "name, tag, rank, elo, last_updated"
+# A player is one account: a row under an old Riot ID (they renamed) goes.
+DROP_OLD_NAME = (
+    "DELETE FROM valorant_players WHERE puuid = ? AND NOT (name = ? AND tag = ?)"
+)
+COLUMNS = "name, tag, rank, elo, last_updated, puuid"
 # A saved game older than the version given as the parameter, that HenrikDev
 # hasn't already failed to serve again.
 OUTDATED = (
@@ -44,14 +49,23 @@ class PlayerRepository:
             names = [c[0] for c in cursor.description]
             return [dict(zip(names, row)) for row in await cursor.fetchall()]
 
-    async def save(self, name: str, tag: str, rank: str, elo: int) -> None:
-        await self.save_many([(name, tag, rank, elo)])
+    async def save(
+        self, name: str, tag: str, rank: str, elo: int, puuid: str | None = None
+    ) -> None:
+        await self.save_many([(name, tag, rank, elo, puuid)])
 
-    async def save_many(self, players: list[tuple[str, str, str, int]]) -> None:
+    async def save_many(
+        self, players: list[tuple[str, str, str, int, str | None]]
+    ) -> None:
+        """Save players (name, tag, rank, elo, puuid). An unknown puuid (None)
+        keeps the saved one."""
         if not players:
             return
-        rows = [(*_clean(n, t), rank, elo) for n, t, rank, elo in players]
+        rows = [(*_clean(n, t), rank, elo, puuid) for n, t, rank, elo, puuid in players]
         async with self.db.transaction():
+            for name, tag, *_, puuid in rows:
+                if puuid:
+                    await self._conn.execute(DROP_OLD_NAME, (puuid, name, tag))
             await self._conn.executemany(UPSERT, rows)
 
     async def delete(self, name: str, tag: str) -> bool:

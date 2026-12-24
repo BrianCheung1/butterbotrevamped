@@ -315,8 +315,9 @@ class ValorantService:
         region, puuid = await self.locate(name, tag, region)
         mmr = await self._rank(name, tag, region, puuid)
         shown = rules.account_name(mmr) or (name, tag)
-        await self._remember(shown[0], shown[1], self._parse_rank(mmr))
-        return shown[0], shown[1], region, puuid or self._puuid(mmr)
+        puuid = puuid or self._puuid(mmr)
+        await self._remember(shown[0], shown[1], self._parse_rank(mmr), puuid)
+        return shown[0], shown[1], region, puuid
 
     async def renamed(self, puuid: str) -> tuple[str, str] | None:
         """The account's Riot ID now (for a linked player who renamed), or
@@ -402,7 +403,7 @@ class ValorantService:
         shown = rules.account_name(mmr) or (name, tag)
         rank = self._parse_rank(mmr)
         if not background:
-            await self._remember(shown[0], shown[1], rank)
+            await self._remember(shown[0], shown[1], rank, puuid)
         return StatsReport(
             name=shown[0],
             tag=shown[1],
@@ -424,13 +425,15 @@ class ValorantService:
             current_act=current if current != season else None,
         )
 
-    async def _remember(self, name: str, tag: str, rank: rules.Rank | None) -> None:
+    async def _remember(
+        self, name: str, tag: str, rank: rules.Rank | None, puuid: str | None
+    ) -> None:
         """Save a looked-up player (for autocomplete and the leaderboard), as
         /valorant mmr does. Needs their rank; never fails the lookup."""
         if self.repo is None or rank is None:
             return
         try:
-            await self.repo.save(name, tag, rank.name, rank.rr)
+            await self.repo.save(name, tag, rank.name, rank.rr, puuid)
         except Exception as e:
             logger.warning(f"[VALORANT] couldn't save {name}#{tag}: {e}")
 
@@ -726,7 +729,9 @@ class ValorantService:
             raw, skipped = {}, True
         details = {mid: rules.match_detail(d) for mid, d in raw.items() if d}
         shown = rules.account_name(mmr) or (name, tag)
-        await self._remember(shown[0], shown[1], self._parse_rank(mmr))
+        await self._remember(
+            shown[0], shown[1], self._parse_rank(mmr), puuid or self._puuid(mmr)
+        )
         return StatsReport(
             name=shown[0],
             tag=shown[1],
@@ -957,10 +962,10 @@ class ValorantService:
             self.api.stored_mmr(name, tag, region, puuid, fresh),
         )
         rank = rules.parse_rank(current)
-        await self.repo.save(name, tag, rank.name, rank.rr)
+        puuid = puuid or self._puuid(current)
+        await self.repo.save(name, tag, rank.name, rank.rr, puuid)
         history = await self._placement_results(
-            rules.mark_placements(rules.merge_history(recent, stored)),
-            puuid or self._puuid(current),
+            rules.mark_placements(rules.merge_history(recent, stored)), puuid
         )
         hours = rules.period_hours(period) or 24
         summary = rules.summarize_mmr(history, now - timedelta(hours=hours))
@@ -1024,36 +1029,47 @@ class ValorantService:
             self.api.forget(name, tag)
         return removed
 
-    async def _current_rank(self, name: str, tag: str) -> dict:
+    async def _current_rank(
+        self, name: str, tag: str, puuid: str | None = None
+    ) -> dict:
         """v3 mmr, asked in NA first: most players are there, so one call.
         When NA doesn't know them or has no rank for them, the account lookup
         finds their own region (one more call, cached for a day); only its
-        "not found" means the player is gone."""
+        "not found" means the player is gone. With the puuid saved both go by
+        the account, so a player who renamed is still found (the answer has
+        their new Riot ID)."""
         try:
-            answer = await self.api.mmr(name, tag, rules.DEFAULT_REGION)
+            answer = await self.api.mmr(name, tag, rules.DEFAULT_REGION, puuid)
             rules.parse_rank(answer)
             return answer
         except (PlayerNotFound, ValueError):
             pass
-        region, puuid = await self.locate(name, tag)
+        if puuid:
+            account = (await self.api.account_by_puuid(puuid)).get("data") or {}
+            region = (account.get("region") or "").lower() or rules.DEFAULT_REGION
+        else:
+            region, puuid = await self.locate(name, tag)
         return await self.api.mmr(name, tag, region, puuid)
 
     async def refresh(
         self, now: datetime | None = None, pause: float = 0
     ) -> RefreshResult:
-        """Update stale ranks. A player is removed only when the API says they
-        don't exist; other errors leave them for the next run."""
+        """Update stale ranks, and any player saved before their puuid was. A
+        player is removed only when the API says they don't exist; other errors
+        leave them for the next run. A renamed player is saved under their new
+        Riot ID."""
         now = now or utcnow()
         players = await self.repo.all()
         due = [
             p for p in players
-            if rules.is_stale(p["last_updated"], now, REFRESH_AFTER_HOURS)
+            if not p["puuid"]
+            or rules.is_stale(p["last_updated"], now, REFRESH_AFTER_HOURS)
         ]  # fmt: skip
         result = RefreshResult(skipped=len(players) - len(due))
         for start in range(0, len(due), REFRESH_BATCH):
             batch = due[start : start + REFRESH_BATCH]
             answers = await asyncio.gather(
-                *(self._current_rank(p["name"], p["tag"]) for p in batch),
+                *(self._current_rank(p["name"], p["tag"], p["puuid"]) for p in batch),
                 return_exceptions=True,
             )
             updates, gone = [], []
@@ -1073,7 +1089,12 @@ class ValorantService:
                         logger.warning(f"Kept {who}: {e}")
                         result.kept += 1
                         continue
-                    updates.append((player["name"], player["tag"], rank.name, rank.rr))
+                    name, tag = rules.account_name(answer) or (
+                        player["name"],
+                        player["tag"],
+                    )
+                    puuid = self._puuid(answer) or player["puuid"]
+                    updates.append((name, tag, rank.name, rank.rr, puuid))
             await self.repo.save_many(updates)
             if gone:
                 logger.info(f"Removing players the API doesn't know: {gone}")

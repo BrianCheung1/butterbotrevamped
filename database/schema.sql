@@ -147,6 +147,7 @@ CREATE TABLE IF NOT EXISTS valorant_players (
     rank TEXT,
     elo INTEGER,
     last_updated TIMESTAMP,
+    puuid TEXT,
     PRIMARY KEY (name, tag)
 );
 
