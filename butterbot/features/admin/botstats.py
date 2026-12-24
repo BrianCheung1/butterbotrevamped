@@ -271,48 +271,143 @@ def every(loop) -> str:
     return "Constantly"
 
 
-def job_field(job: scheduling.Job) -> tuple[str, str]:
-    """A job's field name and value: what it does, status, schedule, last
-    and next run, and its progress."""
+def span(seconds: float) -> str:
+    """A length of time in one short unit, for the jobs table: "45s", "5m",
+    "6h", "2d"."""
+    seconds = max(0, round(seconds))
+    for size, unit in ((86400, "d"), (3600, "h"), (60, "m")):
+        if seconds >= size:
+            return f"{seconds // size}{unit}"
+    return f"{seconds}s"
+
+
+def every_short(loop) -> str:
+    """every(), in the table: "1d", "6h", "2m"."""
+    if loop.time:
+        return "1d" if len(loop.time) == 1 else f"{len(loop.time)}/d"
+    total = (loop.hours or 0) * 3600 + (loop.minutes or 0) * 60 + (loop.seconds or 0)
+    return span(total) if total else "-"
+
+
+def failed(job: scheduling.Job) -> bool:
+    return job.last is not None and not job.last.ok
+
+
+def next_short(job: scheduling.Job, now: datetime) -> str:
+    """When it runs next, in the table; "done" or "off" once it stopped."""
+    if not job.loop.is_running():
+        return "done" if job.last and job.last.ok else "off"
+    upcoming = job.loop.next_iteration
+    return span((upcoming - now).total_seconds()) if upcoming else "now"
+
+
+def status_icon(job: scheduling.Job) -> str:
+    if failed(job):
+        return "⚠️"
+    if job.loop.is_running():
+        return "🟢"
+    return "✅" if job.last else "⏹️"
+
+
+def feature_and_job(job: scheduling.Job) -> tuple[str, str]:
+    """ "Valorant • Refetch games" -> ("Valorant", "Refetch games")."""
+    feature, _, name = job.name.rpartition(" • ")
+    return feature, name
+
+
+def jobs_table(found: list[scheduling.Job], now: datetime) -> str:
+    """Every job under its feature, with how often and when next it runs; a
+    failed one has "!" before its name (and shows red on desktop)."""
+    rows, colors, last = [["Job", "Every", "Next"]], [None], None
+    for job in found:
+        feature, name = feature_and_job(job)
+        if feature != last:
+            rows.append([feature or "Other", "", ""])
+            colors.append(None)
+            last = feature
+        mark = "!" if failed(job) else " "
+        rows.append([mark + embeds.clip(name, 18), every_short(job.loop),
+                     next_short(job, now)])  # fmt: skip
+        colors.append("red" if failed(job) else None)
+    return embeds.table(rows, right={1, 2}, colors=colors)
+
+
+def jobs_summary(found: list[scheduling.Job]) -> str:
+    running = sum(1 for j in found if j.loop.is_running())
+    bad = [j.name for j in found if failed(j)]
+    parts = [f"**{running}** running"]
+    if stopped := len(found) - running:
+        parts.append(f"{stopped} stopped")
+    parts.append(f"⚠️ **{len(bad)}** failed" if bad else "none failed")
+    return " • ".join(parts)
+
+
+def job_details(job: scheduling.Job) -> str:
+    """One job, for the details under the menu: what it does, its schedule,
+    last and next run, and its progress."""
     running = job.loop.is_running()
     last = job.last
     if last and not last.ok:
-        icon, ran = (
-            "⚠️",
-            f"last run **failed** {embeds.relative(last.at)} (see error log)",
-        )
+        ran = f"last run **failed** {embeds.relative(last.at)} (see error log)"
     elif last:
-        icon, ran = ("🟢" if running else "✅"), f"last ran {embeds.relative(last.at)}"
+        ran = f"last ran {embeds.relative(last.at)}"
     else:
-        icon, ran = ("🟢" if running else "⏹️"), "hasn't run yet"
+        ran = "hasn't run yet"
     parts = [every(job.loop), ran]
     if running and (upcoming := job.loop.next_iteration):
         parts.append(f"next {embeds.relative(upcoming)}")
     elif not running:
         parts.append("finished" if last and last.ok else "stopped")
-    value = " • ".join(parts)
+    lines = [f"**{status_icon(job)} {job.name}**"]
     if job.about:
-        value = f"-# {job.about}\n{value}"
+        lines.append(job.about)
+    lines.append(" • ".join(parts))
     if job.note:
-        value += f"\n{job.note}"
-    return f"{icon} {job.name}", value
+        lines.append(job.note)
+    return "\n".join(lines)
 
 
-def jobs_embed(bot) -> discord.Embed:
-    embed = _header(bot, "Jobs")
+def progress_lines(found: list[scheduling.Job]) -> str:
+    """The jobs with live progress, and other background work."""
+    lines = [f"**{j.name}** • {j.note}" for j in found if j.note]
+    lines += [
+        f"⏳ **{name}** • {text}" for name, text in scheduling.activities().items()
+    ]
+    return "\n".join(lines)
+
+
+def jobs_items(bot, picked: str | None = None, now: datetime | None = None) -> list:
+    """The Jobs tab (built as V2 items, not an embed): a table of every job,
+    their live progress, and the picked job's details above the menu (the
+    view adds the menu)."""
+    now = now or utcnow()
     found = scheduling.jobs()
+    title = f"## {Icon.STATS} Butterbot • Jobs"
     if not found:
-        embed.description = "No scheduled jobs are running."
-    for job in found:
-        name, value = job_field(job)
-        embed.add_field(name=name, value=value, inline=False)
-    if busy := scheduling.activities():
-        embed.add_field(
-            name="⏳ Other background work",
-            value="\n".join(f"**{name}** • {text}" for name, text in busy.items()),
-            inline=False,
+        return [layout.text(f"{title}\nNo scheduled jobs are running.")]
+    top = f"{title}\n{jobs_summary(found)}"
+    avatar = getattr(getattr(bot, "user", None), "display_avatar", None)
+    items = [
+        layout.section(top, discord.ui.Thumbnail(avatar.url)) if avatar
+        else layout.text(top),
+        layout.text(jobs_table(found, now)),
+    ]  # fmt: skip
+    if progress := progress_lines(found):
+        items += [layout.divider(), layout.text(progress)]
+    job = next((j for j in found if j.name == picked), None)
+    if job is not None:
+        items += [layout.divider(), layout.text(job_details(job))]
+    return items
+
+
+def job_options(picked: str | None) -> list[discord.SelectOption]:
+    return [
+        discord.SelectOption(
+            label=job.name[:100], value=job.name[:100], emoji=status_icon(job),
+            description=job.about[:100] or None, default=job.name == picked,
         )
-    return embed
+        for job in scheduling.jobs()[:25]
+    ]  # fmt: skip
 
 
 TABS = {
@@ -334,20 +429,26 @@ class BotStatsView(OwnedLayout):
         owner_id: int,
         pages: dict[str, discord.Embed],
         build: Callable[[], Awaitable[dict[str, discord.Embed]]] | None = None,
+        bot=None,
     ) -> None:
         super().__init__(
             owner_id, hint="Run `/bot-stats` to open your own.", timeout=UNTIL_RESTART
         )
         self.pages = pages
         self.build = build
+        self.bot = bot  # for the Jobs tab, drawn fresh each time
         self.tab = "overview"
+        self.job: str | None = None  # the job picked in the Jobs tab's menu
 
     def embed(self) -> discord.Embed:
         return self.pages[self.tab]
 
     def draw(self) -> None:
-        page = self.embed()
-        self.add_item(layout.card(*layout.from_embed(page), color=page.color))
+        if self.tab == "jobs":
+            self.add_item(layout.card(*self._jobs_items()))
+        else:
+            page = self.embed()
+            self.add_item(layout.card(*layout.from_embed(page), color=page.color))
         tabs = [
             tab_button(label, emoji, key == self.tab, self._open(key))
             for key, (label, emoji) in TABS.items()
@@ -357,6 +458,20 @@ class BotStatsView(OwnedLayout):
             self.add_item(
                 layout.row(layout.button("Refresh", self._refresh, emoji="🔄"))
             )
+
+    def _jobs_items(self) -> list:
+        items = jobs_items(self.bot, self.job)
+        if options := job_options(self.job):
+            menu = discord.ui.Select(placeholder="Job details...", options=options)
+            menu.callback = self._pick_job
+            items.append(layout.row(menu))
+        if version := getattr(self.bot, "version", None):
+            items.append(layout.small(f"Butterbot v{version}"))
+        return items
+
+    async def _pick_job(self, interaction: discord.Interaction) -> None:
+        self.job = interaction.data["values"][0]
+        await self.show(interaction)
 
     def _open(self, key: str):
         async def open_tab(interaction: discord.Interaction) -> None:

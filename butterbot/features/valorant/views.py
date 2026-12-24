@@ -1229,7 +1229,7 @@ def pi_all_time_note(board: PiBoard) -> str:
     start = f"Counting from {embeds.date(moment)}" if moment else "Saved games only"
     return (
         f"{start}. A game counts once it's downloaded in full; "
-        "more are downloaded every hour."
+        "more are downloaded through the day."
     )
 
 
