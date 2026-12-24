@@ -366,3 +366,13 @@ def page_parts(page) -> dict[str, str]:
             if line.startswith("**") and (end := line.find("**", 2)) > 0:
                 found[line[2:end]] = line[end + 2 :].lstrip()
     return found
+
+
+def facts(embed) -> dict[str, str]:
+    """An embed's one-line facts ("💰 Wallet • **$1,200**"): {label: value}."""
+    found = {}
+    for line in (embed.description or "").splitlines():
+        label, sep, value = line.partition(" • ")
+        if sep and not line.startswith("-#"):
+            found[label] = value
+    return found

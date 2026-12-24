@@ -13,6 +13,19 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.81.0 - 2026-12-24
+
+Easier-to-read replies on phones.
+
+### Changed
+
+- `/fish`, `/mine`, `/daily`, `/give`, `/steal`, shop purchases, `/mute` and game results
+  put each fact on one line ("💰 Wallet • $358,754") instead of a heading over its value,
+  so they're about half as tall on a phone.
+- `/fish`, `/mine` and `/daily` add up your pay in a small table: catch, bonuses, total.
+- The name and time at the top and bottom of these replies are gone: Discord already
+  shows who used the command and when.
+
 ## 1.80.0 - 2026-12-24
 
 `/valorant stats` in the new look.

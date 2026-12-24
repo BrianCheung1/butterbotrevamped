@@ -163,10 +163,13 @@ class Moderation(commands.Cog):
             "🔇 Member muted",
             description=f"{member.mention} is muted until {embeds.relative(until)}.",
             color=embeds.Color.WARNING,
-            user=member,
+            stamped=False,
         )
-        embed.add_field(name="Reason", value=reason, inline=False)
-        embed.add_field(name="By", value=interaction.user.mention)
+        embeds.add_lines(
+            embed,
+            embeds.fact("📝 Reason", reason),
+            embeds.fact("👮 By", interaction.user.mention),
+        )
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(

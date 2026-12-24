@@ -33,19 +33,19 @@ def give_embed(
     embed = embeds.success(
         "Money sent",
         description=f"{giver.mention} gave **{money(amount)}** to {receiver.mention}.",
-        user=giver,
+        stamped=False,
     )
-    embed.add_field(
-        name=f"{Icon.WALLET} Your wallet",
-        value=embeds.wallet_line(giver_wallet, giver_wallet + amount),
-        inline=True,
+    return embeds.add_lines(
+        embed,
+        embeds.fact(
+            f"{Icon.WALLET} Your wallet",
+            embeds.wallet_line(giver_wallet, giver_wallet + amount),
+        ),
+        embeds.fact(
+            f"{Icon.WALLET} {receiver.display_name}'s wallet",
+            embeds.wallet_line(receiver_wallet, receiver_wallet - amount),
+        ),
     )
-    embed.add_field(
-        name=f"{Icon.WALLET} {receiver.display_name}'s wallet",
-        value=embeds.wallet_line(receiver_wallet, receiver_wallet - amount),
-        inline=True,
-    )
-    return embed
 
 
 def give_ask_embed(
@@ -119,30 +119,20 @@ class GiveConfirm(OwnedView):
 
 
 def daily_embed(user: discord.abc.User, claim: DailyClaim) -> discord.Embed:
+    rows = [["Base", money(claim.base)]]
+    if claim.bonus:
+        rows.append(["Streak bonus", signed(claim.bonus)])
+    rows.append(["Total", money(claim.total)])
     embed = embeds.success(
         f"{Icon.GIFT} Daily reward claimed",
-        description=f"You received **{money(claim.total)}**!",
-        user=user,
+        description=f"You received **{money(claim.total)}**!\n"
+        + embeds.table(rows, right={1}),
+        stamped=False,
     )
-    embed.add_field(
-        name="Reward",
-        value=(
-            f"Base: {money(claim.base)}\n"
-            f"Streak bonus: {signed(claim.bonus)}\n"
-            f"**Total: {money(claim.total)}**"
-        ),
-        inline=True,
-    )
-    streak_field(embed, claim.streak, claim.best)
-    embed.add_field(
-        name=f"{Icon.WALLET} Wallet",
-        value=embeds.wallet_line(claim.balance, claim.balance - claim.total),
-        inline=True,
-    )
-    embed.add_field(
-        name=f"{Icon.TIME} Next claim",
-        value=embeds.when(claim.next_claim_at),
-        inline=False,
+    streak_lines(embed, claim.streak, claim.best)
+    embeds.add_balance(embed, wallet=claim.balance, before=claim.balance - claim.total)
+    embeds.add_lines(
+        embed, embeds.fact(f"{Icon.TIME} Next claim", embeds.when(claim.next_claim_at))
     )
     if claim.streak_reset:
         embed.color = Color.WARNING
@@ -150,21 +140,24 @@ def daily_embed(user: discord.abc.User, claim: DailyClaim) -> discord.Embed:
     return embed
 
 
-def streak_field(embed: discord.Embed, streak: int, best: int = 0) -> None:
-    """The streak bar, what tomorrow's claim pays, and the best streak."""
+def streak_lines(embed: discord.Embed, streak: int, best: int = 0) -> None:
+    """The streak and its bar on one line; what tomorrow's claim pays and
+    the best streak in small text under it."""
     base, next_bonus = rules.daily_reward(streak)
-    embed.add_field(
-        name=f"{Icon.STREAK} Streak: {embeds.plural(streak, 'day')}",
-        value=(
-            f"`{embeds.progress_bar(min(streak, STREAK_GOAL), STREAK_GOAL)}`\n"
-            + (
-                "Max bonus reached!"
-                if streak > STREAK_GOAL
-                else f"Tomorrow: **{money(base + next_bonus)}**"
-            )
-            + (f"\n-# Best: {embeds.plural(best, 'day')}" if best > streak else "")
+    bar = embeds.progress_bar(min(streak, STREAK_GOAL), STREAK_GOAL)
+    under = (
+        "Max streak bonus reached"
+        if streak > STREAK_GOAL
+        else f"Tomorrow's daily: {money(base + next_bonus)}"
+    )
+    if best > streak:
+        under += f" • best {embeds.plural(best, 'day')}"
+    embeds.add_lines(
+        embed,
+        embeds.fact(
+            f"{Icon.STREAK} Streak", f"**{embeds.plural(streak, 'day')}** `{bar}`"
         ),
-        inline=True,
+        f"-# {under}",
     )
 
 
@@ -173,18 +166,12 @@ def already_claimed_embed(
 ) -> discord.Embed:
     embed = embeds.make(
         f"{Icon.TIME} Already claimed today",
-        description=(
-            "You've already claimed your daily today. Come back "
-            f"{embeds.when(next_claim_at)}."
-        ),
+        description=f"Come back {embeds.when(next_claim_at)}.",
         color=Color.WARNING,
-        user=user,
+        stamped=False,
     )
-    streak_field(embed, profile.streak, profile.best)
-    embed.add_field(
-        name=f"{Icon.WALLET} Wallet", value=f"**{money(profile.wallet)}**", inline=True
-    )
-    return embed
+    streak_lines(embed, profile.streak, profile.best)
+    return embeds.add_balance(embed, wallet=profile.wallet)
 
 
 def interest_card(paid: InterestPaid) -> layout.Still:

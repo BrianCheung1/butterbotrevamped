@@ -146,7 +146,9 @@ def overview_items(bot) -> list:
     )
     reach = [
         f"🌐 Servers • **{len(guilds):,}**",
-        f"👥 Members • **{members:,}** • {len(bot.users):,} cached",
+        # Someone in 3 servers counts 3 times; the bot's users once each
+        f"👥 Members • **{members:,}** across servers",
+        f"🧑 People • **{len(bot.users):,}** different",
         f"💬 Channels • {text:,} text • {voice:,} voice",
         f"😀 Emojis • **{len(bot.emojis):,}**",
     ]

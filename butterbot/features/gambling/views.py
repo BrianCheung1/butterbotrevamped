@@ -79,7 +79,7 @@ def _round_embed(
     """Result first, then the board, then the money block."""
     head, color = outcome(rnd, detail)
     embed = embeds.make(title, description=head, color=color, user=user)
-    embed.add_field(name="🎟️ Bet", value=f"**{money(rnd.bet)}**", inline=True)
+    embeds.add_lines(embed, embeds.fact("🎟️ Bet", f"**{money(rnd.bet)}**"))
     return embeds.add_balance(embed, wallet=rnd.balance, before=rnd.prev_balance)
 
 

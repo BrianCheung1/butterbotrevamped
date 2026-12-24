@@ -284,14 +284,17 @@ def make(
     footer: str | None = None,
     url: str | None = None,
     timestamp: datetime | None = None,
+    stamped: bool = True,
 ) -> discord.Embed:
-    """An embed in the bot's style: optional user as author, always timestamped."""
+    """An embed in the bot's style: optional user as author, timestamped
+    unless `stamped=False` (a command's reply: Discord already shows who
+    used it and when)."""
     embed = discord.Embed(
         title=title,
         description=description,
         color=color,
         url=url,
-        timestamp=timestamp or utcnow(),
+        timestamp=(timestamp or utcnow()) if stamped else None,
     )
     if user is not None:
         avatar = getattr(user, "display_avatar", None)
@@ -348,6 +351,23 @@ def bank_line(balance: int, cap: int | None = None, before: int | None = None) -
     return line
 
 
+def fact(label: str, value: str) -> str:
+    """One fact on one line: "💰 Wallet • **$1,200**" (never the label on
+    one line and its value on the next: twice as tall on a phone)."""
+    return f"{label} • {value}"
+
+
+def add_lines(embed: discord.Embed, *lines: str) -> discord.Embed:
+    """Lines added under the description (a result's facts), skipping empty
+    ones."""
+    text = "\n".join(line for line in lines if line)
+    if text:
+        embed.description = (
+            f"{embed.description}\n{text}" if embed.description else text
+        )
+    return embed
+
+
 def add_balance(
     embed: discord.Embed,
     *,
@@ -357,14 +377,11 @@ def add_balance(
     bank_cap: int | None = None,
     bank_before: int | None = None,
 ) -> discord.Embed:
-    """The money block every economy result ends with."""
-    embed.add_field(
-        name=f"{Icon.WALLET} Wallet", value=wallet_line(wallet, before), inline=True
+    """The money lines every economy result ends with."""
+    return add_lines(
+        embed,
+        fact(f"{Icon.WALLET} Wallet", wallet_line(wallet, before)),
+        fact(f"{Icon.BANK} Bank", bank_line(bank, bank_cap, bank_before))
+        if bank is not None
+        else "",
     )
-    if bank is not None:
-        embed.add_field(
-            name=f"{Icon.BANK} Bank",
-            value=bank_line(bank, bank_cap, bank_before),
-            inline=True,
-        )
-    return embed

@@ -11,6 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from butterbot.core import embeds
 from butterbot.core.embeds import money
 from butterbot.core.layout import Still
 from butterbot.core.logger import setup_logger
@@ -145,20 +146,14 @@ class Economy(EconomyRefusals, commands.Cog):
             if lottery is not None:
                 new = await lottery.catch_up_daily_ticket(user_id)
                 status = await lottery.status(user_id)
-                embed.add_field(
-                    name="🎟️ Lottery",
-                    value=lottery_views.daily_line(status, new=new),
-                    inline=False,
-                )
+                embeds.add_lines(embed, lottery_views.daily_line(status, new=new))
             await interaction.response.send_message(embed=embed, ephemeral=True)
             return
         logger.info(f"[DAILY] {user_id}: {claim.total}, streak {claim.streak}")
         embed = views.daily_embed(interaction.user, claim)
         if lottery is not None:
             status = await lottery.daily_ticket(user_id)
-            embed.add_field(
-                name="🎟️ Lottery", value=lottery_views.daily_line(status), inline=False
-            )
+            embeds.add_lines(embed, lottery_views.daily_line(status))
         await interaction.response.send_message(embed=embed)
 
     @tasks.loop(hours=1)
