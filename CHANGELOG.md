@@ -13,6 +13,18 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.71.0 - 2026-12-24
+
+TFT rank emblems, and tied players share a place on `/leaderboard`.
+
+### New
+
+- 🏅 TFT ranks show their emblem beside them on `/tft stats`, the TFT leaderboard and its player lookup.
+
+### Changed
+
+- 🏆 On `/leaderboard`'s boards (money, levels, streaks...), players with the same score share a place, and your rank shows the shared place too.
+
 ## 1.70.1 - 2026-12-24
 
 All-time Valorant numbers say when they start counting.

@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from butterbot.core.clock import utcnow
 from butterbot.core.database import DatabaseManager
+from butterbot.core.places import placed
 from butterbot.features.gambling.repository import GameRecords
 from butterbot.features.gambling.rules import TREND_DAYS
 from butterbot.features.lottery.rules import TICKET_PRICE
@@ -60,6 +61,17 @@ LEADERBOARDS = {
     ),
 }
 LEADERBOARD_SIZE = 100
+# What each board ranks by (its ORDER BY): rows with the same score share a place.
+SCORES = {
+    "balance": ("balance",),
+    "mining_level": ("mining_level", "mining_xp"),
+    "fishing_level": ("fishing_level", "fishing_xp"),
+    "gambling_profit": ("profit",),
+    "biggest_win": ("biggest_win",),
+    "best_win_streak": ("best_win_streak",),
+    "lottery_winnings": ("won",),
+    "bank_balance": ("bank_balance",),
+}
 
 
 class StatsRepository:
@@ -124,7 +136,8 @@ class StatsRepository:
     async def leaderboard(
         self, kind: str, member_ids: set[int] | None = None
     ) -> list[dict]:
-        """Top 100 for `kind`, counting only `member_ids` when given (a server)."""
+        """Top 100 for `kind`, counting only `member_ids` when given (a server),
+        each with its "place" (the same score shares one)."""
         query = LEADERBOARDS.get(kind)
         if query is None:
             raise ValueError("Invalid leaderboard type.")
@@ -139,4 +152,5 @@ class StatsRepository:
             shown = dict(await cursor.fetchall())
         for row in ranked:
             row["title"] = shown.get(row["user_id"])
-        return ranked
+        columns = SCORES[kind]
+        return placed(ranked, lambda row: tuple(row[c] for c in columns))

@@ -203,6 +203,7 @@ async def test_records_page_and_new_leaderboards(db):
             "user_id": 1,
             "profit": stats["rolls_total_won"] - stats["rolls_total_lost"],
             "title": None,  # no title shown
+            "place": 1,
         }
     ]
     assert (await repo.leaderboard("biggest_win"))[0]["biggest_win_game"] == "roll"
@@ -213,3 +214,18 @@ async def test_records_page_and_new_leaderboards(db):
     )
     assert "**0** joined" in heist.fields[0].value
     assert sparkline([1, 1]) == "▁▁" and sparkline([0, 7]) == "▁█"
+
+
+async def test_equal_scores_share_a_place_on_the_leaderboards(db):
+    from butterbot.features.stats.repository import StatsRepository
+    from butterbot.features.stats.views import board_body, rank_of
+    from tests.fakes import FakeBot
+
+    bot = FakeBot(db)
+    for user_id, balance in [(1, 500), (2, 300), (3, 300), (4, 100)]:
+        await bot.economy.repo.set_wallet(user_id, balance)
+    rows = await StatsRepository(db).leaderboard("balance")
+    assert [r["place"] for r in rows] == [1, 2, 2, 3]
+    assert rank_of(rows, 3) == 2 and rank_of(rows, 4) == 3
+    body = board_body(rows, "balance", 0, None)
+    assert [line.split()[0] for line in body.splitlines()] == ["🥇", "🥈", "🥈", "🥉"]
