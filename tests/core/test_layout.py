@@ -379,3 +379,12 @@ def test_a_table_never_sits_beside_the_picture():
     assert isinstance(section, discord.ui.Section)
     assert "```" not in layout_text([section])  # beside it, it'd wrap on a phone
     assert "```" in layout_text(rest[:1])
+
+
+def test_spotting_a_table_is_quick_on_a_long_word():
+    # A nested repeat in the pattern once froze the bot on a long link.
+    import time
+
+    start = time.monotonic()
+    assert not layout.is_table("https://tracker.gg/valorant/profile/" + "x" * 5000)
+    assert time.monotonic() - start < 0.5

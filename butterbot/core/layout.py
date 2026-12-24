@@ -88,7 +88,9 @@ SECTION_TEXTS = 3  # the most text items Discord allows in a section
 
 
 # A row of embeds.icon_rows: icons, then a box. Two or more make a table.
-ICON_ROW = re.compile(r"^(?:<a?:\w+:\d+>|[^\s`]{1,4})+ `([^`]*)`", re.M)
+# Each repeat takes one emoji or one character, at most 12 (a few emojis):
+# a nested repeat here backtracks without end on a long word such as a link.
+ICON_ROW = re.compile(r"^(?:<a?:\w+:\d+>|[^\s`<]){1,12} `([^`]*)`", re.M)
 
 
 def is_table(text: str) -> bool:
