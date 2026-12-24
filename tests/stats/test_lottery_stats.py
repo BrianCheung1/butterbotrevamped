@@ -10,7 +10,7 @@ from butterbot.features.lottery.repository import LotteryRepository
 from butterbot.features.lottery.service import LotteryService
 from butterbot.features.lottery.views import public_card
 from butterbot.features.stats.repository import StatsRepository
-from butterbot.features.stats.views import lottery_stats_embed
+from butterbot.features.stats.views import lottery_stats_page
 from tests.fakes import layout_text
 
 DAY = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
@@ -41,7 +41,7 @@ async def test_lottery_stats_and_boards(db):
 
     assert (
         "No lottery tickets yet"
-        in lottery_stats_embed(USER, await stats.lottery_stats(1)).description
+        in lottery_stats_page(await stats.lottery_stats(1)).headline
     )
 
     await lottery.buy(1, 10)
@@ -64,12 +64,13 @@ async def test_lottery_stats_and_boards(db):
         "biggest_win": 65_000,
         "last_win_date": "2026-12-10",
     }
-    embed = lottery_stats_embed(USER, mine)
-    fields = {f.name: f.value for f in embed.fields}
-    assert fields["🎟️ Tickets"].startswith("**15** bought • 1 free")
-    assert "**1** won" in fields["💎 Jackpots"]
-    assert fields["💎 Jackpots"].endswith("Last on <t:1796947200:D>")  # 12-11 00:00
-    assert fields["💰 Money"].endswith("Net **+$50,000**")
+    page = lottery_stats_page(mine)
+    assert page.headline == "**16** tickets in **2 draws** • Net **+$50,000**"
+    lines = layout_text(page.body).splitlines()
+    assert lines[0] == "🎟️ Tickets • **15** bought • 1 free"
+    assert lines[1] == "💎 Jackpots • **1** won • biggest $65,000"
+    assert lines[2] == "📅 Last jackpot • <t:1796947200:D>"  # 12-11 00:00
+    assert lines[3].endswith("won $65,000 • spent $15,000")
 
     assert (await stats.lottery_stats(2))["jackpots_won"] == 0
     board = await stats.leaderboard("lottery_winnings")

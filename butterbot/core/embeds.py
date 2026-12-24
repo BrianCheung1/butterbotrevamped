@@ -87,6 +87,16 @@ def signed(n: int) -> str:
     return "±$0"
 
 
+def signed_short(n: int) -> str:
+    """A compact change in money for a table: +$1.2K, -$300, $0 (a plain
+    minus, so table columns stay lined up)."""
+    if n > 0:
+        return f"+${compact(n)}"
+    if n < 0:
+        return f"-${compact(-n)}"
+    return "$0"
+
+
 def plural(n: int, word: str, many: str | None = None) -> str:
     """'1 ticket', '3 tickets', '1,200 tickets'; `many` for an odd plural."""
     return f"{n:,} {word if n == 1 else many or word + 's'}"

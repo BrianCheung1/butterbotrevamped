@@ -21,14 +21,15 @@ from butterbot.features.stats.views import (
     BOARD_KEY,
     OVERVIEW,
     LeaderboardScreen,
+    Page,
     StatsScreen,
-    game_stats_embed,
-    heist_steal_embed,
+    game_stats_page,
+    heist_steal_page,
     lasting_board,
     load_all,
-    lottery_stats_embed,
-    records_embed,
-    work_stats_embed,
+    lottery_stats_page,
+    records_page,
+    work_stats_page,
 )
 
 logger = setup_logger("Leaderboard")
@@ -127,29 +128,26 @@ class Stats(commands.Cog):
             await refuse(interaction, "Bots don't have stats. Try a player.")
             return
 
-        async def build(show: str) -> discord.Embed:
+        async def build(show: str) -> Page:
             if show == "records":
-                return records_embed(
-                    user,
+                return records_page(
                     await self.repo.records(user.id),
                     await self.repo.game_stats(user.id),
                     await self.repo.heist_stats(user.id),
                 )
             if show == "heist":
-                return heist_steal_embed(
-                    user,
+                return heist_steal_page(
                     await self.repo.heist_stats(user.id),
                     await self.repo.steal_stats(user.id),
                 )
             if show == "lottery":
-                return lottery_stats_embed(user, await self.repo.lottery_stats(user.id))
+                return lottery_stats_page(await self.repo.lottery_stats(user.id))
             if show == "work":
-                return work_stats_embed(
-                    user,
+                return work_stats_page(
                     await self.repo.work_stats(user.id),
                     await self.repo.equipped(user.id),
                 )
-            return game_stats_embed(user, await self.repo.game_stats(user.id))
+            return game_stats_page(await self.repo.game_stats(user.id))
 
         show = page.value if page is not None else "game"
         screen = StatsScreen(interaction.user.id, user, show, build)

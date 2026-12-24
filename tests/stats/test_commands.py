@@ -36,7 +36,7 @@ async def test_stats_opens_on_games_and_flips_through_every_tab(bot):
     await stats.stats.callback(stats, i := FakeInteraction(ALICE), None, None)
     [reply] = i.sent
     view = reply["view"]
-    assert layout_text(view).startswith("## 📊 Game stats • Alice")
+    assert layout_text(view).startswith("## 🎲 Alice\n-# Games\n")
     for label in ["Records", "Heists & steals", "Lottery", "Work", "Games"]:
         await press(view, label, p := FakeInteraction(ALICE))
         assert p.edits, label
@@ -49,7 +49,7 @@ async def test_stats_can_open_on_another_page_for_someone_else(bot):
     page = discord.app_commands.Choice(name="Work", value="work")
     await stats.stats.callback(stats, i := FakeInteraction(ALICE), BOB, page)
     view = i.sent[0]["view"]
-    assert layout_text(view).startswith("## 📊 Work stats • Bob")
+    assert layout_text(view).startswith("## ⛏️ Bob\n-# Work\n")
     assert next(c for c in items(view) if getattr(c, "label", 0) == "Work").disabled
 
 
@@ -231,17 +231,17 @@ async def test_a_slow_tab_never_shows_under_another_tab(bot):
     assert lit.label == "Records" and "Records" in layout_text(view)
 
 
-async def test_games_net_says_what_gambling_profit_adds(bot):
+async def test_a_new_player_gets_a_starting_point(bot):
     stats = Stats(bot)
     await stats.stats.callback(stats, i := FakeInteraction(ALICE), None, None)
-    assert "Games net: ±$0 • Gambling profit on /leaderboard also counts heists " \
-        "and the lottery" in layout_text(i.sent[0]["view"])  # fmt: skip
+    text = layout_text(i.sent[0]["view"])
+    assert "No games played yet." in text and "**New here?**" in text
 
 
 async def test_right_click_menus_open_stats_and_the_profile(bot):
     stats = Stats(bot)
     await stats.stats_menu(i := FakeInteraction(ALICE), BOB)
-    assert layout_text(i.sent[0]["view"]).startswith("## 📊 Game stats • Bob")
+    assert layout_text(i.sent[0]["view"]).startswith("## 🎲 Bob\n-# Games\n")
     await stats.profile_menu(p := FakeInteraction(ALICE), BOB)
     assert p.deferred and p.followups  # the same public card as /profile
 
