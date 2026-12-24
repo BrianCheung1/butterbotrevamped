@@ -1,7 +1,6 @@
 """/stats pages (V2 card pages, shared with /player) and /leaderboard."""
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 import discord
@@ -50,31 +49,15 @@ LEADERBOARD_TITLES = {
 }
 
 
-@dataclass
-class Page:
-    """One /stats page (also a /player tab's page): its name and icon for the
-    heading, 2-3 headline facts beside the avatar, the rest, and a footnote."""
-
-    name: str
-    icon: str
-    headline: str
-    body: list[discord.ui.Item] = field(default_factory=list)
-    footnote: str | None = None
+Page = layout.Page
 
 
 def page_items(user: discord.abc.User, page: Page) -> list[discord.ui.Item]:
-    """A page in the shared shape: whose and which page beside the avatar,
-    then the body, then its footnote."""
-    head = f"## {page.icon} {user.display_name}\n-# {page.name}"
-    if page.headline:
-        head += f"\n{page.headline}"
+    """A /stats page with whose it is and their avatar at the top."""
     avatar = getattr(getattr(user, "display_avatar", None), "url", None)
-    items = [layout.top(head, avatar, f"{user.display_name}'s avatar")]
-    if page.body:
-        items += [layout.divider(), *page.body]
-    if page.footnote:
-        items.append(layout.small(page.footnote))
-    return items
+    return layout.page_items(
+        user.display_name, page, avatar, f"{user.display_name}'s avatar"
+    )
 
 
 def _rate(part: int, whole: int) -> str:

@@ -13,6 +13,7 @@ message, so a screen that started as an embed can switch to a layout.
 import asyncio
 import re
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import datetime
 
 import discord
@@ -62,6 +63,40 @@ def top(body: str, url: str | None, alt: str) -> discord.ui.Item:
     """A screen's heading lines beside its picture, or alone when there's
     no picture."""
     return section(body, picture(url, alt)) if url else text(body)
+
+
+@dataclass
+class Page:
+    """One page of a tabbed screen, in the shared shape (docs/ui-style.md):
+    its name and icon for the heading, 2-3 headline facts beside the
+    picture, the rest, and a footnote for the bottom."""
+
+    name: str  # "Games", "Overview • This act"
+    icon: str
+    headline: str = ""
+    body: list[discord.ui.Item] = field(default_factory=list)
+    footnote: str | None = None
+
+
+def page_items(
+    subject: str, page: Page, url: str | None = None, alt: str = ""
+) -> list[discord.ui.Item]:
+    """A page's card items: `## icon subject`, the page's name and its
+    headline beside the picture, then the body, then the footnote."""
+    head = f"## {page.icon} {subject}\n-# {page.name}"
+    if page.headline:
+        head += f"\n{page.headline}"
+    items = [top(head, url, alt)]
+    if page.body:
+        items += [divider(), *page.body]
+    if page.footnote:
+        items.append(small(page.footnote))
+    return items
+
+
+def block(label: str, body: str) -> discord.ui.TextDisplay:
+    """A bold label over its lines: one part of a card (Numbers, Every place)."""
+    return text(f"**{label}**\n{body}")
 
 
 def section(body: str, accessory: discord.ui.Item) -> discord.ui.Section:

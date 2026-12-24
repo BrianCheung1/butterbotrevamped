@@ -9,7 +9,7 @@ import discord
 from butterbot.core import embeds, layout
 from butterbot.core.app_emojis import labelled
 from butterbot.core.clock import from_db_time
-from butterbot.core.embeds import Color, full, make, relative
+from butterbot.core.embeds import Color, full, relative
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.pagination import page_buttons
 from butterbot.core.replies import refuse
@@ -73,27 +73,28 @@ def _about(name: str, t: rules.Totals) -> str:
     return f"**{name}** • {games(t.games)} • avg {avg} • {t.top_four_rate:.0f}% top 4"
 
 
-def overview_embed(
+def overview_page(
     report: TftReport,
     comps: list[rules.CompStats],
     units: list[rules.UnitStats] | None = None,
-) -> discord.Embed:
+) -> layout.Page:
     t = report.totals
-    embed = make(
-        f"{ICON} {player(report.name, report.tag)}",
-        description=_rank_line(report),
-        color=Color.INFO,
-        footer=_footer(report),
+    page = layout.Page(
+        f"Overview • {rules.queue_label(report.queue)}",
+        ICON,
+        _rank_line(report),
+        footnote=_footer(report),
     )
     if not t.games:
-        return embed
-    embed.add_field(name="📈 Numbers", value=breakdowns.numbers(t), inline=False)
-    embed.add_field(
-        name=f"📅 Last {min(LAST_N, t.games)} (newest first)",
-        value=recent(t.placements[:LAST_N]),
-        inline=False,
-    )
-    embed.add_field(name="📊 Every place", value=spread_chart(t), inline=False)
+        return page
+    page.body = [
+        layout.block("📈 Numbers", breakdowns.numbers(t)),
+        layout.block(
+            f"📅 Last {min(LAST_N, t.games)} (newest first)",
+            recent(t.placements[:LAST_N]),
+        ),
+        layout.block("📊 Every place", spread_chart(t)),
+    ]
     most = []
     if comps:
         most.append(
@@ -103,36 +104,30 @@ def overview_embed(
         most.append(
             f"Unit {_about(rules.named(report.names, units[0].unit), units[0].totals)}"
         )
-    if most:
-        embed.add_field(name="🔁 Most played", value="\n".join(most), inline=False)
     if best := rules.best_comp(comps):
-        embed.add_field(
-            name="⭐ Best comp",
-            value=_about(rules.comp_label(best.key, report.names), best.totals),
-            inline=False,
+        most.append(
+            "⭐ Best " + _about(rules.comp_label(best.key, report.names), best.totals)
         )
-    return embed
+    if most:
+        page.body += [layout.divider(), layout.block("🔁 Most played", "\n".join(most))]
+    return page
 
 
-def match_pages(report: TftReport) -> list[discord.Embed]:
+def match_pages(report: TftReport) -> list[layout.Page]:
     games = report.games
     total = max(1, -(-len(games) // MATCHES_PER_PAGE))
     pages = []
     for i in range(total):
         chunk = games[i * MATCHES_PER_PAGE : (i + 1) * MATCHES_PER_PAGE]
-        embed = make(
-            f"📜 {player(report.name, report.tag)} • Matches",
-            description="Newest first • pick a game below for its board"
-            if chunk
-            else "No games.",
-            color=Color.INFO,
-            footer=f"Page {i + 1}/{total} · {_footer(report)}",
+        page = layout.Page(
+            "Matches",
+            "📜",
+            "Newest first • pick a game below for its board" if chunk else "No games.",
+            footnote=f"Page {i + 1}/{total} · {_footer(report)}",
         )
         if chunk:
-            embed.add_field(
-                name="🎮 Games", value=breakdowns.game_rows(chunk, report), inline=False
-            )
-        pages.append(embed)
+            page.body = [layout.text(breakdowns.game_rows(chunk, report))]
+        pages.append(page)
     return pages
 
 
@@ -224,21 +219,21 @@ class TftStatsScreen(OwnedLayout):
         self.page = min(self.page, len(self.pages) - 1)
         self.picked = self.game = None
 
-    def embed(self) -> discord.Embed:
+    def current(self) -> layout.Page:
         """The open tab's page, unless it's a board (open_board)."""
         if self.tab == "comps":
             if self.picked:
-                return breakdowns.comp_embed(self.report, self.comps[int(self.picked)])
-            return breakdowns.comps_embed(self.report, self.comps)
+                return breakdowns.comp_page(self.report, self.comps[int(self.picked)])
+            return breakdowns.comps_page(self.report, self.comps)
         if self.tab == "units":
             if self.units is None:
                 self.units = rules.units(self.report.games, self.report.puuid)
-            return breakdowns.units_embed(self.report, self.units)
+            return breakdowns.units_page(self.report, self.units)
         if self.tab == "matches":
             return self.pages[self.page]
         if self.units is None:
             self.units = rules.units(self.report.games, self.report.puuid)
-        return overview_embed(self.report, self.comps, self.units)
+        return overview_page(self.report, self.comps, self.units)
 
     def open_board(self) -> discord.ui.Container | None:
         """A game's board when the open tab shows one: Last game, or a game
@@ -253,8 +248,8 @@ class TftStatsScreen(OwnedLayout):
     def draw(self) -> None:
         card = self.open_board()
         if card is None:
-            page = self.embed()
-            card = layout.card(*layout.from_embed(page), color=page.color)
+            subject = player(self.report.name, self.report.tag)
+            card = layout.card(*layout.page_items(subject, self.current()))
         for menu in self._menus():  # it changes what the card shows: inside it
             card.add_item(menu)
         for item in [card, *self._controls()]:  # the buttons under the card
