@@ -110,7 +110,8 @@ def test_core_never_imports_a_feature():
 def test_rules_have_no_discord_and_no_database():
     found = [
         f"{_where(path, node)}: {module}"
-        for path, tree in _files("rules.py")
+        for path, tree in _parsed()
+        if path.name == "rules.py" or path.parent.name == "rules"  # a split one
         for node, module in _imports(tree)
         if module.split(".")[0] in {"discord", "aiosqlite", "sqlite3"}
         or module.startswith("butterbot.core.database")

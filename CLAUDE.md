@@ -26,7 +26,7 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
 ## Writing code
 
 - Each feature lives in `butterbot/features/<name>/`, split by job: `rules.py` (no Discord,
-  no database), `repository.py` (SQL; writes go in `db.transaction()`), `service.py`,
+  no database; a `rules/` package of files by job once it's too big, like Valorant's), `repository.py` (SQL; writes go in `db.transaction()`), `service.py`,
   `views.py` (embeds and buttons, no SQL), and a thin `cog.py`. `core/` never imports a feature.
 - Reuse what's in `core/` instead of writing it again:
   - `embeds.*` for every reply (`success`, `failure`, `make`, money formats); `embeds.plural(n,
