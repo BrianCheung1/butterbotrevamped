@@ -29,3 +29,13 @@ def rank(name: str | None) -> str:
 
 def pi() -> str:
     return get("pi")
+
+
+def blaze() -> str:
+    """4/20s: a leaf on green (tools/score_emojis.py)."""
+    return get("blaze")
+
+
+def goose_egg() -> str:
+    """0-kill games: an egg with a 0 on grey (tools/score_emojis.py)."""
+    return get("goose_egg")

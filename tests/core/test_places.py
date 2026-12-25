@@ -19,10 +19,10 @@ def test_tied_players_share_a_place_on_games_pied():
 
     rows = placed(
         [
-            {"name": n, "tag": "NA1", "pi": pi}
+            {"name": n, "tag": "NA1", "count": pi}
             for n, pi in [("a", 2), ("b", 1), ("c", 1)]
         ],
-        lambda r: r["pi"],
+        lambda r: r["count"],
     )
     lines = pi_lines(rows, 0).splitlines()[1:]
     assert not any(m in pi_lines(rows, 0) for m in "🥇🥈🥉")  # the place says it

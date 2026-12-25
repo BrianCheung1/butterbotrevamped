@@ -4,6 +4,7 @@ leaderboard, removals."""
 import asyncio
 from collections.abc import Awaitable, Callable
 from copy import copy
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import partial
 from io import BytesIO
@@ -128,6 +129,43 @@ def _when(match: dict) -> str:
 
 PI = "π"  # a game where the score was 3 kills, 14 deaths at some point
 EXACT = "🎯"  # a π game that ended on 3 kills, 14 deaths
+
+
+BLAZE = "🌿"  # a game where the score was 4 kills, 20 deaths at some point
+GOOSE_EGG = "🥚"  # a game ended with 0 kills
+
+
+@dataclass(frozen=True)
+class ScoreLine:
+    """A score the leaderboard counts games of (rounds.MARKS): its tab,
+    heading, column and what it means."""
+
+    mark: str  # rounds.MARKS key, and the tab's name
+    label: str  # the tab and the players' line: "4/20s"
+    icon: Callable[[], str]  # its emoji, "" until loaded
+    fallback: str  # shown instead until then
+    heading: str  # "Most 4/20s"
+    column: str  # the count's column: "4/20s"
+    meaning: str  # the small line under the board
+    ended: str | None  # "4/20": games that ended on it get an Exact column
+    nobody: str  # the board with nobody on it: "Nobody's hit 4/20"
+
+    def emoji(self) -> str:
+        return self.icon() or self.fallback
+
+
+SCORE_LINES = [
+    ScoreLine("pi", "Games pied", icons.pi, PI, "Most games pied", "Pied",
+              "π game: your score hit 3 kills, 14 deaths • Exact: the game ended on it",
+              "3/14", "Nobody's been pied"),
+    ScoreLine("blaze", "4/20s", icons.blaze, BLAZE, "Most 4/20s", "4/20s",
+              "4/20: your score hit 4 kills, 20 deaths • Exact: the game ended on it",
+              "4/20", "Nobody's hit 4/20"),
+    ScoreLine("zero", "Goose eggs", icons.goose_egg, GOOSE_EGG, "Most goose eggs",
+              "Games", "Goose egg: you ended the game with 0 kills", None,
+              "Nobody's ended a game on 0 kills"),
+]  # fmt: skip
+LINES = {line.mark: line for line in SCORE_LINES}
 
 
 def pi_mark() -> str:
@@ -299,6 +337,7 @@ def stats_overview(report: StatsReport, loading: bool = False) -> layout.Page:
             + (f" • {EXACT} **{exact}** ended 3/14" if exact else "")
             + _last_pi(report)
         )
+        lines += _score_lines(t.log)
     lines.append(f"**📅 Last 10 games** {form_line(report.matches) or '–'}")
     if t.win_streak or t.loss_streak:  # its own line: both don't fit on a phone
         lines.append(
@@ -455,6 +494,20 @@ def _party_and_lobby(t: rules.Totals) -> str:
     if ranks:
         lines.append("Average rank • " + " • ".join(ranks))
     return "\n".join(lines)
+
+
+def _score_lines(log: dict) -> list[str]:
+    """ "🌿 4/20s • 2 • 🎯 1 ended 4/20" and "🥚 Goose eggs • 1", each only
+    when the player has one (π has its own line, with its chance)."""
+    out = []
+    for line in SCORE_LINES[1:]:
+        if n := log.get(line.mark, 0):
+            exact = log.get(f"{line.mark}_end", 0) if line.ended else 0
+            out.append(
+                f"**{line.emoji()} {line.label}** • **{n}**"
+                + (f" • {EXACT} **{exact}** ended {line.ended}" if exact else "")
+            )
+    return out
 
 
 def _last_pi(report: StatsReport) -> str:
@@ -1230,10 +1283,6 @@ def board_post(players: list[dict], page: int) -> layout.Post:
     )
 
 
-PI_BOARD_EMPTY = "Nobody's been pied yet."
-PI_ACT_EMPTY = "Nobody's been pied this act yet."
-
-
 def pi_all_time_note(board: PiBoard) -> str:
     """When All time counts from: its oldest game with full data."""
     moment = _started(board.since)
@@ -1252,22 +1301,30 @@ def _started(started: str | None):
         return None
 
 
-def pi_lines(players: list[dict], start: int, empty: str = PI_BOARD_EMPTY) -> str:
-    """The Games pied tab, most games pied first: like the Ranks tab's rows
-    (rank icon, a lined-up box of place, games pied and games that ended on
-    it, then the full name). No medals or last-π time: the place is in the
-    box, and a time after the name would wrap on a phone."""
+def pi_lines(
+    players: list[dict], start: int, line: ScoreLine | None = None, act: bool = False
+) -> str:
+    """A score line's tab (Games pied unless given), most games first: like
+    the Ranks tab's rows (rank icon, a lined-up box of place, games and, for a
+    score a game can end on, games that ended on it, then the full name). No
+    medals or last-game time: the place is in the box, and a time after the
+    name would wrap on a phone."""
+    line = line or SCORE_LINES[0]
     if not players:
-        return empty
-    rows, after = [["#", "Pied", "Exact"]], ["Player"]
+        return f"{line.nobody} {'this act ' if act else ''}yet."
+    rows = [["#", line.column] + (["Exact"] if line.ended else [])]
+    after = ["Player"]
     for i, p in enumerate(players, start=start + 1):
-        place = p.get("place", i)
         exact = p.get("exact", 0)
-        rows.append([str(place), str(p["pi"]), str(exact) if exact else "-"])
+        rows.append(
+            [str(p.get("place", i)), str(p["count"])]
+            + ([str(exact) if exact else "-"] if line.ended else [])
+        )
         after.append(embeds.player_name(player(p["name"], p["tag"])))
-    pi_icon = icons.pi() or PI
     ranks = [icons.rank(p.get("rank")) for p in players]
-    return embeds.icon_rows(rows, [pi_icon, *ranks], right={0, 1, 2}, after=after)
+    return embeds.icon_rows(
+        rows, [line.emoji(), *ranks], right=set(range(len(rows[0]))), after=after
+    )
 
 
 def pi_act_read(board: PiBoard) -> str:
@@ -1287,8 +1344,8 @@ def pi_read(board: PiBoard) -> str:
 
 class LeaderboardScreen(layout.PagedList):
     """/valorant leaderboard in pages of 10, for the person who asked: the
-    Ranks tab, and Games pied (read from saved games the first time it opens),
-    this act or all time."""
+    Ranks tab, and a tab for each score line (SCORE_LINES: read from saved
+    games the first time one opens), this act or all time."""
 
     def __init__(
         self,
@@ -1306,21 +1363,16 @@ class LeaderboardScreen(layout.PagedList):
         self.updated = updated(players)
         self.ranks, self.pied, self.load_pied = players, None, pi_board
         self.tab = "ranks"
-        self.all_time = False  # Games pied: this act (if known) or all time
+        self.all_time = False  # score lines: this act (if known) or all time
 
     def page_items(self, rows: list[dict], start: int) -> list[discord.ui.Item]:
-        if self.tab == "pi":
+        if line := LINES.get(self.tab):
             act = not self.all_time and bool(self.pied.act)
             return [
-                layout.heading(f"{icons.pi() or PI} Most games pied"),
+                layout.heading(f"{line.emoji()} {line.heading}"),
                 *([self._spans()] if self.pied.act else []),
-                layout.text(
-                    pi_lines(rows, start, PI_ACT_EMPTY if act else PI_BOARD_EMPTY)
-                ),
-                layout.small(
-                    "π game: your score hit 3 kills, 14 deaths • "
-                    "Exact: the game ended on it"
-                ),
+                layout.text(pi_lines(rows, start, line, act)),
+                layout.small(line.meaning),
                 *([] if act else [layout.small(pi_all_time_note(self.pied))]),
                 self.footer(
                     embeds.plural(len(self.rows), "player"),
@@ -1343,14 +1395,17 @@ class LeaderboardScreen(layout.PagedList):
             self.add_item(
                 layout.row(
                     self._tab("Ranks", Icon.WIN, "ranks"),
-                    self._tab("Games pied", icons.pi() or None, "pi"),
-                )
+                    *(
+                        self._tab(line.label, line.icon() or None, line.mark)
+                        for line in SCORE_LINES
+                    ),
+                )  # fmt: skip
             )
         if self.pages > 1:
             self.add_item(layout.row(*page_buttons(self.page, self.pages, self._turn)))
 
     def _spans(self) -> discord.ui.ActionRow:
-        """This act / All time, inside the Games pied card."""
+        """This act / All time, inside a score line's card."""
 
         def span(label: str, all_time: bool) -> discord.ui.Button:
             async def switch(interaction: discord.Interaction) -> None:
@@ -1363,21 +1418,19 @@ class LeaderboardScreen(layout.PagedList):
         return layout.row(span("This act", False), span("All time", True))
 
     def _pied_rows(self) -> list[dict]:
-        if self.all_time or not self.pied.act:
-            return self.pied.rows
-        return self.pied.act_rows
+        return self.pied.ranked(self.tab, not self.all_time and bool(self.pied.act))
 
     def _tab(self, label: str, emoji: str | None, tab: str) -> discord.ui.Button:
         async def switch(interaction: discord.Interaction) -> None:
-            if tab == "pi" and self.pied is None:
+            if tab in LINES and self.pied is None:
                 await interaction.response.defer()  # reads every saved game
                 self.pied = await self.load_pied()
             self.tab, self.page = tab, 0
-            self.rows = self._pied_rows() if tab == "pi" else self.ranks
+            self.rows = self._pied_rows() if tab in LINES else self.ranks
             await self.show(interaction)
 
-        if not emoji and tab == "pi":
-            label = f"{PI} {label}"  # no emoji yet: π in the label
+        if not emoji and tab in LINES:
+            label = f"{LINES[tab].fallback} {label}"  # no emoji yet: in the label
         return tab_button(label, emoji, self.tab == tab, switch)
 
     async def open(self, interaction: discord.Interaction, **send) -> None:
@@ -1389,8 +1442,9 @@ class LeaderboardScreen(layout.PagedList):
 
 def _pied_line(entry: dict, board: PiBoard | None) -> str:
     """ "π Games pied • 2 this act (#4) • 5 all time (#2)", then
-    "🎯 Ended 3/14 • 0 this act • 1 all time" when one ended on it; "" before
-    any game is read."""
+    "🎯 Ended 3/14 • 0 this act • 1 all time" when one ended on it, then the
+    same for 4/20s and goose eggs when the player has one; "" before any game
+    is read."""
     if board is None or not board.read:
         return ""
     key = (entry["name"].lower(), entry["tag"].lower())
@@ -1400,23 +1454,27 @@ def _pied_line(entry: dict, board: PiBoard | None) -> str:
             (r for r in rows if (r["name"].lower(), r["tag"].lower()) == key), {}
         )
 
-    spans = [("this act", row(board.act_rows))] if board.act else []
-    spans.append(("all time", row(board.rows)))
-    pied = [
-        f"**{r.get('pi', 0)}**" + (f" (#{r['place']})" if r.get("place") else "")
-        + f" {span}"
-        for span, r in spans
-    ]  # fmt: skip
-    lines = [embeds.fact(f"{icons.pi() or PI} Games pied", " • ".join(pied))]
-    if any(r.get("exact") for _, r in spans):
-        exact = [f"**{r.get('exact', 0)}** {span}" for span, r in spans]
-        lines.append(embeds.fact(f"{EXACT} Ended 3/14", " • ".join(exact)))
+    lines = []
+    for line in SCORE_LINES:
+        spans = [("this act", row(board.ranked(line.mark, True)))] if board.act else []
+        spans.append(("all time", row(board.ranked(line.mark, False))))
+        if line.mark != "pi" and not any(r.get("count") for _, r in spans):
+            continue
+        counts = [
+            f"**{r.get('count', 0)}**" + (f" (#{r['place']})" if r.get("place") else "")
+            + f" {span}"
+            for span, r in spans
+        ]  # fmt: skip
+        lines.append(embeds.fact(f"{line.emoji()} {line.label}", " • ".join(counts)))
+        if line.ended and any(r.get("exact") for _, r in spans):
+            exact = [f"**{r.get('exact', 0)}** {span}" for span, r in spans]
+            lines.append(embeds.fact(f"{EXACT} Ended {line.ended}", " • ".join(exact)))
     return "\n".join(lines)
 
 
 class PlacementCard(OwnedLayout):
     """One player's place on the board (/valorant leaderboard name tag):
-    their place, rank and games pied beside the rank's emblem, and a Stats
+    their place, rank and score lines beside the rank's emblem, and a Stats
     button anyone can press (it opens the player's /valorant stats for them)."""
 
     def __init__(

@@ -13,6 +13,18 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.86.0 - 2026-12-25
+
+4/20s and goose eggs on the Valorant leaderboard.
+
+### New
+
+- `/valorant leaderboard` has two new tabs beside Games pied, each for this act or all
+  time: 🌿 4/20s (your score hit 4 kills, 20 deaths at any point, with an Exact column
+  for games that ended on it) and 🥚 Goose eggs (games you ended with 0 kills).
+- `/valorant stats` and a player's leaderboard card show your 4/20s and goose eggs, once
+  you have one.
+
 ## 1.85.0 - 2026-12-25
 
 Cleaner leaderboard rows.
