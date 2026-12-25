@@ -37,6 +37,7 @@ PISTOL_ROUNDS = (0, 12)  # first round of each half
 TRADE_MS = 5000  # a teammate kills your killer within this: you were traded
 PI_SCORE = (3, 14)  # kills, deaths: a "π game" (3.14) if it's ever the score
 BLAZE_SCORE = (4, 20)  # kills, deaths: a "4/20" if it's ever the score
+GOOSE_EGG_DEATHS = 10  # a goose egg: 0 kills, with at least this many deaths
 ABILITIES = "Abilities"
 MELEE = "Melee"
 SIDES = {"attacker": "atk", "defender": "def"}  # winning_team_role, lowercased
@@ -240,7 +241,8 @@ def log_stats(log: list[dict], players: list[dict], puuid: str) -> dict | None:
         pi_end   1 if the game ended on that score (an exact π), else 0
         blaze    1 if their score was 4 kills and 20 deaths at some moment
         blaze_end  1 if the game ended on that score, else 0
-        zero     1 if they ended the game with 0 kills (a goose egg), else 0
+        zero     1 if they ended the game with 0 kills and at least
+                 GOOSE_EGG_DEATHS deaths (a goose egg), else 0
     None when they aren't in the game."""
     team = [(p.get("team") or "").lower() for p in players]
     me = next((i for i, p in enumerate(players) if p["puuid"] == puuid), None)
@@ -291,7 +293,7 @@ class PiCounts:
 
 
 # puuid, name, tag (lower-case), then its marks: pied, ended on π, hit 4/20,
-# ended on 4/20, ended with 0 kills
+# ended on 4/20, a goose egg
 PiPlayer = tuple[str, str, str, bool, bool, bool, bool, bool]
 PiGame = tuple[str, tuple[PiPlayer, ...]]  # start time (API format), pi_players
 # Each score line's place in a PiPlayer: (hit it, ended on it); None when
@@ -306,7 +308,7 @@ MARKS: dict[str, tuple[int, int | None]] = {
 def pi_players(game: dict, log: list[dict]) -> tuple[PiPlayer, ...]:
     """Everyone in a saved game and its score lines (see MARKS): whether they
     hit 3/14 and 4/20 (see hit_score), whether the game ended on each, and
-    whether they ended on 0 kills. Worked out once per game, as the game never
+    whether it was a goose egg. Worked out once per game, as the game never
     changes once saved."""
     players = game["players"]
     team = [(p.get("team") or "").lower() for p in players]
@@ -361,8 +363,10 @@ def ended_on(player: dict, score: tuple[int, int]) -> bool:
 
 
 def goose_egg(player: dict) -> bool:
-    """Whether a saved game's player ended it with 0 kills."""
-    return player.get("kills") == 0
+    """Whether a saved game's player ended it with 0 kills after dying at
+    least GOOSE_EGG_DEATHS times: proof they stayed and played, so a player
+    who left early or a game cut short by a surrender doesn't count."""
+    return player.get("kills") == 0 and (player.get("deaths") or 0) >= GOOSE_EGG_DEATHS
 
 
 def hit_score(

@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.86.1 - 2026-12-25
+
+Goose eggs count only played-out games.
+
+### Fixed
+
+- A 🥚 goose egg now needs 0 kills and at least 10 deaths, so a game you left early
+  or one cut short by a surrender no longer counts.
+
 ## 1.86.0 - 2026-12-25
 
 4/20s and goose eggs on the Valorant leaderboard.

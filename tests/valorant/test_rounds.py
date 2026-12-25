@@ -654,8 +654,11 @@ def test_log_stats_count_4_20s_and_goose_eggs():
     passed = rounds.log_stats(blaze_log([shot(2, 0), shot(0, 3, 2000)]), PLAYERS, "me")
     assert (passed["blaze"], passed["blaze_end"]) == (1, 0)  # went on to 5/20
     assert rounds.log_stats(blaze_log([]), PLAYERS, "me")["blaze"] == 0  # 4/19
-    zero = [{**PLAYERS[0], "kills": 0, "deaths": 15}, *PLAYERS[1:]]
+    zero = [{**PLAYERS[0], "kills": 0, "deaths": 10}, *PLAYERS[1:]]
     assert rounds.log_stats([], zero, "me")["zero"] == 1
+    # Fewer deaths: they left early, or a surrender cut the game short
+    left = [{**PLAYERS[0], "kills": 0, "deaths": 9}, *PLAYERS[1:]]
+    assert rounds.log_stats([], left, "me")["zero"] == 0
 
 
 def test_pi_players_carry_every_score_line():
