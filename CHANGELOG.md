@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.85.0 - 2026-12-25
+
+Cleaner leaderboard rows.
+
+### Changed
+
+- The Valorant and TFT leaderboards (and their nightly posts) and the Games pied tab no
+  longer put 🥇🥈🥉 behind the top three: the place is already at the start of each row.
+- The Games pied tab no longer shows when each player was last pied, so every row fits
+  on one line on a phone. `/valorant stats` still shows your last π game.
+
 ## 1.84.0 - 2026-12-25
 
 Full names on the leaderboards, and exact π games.

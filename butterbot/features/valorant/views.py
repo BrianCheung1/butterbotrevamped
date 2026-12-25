@@ -1255,8 +1255,8 @@ def _started(started: str | None):
 def pi_lines(players: list[dict], start: int, empty: str = PI_BOARD_EMPTY) -> str:
     """The Games pied tab, most games pied first: like the Ranks tab's rows
     (rank icon, a lined-up box of place, games pied and games that ended on
-    it, then the full name), with the newest pi game behind the name (a
-    Discord time can't go inside the box) and any medal last."""
+    it, then the full name). No medals or last-π time: the place is in the
+    box, and a time after the name would wrap on a phone."""
     if not players:
         return empty
     rows, after = [["#", "Pied", "Exact"]], ["Player"]
@@ -1264,11 +1264,7 @@ def pi_lines(players: list[dict], start: int, empty: str = PI_BOARD_EMPTY) -> st
         place = p.get("place", i)
         exact = p.get("exact", 0)
         rows.append([str(place), str(p["pi"]), str(exact) if exact else "-"])
-        medal = embeds.Icon.MEDALS[place - 1] if place <= 3 else ""
-        moment = _started(p.get("last_pi"))
-        name = embeds.player_name(player(p["name"], p["tag"]))
-        when = f" · {relative(moment)}" if moment else ""
-        after.append(f"{name}{when} {medal}".rstrip())
+        after.append(embeds.player_name(player(p["name"], p["tag"])))
     pi_icon = icons.pi() or PI
     ranks = [icons.rank(p.get("rank")) for p in players]
     return embeds.icon_rows(rows, [pi_icon, *ranks], right={0, 1, 2}, after=after)
