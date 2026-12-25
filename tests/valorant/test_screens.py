@@ -361,7 +361,8 @@ async def test_games_pied_says_when_the_last_one_was():
     then = embeds.relative(datetime(2026, 12, 20, tzinfo=UTC))
     header, line = views.pi_lines([row], 0).splitlines()
     assert "Player" in header and "Pied" in header
-    assert line.endswith(f"` me#NA1 · {then}") and " 2      -`" in line
+    assert line.endswith("` me#NA1") and " 2      -`" in line  # no time: it wraps
+    assert then not in line
 
 
 async def test_a_game_that_ended_on_pi_counts_as_exact():

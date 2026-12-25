@@ -21,6 +21,8 @@ Cleaner leaderboard rows.
 
 - The Valorant and TFT leaderboards (and their nightly posts) and the Games pied tab no
   longer put 🥇🥈🥉 behind the top three: the place is already at the start of each row.
+- The Games pied tab no longer shows when each player was last pied, so every row fits
+  on one line on a phone. `/valorant stats` still shows your last π game.
 
 ## 1.84.0 - 2026-12-25
 
