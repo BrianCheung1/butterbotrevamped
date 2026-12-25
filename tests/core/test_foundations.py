@@ -191,3 +191,15 @@ async def test_refusal_after_an_answer_keeps_the_answer():
     assert not i.original_deleted
     assert i.followups[-1]["ephemeral"]
     assert i.followups[-1]["embed"].title.endswith("Too slow")
+
+
+def test_a_backfill_estimates_when_it_finishes():
+    from datetime import UTC, datetime, timedelta
+
+    from butterbot.core.scheduling import finish_by
+
+    now = datetime(2026, 12, 25, tzinfo=UTC)
+    every = timedelta(minutes=5)
+    assert finish_by(4786, 20, every, now) == now + 240 * every  # 239.3 runs
+    assert finish_by(20, 20, every, now) == now + every
+    assert finish_by(1, 20, every, now) == now + every

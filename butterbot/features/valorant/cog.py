@@ -3,7 +3,7 @@ the midnight leaderboard post and the 6-hour rank refresh."""
 
 import asyncio
 import os
-from datetime import UTC
+from datetime import UTC, timedelta
 from datetime import time as clock_time
 from functools import partial
 from pathlib import Path
@@ -16,7 +16,7 @@ from butterbot.core import app_emojis, cache
 from butterbot.core.checklist import Entry, RemoveChecklist
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.clock import utcnow
-from butterbot.core.embeds import plural
+from butterbot.core.embeds import plural, relative
 from butterbot.core.layout import begin_refresh
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import find_channel
@@ -24,6 +24,7 @@ from butterbot.core.pagination import forget, lasting
 from butterbot.core.replies import refuse
 from butterbot.core.scheduling import (
     activity,
+    finish_by,
     is_live,
     keep_running,
     note,
@@ -49,6 +50,8 @@ from butterbot.features.valorant.repository import (
     PlayerRepository,
 )
 from butterbot.features.valorant.service import (
+    REFETCH_BATCH,
+    STORED_GAMES,
     MMRReport,
     NoMatches,
     ValorantService,
@@ -750,6 +753,18 @@ class Valorant(commands.Cog):
             note(
                 self.refetch_games,
                 f"**{done} of {result.total}** saved games checked for round data"
+                + (
+                    ", done "
+                    + relative(
+                        finish_by(
+                            result.waiting,
+                            REFETCH_BATCH,
+                            timedelta(minutes=REFETCH_EVERY),
+                        )
+                    )
+                    if result.waiting
+                    else ""
+                )
                 + (" (paused: the API is busy)" if result.rate_limited else ""),
             )
         if not result.left:
@@ -768,7 +783,14 @@ class Valorant(commands.Cog):
             text = "Paused: the API is busy, so it tries again next run"
         else:
             text = f"Downloaded **{plural(result.saved, 'stored game')}** in full" + (
-                f", {result.left:,} left" if result.left else ", all done for now"
+                f", {result.left:,} left, done "
+                + relative(
+                    finish_by(
+                        result.left, STORED_GAMES, timedelta(minutes=STORED_EVERY)
+                    )
+                )
+                if result.left
+                else ", all done for now"
             )
         note(self.backfill_stored, text)
 

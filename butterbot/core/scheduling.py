@@ -19,7 +19,7 @@ import inspect
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from discord.ext import tasks
 
@@ -90,6 +90,15 @@ def note(loop: tasks.Loop, text: str | None) -> None:
         _notes.pop(_key(loop), None)
     else:
         _notes[_key(loop)] = text
+
+
+def finish_by(
+    left: int, per_run: int, every: timedelta, now: datetime | None = None
+) -> datetime:
+    """When a job doing `per_run` items every `every` gets through `left`
+    more at this pace: the estimate a backfill's note shows."""
+    runs = -(-left // per_run)  # rounded up
+    return (now or utcnow()) + runs * every
 
 
 def activity(name: str, text: str | None) -> None:
