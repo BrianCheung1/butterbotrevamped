@@ -22,7 +22,7 @@ Jobs tab had two lines for one backlog.
    Fixes one gap.
 2. **Keep both, and drop the 14-day cut** on the 6-hour job. Old games still
    wait 6 hours between runs.
-3. **One "Save games" job** every 5 minutes, one queue newest first, from each
+3. **One "Download games" job** every 5 minutes, one queue newest first, from each
    player's HenrikDev stored list and the top of Riot's match list, both read
    every 6 hours (a new player's on the next run), the queue kept over a
    restart. Refresh ranks only refreshes ranks.

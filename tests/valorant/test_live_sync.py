@@ -499,6 +499,7 @@ async def test_the_save_games_queue_is_kept_over_a_restart(db, games_repo):
     kept = json.loads(json.dumps(before.lists_data()))  # through the file
     after = await leaderboard(db, games_repo, api, names=())
     assert after.load_lists(kept) == 3
+    assert await after.queued() == 2  # n1 and n2, counted before any run
     reads = list_reads(api)
     result = await after.save_leaderboard_games(T0 + timedelta(hours=1), budget=5)
     assert (result.saved, result.left, result.lists) == (1, 0, 0)  # n1; n2 not served

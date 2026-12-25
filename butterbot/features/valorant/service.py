@@ -46,7 +46,7 @@ REFRESH_AFTER_HOURS = 2
 REFRESH_EVERY = 120
 REFRESH_BATCH = 5
 REFETCH_BATCH = 10  # old games downloaded again per run, for rounds and guns
-# The "Save games" job (every few minutes, in the cog) downloads leaderboard
+# The "Download games" job (every few minutes, in the cog) downloads leaderboard
 # players' unsaved games in full, newest first from one queue across everyone
 # (2 requests each, in the background), so /valorant stats, Games pied and
 # older acts have them ready: SAVE_GAMES a run, about 27% of a 30-a-minute
@@ -64,7 +64,7 @@ LISTS_EVERY = timedelta(hours=6)
 
 
 def save_budget(left: int | None) -> int:
-    """Games the next Save games run downloads, from how many the last run
+    """Games the next Download games run downloads, from how many the last run
     left (None: no run yet, and the first reads every list)."""
     return BACKLOG_GAMES if left is not None and left > BACKLOG_AT else SAVE_GAMES
 
@@ -280,7 +280,7 @@ class ValorantService:
         self._unservable: set[str] = set()
         # Leaderboard players' stored games not saved in full yet, by match id:
         # (start, region); read from their stored lists at most once a day.
-        # Save games: match id -> (start, region), and whose lists are in it
+        # Download games: match id -> (start, region), and whose lists are in it
         self._queue: dict[str, tuple[str, str]] = {}
         self._lists_read: datetime | None = None
         self._listed: set[tuple[str, str]] = set()  # (name, tag), lower-case
@@ -829,6 +829,12 @@ class ValorantService:
             todo, budget, unservable=True
         )
         return result
+
+    async def queued(self) -> int:
+        """Games in the Download games queue not saved yet (no API calls): the
+        count to show at startup, before the first run."""
+        todo = await self._unsaved_newest_first(self._queue)
+        return sum(g[1] not in self._unservable for g in todo)
 
     async def _read_lists(self, name: str, tag: str, now: datetime) -> None:
         """Add a player's games to the queue: their HenrikDev stored list,
