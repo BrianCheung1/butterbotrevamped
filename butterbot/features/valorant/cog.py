@@ -51,10 +51,10 @@ from butterbot.features.valorant.repository import (
 )
 from butterbot.features.valorant.service import (
     REFETCH_BATCH,
-    STORED_GAMES,
     MMRReport,
     NoMatches,
     ValorantService,
+    stored_budget,
 )
 
 DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
@@ -67,7 +67,7 @@ FINISH_FOR = 13 * 60
 
 STORED_START_DELAY = 10 * 60  # seconds after startup before the stored backfill
 PIED_CACHE = "valorant_pied"  # games read for Games pied, kept over a restart
-STORED_EVERY = 5  # minutes between stored backfill runs (service.STORED_GAMES each)
+STORED_EVERY = 5  # minutes between stored backfill runs (service.stored_budget each)
 EMOJIS = Path(__file__).with_name("emojis")  # agents, ranks, guns, π
 
 logger = setup_logger("Valorant")
@@ -139,6 +139,7 @@ class Valorant(commands.Cog):
         self.api = HenrikClient()
         self.repo = PlayerRepository(bot.database)
         self._loading: set[asyncio.Task] = set()
+        self._stored_left: int | None = None  # games the last backfill run left
         self.loading = LoadingRepository(bot.database)
         self.service = ValorantService(
             self.api, self.repo, GameRepository(bot.database)
@@ -775,7 +776,11 @@ class Valorant(commands.Cog):
     async def backfill_stored(self) -> None:
         """Downloads a few of leaderboard players' older stored games in full,
         so older acts get rounds, guns and Games pied."""
-        result = await self.service.backfill_stored()
+        result = await self.service.backfill_stored(
+            budget=stored_budget(self._stored_left)
+        )
+        if not result.rate_limited or result.saved:
+            self._stored_left = result.left
         if result.saved:
             logger.info(f"[VALORANT] stored games backfill: {result}")
             await self._read_pied()
@@ -786,7 +791,9 @@ class Valorant(commands.Cog):
                 f", {result.left:,} left, done "
                 + when(
                     finish_by(
-                        result.left, STORED_GAMES, timedelta(minutes=STORED_EVERY)
+                        result.left,
+                        stored_budget(result.left),
+                        timedelta(minutes=STORED_EVERY),
                     )
                 )
                 if result.left
