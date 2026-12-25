@@ -308,12 +308,12 @@ async def test_leaderboard_rows_are_short_and_the_footer_says_when():
     rows = [{"name": "bob", "tag": "na1", "rank": "Gold 3", "elo": 40,
              "last_updated": "2026-01-10 12:00:00"}]  # fmt: skip
     post = layout_text(views.board_post(rows, 0))  # the nightly post
-    assert "❔ `1  Gold 3  40` bob#na1 🥇" in post
+    assert "❔ `1  Gold 3  40` bob#na1" in post
     assert "1 player • Ranks updated <t:" in post and "Page" not in post
     screen = views.LeaderboardScreen(rows, FakeInteraction())
     screen.redraw()
     text = layout_text(screen)
-    assert "❔ `1  Gold 3  40` bob#na1 🥇" in text
+    assert "❔ `1  Gold 3  40` bob#na1" in text
     assert "1 player • Ranks updated <t:" in text and "Page" not in text
     assert not [c for c in screen.walk_children() if isinstance(c, discord.ui.Button)]
 
@@ -361,7 +361,7 @@ async def test_games_pied_says_when_the_last_one_was():
     then = embeds.relative(datetime(2026, 12, 20, tzinfo=UTC))
     header, line = views.pi_lines([row], 0).splitlines()
     assert "Player" in header and "Pied" in header
-    assert line.endswith(f"` me#NA1 · {then} 🥇") and " 2      -`" in line
+    assert line.endswith(f"` me#NA1 · {then}") and " 2      -`" in line
 
 
 async def test_a_game_that_ended_on_pi_counts_as_exact():

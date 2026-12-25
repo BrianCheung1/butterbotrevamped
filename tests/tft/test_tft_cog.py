@@ -226,7 +226,7 @@ async def test_leaderboard_command_shows_saved_ranks(cog):
     [reply] = i.followups
     text = layout_text(reply["view"])
     assert "## 🧩 TFT Leaderboard" in text
-    assert "❔ `1  Gold II  45` Me#NA1 🥇" in text
+    assert "❔ `1  Gold II  45` Me#NA1" in text
 
 
 async def test_leaderboard_finds_one_players_place(cog):

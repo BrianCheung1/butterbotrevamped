@@ -191,21 +191,14 @@ def board_rows(
     rows: list[tuple[int, str, str, str]], icons: list[str], score: str
 ) -> str:
     """Leaderboard rows after each player's rank icon: place, short rank and
-    score lined up in a box (icon_rows), then the full name#tag and 🥇🥈🥉 for
-    the top three."""
-    medals = [
-        Icon.MEDALS[p - 1] if 1 <= p <= len(Icon.MEDALS) else "" for p, *_ in rows
-    ]
+    score lined up in a box (icon_rows), then the full name#tag. No medals:
+    the place is already in the box."""
     return icon_rows(
         [["#", "Rank", score]]
         + [[str(place), short_rank(rank), value] for place, _, rank, value in rows],
         ["🏆", *icons],
         right={0, 2},
-        after=["Player"]
-        + [
-            f"{player_name(name)} {medal}".rstrip()
-            for (_, name, *_), medal in zip(rows, medals)
-        ],
+        after=["Player"] + [player_name(name) for _, name, *_ in rows],
     )
 
 

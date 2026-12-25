@@ -14,7 +14,7 @@ def test_place_labels():
     ]  # fmt: skip
 
 
-def test_tied_players_show_the_same_medal_on_games_pied():
+def test_tied_players_share_a_place_on_games_pied():
     from butterbot.features.valorant.views import pi_lines
 
     rows = placed(
@@ -25,5 +25,5 @@ def test_tied_players_show_the_same_medal_on_games_pied():
         lambda r: r["pi"],
     )
     lines = pi_lines(rows, 0).splitlines()[1:]
-    assert [line.split()[-1] for line in lines] == ["🥇", "🥈", "🥈"]
+    assert not any(m in pi_lines(rows, 0) for m in "🥇🥈🥉")  # the place says it
     assert [line.split("`")[1].split()[0] for line in lines] == ["1", "2", "2"]
