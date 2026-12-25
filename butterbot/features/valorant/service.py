@@ -62,6 +62,18 @@ BACKFILL_GAMES = 20
 # 240 games, about 27% of a 30-a-minute key, an hour while there's a backlog,
 # then only the few new ones. It reads their stored lists again this often.
 STORED_GAMES = 20
+# While a big backlog waits (over BACKLOG_AT games), twice as many a run:
+# 80 requests every 5 minutes, about 53% of the key, until it's down to size.
+BACKLOG_GAMES = 40
+BACKLOG_AT = 500
+
+
+def stored_budget(left: int | None) -> int:
+    """Games the next stored backfill run downloads, from how many the last
+    run left (None: no run yet, and the first reads every stored list)."""
+    return BACKLOG_GAMES if left is not None and left > BACKLOG_AT else STORED_GAMES
+
+
 STORED_LISTS_EVERY = timedelta(hours=24)
 STORED_LIST_TRIES = 3  # 429s in a row before a stored list waits for the next run
 

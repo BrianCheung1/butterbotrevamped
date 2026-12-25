@@ -542,3 +542,17 @@ def test_loading_says_which_games_it_reads():
     assert views.reading_list("week") == "Reading the match list for the last 7 days…"
     assert views.reading_list("all") == "Reading the match list for all stored matches…"
     assert views.period_phrase("session") == "the last 8 hours"
+
+
+def test_the_backfill_goes_faster_through_a_big_backlog():
+    from butterbot.features.valorant.service import (
+        BACKLOG_AT,
+        BACKLOG_GAMES,
+        STORED_GAMES,
+        stored_budget,
+    )
+
+    assert stored_budget(None) == STORED_GAMES  # the first run reads every list
+    assert stored_budget(6091) == BACKLOG_GAMES
+    assert stored_budget(BACKLOG_AT) == STORED_GAMES  # back to normal
+    assert stored_budget(0) == STORED_GAMES
