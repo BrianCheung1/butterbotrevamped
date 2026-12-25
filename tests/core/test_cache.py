@@ -32,3 +32,14 @@ def test_a_cache_waits_out_a_restart(tmp_path, monkeypatch):
     assert after.get("mmr:na:bob:na1") == {"elo": 40}
     assert after.get("match:abc") is None  # matches are in the database already
     assert after.load(tmp_path / "missing.json") == 0  # a first start
+
+
+async def test_worked_out_data_is_kept_over_a_restart(tmp_path, monkeypatch):
+    from butterbot.core import cache as cache_module
+
+    monkeypatch.setattr(cache_module, "CACHE_DIR", tmp_path)
+    assert await cache_module.kept("pied") is None  # a first start
+    await cache_module.keep("pied", {"games": {"a": [1, 2]}})
+    assert await cache_module.kept("pied") == {"games": {"a": [1, 2]}}
+    (tmp_path / "pied.json").write_text("{broken")
+    assert await cache_module.kept("pied") is None

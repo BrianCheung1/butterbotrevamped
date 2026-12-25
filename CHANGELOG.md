@@ -13,6 +13,16 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.83.1 - 2026-12-25
+
+Games pied opens without the wait.
+
+### Fixed
+
+- The Games pied tab on `/valorant leaderboard` opens straight away: the bot reads newly
+  saved games in the background instead of when you click, and no longer reads every
+  game again after an update.
+
 ## 1.83.0 - 2026-12-24
 
 Clearer loading text, names spelled as in Riot, quicker lookups after an update.
