@@ -46,35 +46,29 @@ REFRESH_AFTER_HOURS = 2
 REFRESH_EVERY = 120
 REFRESH_BATCH = 5
 REFETCH_BATCH = 10  # old games downloaded again per run, for rounds and guns
-# The 6-hour job saves leaderboard players' new games (for Games pied, and so
-# /valorant stats has them ready): at most this many a run (about 2 requests
-# each, in the background), from the last SYNC_DAYS. The rest wait a run.
-SYNC_GAMES = 40
-SYNC_DAYS = 14
-# Then, when the recent ones are done, this many older games already on their
-# match lists: about 40 more requests a run, at most. To find more of them,
-# each run also reads one page further back on every list that isn't read to
-# its end (about 2 requests a player).
-BACKFILL_GAMES = 20
-# Each stored backfill run (every STORED_EVERY minutes, in the cog) downloads
-# this many of leaderboard players' HenrikDev stored games in full (2 requests
-# each, in the background), so older acts get rounds, guns and Games pied:
-# 240 games, about 27% of a 30-a-minute key, an hour while there's a backlog,
-# then only the few new ones. It reads their stored lists again this often.
-STORED_GAMES = 20
+# The "Save games" job (every few minutes, in the cog) downloads leaderboard
+# players' unsaved games in full, newest first from one queue across everyone
+# (2 requests each, in the background), so /valorant stats, Games pied and
+# older acts have them ready: SAVE_GAMES a run, about 27% of a 30-a-minute
+# key every 5 minutes.
+SAVE_GAMES = 20
 # While a big backlog waits (over BACKLOG_AT games), twice as many a run:
 # 80 requests every 5 minutes, about 53% of the key, until it's down to size.
 BACKLOG_GAMES = 40
 BACKLOG_AT = 500
+# The queue's lists, read for each player this often (and for a player new to
+# the leaderboard on the next run): HenrikDev's stored list (years of games,
+# one request) and the top of Riot's match list (the newest games even when
+# HenrikDev's store is behind, usually one request).
+LISTS_EVERY = timedelta(hours=6)
 
 
-def stored_budget(left: int | None) -> int:
-    """Games the next stored backfill run downloads, from how many the last
-    run left (None: no run yet, and the first reads every stored list)."""
-    return BACKLOG_GAMES if left is not None and left > BACKLOG_AT else STORED_GAMES
+def save_budget(left: int | None) -> int:
+    """Games the next Save games run downloads, from how many the last run
+    left (None: no run yet, and the first reads every list)."""
+    return BACKLOG_GAMES if left is not None and left > BACKLOG_AT else SAVE_GAMES
 
 
-STORED_LISTS_EVERY = timedelta(hours=24)
 STORED_LIST_TRIES = 3  # 429s in a row before a stored list waits for the next run
 
 
@@ -185,18 +179,10 @@ class PiBoard:
 
 
 @dataclass
-class SyncResult:
-    players: int = 0  # leaderboard players whose match list was read
-    saved: int = 0  # games downloaded and saved
-    left: int = 0  # recent games still to download (the next run)
-    old: int = 0  # older games saved by the backfill
-    rate_limited: bool = False
-
-
-@dataclass
-class StoredBackfill:
-    saved: int = 0  # stored games downloaded in full this run
-    left: int = 0  # stored games still to download
+class SaveRun:
+    saved: int = 0  # games downloaded and saved this run
+    left: int = 0  # games still to download
+    lists: int = 0  # players whose lists were read this run
     rate_limited: bool = False
 
 
@@ -294,8 +280,10 @@ class ValorantService:
         self._unservable: set[str] = set()
         # Leaderboard players' stored games not saved in full yet, by match id:
         # (start, region); read from their stored lists at most once a day.
-        self._stored: dict[str, tuple[str, str]] = {}
-        self._stored_read: datetime | None = None
+        # Save games: match id -> (start, region), and whose lists are in it
+        self._queue: dict[str, tuple[str, str]] = {}
+        self._lists_read: datetime | None = None
+        self._listed: set[tuple[str, str]] = set()  # (name, tag), lower-case
         self.refreshes = Cooldown(REFRESH_EVERY)  # keyed (screen, name, tag)
         # Each saved game's rounds.pi_players by match id, so Games pied
         # reads a game's JSON once, not on every board
@@ -806,99 +794,86 @@ class ValorantService:
         result.waiting, result.total = await self.games.refetch_counts()
         return result
 
-    async def sync_leaderboard(
-        self,
-        now: datetime | None = None,
-        budget: int = SYNC_GAMES,
-        backfill: int = BACKFILL_GAMES,
-    ) -> SyncResult:
-        """Save leaderboard players' recent games, so Games pied and their
-        /valorant stats don't wait for someone to look them up. Reads each
-        match list, then downloads the newest unsaved games across everyone;
-        once those are done, up to `backfill` older ones from their saved
-        match lists, reading one page further back on each list not read to
-        its end. All in the background (people's commands go first)."""
-        result = SyncResult()
+    async def save_leaderboard_games(
+        self, now: datetime | None = None, budget: int = SAVE_GAMES
+    ) -> SaveRun:
+        """Download up to `budget` of leaderboard players' unsaved games,
+        newest first across everyone, skipping ones HenrikDev won't serve. The
+        queue comes from each player's lists, read every LISTS_EVERY (a player
+        new to the leaderboard on the next run): HenrikDev's stored list and
+        the top of Riot's match list. A run stopped by a 429 while reading
+        lists goes on from the lists left. All in the background (people's
+        commands go first)."""
+        result = SaveRun()
         if self.games is None:
             return result
         now = now or utcnow()
-        since = rules.api_time(now - timedelta(days=SYNC_DAYS))
-        wanted: dict[str, tuple[str, str]] = {}  # match id -> (started, region)
-        older: dict[str, tuple[str, str]] = {}  # the same, before `since`
+        if self._lists_read is None or now - self._lists_read >= LISTS_EVERY:
+            self._queue, self._listed, self._lists_read = {}, set(), now
         for p in await self.repo.all():
-            who = f"{p['name']}#{p['tag']}"
+            who = (p["name"].lower(), p["tag"].lower())
+            if who in self._listed:
+                continue  # read since the last full read
             try:
-                region, puuid = await self.locate(p["name"], p["tag"])
-                if puuid is None:
-                    continue
-                async with self._locks.setdefault(puuid, asyncio.Lock()):
-                    state = await self._read_list(
-                        puuid, region, await self.games.sync_state(puuid),
-                        LATER, LIST_CHUNKS, since, now,
-                    )  # fmt: skip
-                    await self.games.set_sync(puuid, state)
-                    if not state.list_end:  # older games to find for the backfill
-                        state = await self._extend_list(puuid, region, state, LATER)
-                        await self.games.set_sync(puuid, state)
+                await self._read_lists(p["name"], p["tag"], now)
             except RateLimited:
-                result.rate_limited = True
-                break
+                result.rate_limited = True  # the lists left wait a run
+                return result
             except ValorantError as e:
-                logger.info(f"[VALORANT] sync skipped {who}: {type(e).__name__}")
-                continue
-            result.players += 1
-            for mid, started in await self.games.history(puuid):
-                (wanted if started >= since else older).setdefault(
-                    mid, (started, region)
-                )
-        if result.rate_limited:  # the API wants a break: games wait a run
-            logger.info(f"[VALORANT] leaderboard games paused: {result}")
-            return result
-        todo = await self._unsaved_newest_first(wanted)
-        result.saved, result.left, result.rate_limited = await self._save_games(
-            todo, budget
-        )
-        if result.left == 0 and not result.rate_limited and backfill:
-            old = await self._unsaved_newest_first(older)
-            old = [g for g in old if g[1] not in self._unservable]
-            result.old, _, result.rate_limited = await self._save_games(
-                old, backfill, unservable=True
-            )
-        logger.info(f"[VALORANT] leaderboard games: {result}")
-        return result
-
-    async def backfill_stored(
-        self, now: datetime | None = None, budget: int = STORED_GAMES
-    ) -> StoredBackfill:
-        """Download up to `budget` of leaderboard players' HenrikDev stored
-        games in full, newest first, skipping ones already saved (a lookup may
-        have saved them) and ones HenrikDev won't serve. Their stored lists are
-        read once a day (one request a player)."""
-        result = StoredBackfill()
-        if self.games is None:
-            return result
-        now = now or utcnow()
-        if self._stored_read is None or now - self._stored_read >= STORED_LISTS_EVERY:
-            found: dict[str, tuple[str, str]] = {}
-            for p in await self.repo.all():
-                try:
-                    stored, region = await self._stored_list(p["name"], p["tag"])
-                except RateLimited:
-                    # Keep what's read, and read every list again next run.
-                    self._stored.update(found)
-                    result.rate_limited = True
-                    return result
-                except ValorantError:
-                    continue
-                for mid, m in stored.items():
-                    found.setdefault(mid, (m["meta"]["started_at"], region))
-            self._stored, self._stored_read = found, now
-        todo = await self._unsaved_newest_first(self._stored)
+                logger.info(f"[VALORANT] lists skipped {p['name']}#{p['tag']}: {e}")
+            self._listed.add(who)
+            result.lists += 1
+        todo = await self._unsaved_newest_first(self._queue)
         todo = [g for g in todo if g[1] not in self._unservable]
         result.saved, result.left, result.rate_limited = await self._save_games(
             todo, budget, unservable=True
         )
         return result
+
+    async def _read_lists(self, name: str, tag: str, now: datetime) -> None:
+        """Add a player's games to the queue: their HenrikDev stored list,
+        then the top of Riot's match list (saved as their history, which a
+        lookup reads too)."""
+        stored, region = await self._stored_list(name, tag)
+        for mid, m in stored.items():
+            self._queue.setdefault(mid, (m["meta"]["started_at"], region))
+        region, puuid = await self.locate(name, tag)
+        if puuid is None:
+            return
+        async with self._locks.setdefault(puuid, asyncio.Lock()):
+            state = await self._read_list(
+                puuid, region, await self.games.sync_state(puuid), LATER, 1, None, now
+            )
+            await self.games.set_sync(puuid, state)
+        for mid, started in await self.games.history(puuid):
+            self._queue.setdefault(mid, (started, region))
+
+    def lists_data(self) -> dict:
+        """The queue and what's been read for it, to keep over a restart, so
+        the first run after one doesn't read every list again (JSON)."""
+        return {
+            "read": self._lists_read.isoformat() if self._lists_read else None,
+            "listed": sorted(list(who) for who in self._listed),
+            "queue": self._queue,
+            "unservable": sorted(self._unservable),
+        }
+
+    def load_lists(self, data) -> int:
+        """Take back what `lists_data` kept (nothing if it's broken); returns
+        how many games are queued."""
+        try:
+            read = datetime.fromisoformat(data["read"]) if data["read"] else None
+            listed = {(name, tag) for name, tag in data["listed"]}
+            queue = {
+                mid: (started, region)
+                for mid, (started, region) in data["queue"].items()
+            }
+            unservable = set(data["unservable"])
+        except (KeyError, TypeError, ValueError):
+            return 0
+        self._lists_read, self._listed, self._queue = read, listed, queue
+        self._unservable |= unservable
+        return len(queue)
 
     async def _stored_list(
         self, name: str, tag: str, tries: int = STORED_LIST_TRIES

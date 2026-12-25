@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.83.2 - 2026-12-25
+
+Leaderboard players' games are saved sooner.
+
+### Fixed
+
+- Valorant leaderboard players' games are saved in the background within minutes to a
+  few hours of being played, instead of up to 6 hours later, and a player new to the
+  leaderboard has their older games saved from the first few minutes, so Games pied and
+  `/valorant stats` catch up sooner.
+
 ## 1.83.1 - 2026-12-25
 
 Games pied opens without the wait.
