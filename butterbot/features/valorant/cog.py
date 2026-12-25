@@ -63,6 +63,7 @@ REFRESH_PAUSE = 60  # seconds between refresh batches, to leave room for command
 FINISH_FOR = 13 * 60
 
 STORED_START_DELAY = 10 * 60  # seconds after startup before the stored backfill
+PIED_CACHE = "valorant_pied"  # games read for Games pied, kept over a restart
 STORED_EVERY = 5  # minutes between stored backfill runs (service.STORED_GAMES each)
 EMOJIS = Path(__file__).with_name("emojis")  # agents, ranks, guns, π
 
@@ -158,10 +159,11 @@ class Valorant(commands.Cog):
         self._track(self._read_pied())
 
     async def _read_pied(self) -> None:
-        """Read every saved game for Games pied once at startup, so the
-        leaderboard's first Games pied click doesn't wait for it."""
+        """Read the saved games Games pied hasn't read yet (at startup, the
+        ones saved since the last stop; after a job, the ones it saved), so a
+        Games pied click doesn't wait for them."""
         try:
-            await self.service.pi_board()
+            await self.service.read_pied()
         except Exception:
             logger.exception("[VALORANT] reading saved games for Games pied failed")
 
@@ -193,6 +195,11 @@ class Valorant(commands.Cog):
             logger.info(f"[VALORANT] {found} API answers kept from before the restart")
         except Exception as e:  # a cold cache only costs API calls
             logger.warning(f"[VALORANT] couldn't read the saved API answers: {e}")
+        try:  # games read for Games pied: reading them all again takes a while
+            read = self.service.load_pied(await cache.kept(PIED_CACHE))
+            logger.info(f"[VALORANT] {read} games read for Games pied kept")
+        except Exception as e:
+            logger.warning(f"[VALORANT] couldn't read the kept Games pied games: {e}")
 
     async def _stash_cache(self) -> None:
         """Keep rank, match-list and account answers over a restart (whole
@@ -203,6 +210,10 @@ class Valorant(commands.Cog):
             )
         except Exception as e:
             logger.warning(f"[VALORANT] couldn't save the API answers: {e}")
+        try:
+            await cache.keep(PIED_CACHE, self.service.pied_data())
+        except Exception as e:
+            logger.warning(f"[VALORANT] couldn't keep the Games pied games: {e}")
 
     # ---------------- Linked accounts (/link) ----------------
 
@@ -713,6 +724,8 @@ class Valorant(commands.Cog):
         await self.service.refresh(pause=REFRESH_PAUSE)
         note(self.refresh_ranks, "Saving leaderboard players' new games")
         result = await self.service.sync_leaderboard()
+        if result.saved or result.old:
+            await self._read_pied()
         note(
             self.refresh_ranks,
             f"Saved **{plural(result.saved, 'new game')}** for "
@@ -730,6 +743,8 @@ class Valorant(commands.Cog):
         result = await self.service.refetch_old_games()
         if result.saved or result.failed:
             logger.info(f"[VALORANT] refetched old games: {result}")
+        if result.saved:
+            await self._read_pied()  # they have round logs now
         if result.total:  # 0: no saved games at all
             done = result.total - result.waiting
             note(
@@ -748,6 +763,7 @@ class Valorant(commands.Cog):
         result = await self.service.backfill_stored()
         if result.saved:
             logger.info(f"[VALORANT] stored games backfill: {result}")
+            await self._read_pied()
         if result.rate_limited and not result.saved:
             text = "Paused: the API is busy, so it tries again next run"
         else:

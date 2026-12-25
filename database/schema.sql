@@ -204,6 +204,8 @@ CREATE TABLE IF NOT EXISTS valorant_games (
     season TEXT,
     data TEXT NOT NULL
 );
+-- The newest game (the act running now) without reading every saved game.
+CREATE INDEX IF NOT EXISTS idx_valorant_games_started_at ON valorant_games(started_at);
 
 -- Each saved game's round log (rounds.round_log): every round's winner, plant,
 -- defuse, each player's economy and the kills, for stats built on rounds.

@@ -1,5 +1,6 @@
 """A small in-memory cache: bounded in size, each entry with its own expiry.
-`save` and `load` carry its live entries over a restart (a JSON file)."""
+`save` and `load` carry its live entries over a restart (a JSON file);
+`keep`/`kept` do the same for any other data JSON can hold."""
 
 import asyncio
 import json
@@ -54,10 +55,7 @@ class TTLCache:
             except (TypeError, ValueError):
                 continue
             items.append([key, expires - now, value])
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temp = path.with_suffix(".tmp")
-        temp.write_text(json.dumps({"saved": time.time(), "items": items}))
-        temp.replace(path)  # never a half-written file
+        write_json(path, {"saved": time.time(), "items": items})
         return len(items)
 
     def load(self, path: Path) -> int:
@@ -77,6 +75,15 @@ class TTLCache:
         return loaded
 
 
+def write_json(path: Path, data) -> None:
+    """Write `data` to `path` as JSON through a temporary file, so a stop
+    halfway never leaves a broken file. Blocking."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(data))
+    temp.replace(path)
+
+
 # Where caches wait out a restart (gitignored, next to the database).
 CACHE_DIR = Path(__file__).resolve().parents[2] / "database" / "cache"
 
@@ -92,3 +99,20 @@ async def stash(
     """At shutdown: keep the live entries for the next start, so the first
     lookups after a deploy don't all go to the API again."""
     return await asyncio.to_thread(cache.save, CACHE_DIR / f"{name}.json", keep)
+
+
+async def keep(name: str, data) -> None:
+    """At shutdown: keep worked-out data (JSON) for the next start."""
+    await asyncio.to_thread(write_json, CACHE_DIR / f"{name}.json", data)
+
+
+async def kept(name: str):
+    """At startup: what `keep` saved, or None (no file, or a broken one)."""
+
+    def read():
+        try:
+            return json.loads((CACHE_DIR / f"{name}.json").read_text())
+        except (OSError, ValueError):
+            return None
+
+    return await asyncio.to_thread(read)

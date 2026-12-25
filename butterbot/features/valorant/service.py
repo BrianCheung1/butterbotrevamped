@@ -787,6 +787,7 @@ class ValorantService:
                 failed.append(mid)
                 continue
             await self.games.save_games([game])
+            self._pied.pop(mid, None)  # read again for Games pied, with its new log
             result.saved += 1
         await self.games.mark_refetch_failed(failed)
         result.failed = len(failed)
@@ -1025,6 +1026,36 @@ class ValorantService:
                 rows = await self.games.logged_games(new)
                 self._pied.update(await asyncio.to_thread(_read_pi, rows))
             return [self._pied[i] for i in ids if i in self._pied]
+
+    async def read_pied(self) -> None:
+        """Read for Games pied the saved games not read yet: the jobs call it
+        after saving games, so a Games pied click has nothing left to read."""
+        await self._pi_games()
+
+    def pied_data(self) -> dict:
+        """The games read for Games pied, to keep over a restart (JSON)."""
+        return {
+            "score": list(rounds.PI_SCORE),
+            "games": {
+                mid: [act, started, [list(p) for p in players]]
+                for mid, (act, (started, players)) in self._pied.items()
+            },
+        }
+
+    def load_pied(self, data) -> int:
+        """Take back what `pied_data` kept (nothing if it was counted for
+        another pi score, or is broken); returns how many games."""
+        try:
+            if data["score"] != list(rounds.PI_SCORE):
+                return 0
+            games = {
+                mid: (act, (started, tuple(tuple(p) for p in players)))
+                for mid, (act, started, players) in data["games"].items()
+            }
+        except (KeyError, TypeError, ValueError):
+            return 0
+        self._pied.update(games)
+        return len(games)
 
     async def remove(self, players: list[tuple[str, str]]) -> list[tuple[str, str]]:
         removed = await self.repo.delete_many(players)

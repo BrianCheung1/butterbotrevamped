@@ -574,6 +574,37 @@ async def test_the_pi_board_reads_each_saved_game_once(db, games_repo, monkeypat
     assert (await service.pi_board()).read == 3 and len(read) == 2
 
 
+async def test_games_read_for_games_pied_are_kept_over_a_restart(db, games_repo):
+    import json
+
+    named = [{**p, "name": p["puuid"].title(), "tag": "NA1"} for p in PLAYERS]
+    pied = pi_log([shot(0, 2, 100), shot(0, 3, 200), shot(0, 4, 300)], [shot(2, 0)])
+    players = PlayerRepository(db)
+    await players.save("Me", "NA1", "Gold 1", 10)
+    await games_repo.save_games(
+        [{"id": "a", "started_at": "2026-12-01T00:00:00Z", "season": "e1",
+          "players": named, "r": pied}]
+    )  # fmt: skip
+    before = ValorantService(None, players, games_repo)
+    await before.read_pied()  # what a job does after saving games
+    kept = json.loads(json.dumps(before.pied_data()))  # through the file
+
+    after = ValorantService(None, players, games_repo)
+    assert after.load_pied(kept) == 1
+    assert after._pied == before._pied
+    read = []
+
+    async def logged_games(ids):
+        read.append(ids)
+        return []
+
+    games_repo.logged_games = logged_games
+    assert [p["pi"] for p in (await after.pi_board()).rows] == [1]
+    assert read == []  # nothing read again after the restart
+    assert after.load_pied({**kept, "score": [4, 14]}) == 0  # another pi score
+    assert after.load_pied(None) == 0  # no file
+
+
 async def test_the_pi_board_also_counts_this_act_alone(db, games_repo):
     named = [{**p, "name": p["puuid"].title(), "tag": "NA1"} for p in PLAYERS]
     three_kills = [shot(0, 2, 100), shot(0, 3, 200), shot(0, 4, 300)]
