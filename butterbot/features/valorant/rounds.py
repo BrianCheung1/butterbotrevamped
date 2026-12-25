@@ -36,6 +36,7 @@ GAME_VERSION = 3  # ... and a round log
 PISTOL_ROUNDS = (0, 12)  # first round of each half
 TRADE_MS = 5000  # a teammate kills your killer within this: you were traded
 PI_SCORE = (3, 14)  # kills, deaths: a "π game" (3.14) if it's ever the score
+BLAZE_SCORE = (4, 20)  # kills, deaths: a "4/20" if it's ever the score
 ABILITIES = "Abilities"
 MELEE = "Melee"
 SIDES = {"attacker": "atk", "defender": "def"}  # winning_team_role, lowercased
@@ -237,6 +238,9 @@ def log_stats(log: list[dict], players: list[dict], puuid: str) -> dict | None:
         pi       1 if their score was 3 kills and 14 deaths at some moment
                  (a "π game"), else 0
         pi_end   1 if the game ended on that score (an exact π), else 0
+        blaze    1 if their score was 4 kills and 20 deaths at some moment
+        blaze_end  1 if the game ended on that score, else 0
+        zero     1 if they ended the game with 0 kills (a goose egg), else 0
     None when they aren't in the game."""
     team = [(p.get("team") or "").lower() for p in players]
     me = next((i for i, p in enumerate(players) if p["puuid"] == puuid), None)
@@ -247,7 +251,10 @@ def log_stats(log: list[dict], players: list[dict], puuid: str) -> dict | None:
     out = {"fd": [0, 0], "trade": [0, 0], "tk": 0, "kills": 0,
            "buy": {}, "site": {}, "retake": [0, 0],
            "pi": int(hit_score(log, team, me, PI_SCORE)),
-           "pi_end": int(ended_on_pi(players[me]))}  # fmt: skip
+           "pi_end": int(ended_on(players[me], PI_SCORE)),
+           "blaze": int(hit_score(log, team, me, BLAZE_SCORE)),
+           "blaze_end": int(ended_on(players[me], BLAZE_SCORE)),
+           "zero": int(goose_egg(players[me]))}  # fmt: skip
     for number, rnd in enumerate(log):
         won = rnd.get("w") == mine
         kills = [k for k in rnd.get("k") or [] if k[3] != "Bomb"]
@@ -275,37 +282,51 @@ def log_stats(log: list[dict], players: list[dict], puuid: str) -> dict | None:
 
 @dataclass
 class PiCounts:
-    pied: dict[tuple[str, str], int]  # games pied by (name, tag), lower-case
+    pied: dict[tuple[str, str], int]  # games marked by (name, tag), lower-case
     games: int  # saved games with a tracked player in them
     puuids: set[str]  # the tracked players' puuids, as seen in those games
-    last: dict[tuple[str, str], str] = field(default_factory=dict)  # newest pi game
+    last: dict[tuple[str, str], str] = field(default_factory=dict)  # newest one
     first: str | None = None  # the oldest game counted (a tracked player in it)
-    exact: dict[tuple[str, str], int] = field(default_factory=dict)  # ended 3/14
+    exact: dict[tuple[str, str], int] = field(default_factory=dict)  # ended on it
 
 
-# puuid, name, tag (lower-case), pied, ended the game on it (an "exact" pi)
-PiPlayer = tuple[str, str, str, bool, bool]
+# puuid, name, tag (lower-case), then its marks: pied, ended on π, hit 4/20,
+# ended on 4/20, ended with 0 kills
+PiPlayer = tuple[str, str, str, bool, bool, bool, bool, bool]
 PiGame = tuple[str, tuple[PiPlayer, ...]]  # start time (API format), pi_players
+# Each score line's place in a PiPlayer: (hit it, ended on it); None when
+# only the end counts
+MARKS: dict[str, tuple[int, int | None]] = {
+    "pi": (3, 4),
+    "blaze": (5, 6),
+    "zero": (7, None),
+}
 
 
 def pi_players(game: dict, log: list[dict]) -> tuple[PiPlayer, ...]:
-    """Everyone in a saved game, whether they were pied (see hit_score) and
-    whether the game ended on it: worked out once per game, as the game never
+    """Everyone in a saved game and its score lines (see MARKS): whether they
+    hit 3/14 and 4/20 (see hit_score), whether the game ended on each, and
+    whether they ended on 0 kills. Worked out once per game, as the game never
     changes once saved."""
     players = game["players"]
     team = [(p.get("team") or "").lower() for p in players]
     return tuple(
         (p["puuid"], p["name"].lower(), p["tag"].lower(),
-         hit_score(log, team, i, PI_SCORE), ended_on_pi(p))
+         hit_score(log, team, i, PI_SCORE), ended_on(p, PI_SCORE),
+         hit_score(log, team, i, BLAZE_SCORE), ended_on(p, BLAZE_SCORE),
+         goose_egg(p))
         for i, p in enumerate(players)
     )  # fmt: skip
 
 
-def pi_counts(games: list[PiGame], tracked: set[tuple[str, str]]) -> PiCounts:
-    """Games pied for each tracked (name, tag), lower-case, and when their
-    newest one started, across saved games of (start time, pi_players).
-    Players are matched by the puuid their name was seen with, so games from
-    before a rename count."""
+def pi_counts(
+    games: list[PiGame], tracked: set[tuple[str, str]], mark: str = "pi"
+) -> PiCounts:
+    """Games with a score line (`mark`, see MARKS) for each tracked (name,
+    tag), lower-case, and when their newest one started, across saved games
+    of (start time, pi_players). Players are matched by the puuid their name
+    was seen with, so games from before a rename count."""
+    hit, end = MARKS[mark]
     games = list(games)
     puuids = {
         puuid: (name, tag)
@@ -318,24 +339,30 @@ def pi_counts(games: list[PiGame], tracked: set[tuple[str, str]]) -> PiCounts:
     last: dict[tuple[str, str], str] = {}
     counted, first = 0, None
     for started, game in games:
-        mine = [(p[0], p[3], p[4]) for p in game if p[0] in puuids]
+        mine = [p for p in game if p[0] in puuids]
         if mine:
             counted += 1
             first = min(first or started, started)
-        for puuid, pied, ended in mine:
-            if pied:
-                key = puuids[puuid]
+        for p in mine:
+            if p[hit]:
+                key = puuids[p[0]]
                 counts[key] += 1
                 last[key] = max(last.get(key, started), started)
-                if ended:
+                if end is not None and p[end]:
                     exact[key] = exact.get(key, 0) + 1
     return PiCounts(counts, counted, set(puuids), last, first, exact)
 
 
-def ended_on_pi(player: dict) -> bool:
-    """Whether a saved game's player ended it at exactly 3 kills, 14 deaths
-    (the scoreboard's numbers, which a replay of the kills always matches)."""
-    return (player.get("kills"), player.get("deaths")) == PI_SCORE
+def ended_on(player: dict, score: tuple[int, int]) -> bool:
+    """Whether a saved game's player ended it at exactly `score` (kills,
+    deaths: the scoreboard's numbers, which a replay of the kills always
+    matches)."""
+    return (player.get("kills"), player.get("deaths")) == score
+
+
+def goose_egg(player: dict) -> bool:
+    """Whether a saved game's player ended it with 0 kills."""
+    return player.get("kills") == 0
 
 
 def hit_score(

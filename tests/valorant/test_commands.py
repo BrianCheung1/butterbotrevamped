@@ -77,7 +77,7 @@ class Service:
         self.pi_reads = getattr(self, "pi_reads", 0) + 1
         from butterbot.features.valorant.service import PiBoard
 
-        return PiBoard([{**BOARD[1], "pi": 3}, {**BOARD[0], "pi": 1}], 40, 52)
+        return PiBoard([{**BOARD[1], "count": 3}, {**BOARD[0], "count": 1}], 40, 52)
 
     async def remove(self, players):
         known = {(e["name"].lower(), e["tag"].lower()) for e in BOARD}
@@ -459,11 +459,14 @@ async def test_games_pied_switches_between_this_act_and_all_time(cog):
     from butterbot.features.valorant.service import PiBoard
 
     cog.service = Service()
-    everyone = [{**BOARD[1], "pi": 3, "place": 1}, {**BOARD[0], "pi": 1, "place": 2}]
+    everyone = [
+        {**BOARD[1], "count": 3, "place": 1},
+        {**BOARD[0], "count": 1, "place": 2},
+    ]
 
     async def pi_board():
         return PiBoard(
-            everyone, 40, 52, "e11a6", [{**BOARD[0], "pi": 1, "place": 1}], 9,
+            everyone, 40, 52, "e11a6", [{**BOARD[0], "count": 1, "place": 1}], 9,
             "2026-10-14T02:12:49.831Z",
         )  # fmt: skip
 
@@ -482,6 +485,34 @@ async def test_games_pied_switches_between_this_act_and_all_time(cog):
     await press(screen, "This act", FakeInteraction())
     text = layout_text(screen)
     assert "amy" not in text and "Counting from" not in text
+
+
+async def test_4_20s_and_goose_eggs_have_their_own_tabs(cog):
+    from butterbot.features.valorant.service import PiBoard
+
+    cog.service = Service()
+    blazed = [{**BOARD[1], "count": 2, "exact": 1, "place": 1}]
+    eggs = [{**BOARD[0], "count": 1, "exact": 0, "place": 1}]
+
+    async def pi_board():
+        return PiBoard([], 40, 40, others={"blaze": (blazed, []), "zero": (eggs, eggs)})
+
+    cog.service.pi_board = pi_board
+    await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
+    screen = i.followups[0]["view"]
+    labels = [
+        c.label for c in screen.walk_children() if isinstance(c, discord.ui.Button)
+    ]
+    assert labels == ["Ranks", "π Games pied", "🌿 4/20s", "🥚 Goose eggs"]
+    await press(screen, "🌿 4/20s", FakeInteraction())
+    text = layout_text(screen)
+    assert "Most 4/20s" in text and "Exact" in text and "amy#EU2" in text
+    assert "4/20: your score hit 4 kills, 20 deaths" in text
+    await press(screen, "🥚 Goose eggs", FakeInteraction())
+    text = layout_text(screen)
+    assert "Most goose eggs" in text and "BoB#NA1" in text
+    assert "Exact" not in text  # a 0-kill game can only end on it
+    assert "ended the game with 0 kills" in text
 
 
 # ---------------- Linked accounts (/link) ----------------

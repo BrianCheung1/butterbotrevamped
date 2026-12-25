@@ -176,6 +176,19 @@ class PiBoard:
     act_rows: list[dict] = field(default_factory=list)  # the same, this act only
     act_read: int = 0  # their games read from this act
     since: str | None = None  # the oldest game counted (API time)
+    # The other score lines (rounds.MARKS: "blaze", "zero"): their rows all
+    # time and this act, like rows and act_rows
+    others: dict[str, tuple[list[dict], list[dict]]] = field(default_factory=dict)
+
+    def ranked(self, mark: str, this_act: bool) -> list[dict]:
+        """A score line's rows (each has "count" and "exact"), this act or
+        all time."""
+        rows, act_rows = (
+            (self.rows, self.act_rows)
+            if mark == "pi"
+            else self.others.get(mark, ([], []))
+        )
+        return act_rows if this_act else rows
 
 
 @dataclass
@@ -996,15 +1009,24 @@ class ValorantService:
         read out of the ones the bot knows of (no API calls)."""
         players = await self.repo.all()
         games = await self._pi_games()
-        board, counted = _pi_board(players, [g for _, g in games])
+        every = [g for _, g in games]
+        board, counted = _pi_board(players, every)
         act = await self.games.latest_season() if self.games else None
         this_act = [g for season, g in games if act and season == act]
         act_board, act_counted = _pi_board(players, this_act)
+        others = {
+            mark: (
+                _pi_board(players, every, mark)[0],
+                _pi_board(players, this_act, mark)[0],
+            )
+            for mark in rounds.MARKS
+            if mark != "pi"
+        }
         puuids = sorted(counted.puuids)
         unread = await self.games.unsaved(puuids) if self.games else 0
         return PiBoard(
             board, counted.games, counted.games + unread,
-            act, act_board, act_counted.games, counted.first,
+            act, act_board, act_counted.games, counted.first, others,
         )  # fmt: skip
 
     async def _pi_games(self) -> list[tuple[str | None, rounds.PiGame]]:
@@ -1142,7 +1164,9 @@ class ValorantService:
         return result
 
 
-PIED_FORMAT = 2  # kept Games pied games: 2 added "ended on it" to each player
+# kept Games pied games: 2 added "ended on it" to each player, 3 the 4/20
+# and 0-kill marks
+PIED_FORMAT = 3
 
 
 def _read_pi(rows: list[tuple[str, str | None, str, str, str]]) -> dict:
@@ -1153,19 +1177,15 @@ def _read_pi(rows: list[tuple[str, str | None, str, str, str]]) -> dict:
 
 
 def _pi_board(
-    players: list[dict], games: list[rounds.PiGame]
+    players: list[dict], games: list[rounds.PiGame], mark: str = "pi"
 ) -> tuple[list[dict], rounds.PiCounts]:
+    """Leaderboard players with a score line (`mark`), most games first."""
     tracked = {(p["name"].lower(), p["tag"].lower()): p for p in players}
-    counted = rounds.pi_counts(games, set(tracked))
+    counted = rounds.pi_counts(games, set(tracked), mark)
     board = [
-        {
-            **tracked[key],
-            "pi": n,
-            "exact": counted.exact.get(key, 0),
-            "last_pi": counted.last.get(key),
-        }
+        {**tracked[key], "count": n, "exact": counted.exact.get(key, 0)}
         for key, n in counted.pied.items()
         if n
     ]
-    board.sort(key=lambda p: (-p["pi"], -p["exact"], p["name"].lower()))
-    return placed(board, lambda p: p["pi"]), counted
+    board.sort(key=lambda p: (-p["count"], -p["exact"], p["name"].lower()))
+    return placed(board, lambda p: p["count"]), counted

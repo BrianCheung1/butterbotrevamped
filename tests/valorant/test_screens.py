@@ -320,7 +320,7 @@ async def test_leaderboard_rows_are_short_and_the_footer_says_when():
     async def stats(interaction):
         pass
 
-    pied = PiBoard([{**rows[0], "pi": 3, "place": 1}], 10, 12, "e9a3", [], 4)
+    pied = PiBoard([{**rows[0], "count": 3, "place": 1}], 10, 12, "e9a3", [], 4)
     card = views.PlacementCard({**rows[0], "place": 1}, 1, pied, stats)
     card.redraw()
     text = layout_text(card)
@@ -356,7 +356,7 @@ async def test_games_pied_says_when_the_last_one_was():
     moment = rules.parse_time(game["meta"]["started_at"])
     pied = page_parts(views.stats_overview(report))["π Games pied"]
     assert pied == f"• **1** • 50.0% chance to pi • {embeds.relative(moment)}"
-    row = {"name": "me", "tag": "NA1", "pi": 2, "place": 1,
+    row = {"name": "me", "tag": "NA1", "count": 2, "place": 1,
            "last_pi": "2026-12-20T00:00:00Z"}  # fmt: skip
     then = embeds.relative(datetime(2026, 12, 20, tzinfo=UTC))
     header, line = views.pi_lines([row], 0).splitlines()
@@ -370,7 +370,7 @@ async def test_a_game_that_ended_on_pi_counts_as_exact():
     report.totals.log_games, report.totals.log = 4, {"pi": 2, "pi_end": 1}
     pied = page_parts(views.stats_overview(report))["π Games pied"]
     assert pied.startswith("• **2** • 50.0% chance to pi • 🎯 **1** ended 3/14")
-    row = {"name": "me", "tag": "NA1", "pi": 2, "exact": 1, "place": 1}
+    row = {"name": "me", "tag": "NA1", "count": 2, "exact": 1, "place": 1}
     assert " 2      1`" in views.pi_lines([row], 0).splitlines()[1]
 
     async def stats(interaction):
@@ -391,5 +391,28 @@ async def test_a_game_that_ended_on_pi_counts_as_exact():
 def test_ending_a_game_on_3_14_is_an_exact_pi():
     from butterbot.features.valorant import rounds
 
-    assert rounds.ended_on_pi({"kills": 3, "deaths": 14})
-    assert not rounds.ended_on_pi({"kills": 4, "deaths": 15})
+    assert rounds.ended_on({"kills": 3, "deaths": 14}, rounds.PI_SCORE)
+    assert not rounds.ended_on({"kills": 4, "deaths": 15}, rounds.PI_SCORE)
+
+
+async def test_4_20s_and_goose_eggs_show_only_when_the_player_has_one():
+    report = await stats_report()
+    report.totals.log_games, report.totals.log = 4, {"pi": 1}
+    parts = page_parts(views.stats_overview(report))
+    assert "🌿 4/20s" not in parts and "🥚 Goose eggs" not in parts
+    report.totals.log = {"pi": 1, "blaze": 2, "blaze_end": 1, "zero": 1}
+    parts = page_parts(views.stats_overview(report))
+    assert parts["🌿 4/20s"] == "• **2** • 🎯 **1** ended 4/20"
+    assert parts["🥚 Goose eggs"] == "• **1**"
+
+    async def stats(interaction):
+        pass
+
+    entry = {"name": "me", "tag": "NA1", "rank": "Gold 3", "elo": 40, "place": 1}
+    row = {"name": "me", "tag": "NA1", "count": 1, "exact": 0, "place": 3}
+    board = PiBoard([], 4, 4, "e9a3", [], 0, others={"zero": ([row], [])})
+    card = views.PlacementCard(entry, 1, board, stats)
+    card.redraw()
+    text = layout_text(card)
+    assert "🥚 Goose eggs • **0** this act • **1** (#3) all time" in text
+    assert "4/20s" not in text  # none of those

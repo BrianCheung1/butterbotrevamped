@@ -515,7 +515,7 @@ async def test_the_pi_board_counts_each_tracked_player_across_saved_games(
     await players.save("Me", "NA1", "Gold 1", 10)
     await players.save("You", "NA1", "Gold 2", 20)
     board = await ValorantService(None, players, games_repo).pi_board()
-    assert [(p["name"], p["pi"]) for p in board.rows] == [("Me", 3)]  # nobody else
+    assert [(p["name"], p["count"]) for p in board.rows] == [("Me", 3)]  # nobody else
     assert (board.read, board.known) == (4, 4)
 
 
@@ -566,10 +566,10 @@ async def test_the_pi_board_reads_each_saved_game_once(db, games_repo, monkeypat
 
     monkeypatch.setattr(games_repo, "logged_games", logged_games)
     await games_repo.save_games([game("a"), game("b")])
-    assert [p["pi"] for p in (await service.pi_board()).rows] == [2]
+    assert [p["count"] for p in (await service.pi_board()).rows] == [2]
     await games_repo.save_games([game("c")])
     board = await service.pi_board()
-    assert [(p["pi"], p["place"]) for p in board.rows] == [(3, 1)]
+    assert [(p["count"], p["place"]) for p in board.rows] == [(3, 1)]
     assert read == [["a", "b"], ["c"]]  # only the new game the second time
     assert (await service.pi_board()).read == 3 and len(read) == 2
 
@@ -599,7 +599,7 @@ async def test_games_read_for_games_pied_are_kept_over_a_restart(db, games_repo)
         return []
 
     games_repo.logged_games = logged_games
-    assert [p["pi"] for p in (await after.pi_board()).rows] == [1]
+    assert [p["count"] for p in (await after.pi_board()).rows] == [1]
     assert read == []  # nothing read again after the restart
     assert after.load_pied({**kept, "score": [4, 14]}) == 0  # another pi score
     assert after.load_pied(None) == 0  # no file
@@ -620,9 +620,9 @@ async def test_the_pi_board_also_counts_this_act_alone(db, games_repo):
     players = PlayerRepository(db)
     await players.save("Me", "NA1", "Gold 1", 10)
     board = await ValorantService(None, players, games_repo).pi_board()
-    assert [p["pi"] for p in board.rows] == [3] and board.read == 3
+    assert [p["count"] for p in board.rows] == [3] and board.read == 3
     assert board.act == "e11a6"  # the newest game's act
-    assert [p["pi"] for p in board.act_rows] == [1] and board.act_read == 1
+    assert [p["count"] for p in board.act_rows] == [1] and board.act_read == 1
 
 
 def test_pi_counts_keep_each_players_newest_pi_game():
@@ -636,3 +636,63 @@ def test_pi_counts_keep_each_players_newest_pi_game():
     assert counted.exact == {("me", "na1"): 1}
     assert counted.last == {("me", "na1"): "2026-12-10T00:00:00Z"}  # not the 20th
     assert counted.first == "2026-12-01T00:00:00Z"  # the oldest game counted
+
+
+def blaze_log(last: list[tuple]) -> list[dict]:
+    """19 deaths for "me" (0), then 4 kills, then `last`."""
+    four = [shot(0, 2, 100), shot(0, 3, 200), shot(0, 4, 300), shot(0, 2, 350)]
+    return [logged("blue", [shot(2, 0)]) for _ in range(19)] + [
+        logged("blue", four),
+        logged("blue", last),
+    ]
+
+
+def test_log_stats_count_4_20s_and_goose_eggs():
+    ended = [{**PLAYERS[0], "kills": 4, "deaths": 20}, *PLAYERS[1:]]
+    stats = rounds.log_stats(blaze_log([shot(2, 0)]), ended, "me")
+    assert (stats["blaze"], stats["blaze_end"], stats["zero"]) == (1, 1, 0)
+    passed = rounds.log_stats(blaze_log([shot(2, 0), shot(0, 3, 2000)]), PLAYERS, "me")
+    assert (passed["blaze"], passed["blaze_end"]) == (1, 0)  # went on to 5/20
+    assert rounds.log_stats(blaze_log([]), PLAYERS, "me")["blaze"] == 0  # 4/19
+    zero = [{**PLAYERS[0], "kills": 0, "deaths": 15}, *PLAYERS[1:]]
+    assert rounds.log_stats([], zero, "me")["zero"] == 1
+
+
+def test_pi_players_carry_every_score_line():
+    named = [{**p, "name": p["puuid"].title(), "tag": "NA1"} for p in PLAYERS]
+    game = {"players": [{**named[0], "kills": 4, "deaths": 20}, *named[1:]]}
+    me = rounds.pi_players(game, blaze_log([shot(2, 0)]))[0]
+    assert me == ("me", "me", "na1", False, False, True, True, False)
+
+
+def test_pi_counts_count_any_score_line():
+    me = ("me", "me", "na1", False, False, True, False, False)
+    ended = ("me", "me", "na1", False, False, True, True, True)
+    games = [("2026-12-01T00:00:00Z", (me,)), ("2026-12-02T00:00:00Z", (ended,))]
+    blaze = rounds.pi_counts(games, {("me", "na1")}, "blaze")
+    assert (blaze.pied, blaze.exact) == ({("me", "na1"): 2}, {("me", "na1"): 1})
+    zero = rounds.pi_counts(games, {("me", "na1")}, "zero")
+    assert (zero.pied, zero.exact) == ({("me", "na1"): 1}, {})  # no exact 0
+    assert rounds.pi_counts(games, {("me", "na1")}).pied == {("me", "na1"): 0}
+
+
+async def test_the_board_has_4_20s_and_goose_eggs_too(db, games_repo):
+    named = [{**p, "name": p["puuid"].title(), "tag": "NA1"} for p in PLAYERS]
+    ended = [{**named[0], "kills": 4, "deaths": 20}, *named[1:]]
+    zero = [{**named[0], "kills": 0, "deaths": 12}, *named[1:]]
+
+    def game(match_id, season, players, log):
+        return {"id": match_id, "started_at": "2026-12-01T00:00:00Z",
+                "season": season, "players": players, "r": log}  # fmt: skip
+
+    await games_repo.save_games([
+        game("a", "e11a5", ended, blaze_log([shot(2, 0)])),
+        game("b", "e11a6", zero, []),
+    ])  # fmt: skip
+    players = PlayerRepository(db)
+    await players.save("Me", "NA1", "Gold 1", 10)
+    board = await ValorantService(None, players, games_repo).pi_board()
+    assert [(p["count"], p["exact"]) for p in board.ranked("blaze", False)] == [(1, 1)]
+    assert board.ranked("blaze", True) == []  # not this act
+    assert [p["count"] for p in board.ranked("zero", True)] == [1]
+    assert board.ranked("pi", False) == board.rows == []
