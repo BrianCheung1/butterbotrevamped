@@ -16,7 +16,7 @@ from butterbot.core import app_emojis, cache
 from butterbot.core.checklist import Entry, RemoveChecklist
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.clock import utcnow
-from butterbot.core.embeds import plural, relative
+from butterbot.core.embeds import plural, when
 from butterbot.core.layout import begin_refresh
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import find_channel
@@ -755,7 +755,7 @@ class Valorant(commands.Cog):
                 f"**{done} of {result.total}** saved games checked for round data"
                 + (
                     ", done "
-                    + relative(
+                    + when(
                         finish_by(
                             result.waiting,
                             REFETCH_BATCH,
@@ -784,7 +784,7 @@ class Valorant(commands.Cog):
         else:
             text = f"Downloaded **{plural(result.saved, 'stored game')}** in full" + (
                 f", {result.left:,} left, done "
-                + relative(
+                + when(
                     finish_by(
                         result.left, STORED_GAMES, timedelta(minutes=STORED_EVERY)
                     )
