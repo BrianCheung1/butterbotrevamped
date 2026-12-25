@@ -134,7 +134,7 @@ def _key(loop: tasks.Loop) -> str:
 
 
 def _title(qualname: str) -> str:
-    """'Valorant.refetch_games' -> 'Valorant • Refetch games'."""
+    """'Valorant.download_games' -> 'Valorant • Download games'."""
     owner, _, name = qualname.rpartition(".")
     words = name.strip("_").replace("_", " ").capitalize()
     owner = re.sub(r"Cog$", "", owner.rpartition(".")[2])

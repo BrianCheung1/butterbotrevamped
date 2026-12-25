@@ -16,7 +16,7 @@ from butterbot.core import app_emojis, cache
 from butterbot.core.checklist import Entry, RemoveChecklist
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.clock import utcnow
-from butterbot.core.embeds import plural, when
+from butterbot.core.embeds import plural, relative, when
 from butterbot.core.layout import begin_refresh
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import find_channel
@@ -54,7 +54,7 @@ from butterbot.features.valorant.service import (
     MMRReport,
     NoMatches,
     ValorantService,
-    stored_budget,
+    save_budget,
 )
 
 DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
@@ -65,9 +65,10 @@ REFRESH_PAUSE = 60  # seconds between refresh batches, to leave room for command
 # edit a command's reply for 15 minutes.
 FINISH_FOR = 13 * 60
 
-STORED_START_DELAY = 10 * 60  # seconds after startup before the stored backfill
+SAVE_START_DELAY = 10 * 60  # seconds after startup before Download games first runs
 PIED_CACHE = "valorant_pied"  # games read for Games pied, kept over a restart
-STORED_EVERY = 5  # minutes between stored backfill runs (service.stored_budget each)
+LISTS_CACHE = "valorant_lists"  # Download games' queue, kept over a restart
+SAVE_EVERY = 5  # minutes between Download games runs (service.save_budget each)
 EMOJIS = Path(__file__).with_name("emojis")  # agents, ranks, guns, π
 
 logger = setup_logger("Valorant")
@@ -139,7 +140,7 @@ class Valorant(commands.Cog):
         self.api = HenrikClient()
         self.repo = PlayerRepository(bot.database)
         self._loading: set[asyncio.Task] = set()
-        self._stored_left: int | None = None  # games the last backfill run left
+        self._save_left: int | None = None  # games the last Download games run left
         self.loading = LoadingRepository(bot.database)
         self.service = ValorantService(
             self.api, self.repo, GameRepository(bot.database)
@@ -155,12 +156,26 @@ class Valorant(commands.Cog):
             return  # tests: nothing to resume, and the jobs would wait forever
         await self._restore_cache()
         start_jobs(
-            self.bot, self.daily_leaderboard, self.refresh_ranks, self.refetch_games,
-            self.backfill_stored,
+            self.bot, self.daily_leaderboard, self.refresh_ranks, self.upgrade_saved_games,
+            self.download_games,
         )  # fmt: skip
         self._track(self._resume_loading())
         self._track(self._load_emojis())
         self._track(self._read_pied())
+        self._track(self._note_queued())
+
+    async def _note_queued(self) -> None:
+        """At startup, the games the kept queue still has to download, so the
+        Jobs tab shows them before the first run (which waits a while)."""
+        try:
+            left = await self.service.queued()
+        except Exception:
+            logger.exception("[VALORANT] counting the Download games queue failed")
+            return
+        if left:
+            self._save_left = left  # the first run goes at the backlog's pace
+            first = utcnow() + timedelta(seconds=SAVE_START_DELAY)
+            note(self.download_games, f"{left:,} left, first run {relative(first)}")
 
     async def _read_pied(self) -> None:
         """Read the saved games Games pied hasn't read yet (at startup, the
@@ -187,8 +202,8 @@ class Valorant(commands.Cog):
             task.cancel()
         self.daily_leaderboard.cancel()
         self.refresh_ranks.cancel()
-        self.refetch_games.cancel()
-        self.backfill_stored.cancel()
+        self.upgrade_saved_games.cancel()
+        self.download_games.cancel()
         if is_live(self.bot):
             await self._stash_cache()
         await self.api.close()
@@ -204,6 +219,13 @@ class Valorant(commands.Cog):
             logger.info(f"[VALORANT] {read} games read for Games pied kept")
         except Exception as e:
             logger.warning(f"[VALORANT] couldn't read the kept Games pied games: {e}")
+        try:  # Download games' lists: reading them all again takes a while
+            queued = self.service.load_lists(await cache.kept(LISTS_CACHE))
+            logger.info(f"[VALORANT] {queued} games queued to save kept")
+        except Exception as e:
+            logger.warning(
+                f"[VALORANT] couldn't read the kept Download games lists: {e}"
+            )
 
     async def _stash_cache(self) -> None:
         """Keep rank, match-list and account answers over a restart (whole
@@ -218,6 +240,10 @@ class Valorant(commands.Cog):
             await cache.keep(PIED_CACHE, self.service.pied_data())
         except Exception as e:
             logger.warning(f"[VALORANT] couldn't keep the Games pied games: {e}")
+        try:
+            await cache.keep(LISTS_CACHE, self.service.lists_data())
+        except Exception as e:
+            logger.warning(f"[VALORANT] couldn't keep the Download games lists: {e}")
 
     # ---------------- Linked accounts (/link) ----------------
 
@@ -722,26 +748,18 @@ class Valorant(commands.Cog):
     @tasks.loop(hours=6)
     @keep_running
     async def refresh_ranks(self) -> None:
-        """Updates saved players' ranks for the leaderboard and autocomplete,
-        then saves their new games (for Games pied and /valorant stats), and
-        a few older ones once those are done."""
-        await self.service.refresh(pause=REFRESH_PAUSE)
-        note(self.refresh_ranks, "Saving leaderboard players' new games")
-        result = await self.service.sync_leaderboard()
-        if result.saved or result.old:
-            await self._read_pied()
+        """Updates saved players' ranks for the leaderboard and autocomplete
+        (Download games saves their games)."""
+        result = await self.service.refresh(pause=REFRESH_PAUSE)
         note(
             self.refresh_ranks,
-            f"Saved **{plural(result.saved, 'new game')}** for "
-            f"{plural(result.players, 'player')}"
-            + (f", {result.left} left for the next run" if result.left else "")
-            + (f", plus {plural(result.old, 'older game')}" if result.old else "")
+            f"Updated **{plural(result.updated, 'rank')}**"
             + (" (paused: the API is busy)" if result.rate_limited else ""),
         )
 
     @tasks.loop(minutes=REFETCH_EVERY)
     @keep_running
-    async def refetch_games(self) -> None:
+    async def upgrade_saved_games(self) -> None:
         """Downloads old saved games again for their full round data; stops
         once every one has been checked."""
         result = await self.service.refetch_old_games()
@@ -752,7 +770,7 @@ class Valorant(commands.Cog):
         if result.total:  # 0: no saved games at all
             done = result.total - result.waiting
             note(
-                self.refetch_games,
+                self.upgrade_saved_games,
                 f"**{done} of {result.total}** saved games checked for round data"
                 + (
                     ", done "
@@ -769,48 +787,49 @@ class Valorant(commands.Cog):
                 + (" (paused: the API is busy)" if result.rate_limited else ""),
             )
         if not result.left:
-            self.refetch_games.stop()  # all done; new games already have them
+            self.upgrade_saved_games.stop()  # all done; new games already have them
 
-    @tasks.loop(minutes=STORED_EVERY)
+    @tasks.loop(minutes=SAVE_EVERY)
     @keep_running
-    async def backfill_stored(self) -> None:
-        """Downloads a few of leaderboard players' older stored games in full,
-        so older acts get rounds, guns and Games pied."""
-        result = await self.service.backfill_stored(
-            budget=stored_budget(self._stored_left)
+    async def download_games(self) -> None:
+        """Downloads leaderboard players' unsaved games in full, newest first
+        (their lists read every 6 hours, a new player's right away), for
+        /valorant stats, Games pied and older acts."""
+        result = await self.service.save_leaderboard_games(
+            budget=save_budget(self._save_left)
         )
         if not result.rate_limited or result.saved:
-            self._stored_left = result.left
+            self._save_left = result.left
         if result.saved:
-            logger.info(f"[VALORANT] stored games backfill: {result}")
+            logger.info(f"[VALORANT] save games: {result}")
             await self._read_pied()
         if result.rate_limited and not result.saved:
             text = "Paused: the API is busy, so it tries again next run"
         else:
-            text = f"Downloaded **{plural(result.saved, 'stored game')}** in full" + (
+            text = f"Saved **{plural(result.saved, 'game')}**" + (
                 f", {result.left:,} left, done "
                 + when(
                     finish_by(
                         result.left,
-                        stored_budget(result.left),
-                        timedelta(minutes=STORED_EVERY),
+                        save_budget(result.left),
+                        timedelta(minutes=SAVE_EVERY),
                     )
                 )
                 if result.left
                 else ", all done for now"
             )
-        note(self.backfill_stored, text)
+        note(self.download_games, text)
 
-    @backfill_stored.before_loop
+    @download_games.before_loop
     async def _after_startup_jobs(self) -> None:
         """Start a while after the bot is up: the startup jobs use the API
-        first, and reading every stored list then hits its limit."""
+        first, and reading every list then hits its limit."""
         await self.bot.wait_until_ready()
-        await asyncio.sleep(STORED_START_DELAY)
+        await asyncio.sleep(SAVE_START_DELAY)
 
     @daily_leaderboard.before_loop
     @refresh_ranks.before_loop
-    @refetch_games.before_loop
+    @upgrade_saved_games.before_loop
     async def _wait_until_ready(self) -> None:
         await self.bot.wait_until_ready()
 

@@ -202,7 +202,7 @@ def fake_loop(qualname, running=True, hours=None, minutes=None, time=(), doc="")
 async def test_jobs_tab_shows_each_job_and_its_progress(no_jobs):
     scheduling = no_jobs
     refetch = fake_loop(
-        "Valorant.refetch_games",
+        "Valorant.upgrade_saved_games",
         running=False,
         minutes=2,
         doc="Downloads old games again;\n    stops when done.\n\n    More detail.",
@@ -213,16 +213,16 @@ async def test_jobs_tab_shows_each_job_and_its_progress(no_jobs):
         scheduling._loops[loop.coro.__qualname__] = loop
 
     @scheduling.keep_running
-    async def refetch_games():
+    async def upgrade_saved_games():
         pass
 
     @scheduling.keep_running
     async def refresh_ranks():
         raise RuntimeError("API down")
 
-    refetch_games.__wrapped__.__qualname__ = "Valorant.refetch_games"
+    upgrade_saved_games.__wrapped__.__qualname__ = "Valorant.upgrade_saved_games"
     refresh_ranks.__wrapped__.__qualname__ = "Valorant.refresh_ranks"
-    await refetch_games()
+    await upgrade_saved_games()
     await refresh_ranks()
     scheduling.note(refetch, "**371 of 371** saved games checked")
     scheduling.activity("Valorant stats loading", "2 screens still downloading games")
@@ -236,12 +236,15 @@ async def test_jobs_tab_shows_each_job_and_its_progress(no_jobs):
     lines = [line.rstrip() for line in table.splitlines()[1:]]
     assert lines[0].startswith("Job")
     assert [line.split()[0] for line in lines[1:]] == [
-        "Backups", "Nightly", "Valorant", "Refetch", "\x1b[31m!Refresh",
+        "Backups", "Nightly", "Valorant", "\x1b[31m!Refresh", "Upgrade",
     ]  # fmt: skip
     assert lines[2].split()[-2:] == ["1d", "6h"]
-    assert lines[4].split()[-2:] == ["2m", "done"]
+    assert lines[5].split()[-2:] == ["2m", "done"]
     assert all(len(line) <= embeds.TABLE_WIDTH for line in lines if "\x1b" not in line)
-    assert "**Valorant • Refetch games** • **371 of 371** saved games checked" in text
+    assert (
+        "**Valorant • Upgrade saved games** • **371 of 371** saved games checked"
+        in text
+    )
     assert "⏳ **Valorant stats loading** • 2 screens still downloading games" in text
     assert "Downloads old games again" not in text  # only once picked
 
@@ -249,7 +252,7 @@ async def test_jobs_tab_shows_each_job_and_its_progress(no_jobs):
     details = _texts(picked)[-1].content
     assert details.startswith("**⚠️ Valorant • Refresh ranks**")
     assert "Every 6 h • last run **failed** <t:" in details and "next <t:" in details
-    done = botstats.job_details(scheduling.jobs()[1])
+    done = botstats.job_details(scheduling.jobs()[2])
     assert done.splitlines()[1] == "Downloads old games again; stops when done."
     assert "• finished" in done and done.endswith("**371 of 371** saved games checked")
 
@@ -258,11 +261,11 @@ async def test_jobs_tab_shows_each_job_and_its_progress(no_jobs):
     view.redraw()
     menu = next(i for i in view.walk_children() if isinstance(i, discord.ui.Select))
     assert [o.label for o in menu.options] == [
-        "Backups • Nightly", "Valorant • Refetch games", "Valorant • Refresh ranks",
+        "Backups • Nightly", "Valorant • Refresh ranks", "Valorant • Upgrade saved games",
     ]  # fmt: skip
     scheduling.activity("Valorant stats loading", None)
     scheduling.note(refetch, None)
-    assert scheduling.activities() == {} and scheduling.jobs()[1].note is None
+    assert scheduling.activities() == {} and scheduling.jobs()[2].note is None
 
 
 def test_no_jobs_running(no_jobs):

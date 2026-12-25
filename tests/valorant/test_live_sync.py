@@ -1,6 +1,7 @@
 """/valorant stats from Riot's match list and shared saved games; the request queue."""
 
 import asyncio
+from datetime import timedelta
 
 import pytest
 
@@ -392,122 +393,73 @@ async def test_queued_request_retries_after_a_429(monkeypatch):
     assert await client.live_matches("bob", "1", "na") == [{"x": 1}]
 
 
-# ---------------- The 6-hour job: leaderboard players' new games ----------------
+# ---------------- Save games: leaderboard players' games ----------------
 
 
-async def leaderboard_sync(db, games_repo, api, budget, backfill=0, service=None):
+async def leaderboard(db, games_repo, api, names=("me", "you")):
+    """A service whose leaderboard has these players (in every fake game)."""
     from butterbot.features.valorant.repository import PlayerRepository
 
     players = PlayerRepository(db)
-    for name in ("me", "you"):  # in every game, on both teams
+    for name in names:
         await players.save(name, "NA1", "Gold 3", 40)
-    service = service or ValorantService(api, players, games_repo)
-    return await service.sync_leaderboard(T0, budget, backfill)
+    return ValorantService(api, players, games_repo)
 
 
-async def test_the_6_hour_job_saves_leaderboard_players_new_games(db, games_repo):
-    api = FakeApi(season_games())  # 25 from the last day, 15 from 3 weeks ago
-    result = await leaderboard_sync(db, games_repo, api, budget=10)
-    assert (result.players, result.saved, result.left) == (2, 10, 15)
-    got = [c[1] for c in api.calls if c[0] == "game"]
-    assert got == [f"n{i}" for i in range(10)]  # newest first, shared games once
-    result = await leaderboard_sync(db, games_repo, api, budget=40)
-    assert (result.saved, result.left) == (15, 0)  # older than 14 days: left alone
+def list_reads(api, before=0):
+    return sum(kind == "list" for kind, _ in api.calls[before:])
+
+
+async def test_save_games_queues_both_lists_newest_first(db, games_repo):
+    games = [v4(f"n{i}", 1 + i) for i in range(5)]  # Riot's list has these
+    games += [v4(f"o{i}", 24 * 100 + i) for i in range(5)]  # an older act's
+    stored = [stored_match(f"o{i}", 24 * 100 + i, 13, 5) for i in range(5)]
+    api = FakeApi(games, listed=5, stored=stored)
+    api.missing = {"o3"}  # HenrikDev won't serve this one
+    service = await leaderboard(db, games_repo, api)
+    result = await service.save_leaderboard_games(T0, budget=6)
+    assert (result.saved, result.left, result.lists) == (6, 4, 2)
+    got = [arg for kind, arg in api.calls if kind == "game"]
+    assert got == ["n0", "n1", "n2", "n3", "n4", "o0"]  # newest first, each once
+    reads = list_reads(api)
+    result = await service.save_leaderboard_games(T0 + timedelta(hours=1), budget=6)
+    assert (result.saved, result.left, result.lists) == (3, 0, 0)  # o3 isn't served
+    assert list_reads(api) == reads  # lists aren't read again within 6 hours
     api.calls = []
-    result = await leaderboard_sync(db, games_repo, api, budget=40)
-    assert result.saved == 0 and not any(c[0] == "game" for c in api.calls)
+    result = await service.save_leaderboard_games(T0 + timedelta(hours=2), budget=6)
+    assert result.saved == 0 and not any(kind == "game" for kind, _ in api.calls)
 
 
-async def test_the_6_hour_job_waits_when_the_api_is_busy(db, games_repo):
-    api = FakeApi(season_games(), fail={"game"})
-    result = await leaderboard_sync(db, games_repo, api, budget=10)
-    assert result.rate_limited and (result.saved, result.left) == (0, 25)
-    api.fail = {"list"}
-    api.calls = []
-    result = await leaderboard_sync(db, games_repo, api, budget=10)
-    assert result.rate_limited and not any(c[0] == "game" for c in api.calls)
-
-
-async def test_the_6_hour_job_backfills_older_games_once_recent_ones_are_saved(
+async def test_save_games_reads_lists_every_6_hours_and_new_players_next_run(
     db, games_repo
 ):
-    from butterbot.features.valorant.api import PlayerNotFound
-    from butterbot.features.valorant.repository import PlayerRepository
+    api = FakeApi([v4("n0", 1)])
+    service = await leaderboard(db, games_repo, api, names=("me",))
+    await service.save_leaderboard_games(T0)
+    assert list_reads(api) == 1
+    await service.repo.save("new", "NA1", "Gold 1", 10)  # joins the leaderboard
+    result = await service.save_leaderboard_games(T0 + timedelta(minutes=5))
+    assert result.lists == 1 and list_reads(api) == 2  # only the new player's
+    result = await service.save_leaderboard_games(T0 + timedelta(hours=6))
+    assert result.lists == 2 and list_reads(api) == 4  # everyone, 6 hours on
 
-    api = FakeApi(season_games())  # 25 recent, 15 from 3 weeks ago
-    service = ValorantService(api, PlayerRepository(db), games_repo)
-    result = await leaderboard_sync(db, games_repo, api, 10, 5, service)
-    assert (result.saved, result.left, result.old) == (10, 15, 0)  # recent first
-    result = await leaderboard_sync(db, games_repo, api, 40, 5, service)
-    assert (result.saved, result.left, result.old) == (15, 0, 5)  # then 5 older
-    real_game = api.game
 
-    async def gone(match_id, region, priority):  # too old for HenrikDev
-        if match_id.startswith("o") and match_id != "o14":
-            raise PlayerNotFound
-        return await real_game(match_id, region, priority)
-
-    api.game = gone
-    result = await leaderboard_sync(db, games_repo, api, 40, 20, service)
-    assert result.old == 1  # o14; the other 9 aren't served
+async def test_save_games_waits_when_the_api_is_busy(db, games_repo):
+    api = FakeApi(season_games(), fail={"game"})
+    service = await leaderboard(db, games_repo, api)
+    result = await service.save_leaderboard_games(T0, budget=10)
+    assert result.rate_limited and (result.saved, result.left) == (0, 20)
+    api.fail = {"list"}
+    service = await leaderboard(db, games_repo, api)
     api.calls = []
-    result = await leaderboard_sync(db, games_repo, api, 40, 20, service)
-    assert result.old == 0 and not any(c[0] == "game" for c in api.calls)
-
-
-async def test_the_6_hour_job_reads_one_page_further_back_each_run(db, games_repo):
-    games = [v4(f"n{i}", 1 + i) for i in range(5)]  # recent
-    games += [v4(f"o{i}", 24 * 21 + i) for i in range(60)]  # 3 weeks ago
-    api = FakeApi(games)
-    known = []
-    for _ in range(4):
-        api.calls = []
-        await leaderboard_sync(db, games_repo, api, budget=0)
-        known.append(len(await games_repo.history("me")))
-        assert sum(c[0] == "list" for c in api.calls) <= 4  # 2 players, 2 each
-    assert known == [40, 60, 65, 65]  # a page further back each run, to the end
-    assert (await games_repo.sync_state("me")).list_end
-
-
-async def test_the_stored_backfill_downloads_stored_games_in_full(db, games_repo):
-    from datetime import timedelta
-
-    from butterbot.features.valorant.repository import PlayerRepository
-
-    games = [v4(f"o{i}", 24 * 100 + i) for i in range(5)]  # an older act's
-    stored = [stored_match(f"o{i}", 24 * 100 + i, 13, 5) for i in range(5)]
-    api = FakeApi(games, listed=0, stored=stored)
-    lists = []
-    real = api.matches
-
-    async def matches(*args, **kwargs):
-        lists.append(args[0])
-        return await real(*args, **kwargs)
-
-    api.matches = matches
-    api.missing = {"o3"}  # HenrikDev won't serve this one
-    players = PlayerRepository(db)
-    await players.save("me", "NA1", "Gold 3", 40)
-    service = ValorantService(api, players, games_repo)
-    result = await service.backfill_stored(T0, budget=2)
-    assert (result.saved, result.left) == (2, 3)
-    assert set(await games_repo.games(["o0", "o1"])) == {"o0", "o1"}  # newest first
-    result = await service.backfill_stored(T0 + timedelta(hours=1), budget=2)
-    assert (result.saved, result.left) == (1, 1)  # o2; o3 isn't served
-    result = await service.backfill_stored(T0 + timedelta(hours=2), budget=2)
-    assert (result.saved, result.left) == (1, 0)  # o4; o3 isn't asked for again
-    assert lists == ["me"]  # the stored list is read once a day
-    await service.backfill_stored(T0 + timedelta(hours=25))
-    assert lists == ["me", "me"]
+    result = await service.save_leaderboard_games(T0, budget=10)
+    assert result.rate_limited and not any(kind == "game" for kind, _ in api.calls)
 
 
 async def test_a_busy_stored_list_is_retried_then_left_for_the_next_run(
     db, games_repo, monkeypatch
 ):
-    from datetime import timedelta
-
     from butterbot.features.valorant import service as service_module
-    from butterbot.features.valorant.repository import PlayerRepository
 
     waits = []
 
@@ -526,16 +478,33 @@ async def test_a_busy_stored_list_is_retried_then_left_for_the_next_run(
         return await real(*args, **kwargs)
 
     api.matches = matches
-    players = PlayerRepository(db)
-    await players.save("me", "NA1", "Gold 3", 40)
-    service = ValorantService(api, players, games_repo)
-    result = await service.backfill_stored(T0)
+    service = await leaderboard(db, games_repo, api, names=("me",))
+    result = await service.save_leaderboard_games(T0)
     assert result.rate_limited and result.saved == 0
     assert waits == [30, 30]  # waited twice, gave up on the third
     busy[:] = [True]  # one 429: waited out within the run
-    result = await service.backfill_stored(T0 + timedelta(hours=1))  # not a day
+    result = await service.save_leaderboard_games(T0 + timedelta(minutes=5))
     assert (result.saved, result.rate_limited) == (1, False)
     assert waits == [30, 30, 30]
+
+
+async def test_the_save_games_queue_is_kept_over_a_restart(db, games_repo):
+    import json
+
+    games = [v4(f"n{i}", 1 + i) for i in range(3)]
+    api = FakeApi(games)
+    api.missing = {"n2"}
+    before = await leaderboard(db, games_repo, api, names=("me",))
+    await before.save_leaderboard_games(T0, budget=1)
+    kept = json.loads(json.dumps(before.lists_data()))  # through the file
+    after = await leaderboard(db, games_repo, api, names=())
+    assert after.load_lists(kept) == 3
+    assert await after.queued() == 2  # n1 and n2, counted before any run
+    reads = list_reads(api)
+    result = await after.save_leaderboard_games(T0 + timedelta(hours=1), budget=5)
+    assert (result.saved, result.left, result.lists) == (1, 0, 0)  # n1; n2 not served
+    assert list_reads(api) == reads  # no list read again after the restart
+    assert after.load_lists(None) == 0  # no file
 
 
 def test_loading_says_which_games_it_reads():
@@ -544,15 +513,15 @@ def test_loading_says_which_games_it_reads():
     assert views.period_phrase("session") == "the last 8 hours"
 
 
-def test_the_backfill_goes_faster_through_a_big_backlog():
+def test_save_games_goes_faster_through_a_big_backlog():
     from butterbot.features.valorant.service import (
         BACKLOG_AT,
         BACKLOG_GAMES,
-        STORED_GAMES,
-        stored_budget,
+        SAVE_GAMES,
+        save_budget,
     )
 
-    assert stored_budget(None) == STORED_GAMES  # the first run reads every list
-    assert stored_budget(6091) == BACKLOG_GAMES
-    assert stored_budget(BACKLOG_AT) == STORED_GAMES  # back to normal
-    assert stored_budget(0) == STORED_GAMES
+    assert save_budget(None) == SAVE_GAMES  # the first run reads every list
+    assert save_budget(6091) == BACKLOG_GAMES
+    assert save_budget(BACKLOG_AT) == SAVE_GAMES  # back to normal
+    assert save_budget(0) == SAVE_GAMES
