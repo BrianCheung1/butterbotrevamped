@@ -1029,6 +1029,7 @@ class ValorantService:
         """The games read for Games pied, to keep over a restart (JSON)."""
         return {
             "score": list(rounds.PI_SCORE),
+            "format": PIED_FORMAT,
             "games": {
                 mid: [act, started, [list(p) for p in players]]
                 for mid, (act, (started, players)) in self._pied.items()
@@ -1037,9 +1038,13 @@ class ValorantService:
 
     def load_pied(self, data) -> int:
         """Take back what `pied_data` kept (nothing if it was counted for
-        another pi score, or is broken); returns how many games."""
+        another pi score or kept in an older shape, or is broken); returns how
+        many games."""
         try:
-            if data["score"] != list(rounds.PI_SCORE):
+            if (
+                data["score"] != list(rounds.PI_SCORE)
+                or data.get("format") != PIED_FORMAT
+            ):
                 return 0
             games = {
                 mid: (act, (started, tuple(tuple(p) for p in players)))
@@ -1137,6 +1142,9 @@ class ValorantService:
         return result
 
 
+PIED_FORMAT = 2  # kept Games pied games: 2 added "ended on it" to each player
+
+
 def _read_pi(rows: list[tuple[str, str | None, str, str, str]]) -> dict:
     return {
         match_id: (act, (started, rounds.pi_players(json.loads(game), json.loads(log))))
@@ -1150,9 +1158,14 @@ def _pi_board(
     tracked = {(p["name"].lower(), p["tag"].lower()): p for p in players}
     counted = rounds.pi_counts(games, set(tracked))
     board = [
-        {**tracked[key], "pi": n, "last_pi": counted.last.get(key)}
+        {
+            **tracked[key],
+            "pi": n,
+            "exact": counted.exact.get(key, 0),
+            "last_pi": counted.last.get(key),
+        }
         for key, n in counted.pied.items()
         if n
     ]
-    board.sort(key=lambda p: (-p["pi"], p["name"].lower()))
+    board.sort(key=lambda p: (-p["pi"], -p["exact"], p["name"].lower()))
     return placed(board, lambda p: p["pi"]), counted

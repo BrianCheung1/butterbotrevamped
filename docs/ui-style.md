@@ -60,6 +60,10 @@ against it, on a phone-width window as well as desktop.
 - **A table that needs an icon per row is `embeds.icon_rows`** (agents, the Matches tab, a
   scoreboard): each row is its own monospace box after its icon, so the columns still line
   up. No colours there; same width limit. Maps, with no icons, stay a code block.
+- **A player's name never goes in a leaderboard row's box**: the box holds only the short
+  columns (place, `embeds.short_rank`, numbers), and the full `name#tag` follows it as
+  plain text (`embeds.player_name`, passed as `after`), which isn't fixed-width and so
+  never needs cutting. Players need the whole name and tag to find themselves.
 - **Colour in a table only repeats what the text says** (W green, L red, your row yellow):
   phones may show the table in one colour.
 - Inside pills and tables there are no custom emojis, bold or Discord timestamps: put

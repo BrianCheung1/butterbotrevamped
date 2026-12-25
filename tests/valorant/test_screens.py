@@ -308,12 +308,12 @@ async def test_leaderboard_rows_are_short_and_the_footer_says_when():
     rows = [{"name": "bob", "tag": "na1", "rank": "Gold 3", "elo": 40,
              "last_updated": "2026-01-10 12:00:00"}]  # fmt: skip
     post = layout_text(views.board_post(rows, 0))  # the nightly post
-    assert "❔ `1  bob#na1  Gold 3  40` 🥇" in post
+    assert "❔ `1  Gold 3  40` bob#na1 🥇" in post
     assert "1 player • Ranks updated <t:" in post and "Page" not in post
     screen = views.LeaderboardScreen(rows, FakeInteraction())
     screen.redraw()
     text = layout_text(screen)
-    assert "❔ `1  bob#na1  Gold 3  40` 🥇" in text
+    assert "❔ `1  Gold 3  40` bob#na1 🥇" in text
     assert "1 player • Ranks updated <t:" in text and "Page" not in text
     assert not [c for c in screen.walk_children() if isinstance(c, discord.ui.Button)]
 
@@ -361,4 +361,34 @@ async def test_games_pied_says_when_the_last_one_was():
     then = embeds.relative(datetime(2026, 12, 20, tzinfo=UTC))
     header, line = views.pi_lines([row], 0).splitlines()
     assert "Player" in header and "Pied" in header
-    assert line.endswith(f"` {then} 🥇") and "me#NA1" in line and " 2`" in line
+    assert line.endswith(f"` me#NA1 · {then} 🥇") and " 2      -`" in line
+
+
+async def test_a_game_that_ended_on_pi_counts_as_exact():
+    report = await stats_report()
+    report.totals.log_games, report.totals.log = 4, {"pi": 2, "pi_end": 1}
+    pied = page_parts(views.stats_overview(report))["π Games pied"]
+    assert pied.startswith("• **2** • 50.0% chance to pi • 🎯 **1** ended 3/14")
+    row = {"name": "me", "tag": "NA1", "pi": 2, "exact": 1, "place": 1}
+    assert " 2      1`" in views.pi_lines([row], 0).splitlines()[1]
+
+    async def stats(interaction):
+        pass
+
+    entry = {"name": "me", "tag": "NA1", "rank": "Gold 3", "elo": 40, "place": 1}
+    pied_board = PiBoard([row], 4, 4, "e9a3", [], 0)
+    card = views.PlacementCard(entry, 1, pied_board, stats)
+    card.redraw()
+    text = layout_text(card)
+    assert "🎯 Ended 3/14 • **0** this act • **1** all time" in text
+    no_exact = PiBoard([{**row, "exact": 0}], 4, 4, "e9a3", [], 0)
+    card = views.PlacementCard(entry, 1, no_exact, stats)
+    card.redraw()
+    assert "Ended 3/14" not in layout_text(card)  # only once someone has one
+
+
+def test_ending_a_game_on_3_14_is_an_exact_pi():
+    from butterbot.features.valorant import rounds
+
+    assert rounds.ended_on_pi({"kills": 3, "deaths": 14})
+    assert not rounds.ended_on_pi({"kills": 4, "deaths": 15})

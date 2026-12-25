@@ -168,28 +168,44 @@ def table(
     return "```ansi\n" + "\n".join(lines) + "\n```"
 
 
-# name#tag cut to this in a leaderboard row: 30 characters with "Platinum II"
-BOARD_NAME_WIDTH = 11
+# Rank words cut short for a leaderboard row's box ("Ascendant 2" -> "Asc 2"),
+# so the box stays narrow and the full name fits after it on a phone.
+SHORT_RANK_WORDS = {
+    "Platinum": "Plat", "Emerald": "Emer", "Diamond": "Dia", "Ascendant": "Asc",
+    "Immortal": "Imm", "Grandmaster": "GM", "Challenger": "Chall",
+}  # fmt: skip
+
+
+def short_rank(rank: str) -> str:
+    """'Ascendant 2' -> 'Asc 2', 'Platinum II' -> 'Plat II'; others as they are."""
+    return " ".join(SHORT_RANK_WORDS.get(word, word) for word in rank.split())
+
+
+def player_name(name: str) -> str:
+    """A player's full name#tag as plain text behind a row's box (never cut:
+    plain text isn't fixed-width, so it fits where a box couldn't)."""
+    return discord.utils.escape_markdown(name)
 
 
 def board_rows(
     rows: list[tuple[int, str, str, str]], icons: list[str], score: str
 ) -> str:
-    """Leaderboard rows (place, name#tag, rank, score) after each player's
-    rank icon, lined up (icon_rows), with 🥇🥈🥉 behind the top three; the
-    name is cut to fit a phone."""
+    """Leaderboard rows after each player's rank icon: place, short rank and
+    score lined up in a box (icon_rows), then the full name#tag and 🥇🥈🥉 for
+    the top three."""
     medals = [
         Icon.MEDALS[p - 1] if 1 <= p <= len(Icon.MEDALS) else "" for p, *_ in rows
     ]
     return icon_rows(
-        [["#", "Player", "Rank", score]]
-        + [
-            [str(place), clip(name, BOARD_NAME_WIDTH), rank, value]
-            for place, name, rank, value in rows
-        ],
+        [["#", "Rank", score]]
+        + [[str(place), short_rank(rank), value] for place, _, rank, value in rows],
         ["🏆", *icons],
-        right={0, 3},
-        after=["", *medals],
+        right={0, 2},
+        after=["Player"]
+        + [
+            f"{player_name(name)} {medal}".rstrip()
+            for (_, name, *_), medal in zip(rows, medals)
+        ],
     )
 
 

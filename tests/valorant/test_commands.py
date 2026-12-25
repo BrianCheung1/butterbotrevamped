@@ -363,7 +363,7 @@ async def test_the_leaderboards_games_pied_tab(cog):
     assert not screen.is_finished()  # one page, but tabs to press
     await press(screen, "π Games pied", click := FakeInteraction())
     text = layout_text(screen)
-    assert "`1  amy#EU2     3` 🥇\n❔ `2  BoB#NA1     1` 🥈" in text
+    assert "`1     3      -` amy#EU2 🥇\n❔ `2     1      -` BoB#NA1 🥈" in text
     assert "2 players • 40/52 games read" in text
     assert click.response.is_done()  # deferred while it reads the saved games
     await press(screen, "Ranks", FakeInteraction())
@@ -472,11 +472,11 @@ async def test_games_pied_switches_between_this_act_and_all_time(cog):
     screen = i.followups[0]["view"]
     await press(screen, "π Games pied", FakeInteraction())
     text = layout_text(screen)  # opens on this act
-    assert "`1  BoB#NA1     1` 🥇" in text and "amy" not in text
+    assert "`1     1      -` BoB#NA1 🥇" in text and "amy" not in text
     assert "1 player • V26 Act 6 • 9 games read" in text
     await press(screen, "All time", FakeInteraction())
     text = layout_text(screen)
-    assert "`1  amy#EU2     3` 🥇" in text
+    assert "`1     3      -` amy#EU2 🥇" in text
     assert "40/52 games read" in text
     assert "Counting from <t:1791943969:D>. A game counts once" in text
     await press(screen, "This act", FakeInteraction())

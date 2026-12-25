@@ -127,6 +127,7 @@ def _when(match: dict) -> str:
 
 
 PI = "π"  # a game where the score was 3 kills, 14 deaths at some point
+EXACT = "🎯"  # a π game that ended on 3 kills, 14 deaths
 
 
 def pi_mark() -> str:
@@ -289,12 +290,14 @@ def stats_overview(report: StatsReport, loading: bool = False) -> layout.Page:
     body = [layout.block("📈 Numbers", breakdowns.numbers(t))]
     lines = []
     if t.log_games:  # replayed from round logs: games saved before them can't say
-        pied = t.log.get("pi", 0)
-        # "Games pied • 6 • 1.9% chance to pi": of the games with round logs,
-        # then when the newest one was
+        pied, exact = t.log.get("pi", 0), t.log.get("pi_end", 0)
+        # "Games pied • 6 • 1.9% chance to pi • 🎯 1 ended 3/14": of the games
+        # with round logs, then when the newest one was
         lines.append(
             f"**{icons.pi() or PI} Games pied** • **{pied}** • "
-            f"{100 * pied / t.log_games:.1f}% chance to pi" + _last_pi(report)
+            f"{100 * pied / t.log_games:.1f}% chance to pi"
+            + (f" • {EXACT} **{exact}** ended 3/14" if exact else "")
+            + _last_pi(report)
         )
     lines.append(f"**📅 Last 10 games** {form_line(report.matches) or '–'}")
     if t.win_streak or t.loss_streak:  # its own line: both don't fit on a phone
@@ -1251,21 +1254,24 @@ def _started(started: str | None):
 
 def pi_lines(players: list[dict], start: int, empty: str = PI_BOARD_EMPTY) -> str:
     """The Games pied tab, most games pied first: like the Ranks tab's rows
-    (rank icon, then a lined-up box), with the newest pi game behind the box
-    (a Discord time can't go inside it), before any medal so the times line up."""
+    (rank icon, a lined-up box of place, games pied and games that ended on
+    it, then the full name), with the newest pi game behind the name (a
+    Discord time can't go inside the box) and any medal last."""
     if not players:
         return empty
-    rows, after = [["#", "Player", "Pied"]], [""]
+    rows, after = [["#", "Pied", "Exact"]], ["Player"]
     for i, p in enumerate(players, start=start + 1):
         place = p.get("place", i)
-        name = embeds.clip(player(p["name"], p["tag"]), embeds.BOARD_NAME_WIDTH)
-        rows.append([str(place), name, str(p["pi"])])
+        exact = p.get("exact", 0)
+        rows.append([str(place), str(p["pi"]), str(exact) if exact else "-"])
         medal = embeds.Icon.MEDALS[place - 1] if place <= 3 else ""
         moment = _started(p.get("last_pi"))
-        after.append(" ".join(x for x in (moment and relative(moment), medal) if x))
+        name = embeds.player_name(player(p["name"], p["tag"]))
+        when = f" · {relative(moment)}" if moment else ""
+        after.append(f"{name}{when} {medal}".rstrip())
     pi_icon = icons.pi() or PI
     ranks = [icons.rank(p.get("rank")) for p in players]
-    return embeds.icon_rows(rows, [pi_icon, *ranks], right={0, 2}, after=after)
+    return embeds.icon_rows(rows, [pi_icon, *ranks], right={0, 1, 2}, after=after)
 
 
 def pi_act_read(board: PiBoard) -> str:
@@ -1315,7 +1321,10 @@ class LeaderboardScreen(layout.PagedList):
                 layout.text(
                     pi_lines(rows, start, PI_ACT_EMPTY if act else PI_BOARD_EMPTY)
                 ),
-                layout.small("π game: your score hit 3 kills, 14 deaths"),
+                layout.small(
+                    "π game: your score hit 3 kills, 14 deaths • "
+                    "Exact: the game ended on it"
+                ),
                 *([] if act else [layout.small(pi_all_time_note(self.pied))]),
                 self.footer(
                     embeds.plural(len(self.rows), "player"),
@@ -1383,22 +1392,30 @@ class LeaderboardScreen(layout.PagedList):
 
 
 def _pied_line(entry: dict, board: PiBoard | None) -> str:
-    """ "π Games pied • 2 this act (#4) • 5 all time (#2)", or "" before any
-    game is read."""
+    """ "π Games pied • 2 this act (#4) • 5 all time (#2)", then
+    "🎯 Ended 3/14 • 0 this act • 1 all time" when one ended on it; "" before
+    any game is read."""
     if board is None or not board.read:
         return ""
     key = (entry["name"].lower(), entry["tag"].lower())
 
-    def find(rows: list[dict]) -> str:
-        for row in rows:
-            if (row["name"].lower(), row["tag"].lower()) == key:
-                place = row.get("place")
-                return f"**{row['pi']}**" + (f" (#{place})" if place else "")
-        return "**0**"
+    def row(rows: list[dict]) -> dict:
+        return next(
+            (r for r in rows if (r["name"].lower(), r["tag"].lower()) == key), {}
+        )
 
-    parts = [f"{find(board.act_rows)} this act"] if board.act else []
-    parts.append(f"{find(board.rows)} all time")
-    return embeds.fact(f"{icons.pi() or PI} Games pied", " • ".join(parts))
+    spans = [("this act", row(board.act_rows))] if board.act else []
+    spans.append(("all time", row(board.rows)))
+    pied = [
+        f"**{r.get('pi', 0)}**" + (f" (#{r['place']})" if r.get("place") else "")
+        + f" {span}"
+        for span, r in spans
+    ]  # fmt: skip
+    lines = [embeds.fact(f"{icons.pi() or PI} Games pied", " • ".join(pied))]
+    if any(r.get("exact") for _, r in spans):
+        exact = [f"**{r.get('exact', 0)}** {span}" for span, r in spans]
+        lines.append(embeds.fact(f"{EXACT} Ended 3/14", " • ".join(exact)))
+    return "\n".join(lines)
 
 
 class PlacementCard(OwnedLayout):

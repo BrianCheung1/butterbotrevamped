@@ -218,7 +218,15 @@ def test_icon_rows_past_the_limit_say_how_many_more():
 
 def test_a_full_leaderboard_row_fits_a_thread():
     text = embeds.board_rows(
-        [(10, "HeyGMoney#Broke", "Platinum II", "100")], ["<:r:1>"], "LP"
+        [(10, "meowmeowmeowmeow#purr", "Platinum II", "100")], ["<:r:1>"], "LP"
     )
-    row = text.splitlines()[1].split("`")[1]
-    assert len(row) <= embeds.TABLE_WIDTH and "HeyGMoney#…" in row
+    line = text.splitlines()[1]
+    assert line == "<:r:1> `10  Plat II  100` meowmeowmeowmeow#purr"  # never cut
+    assert text.splitlines()[0].endswith("` Player")
+
+
+def test_ranks_are_cut_short_for_a_board_box():
+    assert embeds.short_rank("Ascendant 2") == "Asc 2"
+    assert embeds.short_rank("Platinum II") == "Plat II"
+    assert embeds.short_rank("Radiant") == "Radiant"
+    assert embeds.player_name("b_o_b#NA1") == "b\\_o\\_b#NA1"  # no italics

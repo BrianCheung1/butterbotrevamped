@@ -25,5 +25,5 @@ def test_tied_players_show_the_same_medal_on_games_pied():
         lambda r: r["pi"],
     )
     lines = pi_lines(rows, 0).splitlines()[1:]
-    assert [line.split("` ")[-1] for line in lines] == ["🥇", "🥈", "🥈"]
+    assert [line.split()[-1] for line in lines] == ["🥇", "🥈", "🥈"]
     assert [line.split("`")[1].split()[0] for line in lines] == ["1", "2", "2"]

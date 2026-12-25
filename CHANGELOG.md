@@ -13,6 +13,23 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.84.0 - 2026-12-25
+
+Full names on the leaderboards, and exact π games.
+
+### New
+
+- Games pied counts **exact π games**, ones that ended on 3 kills, 14 deaths: an Exact
+  column on the `/valorant leaderboard` Games pied tab (this act and all time),
+  "🎯 1 ended 3/14" beside Games pied in `/valorant stats`, and an "Ended 3/14" line on a
+  leaderboard name lookup.
+
+### Changed
+
+- Leaderboards show every player's full name and tag, never cut short: the place, rank
+  and score come first, then the name. Ranks are shortened to fit ("Asc 2", "Dia 3",
+  "Plat II"). This covers the Valorant and TFT leaderboards and the nightly posts.
+
 ## 1.83.2 - 2026-12-25
 
 Leaderboard players' games are saved sooner.

@@ -530,8 +530,8 @@ async def test_the_leaderboard_pages_and_medals(db):
         for i in range(12)
     ]  # fmt: skip
     post = layout_text(views.board_post(players, 0))  # the nightly post
-    assert "❔ ` 1  P0#NA1  Gold I  99` 🥇\n" in post  # rank icon, row, medal
-    assert "❔ `10  P9#NA1  Gold I  90`\n" in post
+    assert "❔ ` 1  Gold I  99` P0#NA1 🥇\n" in post  # rank icon, box, name, medal
+    assert "❔ `10  Gold I  90` P9#NA1\n" in post
     assert "-# Page 1/2 • 12 players • Ranks updated <t:" in post
     assert "No ranked players" in layout_text(views.board_post([], 0))
 
@@ -540,7 +540,7 @@ async def test_the_leaderboard_pages_and_medals(db):
     assert "-# Page 1/2 • 12 players • Ranks updated <t:" in layout_text(screen)
     await press(screen, "Next", i)
     text = layout_text(screen)
-    assert "❔ `11  P10#NA1  Gold I  89`" in text and "P0#" not in text
+    assert "❔ `11  Gold I  89` P10#NA1" in text and "P0#" not in text
     assert "Page 2/2" in text
 
 
