@@ -296,6 +296,7 @@ class ValorantService:
         # (start, region); read from their stored lists at most once a day.
         self._stored: dict[str, tuple[str, str]] = {}
         self._stored_read: datetime | None = None
+        self._stored_lists: set[tuple[str, str]] = set()  # (name, tag) read today
         self.refreshes = Cooldown(REFRESH_EVERY)  # keyed (screen, name, tag)
         # Each saved game's rounds.pi_players by match id, so Games pied
         # reads a game's JSON once, not on every board
@@ -873,26 +874,31 @@ class ValorantService:
         """Download up to `budget` of leaderboard players' HenrikDev stored
         games in full, newest first, skipping ones already saved (a lookup may
         have saved them) and ones HenrikDev won't serve. Their stored lists are
-        read once a day (one request a player)."""
+        read once a day (one request a player); a player new to the
+        leaderboard has theirs read on the next run, so their games don't wait
+        for the next day's read."""
         result = StoredBackfill()
         if self.games is None:
             return result
         now = now or utcnow()
         if self._stored_read is None or now - self._stored_read >= STORED_LISTS_EVERY:
-            found: dict[str, tuple[str, str]] = {}
-            for p in await self.repo.all():
-                try:
-                    stored, region = await self._stored_list(p["name"], p["tag"])
-                except RateLimited:
-                    # Keep what's read, and read every list again next run.
-                    self._stored.update(found)
-                    result.rate_limited = True
-                    return result
-                except ValorantError:
-                    continue
-                for mid, m in stored.items():
-                    found.setdefault(mid, (m["meta"]["started_at"], region))
-            self._stored, self._stored_read = found, now
+            self._stored, self._stored_lists, self._stored_read = {}, set(), now
+        for p in await self.repo.all():
+            who = (p["name"].lower(), p["tag"].lower())
+            if who in self._stored_lists:
+                continue  # read today
+            try:
+                stored, region = await self._stored_list(p["name"], p["tag"])
+            except RateLimited:
+                # Keep what's read; the lists left are read next run.
+                result.rate_limited = True
+                return result
+            except ValorantError:
+                self._stored_lists.add(who)  # tried today; again tomorrow
+                continue
+            for mid, m in stored.items():
+                self._stored.setdefault(mid, (m["meta"]["started_at"], region))
+            self._stored_lists.add(who)
         todo = await self._unsaved_newest_first(self._stored)
         todo = [g for g in todo if g[1] not in self._unservable]
         result.saved, result.left, result.rate_limited = await self._save_games(

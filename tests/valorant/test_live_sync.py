@@ -499,6 +499,11 @@ async def test_the_stored_backfill_downloads_stored_games_in_full(db, games_repo
     assert lists == ["me"]  # the stored list is read once a day
     await service.backfill_stored(T0 + timedelta(hours=25))
     assert lists == ["me", "me"]
+    await players.save("new", "NA1", "Gold 1", 10)  # joins the leaderboard
+    await service.backfill_stored(T0 + timedelta(hours=26))
+    assert lists == ["me", "me", "new"]  # only the new player's list, next run
+    await service.backfill_stored(T0 + timedelta(hours=27))
+    assert lists == ["me", "me", "new"]
 
 
 async def test_a_busy_stored_list_is_retried_then_left_for_the_next_run(
