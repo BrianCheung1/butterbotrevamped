@@ -626,11 +626,13 @@ async def test_the_pi_board_also_counts_this_act_alone(db, games_repo):
 
 
 def test_pi_counts_keep_each_players_newest_pi_game():
-    me = ("me", "me", "na1", True)
-    missed = ("me", "me", "na1", False)
+    me = ("me", "me", "na1", True, False)
+    ended = ("me", "me", "na1", True, True)  # the game ended 3/14
+    missed = ("me", "me", "na1", False, False)
     games = [("2026-12-01T00:00:00Z", (me,)), ("2026-12-20T00:00:00Z", (missed,)),
-             ("2026-12-10T00:00:00Z", (me,))]  # fmt: skip
+             ("2026-12-10T00:00:00Z", (ended,))]  # fmt: skip
     counted = rounds.pi_counts(games, {("me", "na1")})
     assert counted.pied == {("me", "na1"): 2}
+    assert counted.exact == {("me", "na1"): 1}
     assert counted.last == {("me", "na1"): "2026-12-10T00:00:00Z"}  # not the 20th
     assert counted.first == "2026-12-01T00:00:00Z"  # the oldest game counted
