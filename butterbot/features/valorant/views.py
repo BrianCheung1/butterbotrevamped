@@ -132,7 +132,7 @@ EXACT = "🎯"  # a π game that ended on 3 kills, 14 deaths
 
 
 BLAZE = "🌿"  # a game where the score was 4 kills, 20 deaths at some point
-GOOSE_EGG = "🥚"  # a game ended with 0 kills
+GOOSE_EGG = "🥚"  # a game ended with 0 kills and 10+ deaths
 
 
 @dataclass(frozen=True)
@@ -162,7 +162,7 @@ SCORE_LINES = [
               "4/20: your score hit 4 kills, 20 deaths • Exact: the game ended on it",
               "4/20", "Nobody's hit 4/20"),
     ScoreLine("zero", "Goose eggs", icons.goose_egg, GOOSE_EGG, "Most goose eggs",
-              "Games", "Goose egg: you ended the game with 0 kills", None,
+              "Games", "Goose egg: you ended the game with 0 kills and 10+ deaths", None,
               "Nobody's ended a game on 0 kills"),
 ]  # fmt: skip
 LINES = {line.mark: line for line in SCORE_LINES}

@@ -1165,8 +1165,8 @@ class ValorantService:
 
 
 # kept Games pied games: 2 added "ended on it" to each player, 3 the 4/20
-# and 0-kill marks
-PIED_FORMAT = 3
+# and 0-kill marks, 4 goose eggs need 10 deaths
+PIED_FORMAT = 4
 
 
 def _read_pi(rows: list[tuple[str, str | None, str, str, str]]) -> dict:

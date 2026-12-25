@@ -512,7 +512,7 @@ async def test_4_20s_and_goose_eggs_have_their_own_tabs(cog):
     text = layout_text(screen)
     assert "Most goose eggs" in text and "BoB#NA1" in text
     assert "Exact" not in text  # a 0-kill game can only end on it
-    assert "ended the game with 0 kills" in text
+    assert "ended the game with 0 kills and 10+ deaths" in text
 
 
 # ---------------- Linked accounts (/link) ----------------
