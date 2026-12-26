@@ -217,7 +217,6 @@ def prediction_items(report: Report, name) -> list[discord.ui.Item]:
         layout.block(
             "🔮 Prediction",
             f"Win chance: **{report.estimate}%**\n"
-            f"{embeds.progress_bar(report.estimate, 100)}\n"
             f"Right on past games: **{matchup.ESTIMATE_RIGHT}%**",
         ),
         layout.small("Each player's closest record, averaged: " + " · ".join(counts)),
