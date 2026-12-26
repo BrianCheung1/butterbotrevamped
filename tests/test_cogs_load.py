@@ -42,6 +42,7 @@ GLOBAL_COMMANDS = {
     "steal",
     "unmute",
     "valorant leaderboard",
+    "valorant matchup",
     "valorant mmr",
     "valorant stats",
     "tft leaderboard",

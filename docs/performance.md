@@ -41,6 +41,8 @@ The bot runs on a server with **1 GB of RAM** (and 2 GB of swap) and answers eve
 | Counting every Games pied board | ~0.45 s for 11,664 games (in a thread) |
 | `/valorant stats` totals, 1,329 games (now in a thread) | ~190 ms |
 | Nightly backup, 253 MB database, through a temp file | 73 MB peak, 44 MB gzipped (was ~500 MB in memory) |
+| `/valorant matchup` records kept in memory | ~7.5 MB for 23,466 player-games (47 players) |
+| A matchup report, 5 players | ~3 ms |
 | New saved games | ~800 a month |
 
 Peak memory with the biggest history (1,329 games, all time, then Refresh): 213 MB, no

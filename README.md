@@ -18,7 +18,7 @@ It runs on discord.py slash commands with a single SQLite database.
 | ⛏️ Work | `/mine`, `/fish`, `/shop`, `/equip` (tools and your title) |
 | 🕵️ Steal | `/steal` (rob a player, or see the odds and who you can rob) |
 | 📊 Stats | `/stats`, `/leaderboard` |
-| 🎯 Valorant | `/valorant stats`, `/valorant mmr`, `/valorant leaderboard` |
+| 🎯 Valorant | `/valorant stats`, `/valorant mmr`, `/valorant matchup`, `/valorant leaderboard` |
 | 🔗 Riot account | `/link` (Valorant and TFT then show yours by default) |
 | 🧩 TFT | `/tft stats` (placements, your comps and units, the best comp, and every game's board), `/tft leaderboard` |
 | 🎬 Movies | `/movie add`, `/movie list`, `/movie remove` (whoever added it, or a mod) |
@@ -48,7 +48,7 @@ Two leaderboard clean-up commands live there too and mods can use them:
 | 04:45 UTC | Database backup, checked and gzipped | Backups channel (owner only) |
 | Every 6 hours | Refresh stored Valorant ranks | — |
 | Every 6 hours | Refresh stored TFT ranks | — |
-| Every 5 minutes | Valorant "Download games": leaderboard players' unsaved games in full, newest first (their match lists read every 6 hours, a new player's on the next run), then Games pied counted again in the background | — |
+| Every 5 minutes | Valorant "Download games": leaderboard players' unsaved games in full, newest first (their match lists read every 6 hours, a new player's on the next run), then Games pied and the `/valorant matchup` records counted again in the background | — |
 | Every 2 minutes, until done | Valorant "Upgrade saved games": old saved games downloaded again for their round data | — |
 | 10:00 UTC (and on first start) | TFT unit, item and trait names from Community Dragon | — |
 | Daily (and on startup) | Forget saved messages older than 30 days | — |
@@ -172,7 +172,7 @@ Features that need nothing shared (movies, valorant, player) build their own in 
 | `work` | `catalog`, `rules`, `shop`, `repository`, `service`, `errors`, `views`, `cog` | Mining and fishing, levels, the shop and equipping. `catalog.py` holds the items, prices and loot tables; `shop.py` is the `/shop` screen (kept out of `views.py` for size). |
 | `steal` | `rules`, `repository`, `service`, `errors`, `views`, `cog` | Stealing from other players: odds, take, cooldowns and a minimum balance (tuning at the top of `rules.py`); the `/steal` panel in `views.py`. |
 | `stats` | `repository`, `views`, `cog` | `/stats`, `/leaderboard` and the daily leaderboard post. |
-| `valorant` | `rules` (`ranks`, `mmr`, `matches`, `games`), `rounds` (π, 4/20s, goose eggs), `api`, `repository`, `service`, `views`, `breakdowns`, `icons`, `chart`, `emojis/`, `cog` | HenrikDev lookups with a rate limiter, every stored match, stats by period, rank refresh and leaderboard. |
+| `valorant` | `rules` (`ranks`, `mmr`, `matches`, `games`, `matchup`), `matchup` + `matchup_views` (/valorant matchup), `rounds` (π, 4/20s, goose eggs), `api`, `repository`, `service`, `views`, `breakdowns`, `icons`, `chart`, `emojis/`, `cog` | HenrikDev lookups with a rate limiter, every stored match, stats by period, rank refresh and leaderboard. |
 | `riot` | `rules`, `repository`, `service`, `accounts`, `views`, `cog` | `/link`: a Riot account per Discord user, which Valorant and TFT show when the name is left out (decision 0010). |
 | `movies` | `api`, `repository`, `views`, `cog` | OMDb search, a picker to save a movie, and each server's list. |
 | `patchnotes` | `rules`, `repository`, `service`, `views`, `cog` | Announces each new `CHANGELOG.md` version once, from `main`, and pages through them in `/patchnotes`. |
