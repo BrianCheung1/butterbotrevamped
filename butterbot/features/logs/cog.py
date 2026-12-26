@@ -89,7 +89,12 @@ class Logs(commands.Cog):
         if before.author.bot or not before.guild or before.content == after.content:
             return
         await self._post(
-            before.guild, events.EDITS, lambda: views.message_edited(before, after)
+            before.guild,
+            events.EDITS,
+            lambda: (
+                views.message_edited(before, after),
+                views.jump_to(after.jump_url),
+            ),
         )
         self.cache.edit(after.id, after.content)
         try:

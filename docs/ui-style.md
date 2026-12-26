@@ -87,8 +87,12 @@ against it, on a phone-width window as well as desktop.
 | Multi-select dropdown | ticking several things in a message (the remove checklists) | inside the card, with a Remove button |
 | Radio buttons, checkboxes, text boxes | settings and amounts | forms (modals) only; Discord doesn't allow them in messages |
 | Right-click menu | an action on a member or message (View profile, Give money) | Apps menu |
+| Link button (`layout.button(label, url=...)`) | opening a page: Tracker.gg, IMDb, the invite, a message to jump to | beside Refresh under the card, or beside its line (`layout.section`) |
 
 - The open tab stays blue and can't be pressed; the others are grey (`tab_button`).
+- A link the player is meant to open is a link button, not a `[link](url)` in the text:
+  bigger to tap, and it never stops working. Links stay in the text only in lists of
+  many rows (`/movie list`) and owner-only posts.
 - Green and red buttons only for a choice with consequences (Confirm, Cancel, Remove).
 - Buttons say what happens (`Refresh`, `Remove 3`), one or two words.
 - A screen nobody can use any more greys out; it never just stops answering.

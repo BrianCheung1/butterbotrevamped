@@ -43,6 +43,8 @@ class Economy(EconomyRefusals, commands.Cog):
 
     async def cog_load(self) -> None:
         self.bot.tree.add_command(self.give_menu_item)
+        # reminders sent before a restart: their Claim daily buttons still work
+        self.bot.add_view(views.StreakReminder(self._claim_from_reminder))
         start_jobs(self.bot, self.heartbeat, self.streak_reminders, self.daily_interest)
 
     async def give_menu(self, interaction: discord.Interaction, user: discord.User):
@@ -135,6 +137,10 @@ class Economy(EconomyRefusals, commands.Cog):
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
     async def daily(self, interaction: discord.Interaction):
+        await self._claim(interaction)
+
+    async def _claim(self, interaction: discord.Interaction) -> bool:
+        """/daily, also from a streak reminder's button: True when claimed."""
         user_id = interaction.user.id
         lottery = getattr(self.bot, "lottery", None)
         try:
@@ -148,13 +154,24 @@ class Economy(EconomyRefusals, commands.Cog):
                 status = await lottery.status(user_id)
                 embeds.add_lines(embed, lottery_views.daily_line(status, new=new))
             await interaction.response.send_message(embed=embed, ephemeral=True)
-            return
+            return False
         logger.info(f"[DAILY] {user_id}: {claim.total}, streak {claim.streak}")
         embed = views.daily_embed(interaction.user, claim)
         if lottery is not None:
             status = await lottery.daily_ticket(user_id)
             embeds.add_lines(embed, lottery_views.daily_line(status))
         await interaction.response.send_message(embed=embed)
+        return True
+
+    async def _claim_from_reminder(self, interaction: discord.Interaction) -> None:
+        """The reminder's Claim daily button: /daily, then the button goes."""
+        if await self._claim(interaction) and interaction.message is not None:
+            try:
+                await interaction.message.edit(
+                    view=views.StreakReminder(self._claim_from_reminder, claimed=True)
+                )
+            except discord.HTTPException as e:  # the claim itself went through
+                logger.warning(f"Couldn't close a streak reminder: {e}")
 
     @tasks.loop(hours=1)
     @keep_running
@@ -163,7 +180,9 @@ class Economy(EconomyRefusals, commands.Cog):
         for user_id, streak in await self.economy.due_reminders():
             try:
                 user = self.bot.get_user(user_id) or await self.bot.fetch_user(user_id)
-                await user.send(embed=views.streak_reminder_embed(streak))
+                await user.send(
+                    view=views.StreakReminder(self._claim_from_reminder, streak)
+                )
                 logger.info(f"Sent daily streak reminder to {user.name} ({user_id})")
             except discord.Forbidden:
                 logger.warning(f"Cannot DM user {user_id}; DMs might be closed.")

@@ -136,6 +136,8 @@ async def test_mod_log_needs_a_channel(repo):
     await repo.set(1, "mod_log_channel_id", 7)
     assert await service.mod_log(guild, rules.EDITS, lambda: "e") is True
     assert channel.sent == [{"embed": "e"}]
+    assert await service.mod_log(guild, rules.EDITS, lambda: ("e", "links")) is True
+    assert channel.sent[-1] == {"embed": "e", "view": "links"}  # buttons under it
 
 
 async def test_mod_log_posts_only_the_chosen_events(repo):

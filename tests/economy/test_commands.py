@@ -9,8 +9,10 @@ from butterbot.features.economy.views import BankPanel
 from tests.fakes import (
     FakeBot,
     FakeInteraction,
+    FakeMessage,
     FakeUser,
     assert_books_balance,
+    items,
     layout_text,
     press,
     refused,
@@ -115,6 +117,48 @@ async def test_daily_pays_once_a_day(cog, bot):
     [again] = second.sent
     assert again["ephemeral"]  # already claimed: private
     assert await bot.wallet(1) - 10_000 == paid
+    await assert_books_balance(bot, 1)
+
+
+async def test_a_streak_reminder_dm_has_a_claim_daily_button(cog, bot, monkeypatch):
+    """The DM's button claims /daily (one tap keeps the streak), then goes."""
+    dms = []
+
+    class Member:
+        name = "Me"
+
+        async def send(self, **kwargs):
+            dms.append(kwargs)
+
+    async def due():
+        return [(1, 6)]
+
+    async def reminded(user_id):
+        pass
+
+    monkeypatch.setattr(bot.economy, "due_reminders", due)
+    monkeypatch.setattr(bot.economy, "mark_reminded", reminded)
+    monkeypatch.setattr(bot, "get_user", lambda user_id: Member(), raising=False)
+    await cog.streak_reminders.coro(cog)
+    [dm] = dms
+    reminder = dm["view"]
+    assert "6-day" in layout_text(reminder) and "embed" not in dm
+    [claim] = [c for c in items(reminder) if getattr(c, "label", "") == "Claim daily"]
+    assert claim.custom_id == "daily:claim"  # fixed: works after a restart
+
+    i = FakeInteraction(ME)
+    i.message = FakeMessage()
+    await press(reminder, "Claim daily", i)
+    assert await bot.wallet(1) > 10_000 and not i.sent[0].get("ephemeral")
+    closed = i.message.edits[0]["view"]
+    assert "Daily claimed" in layout_text(closed) and not any(
+        getattr(c, "label", "") == "Claim daily" for c in items(closed)
+    )
+
+    again = FakeInteraction(ME)
+    again.message = FakeMessage()
+    await press(reminder, "Claim daily", again)  # an older reminder's button
+    assert again.sent[0]["ephemeral"] and again.message.edits == []
     await assert_books_balance(bot, 1)
 
 

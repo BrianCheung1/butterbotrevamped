@@ -1111,7 +1111,6 @@ def mmr_items(
     head = f"## 🎯 {player(report.name, report.tag)} • {label}\n{_rank_line(rank)}"
     icon = rules.rank_icon(rank.tier) if rank else None
     found = [layout.top(head, icon, f"{rank.name} emblem" if rank else "Rank emblem")]
-    link = f"[Tracker.gg]({rules.tracker_link(report.name, report.tag)})"
     if summary is None:
         found.append(
             layout.text(
@@ -1119,7 +1118,7 @@ def mmr_items(
                 "to see older games."
             )
         )
-        return [*found, layout.small(f"{_freshness(updated)} • {link}")]
+        return [*found, layout.small(_freshness(updated))]
     s = summary
     hours = rules.period_hours(period) or 24
     moment = embeds.clock if hours <= 24 else embeds.full
@@ -1139,9 +1138,9 @@ def mmr_items(
     if older:
         rows += f"\n-# …and {older} older"
     found.append(layout.text(f"**RR per match** (newest first)\n{rows}"))
-    notes = [_freshness(updated), link]
+    notes = [_freshness(updated)]
     if any(m.get("refunded_rr") for m in shown):
-        notes.insert(1, "↩️ = RR refunded")
+        notes.append("↩️ = RR refunded")
     return [*found, layout.small(" • ".join(notes))]
 
 
@@ -1229,7 +1228,10 @@ class MMRScreen(OwnedLayout):
                 color=color,
             )
         )
-        self.add_item(layout.row(refresh))  # reloads the message: under it
+        tracker = layout.button(
+            "Tracker.gg", url=rules.tracker_link(self.report.name, self.report.tag)
+        )
+        self.add_item(layout.row(refresh, tracker))  # the whole message: under it
 
     async def _pick_period(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()  # drawing the chart takes a moment

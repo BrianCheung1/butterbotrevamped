@@ -14,6 +14,10 @@ from butterbot.features.channels.repository import GuildSettingsRepository
 logger = setup_logger("Channels")
 
 
+# what a mod log entry is: an embed, or one with a view of link buttons
+ModLogPost = discord.Embed | tuple[discord.Embed, discord.ui.View]
+
+
 @dataclass
 class BroadcastStats:
     sent: int = 0
@@ -126,11 +130,12 @@ class ChannelService:
         self,
         guild: discord.Guild | None,
         event: str,
-        build: Callable[[], discord.Embed | Awaitable[discord.Embed]],
+        build: Callable[[], ModLogPost | Awaitable[ModLogPost]],
     ) -> bool:
         """Post `build()`'s embed to the server's mod log, if it has one that
         posts `event` (a rules event key). `build` runs only then, so slow work
-        in it (reading the audit log) is skipped for events that are off."""
+        in it (reading the audit log) is skipped for events that are off. It
+        may return (embed, view) for link buttons under the embed."""
         if guild is None:
             return False
         channel_id, saved = await self.repo.mod_log(guild.id)
@@ -138,12 +143,13 @@ class ChannelService:
             return False
         if event not in rules.parse_events(saved):
             return False
-        embed = build()
-        if inspect.isawaitable(embed):
-            embed = await embed
+        post = build()
+        if inspect.isawaitable(post):
+            post = await post
+        embed, view = post if isinstance(post, tuple) else (post, None)
         try:
             channel = await find_postable(guild, channel_id)
-            await channel.send(embed=embed)
+            await channel.send(embed=embed, **({"view": view} if view else {}))
             return True
         except discord.NotFound as e:
             if e.code == UNKNOWN_CHANNEL:  # deleted, not just hidden for now

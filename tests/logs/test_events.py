@@ -71,13 +71,17 @@ def logs(db, monkeypatch):
     cog.posted = []
 
     cog.events = []  # the event of each post
+    cog.views = []  # the link buttons under each post (None: none)
     cog.wanted = None  # the events the server logs; None: all
 
     async def mod_log(guild, event, build):  # as ChannelService.mod_log
         if cog.wanted is not None and event not in cog.wanted:
             return False
-        embed = build()
-        cog.posted.append(await embed if inspect.isawaitable(embed) else embed)
+        post = build()
+        post = await post if inspect.isawaitable(post) else post
+        embed, view = post if isinstance(post, tuple) else (post, None)
+        cog.posted.append(embed)
+        cog.views.append(view)
         cog.events.append(event)
         return True
 
@@ -97,6 +101,9 @@ async def test_a_message_with_an_attachment_is_kept_for_its_delete_log(logs):
     await logs.on_message_edit(sent, message("look again"))
     await logs.on_message_delete(message("look again"))
     assert titles(logs) == ["📝 Message edited", "🗑️ Message deleted"]
+    [jump] = logs.views[0].children  # a button, not a link in the text
+    assert jump.label == "Jump to message" and jump.url == "https://discord.com/x"
+    assert "](" not in logs.posted[0].description and logs.views[1] is None
     deleted = {f.name: f.value for f in logs.posted[1].fields}
     assert deleted["Content"] == "look again"
     assert deleted["📎 Attachments (1)"] == "https://cdn/x.png"
