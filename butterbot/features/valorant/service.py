@@ -681,27 +681,14 @@ class ValorantService:
             return Sync([], None, None, 0, 0, source)
         if state is not None and source == "live":
             await repo.set_sync(puuid, state)
-        games = await repo.games(plan.ids)
-        logs = await repo.round_logs([mid for mid in plan.ids if mid in games])
-        records = []
-        for mid in plan.ids:
-            game = games.get(mid)
-            record = (
-                rules.record_for(game, puuid, logs.get(mid))
-                if game
-                else stored.get(mid)
-            )
-            if record:
-                records.append(record)
-        newest = games.get(plan.ids[0]) if plan.ids else None
+        records, newest, detailed = await self._records(plan.ids, puuid, stored)
         expected = len(plan.ids) if plan.covered else None
         if source != "live":  # the API is busy: show what's saved, labelled
             expected = len(records)
         logger.info(
             f"[VALORANT] {name}#{tag} {period}: {downloaded} downloaded, "
             f"{len(records)}/{expected if expected is not None else '?'} games, "
-            f"{sum(m in games for m in plan.ids)} with detail"
-            + (" (background)" if background else "")
+            f"{detailed} with detail" + (" (background)" if background else "")
         )
         return Sync(
             records,
@@ -712,6 +699,27 @@ class ValorantService:
             source,
             plan.exact or source != "live",
         )
+
+    async def _records(
+        self, ids: list[str], puuid: str, stored: dict[str, dict]
+    ) -> tuple[list[dict], dict | None, int]:
+        """The player's record of each game (rules.record_for from the saved
+        game, else HenrikDev's stored summary), the newest saved game (for
+        the scoreboard) and how many were saved. Read READ_CHUNK games at a
+        time, each dropped once its record is made, off the event loop: a
+        whole history (1,000+ games) at once took ~150 MB and froze the bot."""
+        records: list[dict] = []
+        newest, detailed = None, 0
+        for start in range(0, len(ids), READ_CHUNK):
+            chunk = ids[start : start + READ_CHUNK]
+            raw = await self.games.raw_games(chunk)
+            part, first = await asyncio.to_thread(
+                _read_records, chunk, raw, puuid, stored, keep_first=start == 0
+            )
+            records += part
+            newest = newest or first
+            detailed += len(raw)
+        return records, newest, detailed
 
     async def _stored_stats(
         self,
@@ -1019,19 +1027,12 @@ class ValorantService:
         read out of the ones the bot knows of (no API calls)."""
         players = await self.repo.all()
         games = await self._pi_games()
-        every = [g for _, g in games]
-        board, counted = _pi_board(players, every)
         act = await self.games.latest_season() if self.games else None
-        this_act = [g for season, g in games if act and season == act]
-        act_board, act_counted = _pi_board(players, this_act)
-        others = {
-            mark: (
-                _pi_board(players, every, mark)[0],
-                _pi_board(players, this_act, mark)[0],
-            )
-            for mark in rounds.MARKS
-            if mark != "pi"
-        }
+        # Off the event loop: it reads every saved game's marks (~0.4 s for
+        # 11,000 games on the server, more as games are saved)
+        board, counted, act_board, act_counted, others = await asyncio.to_thread(
+            _pi_boards, players, games, act
+        )
         puuids = sorted(counted.puuids)
         unread = await self.games.unsaved(puuids) if self.games else 0
         return PiBoard(
@@ -1047,8 +1048,8 @@ class ValorantService:
         async with self._pied_lock:  # two boards at once read them once
             ids = await self.games.logged_ids()
             new = sorted(ids - self._pied.keys())
-            if new:
-                rows = await self.games.logged_games(new)
+            for start in range(0, len(new), READ_CHUNK):  # a few MB at a time
+                rows = await self.games.logged_games(new[start : start + READ_CHUNK])
                 self._pied.update(await asyncio.to_thread(_read_pi, rows))
             return [self._pied[i] for i in ids if i in self._pied]
 
@@ -1177,6 +1178,52 @@ class ValorantService:
 # kept Games pied games: 2 added "ended on it" to each player, 3 the 4/20
 # and 0-kill marks, 4 goose eggs need 10 deaths
 PIED_FORMAT = 4
+
+
+READ_CHUNK = 100  # saved games read at a time (each is ~20 KB of JSON)
+
+
+def _read_records(
+    ids: list[str],
+    raw: dict[str, tuple[str, str | None]],
+    puuid: str,
+    stored: dict[str, dict],
+    keep_first: bool,
+) -> tuple[list[dict], dict | None]:
+    """_records' work for one chunk (in a thread): each game's record, and
+    the first game itself when `keep_first`."""
+    records, first = [], None
+    for i, mid in enumerate(ids):
+        if mid in raw:
+            game_text, log_text = raw[mid]
+            game = json.loads(game_text)
+            log = json.loads(log_text) if log_text else None
+            record = rules.record_for(game, puuid, log)
+            if keep_first and i == 0:
+                first = game
+        else:
+            record = stored.get(mid)
+        if record:
+            records.append(record)
+    return records, first
+
+
+def _pi_boards(players: list[dict], games: list, act: str | None) -> tuple:
+    """pi_board's counting (in a thread): every score line's rows, all time
+    and this act, and the π counts for each."""
+    every = [g for _, g in games]
+    this_act = [g for season, g in games if act and season == act]
+    board, counted = _pi_board(players, every)
+    act_board, act_counted = _pi_board(players, this_act)
+    others = {
+        mark: (
+            _pi_board(players, every, mark)[0],
+            _pi_board(players, this_act, mark)[0],
+        )
+        for mark in rounds.MARKS
+        if mark != "pi"
+    }
+    return board, counted, act_board, act_counted, others
 
 
 def _read_pi(rows: list[tuple[str, str | None, str, str, str]]) -> dict:
