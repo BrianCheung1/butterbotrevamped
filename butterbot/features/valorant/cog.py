@@ -68,6 +68,7 @@ FINISH_FOR = 13 * 60
 
 SAVE_START_DELAY = 10 * 60  # seconds after startup before Download games first runs
 PIED_CACHE = "valorant_pied"  # games read for Games pied, kept over a restart
+MATCHUP_CACHE = "valorant_matchup"  # games read for /valorant matchup, the same
 LISTS_CACHE = "valorant_lists"  # Download games' queue, kept over a restart
 SAVE_EVERY = 5  # minutes between Download games runs (service.save_budget each)
 EMOJIS = Path(__file__).with_name("emojis")  # agents, ranks, guns, π
@@ -228,6 +229,11 @@ class Valorant(commands.Cog):
             logger.info(f"[VALORANT] {read} games read for Games pied kept")
         except Exception as e:
             logger.warning(f"[VALORANT] couldn't read the kept Games pied games: {e}")
+        try:  # games read for /valorant matchup: the same
+            read = self.matchups.load(await cache.kept(MATCHUP_CACHE))
+            logger.info(f"[VALORANT] {read} games read for matchups kept")
+        except Exception as e:
+            logger.warning(f"[VALORANT] couldn't read the kept matchup games: {e}")
         try:  # Download games' lists: reading them all again takes a while
             queued = self.service.load_lists(await cache.kept(LISTS_CACHE))
             logger.info(f"[VALORANT] {queued} games queued to save kept")
@@ -249,6 +255,10 @@ class Valorant(commands.Cog):
             await cache.keep(PIED_CACHE, self.service.pied_data())
         except Exception as e:
             logger.warning(f"[VALORANT] couldn't keep the Games pied games: {e}")
+        try:
+            await cache.keep(MATCHUP_CACHE, self.matchups.data())
+        except Exception as e:
+            logger.warning(f"[VALORANT] couldn't keep the matchup games: {e}")
         try:
             await cache.keep(LISTS_CACHE, self.service.lists_data())
         except Exception as e:

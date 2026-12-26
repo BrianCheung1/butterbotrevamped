@@ -110,6 +110,20 @@ async def test_games_are_read_off_the_loop_and_only_once(saved, monkeypatch):
     assert len((await service.read())["dan"]) == 4
 
 
+async def test_what_was_read_is_kept_over_a_restart(saved, monkeypatch):
+    import json
+
+    players, games = saved
+    first = MatchupService(players, games)
+    before = await first.read()
+    kept = json.loads(json.dumps(first.data()))  # as cache.keep writes it
+    again = MatchupService(players, games)
+    assert again.load(kept) == 3
+    monkeypatch.setattr(matchup_module, "_read", lambda *a: pytest.fail("read again"))
+    assert await again.read() == before  # nothing read from the database again
+    assert MatchupService(players, games).load({"format": 0}) == 0  # old shape
+
+
 @pytest.fixture
 async def cog(db, saved):
     cog = Valorant(FakeBot(db))

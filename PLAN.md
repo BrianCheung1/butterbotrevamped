@@ -6,11 +6,18 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Up next
 
+- [ ] **Friends' predictions:** start a prediction on a linked player's game, others pick
+  Win or Loss (maybe with coins), settled when the game is saved, with a best-predictors
+  board. Needs a decision: a predictions table; shares "a game ended" with the alerts.
+- [ ] **Mid-game odds:** a team's chance from the round score (9-6 on attack), from the
+  saved games' round logs.
 - [ ] **Valorant game-ended alerts:** post a short summary when a linked player finishes a
   Competitive game (poll the match lists, busier players more often). Needs a decision: it
   adds a table for who's watched and where to post.
 
 ## Done
+
+- [x] **/valorant matchup:** a lineup's records (map, agent, best pick, together) picked in a panel; no win chance (a check of 11,553 saved games found nothing before a game calls the winner past ~51%).
 
 - [x] #153 `/link`: Riot account links for Valorant and TFT, the account form, Valorant stats right-click, ranks on `/profile`, `/player` fix (1.75.0, decision 0010)
 - [x] #152 Split `valorant/rules.py` into a `rules/` package: ranks, mmr, matches, games (decision 0009)

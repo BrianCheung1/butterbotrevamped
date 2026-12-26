@@ -10,6 +10,7 @@ from butterbot.features.valorant.rules import matchup
 from butterbot.features.valorant.rules.matchup import Played, Report
 
 READ_CHUNK = 100  # saved games read at a time (a few MB of JSON)
+FORMAT = 1  # the kept file's shape: a different one is read again
 
 
 class MatchupService:
@@ -50,6 +51,41 @@ class MatchupService:
                 games = list(self._read.values())
                 self._kept = (key, await asyncio.to_thread(matchup.by_player, games))
             return self._kept[1]
+
+    def data(self) -> dict:
+        """What's been read, to keep over a restart (JSON): reading every
+        saved game again takes a while of the server's CPU."""
+        return {
+            "format": FORMAT,
+            "tracked": sorted(self._tracked),
+            "games": {
+                mid: [[p, g.started, g.map, g.agent, g.won, list(g.mates)]
+                      for p, g in entries]
+                for mid, entries in self._read.items()
+            },
+        }  # fmt: skip
+
+    def load(self, data) -> int:
+        """Take back what `data` kept (nothing if it's in another shape or
+        broken); returns how many games."""
+        try:
+            if data["format"] != FORMAT:
+                return 0
+            tracked = frozenset(data["tracked"])
+            share = {p: p for p in tracked}
+            games = {
+                mid: [
+                    (share[p], Played(started, map_name, agent, won,
+                                      tuple(share[m] for m in mates)))
+                    for p, started, map_name, agent, won, mates in entries
+                ]
+                for mid, entries in data["games"].items()
+            }  # fmt: skip
+        except (KeyError, TypeError, ValueError):
+            return 0
+        self._tracked, self._read = tracked, games
+        self._version += 1
+        return len(games)
 
     async def played(self, puuid: str) -> list[Played]:
         return (await self.read()).get(puuid, [])
