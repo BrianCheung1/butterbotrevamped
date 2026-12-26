@@ -53,6 +53,9 @@ page's name and headline beside the picture, the body, the footnote last. Used b
 
 - Buttons under a card switch its page or act on the whole message (tabs, Refresh). A menu
   that changes what the card shows goes inside the card.
+- Keep custom emojis in one message's menus under about 100: Discord failed a
+  `/valorant matchup` edit (500, then "This interaction failed") at 120 and took 96.
+  Menus that can multiply (one per player) share a budget, like `EMOJI_BUDGET`.
 - A button anyone may press on an owned panel (How to play) sets `button.anyone = True`;
   don't override `interaction_check` for it.
 - A Refresh button that calls a rate-limited API starts with
