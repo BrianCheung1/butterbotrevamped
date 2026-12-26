@@ -4,7 +4,7 @@ with menus instead of typed names, then its prediction and records."""
 import discord
 
 from butterbot.core import embeds, layout
-from butterbot.core.app_emojis import as_emoji, labelled
+from butterbot.core.app_emojis import labelled
 from butterbot.core.layout import OwnedLayout
 from butterbot.features.valorant import icons
 from butterbot.features.valorant.rules import matchup
@@ -143,6 +143,8 @@ class MatchupPanel(OwnedLayout):
         return menu
 
     def _agent_menu(self, puuid: str) -> discord.ui.Select:
+        # No agent faces in these menus: with five of them Discord failed every
+        # edit (500, then "This interaction failed"), with or without a cap.
         picked = self.agents.get(puuid)
         agents = matchup.most_common((g.agent for g in self.played.get(puuid, [])), 24)
         options = [
@@ -152,7 +154,6 @@ class MatchupPanel(OwnedLayout):
         ] + [
             discord.SelectOption(
                 label=f"{self.name(puuid)}: {a}", value=a, default=a == picked,
-                emoji=as_emoji(icons.agent(a)),
             )
             for a in agents
         ]  # fmt: skip

@@ -13,6 +13,16 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.88.2 - 2026-12-26
+
+/valorant matchup works with five players.
+
+### Fixed
+
+- 🗺️ `/valorant matchup` works with all five players picked. The agent menus list names
+  without faces (Discord refused the panel with five menus of them); the report still
+  shows each agent's face.
+
 ## 1.88.1 - 2026-12-26
 
 Panels keep working after a slow click.

@@ -227,3 +227,19 @@ async def test_no_saved_games_at_all_is_told_how_to_start(db):
     await cog.matchup.callback(cog, i := FakeInteraction(FakeUser(3)))
     sent = (i.followups or i.sent)[0]
     assert sent["ephemeral"] and "/valorant stats" in sent["embed"].description
+
+
+def test_agent_menus_carry_no_emojis(monkeypatch):
+    # Five agent menus with faces made Discord fail every edit of the panel.
+    from butterbot.features.valorant import matchup_views
+
+    monkeypatch.setattr(matchup_views.icons, "agent", lambda a: f"<:a_{a}:{len(a)}1>")
+    names = {f"p{i}": (f"p{i}", "x") for i in range(5)}
+    played = {p: [Played("t", "Ascent", "Jett", True, ())] for p in names}
+    panel = MatchupPanel(1, played, names)
+    panel.team = list(names)
+    panel.redraw()
+    options = [
+        o for c in items(panel) if isinstance(c, discord.ui.Select) for o in c.options
+    ]
+    assert options and all(o.emoji is None for o in options)

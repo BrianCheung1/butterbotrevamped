@@ -18,13 +18,17 @@ from datetime import datetime
 
 import discord
 
+from butterbot.core.clock import utcnow
 from butterbot.core.cooldown import Cooldown, wait_text
 from butterbot.core.embeds import Color, clip, relative
+from butterbot.core.logger import setup_logger
 from butterbot.core.pagination import clamp, lasting_nav, page_buttons, page_count
 from butterbot.core.replies import refuse
 from butterbot.core.views import PANELS, UNTIL_RESTART, Owned
 
 UNKNOWN_INTERACTION = 10062  # Discord: a click answered after its 3 s
+SLOW_CLICK = 1.5  # seconds: a click this old when answered is logged
+logger = setup_logger("Panels")
 
 MAX_TEXT = 4000  # Discord's limit for all text on one V2 message
 
@@ -266,6 +270,10 @@ class OwnedLayout(Owned, Drawn):
                 except discord.NotFound as e:
                     if e.code != UNKNOWN_INTERACTION:
                         raise
+                    logger.warning(
+                        f"{type(self).__name__} click answered too late "
+                        f"({_age(interaction):.1f} s old): redrawing another way"
+                    )
                     # The click came too late to answer (Discord allows 3 s).
                     # The redraw's new items only listen once they're on the
                     # message, so put them there another way: otherwise the
@@ -273,6 +281,9 @@ class OwnedLayout(Owned, Drawn):
                     # dropped.
                     self.origin = before
                     await self.edit_panel(self, **clear)
+                    return
+                if (age := _age(interaction)) > SLOW_CLICK:
+                    logger.warning(f"{type(self).__name__} click {age:.1f} s old")
                 return
             message = await interaction.edit_original_response(view=self, **clear)
             # Keep a public message to edit later, like open() (a private one is
@@ -313,6 +324,11 @@ class OwnedLayout(Owned, Drawn):
         # which expires: close() then uses the newest click (see show).
         self.message = None if send.get("ephemeral") else message
         PANELS.track(self)  # on a message now: it counts toward the limit
+
+
+def _age(interaction: discord.Interaction) -> float:
+    """Seconds since Discord made this interaction (its 3 s answer limit)."""
+    return (utcnow() - interaction.created_at).total_seconds()
 
 
 def newest(times) -> datetime | None:
