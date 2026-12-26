@@ -111,6 +111,7 @@ class Owned:
                 return
             except discord.HTTPException as e:
                 if not token_ran_out(e):
+                    logger.warning(f"{type(self).__name__} edit refused: {e}")
                     return  # deleted, or Discord refused: the channel can't help
         # Edit as the bot through the channel instead: that works with no
         # time limit wherever the bot can see the channel. A panel that only
