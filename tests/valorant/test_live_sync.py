@@ -256,6 +256,26 @@ async def test_every_game_is_saved_even_past_100(games_repo):
     assert "latest" not in views.stats_overview(report).footnote  # no "latest N" note
 
 
+async def test_the_totals_are_added_up_off_the_event_loop(games_repo, monkeypatch):
+    """A long history took ~200 ms to add up: on the loop, that froze every
+    other command while it ran."""
+    import threading
+
+    from butterbot.features.valorant import service as service_module
+
+    threads = []
+    real = rules.totals
+
+    def totals(*args, **kwargs):
+        threads.append(threading.current_thread())
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(service_module.rules, "totals", totals)
+    report = await load_all(FakeApi(season_games()), games_repo)
+    assert report.totals.matches == 25
+    assert threads and threading.main_thread() not in threads
+
+
 async def test_a_game_henrikdev_cant_serve_is_skipped(games_repo):
     games = season_games()
     stored = [summary(g) for g in games[:25]]  # totals are all stored

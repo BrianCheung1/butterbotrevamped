@@ -418,7 +418,7 @@ class ValorantService:
             else None
         )
         current = await self.games.latest_season() if season else None
-        details = {r["meta"]["id"]: d for r in recent if (d := rules.record_detail(r))}
+        details, totals = await asyncio.to_thread(_add_up, recent, puuid)
         latest = sync.latest
         shown = rules.account_name(mmr) or (name, tag)
         rank = self._parse_rank(mmr)
@@ -431,7 +431,7 @@ class ValorantService:
             season=season,
             period=period,
             matches=recent,
-            totals=rules.totals(recent, details, puuid),
+            totals=totals,
             details=details,
             latest_details=rules.game_scoreboard(latest) if latest else None,
             latest_detail=rules.game_detail(latest) if latest else None,
@@ -775,7 +775,7 @@ class ValorantService:
             season=season,
             period=period,
             matches=recent,
-            totals=rules.totals(recent, details, puuid),
+            totals=await asyncio.to_thread(rules.totals, recent, details, puuid),
             details=details,
             latest_details=raw.get(ids[0]) if ids else None,
             rank=self._parse_rank(mmr),
@@ -1224,6 +1224,13 @@ def _read_records(
         if record:
             records.append(record)
     return records, first
+
+
+def _add_up(records: list[dict], puuid: str) -> tuple[dict, rules.Totals]:
+    """stats' totals (in a thread): each saved game's details, then every
+    number on the screen. 1,300 games took ~200 ms, too long on the loop."""
+    details = {r["meta"]["id"]: d for r in records if (d := rules.record_detail(r))}
+    return details, rules.totals(records, details, puuid)
 
 
 def _board_key(player: dict) -> tuple[str, str]:

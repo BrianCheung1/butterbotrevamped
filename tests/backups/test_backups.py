@@ -35,13 +35,35 @@ async def test_a_snapshot_is_a_checked_gzipped_copy(db):
         assert balances.fetchall() == [(1, 500), (2, 900)]
 
 
+async def test_a_snapshot_is_made_on_disk_and_cleaned_up(db, monkeypatch, tmp_path):
+    """The copy goes to a temporary file, not memory (a 250 MB database copied
+    into memory twice pushed the server into swap), and is gone afterwards."""
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    monkeypatch.setattr(repository.tempfile, "tempdir", str(temp))
+    connects = []
+    real = repository.sqlite3.connect
+
+    def connect(target, **kwargs):
+        connects.append(str(target))
+        return real(target, **kwargs)
+
+    monkeypatch.setattr(repository.sqlite3, "connect", connect)
+    await EconomyRepository(db).set_wallet(1, 500)
+    snap = await snapshot(db.connection, NOW)
+    assert ":memory:" not in connects and connects[0].startswith(str(temp))
+    assert list(temp.iterdir()) == []  # the copy is deleted
+    with closing(repository.unpack(snap.data)) as copy:
+        assert copy.execute("SELECT balance FROM users").fetchall() == [(500,)]
+
+
 def test_a_damaged_copy_is_refused():
     class Damaged:
         def execute(self, sql):
             return SimpleNamespace(fetchone=lambda: ("row 3 missing from index",))
 
     with pytest.raises(ValueError, match="integrity"):
-        repository.pack(Damaged(), NOW)
+        repository.pack(Damaged(), NOW, None)
 
 
 def test_sizes_read_naturally():
