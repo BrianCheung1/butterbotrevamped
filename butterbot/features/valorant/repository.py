@@ -160,20 +160,24 @@ class GameRepository:
                 logs,
             )
 
-    async def round_logs(self, ids: list[str]) -> dict[str, list[dict]]:
-        """Saved games' round logs (rounds.round_log), by match id."""
-        out: dict[str, list[dict]] = {}
+    async def raw_games(self, ids: list[str]) -> dict[str, tuple[str, str | None]]:
+        """These saved games as JSON text, with their round logs (None when
+        a game has none), by match id: left for the caller to read off the
+        event loop, a few at a time (a whole history read at once takes
+        hundreds of MB)."""
+        out: dict[str, tuple[str, str | None]] = {}
         ids = list(dict.fromkeys(ids))
         for start in range(0, len(ids), 500):  # SQLite variable limit
             chunk = ids[start : start + 500]
             marks = ",".join("?" * len(chunk))
             async with self._conn.execute(
-                f"SELECT match_id, data FROM valorant_rounds "
-                f"WHERE match_id IN ({marks})",
+                "SELECT g.match_id, g.data, r.data FROM valorant_games g "
+                "LEFT JOIN valorant_rounds r USING (match_id) "
+                f"WHERE g.match_id IN ({marks})",
                 chunk,
             ) as cursor:
-                for match_id, data in await cursor.fetchall():
-                    out[match_id] = json.loads(data)
+                for match_id, game, log in await cursor.fetchall():
+                    out[match_id] = (game, log)
         return out
 
     async def logged_ids(self) -> set[str]:

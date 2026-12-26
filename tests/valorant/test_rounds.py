@@ -318,7 +318,8 @@ async def test_the_round_log_is_saved_apart_from_the_game(games_repo):
     await games_repo.save_games([game_])
     saved = (await games_repo.games(["a"]))["a"]
     assert "r" not in saved and rounds.has_extras(saved)
-    assert (await games_repo.round_logs(["a"]))["a"] == game_["r"]
+    game_text, log_text = (await games_repo.raw_games(["a"]))["a"]
+    assert json.loads(log_text) == game_["r"] and "r" not in json.loads(game_text)
 
 
 async def test_games_saved_before_the_round_log_are_downloaded_again(games_repo):
@@ -333,7 +334,7 @@ async def test_games_saved_before_the_round_log_are_downloaded_again(games_repo)
     service = ValorantService(Refetch({"a": raw}), None, games_repo)
     assert (await service.refetch_old_games()).saved == 1
     assert await games_repo.outdated(10) == []
-    assert (await games_repo.round_logs(["a"]))["a"][0]["w"] == "red"
+    assert json.loads((await games_repo.raw_games(["a"]))["a"][1])[0]["w"] == "red"
 
 
 # ---------------- Stats from the round log ----------------
@@ -699,3 +700,19 @@ async def test_the_board_has_4_20s_and_goose_eggs_too(db, games_repo):
     assert board.ranked("blaze", True) == []  # not this act
     assert [p["count"] for p in board.ranked("zero", True)] == [1]
     assert board.ranked("pi", False) == board.rows == []
+
+
+async def test_stats_read_saved_games_a_few_at_a_time(games_repo, monkeypatch):
+    from butterbot.features.valorant import service as service_module
+
+    monkeypatch.setattr(service_module, "READ_CHUNK", 2)
+    games = [rules.compact_game(v4(f"g{i}", 10 + i)) for i in range(5)]
+    games[1].pop("r", None)  # one saved without a round log
+    await games_repo.save_games(games)
+    service = ValorantService(None, None, games_repo)
+    ids = ["g0", "g1", "g2", "g3", "g4", "stored-only"]
+    stored = {"stored-only": {"meta": {"id": "stored-only"}}}
+    records, newest, detailed = await service._records(ids, "me", stored)
+    assert [r["meta"]["id"] for r in records] == ids  # in order, none lost
+    assert newest["id"] == "g0" and detailed == 5
+    assert records[1]["stats"]["log"] is None  # no round log: no log stats
