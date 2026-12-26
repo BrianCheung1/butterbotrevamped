@@ -11,6 +11,7 @@ from tests.fakes import (
     FakeBot,
     FakeInteraction,
     assert_books_balance,
+    items,
     layout_text,
     pick,
     press,
@@ -54,7 +55,9 @@ async def test_a_second_session_points_to_the_first(cog, bot):
     paid = await bot.wallet(1)
     await cog.mine.callback(cog, i := FakeInteraction())
     [reply] = i.sent
-    assert reply["ephemeral"] and "Jump to your session" in reply["embed"].description
+    assert reply["ephemeral"] and "already mining" in layout_text(reply["view"])
+    jump = next(c for c in items(reply["view"]) if getattr(c, "url", None))
+    assert jump.label == "Jump to session" and not jump.disabled
     assert await bot.wallet(1) == paid
 
 

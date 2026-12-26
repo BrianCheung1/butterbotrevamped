@@ -309,6 +309,15 @@ async def test_mmr_period_menu_reuses_the_loaded_history(cog, monkeypatch):
     assert p.original_edits[0]["attachments"][0].filename == "rr.png"
 
 
+async def test_mmr_tracker_link_is_a_button_beside_refresh(cog):
+    cog.service = Service(mmr=mmr_report([20, -10, 15]))
+    await cog.mmr.callback(cog, i := FakeInteraction(), "bob", "na1", None, None)
+    screen = i.followups[0]["view"]
+    link = next(c for c in items(screen) if getattr(c, "label", "") == "Tracker.gg")
+    assert link.url and "tracker.gg" in link.url and not link.disabled
+    assert "](" not in layout_text(screen)  # no link left in the text
+
+
 async def test_mmr_refresh_looks_up_again_once_per_cooldown(cog):
     cog.service = Service(mmr=mmr_report([20, -10, 15]))
     await cog.mmr.callback(cog, i := FakeInteraction(), "bob", "na1", None, None)

@@ -7,7 +7,7 @@ from time import monotonic, time
 
 import discord
 
-from butterbot.core import embeds
+from butterbot.core import embeds, layout
 from butterbot.core.embeds import Color, Icon, money, signed
 from butterbot.core.views import OwnedView
 from butterbot.features.economy.titles import PREFIX as TITLE_PREFIX
@@ -274,3 +274,16 @@ class WorkAgainView(OwnedView):
             )
         except discord.HTTPException:
             pass
+
+
+def already_working(kind: WorkType, jump_url: str) -> layout.Still:
+    """/mine or /fish while a session is open: a button back to it."""
+    return layout.Still(
+        layout.card(
+            layout.section(
+                f"**You're already {kind.value}.**\nYour session is still open.",
+                layout.button("Jump to session", url=jump_url),
+            ),
+            color=Color.WARNING,
+        )
+    )

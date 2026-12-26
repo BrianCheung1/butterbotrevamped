@@ -13,6 +13,21 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.87.0 - 2026-12-26
+
+Buttons instead of links, and a one-tap daily claim.
+
+### New
+
+- 🔥 The streak reminder DM has a **Claim daily** button: one tap keeps your streak.
+
+### Changed
+
+- 💌 `/invite` has an **Add to server** button instead of a link in the text.
+- 🎯 `/valorant mmr` has a **Tracker.gg** button beside Refresh, like `/valorant stats`.
+- ⛏️ `/mine` or `/fish` while you're already working has a **Jump to session** button.
+- 📝 Edited messages in the mod log have a **Jump to message** button.
+
 ## 1.86.1 - 2026-12-25
 
 Goose eggs count only played-out games.

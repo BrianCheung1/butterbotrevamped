@@ -154,10 +154,7 @@ def role_updated(
 def message_edited(before: discord.Message, after: discord.Message) -> discord.Embed:
     embed = make(
         "📝 Message edited",
-        description=(
-            f"{before.author.mention} in {before.channel.mention} • "
-            f"[Jump to message]({after.jump_url})"
-        ),
+        description=f"{before.author.mention} in {before.channel.mention}",
         color=Color.WARNING,
         user=before.author,
         footer=f"User ID: {before.author.id}",
@@ -169,6 +166,14 @@ def message_edited(before: discord.Message, after: discord.Message) -> discord.E
         name="After", value=clip(after.content or "*No content*"), inline=False
     )
     return embed
+
+
+def jump_to(url: str) -> discord.ui.View:
+    """A Jump to message button under a log entry (a link: nothing to answer,
+    so it works for good)."""
+    view = discord.ui.View(timeout=None)
+    view.add_item(discord.ui.Button(label="Jump to message", url=url))
+    return view
 
 
 def message_deleted(

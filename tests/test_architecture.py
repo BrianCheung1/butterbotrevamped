@@ -445,6 +445,7 @@ def test_owned_panels_keep_the_owner_check():
 # Lasting panels (never greyed out, buttons work after a restart), and why.
 LASTING = {
     "PublicPanel": "the lottery panel: its numbers update live for everyone",
+    "StreakReminder": "a DM read hours later: Claim daily must work after restarts",
 }
 
 

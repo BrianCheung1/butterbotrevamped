@@ -18,6 +18,7 @@ from butterbot.features.work.shop import EquipNowView, EquipPickerView, ShopView
 from butterbot.features.work.views import (
     WorkAgainView,
     WorkSessions,
+    already_working,
     equip_embed,
     level_up_embed,
     purchase_embed,
@@ -48,14 +49,17 @@ class Work(EconomyRefusals, commands.Cog):
     async def _work(self, interaction: discord.Interaction, kind: WorkType) -> None:
         user_id = interaction.user.id
         session = self.sessions.open[kind].get(user_id)
-        if session is not None or (kind, user_id) in self.sessions.starting:
-            where = (
-                f"[Jump to your session]({session.jump_url})"
-                if session is not None
-                else "Your session is starting."
-            )
+        if session is not None:  # a button to it: easier to hit than a link
             await interaction.response.send_message(
-                embed=embeds.warning(f"You're already {kind.value}", description=where),
+                view=already_working(kind, session.jump_url), ephemeral=True
+            )
+            return
+        if (kind, user_id) in self.sessions.starting:
+            await interaction.response.send_message(
+                embed=embeds.warning(
+                    f"You're already {kind.value}",
+                    description="Your session is starting.",
+                ),
                 ephemeral=True,
             )
             return

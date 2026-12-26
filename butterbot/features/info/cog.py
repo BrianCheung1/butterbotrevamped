@@ -4,7 +4,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from butterbot.core import embeds
+from butterbot.core import embeds, layout
 from butterbot.features.info.help import (
     HelpLayout,
     command_groups,
@@ -43,11 +43,22 @@ class Info(commands.Cog):
             permissions=discord.Permissions(administrator=True),
             scopes=("bot", "applications.commands"),
         )
-        await interaction.response.send_message(
-            embed=embeds.info(
-                "💌 Invite me!", description=f"[Add the bot to your server]({url})"
-            )
+        await interaction.response.send_message(view=invite_card(url))
+
+
+def invite_card(url: str) -> layout.Still:
+    """/invite: a link button opens Discord's add-a-bot page (no answer from
+    the bot needed, so it never stops working)."""
+    return layout.Still(
+        layout.card(
+            layout.heading("💌 Invite Butterbot"),
+            layout.section(
+                "Add Butterbot to a server you manage.\n"
+                "-# You need **Manage Server** there.",
+                layout.button("Add to server", url=url),
+            ),
         )
+    )
 
 
 async def setup(bot) -> None:

@@ -195,15 +195,58 @@ def interest_card(paid: InterestPaid) -> layout.Still:
     )
 
 
-def streak_reminder_embed(streak: int) -> discord.Embed:
-    return embeds.warning(
-        "Your streak is about to break",
-        description=(
-            f"{Icon.STREAK} Your **{streak}-day** daily streak ends "
-            f"{embeds.when(embeds.next_midnight())}. Use `/daily` before then to "
-            "keep it going!"
-        ),
-    )
+CLAIM_ID = "daily:claim"  # fixed: reminders sent before a restart still work
+
+
+class StreakReminder(layout.LastingLayout):
+    """The DM sent before a daily streak breaks, with a Claim daily button
+    (lasting: the DM waits hours, over restarts). Without a streak it's only
+    the button, the copy cog_load registers so old reminders' clicks arrive;
+    claimed, the card says so and the button is gone."""
+
+    def __init__(
+        self,
+        claim: Callable[[discord.Interaction], Awaitable[None]],
+        streak: int | None = None,
+        claimed: bool = False,
+    ) -> None:
+        super().__init__()
+        self.claim, self.streak, self.claimed = claim, streak, claimed
+        self.redraw()
+
+    def draw(self) -> None:
+        if self.claimed:
+            self.add_item(
+                layout.card(
+                    layout.text(
+                        f"**{Icon.STREAK} Daily claimed**\nYour streak is safe."
+                    ),
+                    color=Color.SUCCESS,
+                )
+            )
+            return
+        button = layout.button(
+            "Claim daily",
+            self.claim,
+            emoji=Icon.STREAK,
+            style=discord.ButtonStyle.primary,
+            custom_id=CLAIM_ID,
+        )
+        if self.streak is None:
+            self.add_item(layout.row(button))
+            return
+        self.add_item(
+            layout.card(
+                layout.text(
+                    f"**{Icon.STREAK} Your streak is about to break**\n"
+                    f"Your **{self.streak}-day** daily streak ends "
+                    f"{embeds.when(embeds.next_midnight())}. Claim before then "
+                    "to keep it going!"
+                ),
+                layout.row(button),
+                color=Color.WARNING,
+            )
+        )
 
 
 # ---------------- The /bank panel ----------------
