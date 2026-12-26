@@ -128,7 +128,7 @@ class FakeApi:
     async def account(self, name, tag):
         return {"data": {"puuid": "p1", "region": "na"}}
 
-    async def matches(self, name, tag, region, puuid=None, fresh=False):
+    async def matches(self, name, tag, region, puuid=None, fresh=False, keep=True):
         return {"data": self._matches}
 
     async def mmr(self, name, tag, region, puuid=None, fresh=False):

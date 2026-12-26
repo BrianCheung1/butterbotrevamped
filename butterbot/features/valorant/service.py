@@ -519,12 +519,20 @@ class ValorantService:
     # ---------------- Games ----------------
 
     async def _stored_records(
-        self, name, tag, region, puuid: str | None = None, *, busy_raises=False
+        self,
+        name,
+        tag,
+        region,
+        puuid: str | None = None,
+        *,
+        busy_raises=False,
+        keep=True,
     ) -> dict[str, dict]:
         """HenrikDev's stored Competitive summaries by match id ({} if busy,
-        or RateLimited with `busy_raises`)."""
+        or RateLimited with `busy_raises`); `keep=False` doesn't cache the
+        list (see api.matches)."""
         try:
-            payload = await self.api.matches(name, tag, region, puuid)
+            payload = await self.api.matches(name, tag, region, puuid, keep=keep)
         except RateLimited:
             if busy_raises:
                 raise
@@ -903,8 +911,10 @@ class ValorantService:
         for attempt in range(tries):
             try:
                 region, puuid = await self.locate(name, tag)
+                # Not cached: the job reads it again in 6 hours, and 47
+                # players' lists would sit in memory until then
                 stored = await self._stored_records(
-                    name, tag, region, puuid, busy_raises=True
+                    name, tag, region, puuid, busy_raises=True, keep=False
                 )
                 return stored, region
             except RateLimited as e:

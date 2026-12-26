@@ -11,11 +11,16 @@ from pathlib import Path
 
 
 class TTLCache:
-    """Newest `size` entries, each valid for its own number of seconds."""
+    """Newest `size` entries, each valid for its own number of seconds. An
+    expired entry stays as a fallback (`allow_stale`) until `stale_for`
+    seconds past its expiry (None: until newer entries push it out)."""
 
-    def __init__(self, size: int = 500, clock=time.monotonic) -> None:
+    def __init__(
+        self, size: int = 500, clock=time.monotonic, stale_for: float | None = None
+    ) -> None:
         self.size = size
         self.clock = clock
+        self.stale_for = stale_for
         self._items: OrderedDict[str, tuple[float, object]] = OrderedDict()
 
     def get(self, key: str, allow_stale: bool = False):
@@ -29,8 +34,13 @@ class TTLCache:
         return value
 
     def set(self, key: str, value, ttl: float) -> None:
-        self._items[key] = (self.clock() + ttl, value)
+        now = self.clock()
+        self._items[key] = (now + ttl, value)
         self._items.move_to_end(key)
+        if self.stale_for is not None:  # free fallbacks too old to use
+            for old in [k for k, (expires, _) in self._items.items()
+                        if expires + self.stale_for <= now]:  # fmt: skip
+                del self._items[old]
         while len(self._items) > self.size:
             self._items.popitem(last=False)
 

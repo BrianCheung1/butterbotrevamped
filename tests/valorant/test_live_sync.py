@@ -107,7 +107,7 @@ class FakeApi:
             raise PlayerNotFound(match_id)  # HenrikDev's 404 for one game
         return next(g for g in self.games if g["metadata"]["match_id"] == match_id)
 
-    async def matches(self, name, tag, region, puuid=None, fresh=False):
+    async def matches(self, name, tag, region, puuid=None, fresh=False, keep=True):
         return {"data": self.stored}
 
     async def matches_by_id(self, ids):
