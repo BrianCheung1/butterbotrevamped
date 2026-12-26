@@ -13,6 +13,16 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.89.0 - 2026-12-26
+
+/valorant matchup's win chance is calibrated.
+
+### Changed
+
+- 🔮 `/valorant matchup`'s win chance now sits close to 50% (usually 49-51%). Checked on
+  past games, the old wider numbers (41-58%) claimed more than records can tell before a
+  match; the new ones match how those games went. It still calls about 51% of games right.
+
 ## 1.88.2 - 2026-12-26
 
 /valorant matchup works with five players.

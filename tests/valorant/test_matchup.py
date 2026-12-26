@@ -96,7 +96,7 @@ def test_the_estimate_uses_each_players_closest_record():
         == Record(2, 0).shrunk
     )
     assert matchup.player_rate(lines("a", Record(), Record())) is None
-    assert Record(2, 0).shrunk == pytest.approx(7 / 12)  # 2-0 says ~58%, not 100%
+    assert Record(2, 0).shrunk == pytest.approx(82 / 162)  # 2-0 says ~51%, not 100%
     strong = lines("a", Record(400, 0), Record(400, 0))
     assert matchup.estimate([strong]) == 75  # never past ESTIMATE_RANGE
     assert matchup.estimate([lines("a", Record(), Record())]) is None
@@ -196,9 +196,9 @@ async def test_the_panel_picks_a_lineup_with_menus(cog):
     assert "🗺️ Matchup • Ascent" in text
     assert "chad#na1 with butter#pop: **3W-0L** 100%" in text  # whose record
     assert "Jett: **3W-0L**" in text
-    assert "Win chance: **62%**" in text  # 3-0 each, pulled toward 50%
+    assert "Win chance: **51%**" in text  # 3-0 each, pulled hard toward 50%
     assert "Right on past games: **51%**" in text
-    assert "butter#pop: 62% (all games)" in text  # few games here: overall
+    assert "butter#pop: 51% (all games)" in text  # few games here: overall
     await press(panel, "Edit", FakeInteraction(FakeUser(1)))
     assert "Show report" in [getattr(c, "label", "") for c in items(panel)]
     await press(panel, "Clear", FakeInteraction(FakeUser(1)))
