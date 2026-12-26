@@ -80,6 +80,15 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
     open))`; `features/riot` never imports a game
   - `@owner_command` for owner tools (owner only, dev server only, hidden)
   - `@app_commands.check(is_owner_or_mod_check)` for mod commands (`/help` tags them)
+- Keep commands fast: the bot answers everyone on one event loop, so work that
+  goes through many saved games (a whole history, every player's games) must not run
+  there while someone waits. Work it out in the background when the data changes (after
+  the job that saved it, at startup) and keep the result, so a command or click only
+  reads it, like Games pied (`ValorantService.pi_board`: counted again only when games
+  are read or the players change). Work that must run during a command goes in
+  `asyncio.to_thread`, reading rows a chunk at a time (`READ_CHUNK`) and keeping only
+  what it needs, never every game at once (a 1,300-game history once took ~150 MB on a
+  1 GB server). Don't cache big API answers a job reads once (`keep=False`).
 - Screens in the Components V2 style (decision 0005: panels, not simple results) extend
   `core.layout.OwnedLayout` (it shares `OwnedView`'s owner check and `close()` through
   `views.Owned`): `draw()` adds a `layout.card(...)` of `heading`/`text`/

@@ -716,3 +716,40 @@ async def test_stats_read_saved_games_a_few_at_a_time(games_repo, monkeypatch):
     assert [r["meta"]["id"] for r in records] == ids  # in order, none lost
     assert newest["id"] == "g0" and detailed == 5
     assert records[1]["stats"]["log"] is None  # no round log: no log stats
+
+
+async def test_the_pi_board_is_counted_again_only_after_a_change(
+    db, games_repo, monkeypatch
+):
+    from butterbot.features.valorant import service as service_module
+
+    named = [{**p, "name": p["puuid"].title(), "tag": "NA1"} for p in PLAYERS]
+    pied = pi_log([shot(0, 2, 100), shot(0, 3, 200), shot(0, 4, 300)], [shot(2, 0)])
+
+    def game(match_id):
+        return {"id": match_id, "started_at": "2026-12-01T00:00:00Z",
+                "season": "e1", "players": named, "r": pied}  # fmt: skip
+
+    counts = []
+    real = service_module._pi_boards
+
+    def counting(*args):
+        counts.append(1)
+        return real(*args)
+
+    monkeypatch.setattr(service_module, "_pi_boards", counting)
+    players = PlayerRepository(db)
+    await players.save("Me", "NA1", "Gold 1", 10)
+    await games_repo.save_games([game("a")])
+    service = ValorantService(None, players, games_repo)
+    await service.read_pied()  # what a job does: counted in the background
+    board = await service.pi_board()  # a click: nothing to count
+    assert len(counts) == 1 and board.rows[0]["count"] == 1
+    await players.save("Me", "NA1", "Gold 3", 50)  # a new rank: no recount
+    board = await service.pi_board()
+    assert len(counts) == 1 and board.rows[0]["rank"] == "Gold 3"
+    await games_repo.save_games([game("b")])  # a new game: counted again
+    assert (await service.pi_board()).rows[0]["count"] == 2 and len(counts) == 2
+    await players.save("You", "NA1", "Gold 2", 20)  # a new player too
+    await service.pi_board()
+    assert len(counts) == 3
