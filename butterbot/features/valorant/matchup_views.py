@@ -168,17 +168,46 @@ class MatchupPanel(OwnedLayout):
         await self.show(interaction)
 
 
+SOURCE = {  # what each player's prediction rate came from
+    matchup.AGENT_ON_MAP: "{agent} on {map}",
+    matchup.MAP_AND_AGENT: "{map} and {agent}",
+    matchup.MAP: "{map}",
+    matchup.AGENT: "{agent}",
+    matchup.OVERALL: "all games",
+}
+
+
+def prediction_items(report: Report, name) -> list[discord.ui.Item]:
+    """The prediction: the win chance, how often it was right, and what
+    each player counted as."""
+    if report.estimate is None:
+        return []
+    counts = []
+    for p in report.players:
+        found = matchup.rate_of(p)
+        if found is None:
+            continue
+        rate, source = found
+        where = SOURCE[source].format(agent=p.agent, map=report.map)
+        counts.append(f"{name(p.puuid)}: {rate:.0%} ({where})")
+    return [
+        layout.block(
+            "🔮 Prediction",
+            f"Win chance: **{report.estimate}%**\n"
+            f"{embeds.progress_bar(report.estimate, 100)}\n"
+            f"Right on past games: **{matchup.ESTIMATE_RIGHT}%**",
+        ),
+        layout.small("Each player's closest record, averaged: " + " · ".join(counts)),
+        layout.divider(),
+    ]
+
+
 def report_items(report: Report, name) -> list[discord.ui.Item]:
-    """The report card: each player's records, then the team's together."""
+    """The report card: the prediction, each player's records, then the
+    team's together. Only lines for what was picked."""
     where = f" • {report.map}" if report.map else ""
     items: list[discord.ui.Item] = [layout.heading(f"{TITLE}{where}")]
-    if report.estimate is not None:
-        items.append(
-            layout.text(
-                f"📊 Records estimate: **{report.estimate}%**\n"
-                f"{embeds.progress_bar(report.estimate, 100)}"
-            )
-        )
+    items += prediction_items(report, name)
     for p in report.players:
         lines = [f"Overall {record_text(p.overall)} · lately {record_text(p.recent)}"]
         if p.on_map is not None:
@@ -196,7 +225,7 @@ def report_items(report: Report, name) -> list[discord.ui.Item]:
             )
         if not p.overall.games:
             lines = ["No saved games yet."]
-        items.append(layout.block(name(p.puuid), "\n".join(lines)))
+        items.append(layout.block(f"📋 {name(p.puuid)}", "\n".join(lines)))
     together = [f"With {name(m)}: {record_text(r)}" for m, r in report.together]
     if report.all_together is not None:
         together.append(f"All of you: {record_text(report.all_together)}")
@@ -211,9 +240,7 @@ def report_items(report: Report, name) -> list[discord.ui.Item]:
     items.append(
         layout.small(
             f"From {embeds.plural(report.games_read, 'saved game')} for "
-            f"{name(report.players[0].puuid)}. The estimate averages these records; "
-            f"records like these called about {matchup.ESTIMATE_RIGHT}% of past games "
-            "right, so treat it as a vibe, not odds."
+            f"{name(report.players[0].puuid)}. {ROUGH}"
         )
     )
     return items

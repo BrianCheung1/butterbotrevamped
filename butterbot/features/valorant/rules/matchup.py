@@ -174,15 +174,36 @@ def _map_ends(games: list[Played]) -> tuple[tuple | None, tuple | None]:
     return best, worst
 
 
-def player_rate(p: PlayerLines) -> float | None:
-    """The record the estimate uses for one player: this agent on this map,
-    else the map and agent records, else overall (each with FEW+ games)."""
+AGENT_ON_MAP, MAP_AND_AGENT, MAP, AGENT, OVERALL = (
+    "agent on map",
+    "map and agent",
+    "map",
+    "agent",
+    "overall",
+)
+
+
+def rate_of(p: PlayerLines) -> tuple[float, str] | None:
+    """The rate the estimate uses for one player and which record it came
+    from: this agent on this map, else the map and agent records, else
+    overall (each with FEW+ games)."""
     if p.agent_on_map is not None and not p.agent_on_map.few:
-        return p.agent_on_map.shrunk
-    parts = [r for r in (p.on_map, p.on_agent) if r is not None and not r.few]
-    if parts:
-        return sum(r.shrunk for r in parts) / len(parts)
-    return p.overall.shrunk if p.overall.games else None
+        return p.agent_on_map.shrunk, AGENT_ON_MAP
+    on_map = p.on_map is not None and not p.on_map.few
+    on_agent = p.on_agent is not None and not p.on_agent.few
+    if on_map and on_agent:
+        return (p.on_map.shrunk + p.on_agent.shrunk) / 2, MAP_AND_AGENT
+    if on_map:
+        return p.on_map.shrunk, MAP
+    if on_agent:
+        return p.on_agent.shrunk, AGENT
+    return (p.overall.shrunk, OVERALL) if p.overall.games else None
+
+
+def player_rate(p: PlayerLines) -> float | None:
+    """Just the rate from rate_of."""
+    found = rate_of(p)
+    return found[0] if found else None
 
 
 def estimate(players: list[PlayerLines]) -> int | None:
@@ -223,14 +244,16 @@ def report(
                 on_map=record_of(on_map) if on_map is not None else None,
                 on_agent=record_of(on_agent) if on_agent is not None else None,
                 agent_on_map=record_of(both) if both is not None else None,
-                best_here=_best_agent(on_map) if on_map else None,
+                # a better pick here: only when the map and an agent are picked
+                best_here=_best_agent(on_map) if on_map and agent else None,
             )
         )
     first = played.get(team[0], []) if team else []
     mates = team[1:]
     together = [(m, record_of(g for g in first if m in g.mates)) for m in mates]
     with_all = [g for g in first if all(m in g.mates for m in mates)]
-    best, worst = _map_ends(with_all)
+    # best and worst maps only when a map is picked, to compare it with
+    best, worst = _map_ends(with_all) if map_name else (None, None)
     return Report(
         map=map_name,
         players=lines,

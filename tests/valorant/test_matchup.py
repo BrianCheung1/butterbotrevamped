@@ -71,8 +71,13 @@ def test_the_report_counts_map_agent_and_together():
     assert r.together == [("chad", Record(6, 2))]
     assert r.all_together is None  # only for 3+
     assert r.best_map is None  # one map together: nothing to compare
-    alone = matchup.report(["me"], played(*games))
+    alone = matchup.report(["me"], played(*games), "Bind")
     assert alone.best_map == ("Ascent", Record(6, 2)) and alone.worst_map[0] == "Bind"
+    # nothing picked: no best agent or best map lines
+    bare = matchup.report(["me"], played(*games))
+    assert bare.best_map is None and bare.players[0].best_here is None
+    no_agent = matchup.report(["me"], played(*games), "Ascent")
+    assert no_agent.players[0].best_here is None
 
 
 def test_the_estimate_uses_each_players_closest_record():
@@ -186,8 +191,9 @@ async def test_the_panel_picks_a_lineup_with_menus(cog):
     text = layout_text(panel)
     assert "🗺️ Matchup • Ascent" in text and "With chad#na1: **3W-0L** 100%" in text
     assert "Jett: **3W-0L**" in text
-    assert "Records estimate: **62%**" in text  # 3-0 each, pulled toward 50%
-    assert "called about 51% of past games right" in text
+    assert "Win chance: **62%**" in text  # 3-0 each, pulled toward 50%
+    assert "Right on past games: **51%**" in text
+    assert "butter#pop: 62% (all games)" in text  # few games here: overall
     await press(panel, "Edit", FakeInteraction(FakeUser(1)))
     assert "Show report" in [getattr(c, "label", "") for c in items(panel)]
     await press(panel, "Clear", FakeInteraction(FakeUser(1)))
