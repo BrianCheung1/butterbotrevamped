@@ -1,10 +1,11 @@
 """/valorant matchup: the real records behind a lineup (each player on the map
 and agent, their best picks there, how they do together), from saved games.
 
-No win chance: matchmaking makes Competitive games about 50/50, and on the
-saved games nothing a player picks before a game (rank, map, agent, recent
-form, party) called the winner better than ~51%. So the screen shows the
-records and lets players read them."""
+Matchmaking makes Competitive games about 50/50: on the saved games nothing
+known before a game (rank, map, agent, recent form, party, even a trained
+model) called the winner better than ~52%. So the screen leads with the
+records, and its "records estimate" is a rough number from them, shown with
+how often it called past games right."""
 
 import sys
 from collections import defaultdict
@@ -13,6 +14,11 @@ from dataclasses import dataclass, field
 FEW = 5  # fewer games than this: shown, but marked as few
 RECENT = 20  # "lately": a player's newest games
 MAX_TEAM = 5
+SHRINK = 10  # a record counts like this many extra games at 50%: 2-0 is 58%
+ESTIMATE_RANGE = (25, 75)  # the estimate never says more than this
+# How often `estimate` called the winner, worked out exactly like this on
+# 10,490 saved games with only the games before each (2026-12-26).
+ESTIMATE_RIGHT = 51
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +51,11 @@ class Record:
     @property
     def few(self) -> bool:
         return self.games < FEW
+
+    @property
+    def shrunk(self) -> float:
+        """The win rate pulled toward 50% by SHRINK games: few games say little."""
+        return (self.wins + SHRINK / 2) / (self.wins + self.losses + SHRINK)
 
 
 def record_of(games) -> Record:
@@ -134,6 +145,7 @@ class Report:
     best_map: tuple[str, Record] | None = None
     worst_map: tuple[str, Record] | None = None
     games_read: int = 0  # the first player's saved games
+    estimate: int | None = None  # the records estimate, a percent
 
 
 def _best_agent(games: list[Played]) -> tuple[str, Record] | None:
@@ -160,6 +172,27 @@ def _map_ends(games: list[Played]) -> tuple[tuple | None, tuple | None]:
     best = max(records, key=lambda mr: (mr[1].rate, mr[1].games))
     worst = min(records, key=lambda mr: (mr[1].rate, -mr[1].games))
     return best, worst
+
+
+def player_rate(p: PlayerLines) -> float | None:
+    """The record the estimate uses for one player: this agent on this map,
+    else the map and agent records, else overall (each with FEW+ games)."""
+    if p.agent_on_map is not None and not p.agent_on_map.few:
+        return p.agent_on_map.shrunk
+    parts = [r for r in (p.on_map, p.on_agent) if r is not None and not r.few]
+    if parts:
+        return sum(r.shrunk for r in parts) / len(parts)
+    return p.overall.shrunk if p.overall.games else None
+
+
+def estimate(players: list[PlayerLines]) -> int | None:
+    """The records estimate: the team's records (player_rate) averaged, as a
+    percent within ESTIMATE_RANGE; None when nobody has saved games."""
+    rates = [r for p in players if (r := player_rate(p)) is not None]
+    if not rates:
+        return None
+    low, high = ESTIMATE_RANGE
+    return min(max(round(100 * sum(rates) / len(rates)), low), high)
 
 
 def report(
@@ -206,4 +239,5 @@ def report(
         best_map=best,
         worst_map=worst,
         games_read=len(first),
+        estimate=estimate(lines),
     )

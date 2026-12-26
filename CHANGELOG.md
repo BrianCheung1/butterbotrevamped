@@ -20,9 +20,9 @@ the rebuilt bot.
 ### New
 
 - 🗺️ `/valorant matchup` opens a panel: add teammates, pick the map and agents from menus,
-  then **Show report** for everyone's record on that map and agent, their best pick there,
-  and how you do together. It shows real records, not a win chance: Competitive games are
-  matched close to 50/50.
+  then **Show report** for a rough **records estimate** of your chances, everyone's record
+  on that map and agent, their best pick there, and how you do together. The estimate is a
+  vibe, not odds: Competitive games are matched close to 50/50.
 
 ## 1.87.0 - 2026-12-26
 

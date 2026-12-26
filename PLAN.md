@@ -17,7 +17,7 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Done
 
-- [x] **/valorant matchup:** a lineup's records (map, agent, best pick, together) picked in a panel; no win chance (a check of 11,553 saved games found nothing before a game calls the winner past ~51%).
+- [x] **/valorant matchup:** a lineup's records (map, agent, best pick, together) picked in a panel, with a rough records estimate (calls ~51% of past games right: nothing known before a game, even a trained model, beat ~52% on 11,553 saved games).
 
 - [x] #153 `/link`: Riot account links for Valorant and TFT, the account form, Valorant stats right-click, ranks on `/profile`, `/player` fix (1.75.0, decision 0010)
 - [x] #152 Split `valorant/rules.py` into a `rules/` package: ranks, mmr, matches, games (decision 0009)

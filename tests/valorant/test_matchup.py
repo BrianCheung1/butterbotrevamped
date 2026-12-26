@@ -75,6 +75,28 @@ def test_the_report_counts_map_agent_and_together():
     assert alone.best_map == ("Ascent", Record(6, 2)) and alone.worst_map[0] == "Bind"
 
 
+def test_the_estimate_uses_each_players_closest_record():
+    lines = matchup.PlayerLines
+    six_oh, one_oh = Record(6, 0), Record(1, 0)
+    # this agent on this map, when it has enough games
+    assert matchup.player_rate(lines("a", Record(1, 9), Record(1, 9), "Jett", Record(1, 9),
+                                     Record(1, 9), six_oh)) == six_oh.shrunk  # fmt: skip
+    # else the map and agent records, else overall
+    both = matchup.player_rate(
+        lines("a", Record(), Record(), "Jett", six_oh, Record(0, 6), one_oh)
+    )
+    assert both == pytest.approx((six_oh.shrunk + Record(0, 6).shrunk) / 2)
+    assert (
+        matchup.player_rate(lines("a", Record(2, 0), Record(2, 0)))
+        == Record(2, 0).shrunk
+    )
+    assert matchup.player_rate(lines("a", Record(), Record())) is None
+    assert Record(2, 0).shrunk == pytest.approx(7 / 12)  # 2-0 says ~58%, not 100%
+    strong = lines("a", Record(400, 0), Record(400, 0))
+    assert matchup.estimate([strong]) == 75  # never past ESTIMATE_RANGE
+    assert matchup.estimate([lines("a", Record(), Record())]) is None
+
+
 def test_records_read_naturally():
     assert record_text(Record(14, 6)) == "**14W-6L** 70%"
     assert record_text(Record(2, 1)) == "**2W-1L** 67% (few games)"
@@ -162,7 +184,9 @@ async def test_the_panel_picks_a_lineup_with_menus(cog):
     await press(panel, "Show report", FakeInteraction(FakeUser(1)))
     text = layout_text(panel)
     assert "🗺️ Matchup • Ascent" in text and "With chad#na1: **3W-0L** 100%" in text
-    assert "Jett: **3W-0L**" in text and "not a win chance" in text
+    assert "Jett: **3W-0L**" in text
+    assert "Records estimate: **62%**" in text  # 3-0 each, pulled toward 50%
+    assert "called about 51% of past games right" in text
     await press(panel, "Edit", FakeInteraction(FakeUser(1)))
     assert "Show report" in [getattr(c, "label", "") for c in items(panel)]
     await press(panel, "Clear", FakeInteraction(FakeUser(1)))

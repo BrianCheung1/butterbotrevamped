@@ -172,6 +172,13 @@ def report_items(report: Report, name) -> list[discord.ui.Item]:
     """The report card: each player's records, then the team's together."""
     where = f" • {report.map}" if report.map else ""
     items: list[discord.ui.Item] = [layout.heading(f"{TITLE}{where}")]
+    if report.estimate is not None:
+        items.append(
+            layout.text(
+                f"📊 Records estimate: **{report.estimate}%**\n"
+                f"{embeds.progress_bar(report.estimate, 100)}"
+            )
+        )
     for p in report.players:
         lines = [f"Overall {record_text(p.overall)} · lately {record_text(p.recent)}"]
         if p.on_map is not None:
@@ -204,7 +211,9 @@ def report_items(report: Report, name) -> list[discord.ui.Item]:
     items.append(
         layout.small(
             f"From {embeds.plural(report.games_read, 'saved game')} for "
-            f"{name(report.players[0].puuid)} • {NOT_A_GUESS}"
+            f"{name(report.players[0].puuid)}. The estimate averages these records; "
+            f"records like these called about {matchup.ESTIMATE_RIGHT}% of past games "
+            "right, so treat it as a vibe, not odds."
         )
     )
     return items
