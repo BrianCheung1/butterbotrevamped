@@ -14,10 +14,14 @@ from dataclasses import dataclass, field
 FEW = 5  # fewer games than this: shown, but marked as few
 RECENT = 20  # "lately": a player's newest games
 MAX_TEAM = 5
-SHRINK = 10  # a record counts like this many extra games at 50%: 2-0 is 58%
+# The estimate counts each record as if it had this many extra games at 50%.
+# Chosen on 11,473 saved team games (older 80%, only earlier games for each,
+# tested on the newest 20%): at 10 the estimate read 41-58% and did worse than
+# saying 50% (log loss 0.696 vs 0.693); at 160 it reads about 48.5-51.5%,
+# just better than 50% (0.6929), and calls the same share right (2026-12-26).
+SHRINK = 160
 ESTIMATE_RANGE = (25, 75)  # the estimate never says more than this
-# How often `estimate` called the winner, worked out exactly like this on
-# 10,490 saved games with only the games before each (2026-12-26).
+# How often `estimate` called the winner on those newest games.
 ESTIMATE_RIGHT = 51
 
 
@@ -54,7 +58,8 @@ class Record:
 
     @property
     def shrunk(self) -> float:
-        """The win rate pulled toward 50% by SHRINK games: few games say little."""
+        """The win rate pulled toward 50% by SHRINK games, as the estimate
+        counts it: Competitive games are matched close to 50/50."""
         return (self.wins + SHRINK / 2) / (self.wins + self.losses + SHRINK)
 
 
