@@ -52,7 +52,11 @@ async def test_invite_links_to_the_bots_own_id(info):
 
     info.bot.application_info = application_info
     await info.invite.callback(info, i := FakeInteraction())
-    assert "client_id=1234" in i.sent[0]["embed"].description
+    view = i.sent[0]["view"]
+    assert "Invite Butterbot" in layout_text(view)
+    link = next(c for c in items(view) if isinstance(c, discord.ui.Button))
+    assert link.label == "Add to server" and "client_id=1234" in link.url
+    assert "embed" not in i.sent[0] or i.sent[0]["embed"] is None
 
 
 def test_invite_works_everywhere_like_help(info):
