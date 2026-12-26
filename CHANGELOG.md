@@ -19,9 +19,9 @@ the rebuilt bot.
 
 ### Fixed
 
-- 🗺️ `/valorant matchup` works with all five players picked: with four or five, only
-  each player's most played agents show a face in the agent menus (Discord refused
-  that many emojis in one message).
+- 🗺️ `/valorant matchup` works with all five players picked. The agent menus list names
+  without faces (Discord refused the panel with five menus of them); the report still
+  shows each agent's face.
 
 ## 1.88.1 - 2026-12-26
 

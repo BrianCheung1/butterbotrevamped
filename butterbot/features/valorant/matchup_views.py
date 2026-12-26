@@ -4,7 +4,7 @@ with menus instead of typed names, then its prediction and records."""
 import discord
 
 from butterbot.core import embeds, layout
-from butterbot.core.app_emojis import as_emoji, labelled
+from butterbot.core.app_emojis import labelled
 from butterbot.core.layout import OwnedLayout
 from butterbot.features.valorant import icons
 from butterbot.features.valorant.rules import matchup
@@ -13,9 +13,6 @@ from butterbot.features.valorant.rules.matchup import MAX_TEAM, Played, Record, 
 ANY = "any"  # the agent menu's "Any agent"
 TITLE = "🗺️ Matchup"
 MENU_SIZE = 25  # Discord's most options in one menu
-# Custom emojis in one message's menus: Discord failed the edit (500) at
-# 120 (five agent menus of 24) and took 96, so the agent menus share this
-EMOJI_BUDGET = 80
 PLAYER_MENUS = 2  # menus of players: the 50 with the most saved games
 NO_GAMES = (
     "The bot has no saved Competitive games yet. Run `/valorant stats` for a "
@@ -146,10 +143,10 @@ class MatchupPanel(OwnedLayout):
         return menu
 
     def _agent_menu(self, puuid: str) -> discord.ui.Select:
+        # No agent faces in these menus: with five of them Discord failed every
+        # edit (500, then "This interaction failed"), with or without a cap.
         picked = self.agents.get(puuid)
         agents = matchup.most_common((g.agent for g in self.played.get(puuid, [])), 24)
-        # Faces for the most played (and the picked one) within the budget
-        faces = EMOJI_BUDGET // max(len(self.team), 1) - 1  # one kept for the pick
         options = [
             discord.SelectOption(
                 label=f"{self.name(puuid)}: any agent", value=ANY, default=picked is None
@@ -157,9 +154,8 @@ class MatchupPanel(OwnedLayout):
         ] + [
             discord.SelectOption(
                 label=f"{self.name(puuid)}: {a}", value=a, default=a == picked,
-                emoji=as_emoji(icons.agent(a)) if n < faces or a == picked else None,
             )
-            for n, a in enumerate(agents)
+            for a in agents
         ]  # fmt: skip
         menu = discord.ui.Select(
             placeholder=f"{self.name(puuid)}'s agent", options=options
