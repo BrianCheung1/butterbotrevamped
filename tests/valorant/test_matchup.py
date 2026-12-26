@@ -175,6 +175,7 @@ async def choose(panel, placeholder, *values):
 async def test_the_panel_picks_a_lineup_with_menus(cog):
     panel = await open_panel(cog)
     assert "**Your team** butter#pop" in layout_text(panel)  # you're in already
+    assert "The estimate is rough" in layout_text(panel)
     [chad] = menu(panel, "Add teammates").options
     assert chad.label == "chad#na1" and chad.description == "3 games together"
     await choose(panel, "Add teammates", "chad")

@@ -12,7 +12,7 @@ from butterbot.features.valorant.rules.matchup import MAX_TEAM, Played, Record, 
 
 ANY = "any"  # the agent menu's "Any agent"
 TITLE = "🗺️ Matchup"
-NOT_A_GUESS = "Records, not a win chance: Competitive games are matched close to 50/50."
+ROUGH = "The estimate is rough: Competitive games are matched close to 50/50."
 
 
 def record_text(r: Record) -> str:
@@ -73,7 +73,7 @@ class MatchupPanel(OwnedLayout):
         if self.maps:
             items.append(layout.row(self._map_menu()))
         items += [layout.row(self._agent_menu(p)) for p in self.team]
-        items.append(layout.small(NOT_A_GUESS))
+        items.append(layout.small(ROUGH))
         self.add_item(layout.card(*items))
         self.add_item(
             layout.row(
