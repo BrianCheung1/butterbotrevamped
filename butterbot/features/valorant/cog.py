@@ -371,7 +371,7 @@ class Valorant(commands.Cog):
         view = self._stats_view(report, interaction.user.id, loading)
         view.message = message
         await view.update()  # the loading embed becomes the screen
-        if loading:
+        if loading and not view.gone:
             await self._keep_loading(view, interaction)
 
     async def _keep_loading(
@@ -543,6 +543,8 @@ class Valorant(commands.Cog):
                 await view.update()  # greyed out if the screen timed out
             except discord.HTTPException as e:
                 logger.info(f"[VALORANT] couldn't update {name}#{tag}: {e}")
+                return
+            if view.gone:  # the message was deleted: stop loading for it
                 return
             if done or stuck:
                 logger.info(

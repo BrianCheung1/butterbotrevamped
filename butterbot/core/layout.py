@@ -242,6 +242,7 @@ class OwnedLayout(Owned, Drawn):
         # otherwise Discord can keep one edit's buttons while the bot listens
         # for the other's, and every later click goes unanswered.
         self._editing = asyncio.Lock()
+        self.gone = False  # its message was deleted: nothing left to redraw
 
     async def show(self, interaction: discord.Interaction, **edit) -> None:
         """Redraw onto the message this interaction came from (a click, answered
@@ -265,12 +266,21 @@ class OwnedLayout(Owned, Drawn):
 
     async def update(self) -> None:
         """Redraw onto `self.message` outside a click (background work, e.g.
-        more games loaded), staying greyed out if the screen timed out."""
+        more games loaded), staying greyed out if the screen timed out. If
+        someone deleted the message, the screen stops and `gone` is set, so
+        background work can stop too (nothing to show it on)."""
+        if self.gone:
+            return
         async with self._editing:
             self.redraw()
             if self.is_finished():
                 self.grey_out()
-            await self.message.edit(view=self, content=None, embed=None)
+            try:
+                await self.message.edit(view=self, content=None, embed=None)
+            except discord.NotFound:  # deleted while it loaded
+                self.gone = True
+                self.stop()
+                return
         PANELS.track(self)
 
     async def open(self, interaction: discord.Interaction, **send) -> None:
