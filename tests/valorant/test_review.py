@@ -217,15 +217,31 @@ async def test_stored_matches_ask_for_competitive_only(monkeypatch):
     client = api_module.HenrikClient(api_key="k")
     asked = []
 
-    async def get(path, key, ttl, fresh=False):
-        asked.append((path, key))
+    async def get(path, key, ttl, fresh=False, keep=True):
+        asked.append((path, key, keep))
         return {}
 
     monkeypatch.setattr(client, "_get", get)
     await client.matches("Bob", "NA1", "na", "p1")
+    await client.matches("Bob", "NA1", "na", "p1", keep=False)  # a job's read
+    path = "/v1/by-puuid/stored-matches/na/p1?mode=competitive"
     assert asked == [
-        ("/v1/by-puuid/stored-matches/na/p1?mode=competitive", "matches:na:bob:na1")
+        (path, "matches:na:bob:na1", True),
+        (path, "matches:na:bob:na1", False),
     ]
+
+
+async def test_a_job_read_isnt_cached(monkeypatch):
+    client = api_module.HenrikClient(api_key="k")
+
+    async def request(path, key, body=None):
+        return {"data": [1, 2, 3]}
+
+    monkeypatch.setattr(client, "_request", request)
+    await client.matches("Bob", "NA1", "na", "p1", keep=False)
+    assert len(client.cache) == 0
+    await client.matches("Bob", "NA1", "na", "p1")
+    assert len(client.cache) == 1
 
 
 def placement(hours_ago, result=None):

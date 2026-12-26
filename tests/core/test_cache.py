@@ -13,6 +13,18 @@ def test_ttl_cache_drops_oldest_and_expires():
     assert cache.get("b", allow_stale=True) == 2
 
 
+def test_old_fallbacks_are_freed_after_stale_for():
+    now = [0.0]
+    cache = TTLCache(clock=lambda: now[0], stale_for=60)
+    cache.set("big", "years of games", ttl=10)
+    now[0] = 50  # expired, still a fallback
+    cache.set("x", 1, ttl=10)
+    assert cache.get("big", allow_stale=True) == "years of games"
+    now[0] = 71  # 61 s past expiry: freed on the next set
+    cache.set("y", 2, ttl=10)
+    assert cache.get("big", allow_stale=True) is None and len(cache) == 2
+
+
 def test_a_cache_waits_out_a_restart(tmp_path, monkeypatch):
     from butterbot.core import cache as cache_module
 

@@ -24,6 +24,7 @@ MAX_CONCURRENT = 5
 LIVE_PAGE_SIZE = 10  # the most /v4/matches returns per request
 HISTORY_SIZE = 20  # the most Riot's match list returns per request
 CACHE_SIZE = 500
+STALE_FOR = 3600  # how long past expiry an answer stays, for when the API is down
 
 TTL = {
     "mmr": 300,
@@ -144,7 +145,7 @@ class HenrikClient:
         self.api_key = api_key if api_key is not None else os.getenv("VAL_KEY")
         self._session = session
         self._own_session = session is None
-        self.cache = TTLCache(CACHE_SIZE)
+        self.cache = TTLCache(CACHE_SIZE, stale_for=STALE_FOR)
         self.limiter = RateLimiter()
         self._semaphore = asyncio.Semaphore(MAX_CONCURRENT)
         self._inflight: dict[str, asyncio.Future] = {}
@@ -169,9 +170,13 @@ class HenrikClient:
             )
         return self._session
 
-    async def _get(self, path: str, key: str, ttl: int, fresh: bool = False) -> dict:
+    async def _get(
+        self, path: str, key: str, ttl: int, fresh: bool = False, keep: bool = True
+    ) -> dict:
         """`fresh` (a Refresh button) asks the API even if the cache has an
-        answer; the cached copy stays as the fallback if the API is down."""
+        answer; the cached copy stays as the fallback if the API is down.
+        `keep=False` uses a cached answer but doesn't cache a new one (a big
+        answer read once, like a background job's)."""
         if not self.configured:
             raise ValorantNotConfigured("VAL_KEY is not set")
         cached = None if fresh else self.cache.get(key)
@@ -184,7 +189,8 @@ class HenrikClient:
         self._inflight[key] = future
         try:
             data = await self._request(path, key)
-            self.cache.set(key, data, ttl)
+            if keep:
+                self.cache.set(key, data, ttl)
             future.set_result(data)
             return data
         except asyncio.CancelledError:
@@ -329,15 +335,18 @@ class HenrikClient:
         region: str,
         puuid: str | None = None,
         fresh: bool = False,
+        keep: bool = True,
     ) -> dict:
         """HenrikDev's stored Competitive matches (the API filters the mode, so
-        deathmatches and unrated games aren't downloaded)."""
+        deathmatches and unrated games aren't downloaded). Years of games, a
+        few MB once read: `keep=False` doesn't cache it."""
         path = _player_path("v1", "stored-matches", region, name, tag, puuid, False)
         return await self._get(
             f"{path}?mode=competitive",
             _key("matches", region, name, tag),
             TTL["matches"],
             fresh,
+            keep,
         )
 
     async def account(self, name: str, tag: str) -> dict:
