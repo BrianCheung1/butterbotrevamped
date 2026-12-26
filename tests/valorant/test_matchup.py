@@ -179,17 +179,22 @@ async def choose(panel, placeholder, *values):
 
 async def test_the_panel_picks_a_lineup_with_menus(cog):
     panel = await open_panel(cog)
-    assert "**Your team** butter#pop" in layout_text(panel)  # you're in already
-    assert "The estimate is rough" in layout_text(panel)
-    [chad] = menu(panel, "Add teammates").options
-    assert chad.label == "chad#na1" and chad.description == "3 games together"
-    await choose(panel, "Add teammates", "chad")
-    assert "butter#pop, chad#na1" in layout_text(panel)
+    text = layout_text(panel)
+    assert "**Players** nobody yet" in text  # not the linked account
+    assert "The estimate is rough" in text
+    show = next(c for c in items(panel) if getattr(c, "label", "") == "Show report")
+    assert show.disabled  # nobody picked yet
+    options = menu(panel, "Players").options
+    assert [o.label for o in options] == ["butter#pop", "chad#na1"]
+    assert options[0].description == "3 saved games"
+    await choose(panel, "Players", "chad", "me")
+    assert "**Players** chad#na1, butter#pop" in layout_text(panel)
     await choose(panel, "Map", "Ascent")
     await choose(panel, "butter#pop's agent", "Jett")
     await press(panel, "Show report", FakeInteraction(FakeUser(1)))
     text = layout_text(panel)
-    assert "🗺️ Matchup • Ascent" in text and "With chad#na1: **3W-0L** 100%" in text
+    assert "🗺️ Matchup • Ascent" in text
+    assert "chad#na1 with butter#pop: **3W-0L** 100%" in text  # whose record
     assert "Jett: **3W-0L**" in text
     assert "Win chance: **62%**" in text  # 3-0 each, pulled toward 50%
     assert "Right on past games: **51%**" in text
@@ -197,7 +202,19 @@ async def test_the_panel_picks_a_lineup_with_menus(cog):
     await press(panel, "Edit", FakeInteraction(FakeUser(1)))
     assert "Show report" in [getattr(c, "label", "") for c in items(panel)]
     await press(panel, "Clear", FakeInteraction(FakeUser(1)))
-    assert panel.team == ["me"] and panel.map is None and panel.agents == {}
+    assert panel.team == [] and panel.map is None and panel.agents == {}
+
+
+def test_players_past_25_go_in_a_second_menu():
+    names = {f"p{i:02}": (f"p{i:02}", "x") for i in range(30)}
+    played = {p: [Played("t", "Ascent", "Jett", True, ())] * (40 - i)
+              for i, p in enumerate(names)}  # fmt: skip
+    panel = MatchupPanel(1, played, names)
+    assert [len(p) for p in panel.player_pages] == [25, 5]
+    assert panel.player_pages[0][0] == "p00"  # most saved games first
+    assert "Players (26-30), most saved games first" in [
+        c.placeholder for c in items(panel) if isinstance(c, discord.ui.Select)
+    ]
 
 
 async def test_only_the_opener_can_use_the_panel(cog):
@@ -205,8 +222,8 @@ async def test_only_the_opener_can_use_the_panel(cog):
     assert not await panel.interaction_check(FakeInteraction(FakeUser(2)))
 
 
-async def test_a_player_with_no_saved_games_is_told_how_to_start(cog, db):
-    await cog.bot.riot_links.save(Link(3, "new", "guy", "nobody", "na"))
+async def test_no_saved_games_at_all_is_told_how_to_start(db):
+    cog = Valorant(FakeBot(db))
     await cog.matchup.callback(cog, i := FakeInteraction(FakeUser(3)))
     sent = (i.followups or i.sent)[0]
     assert sent["ephemeral"] and "/valorant stats" in sent["embed"].description

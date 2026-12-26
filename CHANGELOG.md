@@ -15,11 +15,11 @@ the rebuilt bot.
 
 ## 1.88.0 - 2026-12-26
 
-/valorant matchup: your lineup's records together.
+/valorant matchup: a rough win prediction for any lineup.
 
 ### New
 
-- 🗺️ `/valorant matchup` opens a panel: add teammates, pick the map and agents from menus,
+- 🗺️ `/valorant matchup` opens a panel: pick up to five saved players, the map and agents from menus,
   then **Show report**. On top is a rough **prediction** of your win chance, with how often
   it was right on past games (about 51%: Competitive games are matched close to 50/50) and
   which record each player counted as. Below it are everyone's records for what you picked

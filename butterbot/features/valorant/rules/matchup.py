@@ -119,11 +119,6 @@ def most_common(values, limit: int = 25) -> list[str]:
     return sorted(counts, key=lambda v: (-counts[v], v))[:limit]
 
 
-def partners(played: list[Played], limit: int = 25) -> list[str]:
-    """The tracked players someone has played with most, most games first."""
-    return most_common((m for g in played for m in g.mates), limit)
-
-
 @dataclass(frozen=True)
 class PlayerLines:
     puuid: str
@@ -222,7 +217,8 @@ def report(
     map_name: str | None = None,
     agents: dict[str, str] | None = None,
 ) -> Report:
-    """The lineup's records: `team` is puuids, the caller first."""
+    """The lineup's records: `team` is puuids; Together counts the first
+    player's games."""
     agents = agents or {}
     lines = []
     for puuid in team:

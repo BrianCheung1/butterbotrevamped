@@ -591,33 +591,17 @@ class Valorant(commands.Cog):
 
     @group.command(
         name="matchup",
-        description="Pick your team, map and agents to see their records together.",
+        description="Pick players, a map and agents to see a prediction and records.",
     )
     async def matchup(self, interaction: discord.Interaction) -> None:
-        async def run(answered, name, tag, region, link) -> None:
-            await self._matchup(answered, name, tag, link)
-
-        await with_account(
-            interaction, self.bot.riot_links, "valorant", None, None, None, run
-        )
-
-    async def _matchup(
-        self, interaction: discord.Interaction, name: str, tag: str, link: Link | None
-    ) -> None:
-        if not interaction.response.is_done():
-            await interaction.response.defer()  # the first read can take a moment
+        await interaction.response.defer()  # the first read can take a moment
         played = await self.matchups.read()
-        names = self.matchups.names
-        me = link.valorant_puuid if link and link.valorant_puuid in names else None
-        me = me or next(
-            (p for p, (n, t) in names.items()
-             if (n.lower(), t.lower()) == (name.lower(), tag.lower())),
-            None,
-        )  # fmt: skip
-        if me is None or not played.get(me):
-            await refuse(interaction, matchup_views.not_tracked_text(name, tag))
+        if not any(played.values()):
+            await refuse(interaction, matchup_views.NO_GAMES)
             return
-        panel = matchup_views.MatchupPanel(interaction.user.id, me, played, names)
+        panel = matchup_views.MatchupPanel(
+            interaction.user.id, played, self.matchups.names
+        )
         await panel.open(interaction)
 
     @group.command(name="mmr", description="See a player's rank and recent RR changes.")

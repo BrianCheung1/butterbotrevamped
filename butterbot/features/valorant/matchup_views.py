@@ -1,5 +1,5 @@
-"""/valorant matchup: a panel to pick a lineup (you, teammates, the map,
-agents) with menus instead of typed names, then its records."""
+"""/valorant matchup: a panel to pick a lineup (players, the map, agents)
+with menus instead of typed names, then its prediction and records."""
 
 import discord
 
@@ -12,6 +12,12 @@ from butterbot.features.valorant.rules.matchup import MAX_TEAM, Played, Record, 
 
 ANY = "any"  # the agent menu's "Any agent"
 TITLE = "🗺️ Matchup"
+MENU_SIZE = 25  # Discord's most options in one menu
+PLAYER_MENUS = 2  # menus of players: the 50 with the most saved games
+NO_GAMES = (
+    "The bot has no saved Competitive games yet. Run `/valorant stats` for a "
+    "player and it starts saving theirs."
+)
 ROUGH = "The estimate is rough: Competitive games are matched close to 50/50."
 
 
@@ -24,24 +30,27 @@ def record_text(r: Record) -> str:
 
 
 class MatchupPanel(OwnedLayout):
-    """Pick the lineup, then Show report. The caller is always on the team;
-    menus list only players, maps and agents that have saved games."""
+    """Pick the players (up to five), the map and agents, then Show report.
+    Menus list only players, maps and agents that have saved games."""
 
     def __init__(
         self,
         owner_id: int,
-        me: str,
         played: dict[str, list[Played]],
         names: dict[str, tuple[str, str]],
     ) -> None:
         super().__init__(
             owner_id, hint="Run `/valorant matchup` to open your own.", timeout=600
         )
-        self.me, self.played, self.names = me, played, names
-        mine = played.get(me, [])
-        self.partners = [p for p in matchup.partners(mine) if p in names]
-        self.maps = matchup.most_common((g.map for g in mine), 25)
-        self.team: list[str] = [me]
+        self.played, self.names = played, names
+        ranked = sorted(
+            (p for p in played if p in names and played[p]),
+            key=lambda p: (-len(played[p]), self.name(p).lower()),
+        )[: MENU_SIZE * PLAYER_MENUS]
+        self.player_pages = [
+            ranked[i : i + MENU_SIZE] for i in range(0, len(ranked), MENU_SIZE)
+        ]
+        self.team: list[str] = []
         self.map: str | None = None
         self.agents: dict[str, str] = {}
         self.report: Report | None = None
@@ -51,6 +60,13 @@ class MatchupPanel(OwnedLayout):
         name, tag = self.names.get(puuid, ("?", ""))
         return f"{name}#{tag}"
 
+    @property
+    def maps(self) -> list[str]:
+        """Maps the picked players have saved games on (everyone's if none)."""
+        who = self.team or list(self.played)
+        games = (g.map for p in who for g in self.played.get(p, []))
+        return matchup.most_common(games, MENU_SIZE)
+
     # ---------------- Drawing ----------------
 
     def draw(self) -> None:
@@ -58,48 +74,61 @@ class MatchupPanel(OwnedLayout):
             self.add_item(layout.card(*report_items(self.report, self.name)))
             self.add_item(layout.row(layout.button("Edit", self._edit, emoji="✏️")))
             return
+        team = ", ".join(self.name(p) for p in self.team) or "nobody yet"
         items: list[discord.ui.Item] = [
             layout.heading(TITLE),
             layout.text(
-                "**Your team** "
-                + ", ".join(self.name(p) for p in self.team)
-                + "\n-# Pick teammates, the map and agents, then Show report."
+                f"**Players** {team}\n"
+                f"-# Pick up to {MAX_TEAM} players, the map and agents, then "
+                "Show report."
             ),
         ]
-        if self.partners:
-            items.append(layout.row(self._team_menu()))
-        else:
-            items.append(layout.small("No saved games with other tracked players yet."))
+        items += [
+            layout.row(self._player_menu(i, page))
+            for i, page in enumerate(self.player_pages)
+        ]
         if self.maps:
             items.append(layout.row(self._map_menu()))
         items += [layout.row(self._agent_menu(p)) for p in self.team]
         items.append(layout.small(ROUGH))
         self.add_item(layout.card(*items))
+        show = self._show_report if self.team else None  # greyed with nobody picked
         self.add_item(
             layout.row(
                 layout.button(
-                    "Show report", self._show_report, emoji="📊",
+                    "Show report", show, emoji="📊",
                     style=discord.ButtonStyle.primary,
                 ),
                 layout.button("Clear", self._clear),
             )
         )  # fmt: skip
 
-    def _team_menu(self) -> discord.ui.Select:
-        chosen = set(self.team[1:])
+    def _player_menu(self, number: int, page: list[str]) -> discord.ui.Select:
+        first, last = number * MENU_SIZE + 1, number * MENU_SIZE + len(page)
+        which = f" ({first}-{last})" if len(self.player_pages) > 1 else ""
         menu = discord.ui.Select(
-            placeholder="Add teammates (saved players you've played with)",
+            placeholder=f"Players{which}, most saved games first",
             min_values=0,
-            max_values=min(MAX_TEAM - 1, len(self.partners)),
+            max_values=min(MAX_TEAM, len(page)),
             options=[
                 discord.SelectOption(
-                    label=self.name(p), value=p, default=p in chosen,
-                    description=f"{sum(p in g.mates for g in self.played.get(self.me, []))} games together",
+                    label=self.name(p), value=p, default=p in self.team,
+                    description=embeds.plural(len(self.played[p]), "saved game"),
                 )
-                for p in self.partners
+                for p in page
             ],
         )  # fmt: skip
-        menu.callback = self._pick_team
+
+        async def pick(interaction: discord.Interaction) -> None:
+            picked = [v for v in interaction.data["values"] if v in page]
+            kept = [p for p in self.team if p not in page]  # from the other menu
+            self.team = [*kept, *picked][:MAX_TEAM]
+            self.agents = {p: a for p, a in self.agents.items() if p in self.team}
+            if self.map not in self.maps:
+                self.map = None
+            await self.show(interaction)
+
+        menu.callback = pick
         return menu
 
     def _map_menu(self) -> discord.ui.Select:
@@ -144,12 +173,6 @@ class MatchupPanel(OwnedLayout):
 
     # ---------------- Clicks ----------------
 
-    async def _pick_team(self, interaction: discord.Interaction) -> None:
-        picked = [v for v in interaction.data["values"] if v in self.names]
-        self.team = [self.me, *picked[: MAX_TEAM - 1]]
-        self.agents = {p: a for p, a in self.agents.items() if p in self.team}
-        await self.show(interaction)
-
     async def _pick_map(self, interaction: discord.Interaction) -> None:
         self.map = interaction.data["values"][0]
         await self.show(interaction)
@@ -164,7 +187,7 @@ class MatchupPanel(OwnedLayout):
         await self.show(interaction)
 
     async def _clear(self, interaction: discord.Interaction) -> None:
-        self.team, self.map, self.agents = [self.me], None, {}
+        self.team, self.map, self.agents = [], None, {}
         await self.show(interaction)
 
 
@@ -226,11 +249,12 @@ def report_items(report: Report, name) -> list[discord.ui.Item]:
         if not p.overall.games:
             lines = ["No saved games yet."]
         items.append(layout.block(f"📋 {name(p.puuid)}", "\n".join(lines)))
-    together = [f"With {name(m)}: {record_text(r)}" for m, r in report.together]
+    first = name(report.players[0].puuid)
+    together = [f"{first} with {name(m)}: {record_text(r)}" for m, r in report.together]
     if report.all_together is not None:
         together.append(f"All of you: {record_text(report.all_together)}")
     if report.best_map and report.worst_map:
-        who = "together" if report.together else "you"
+        who = "together" if report.together else f"for {first}"
         (bm, br), (wm, wr) = report.best_map, report.worst_map
         together.append(
             f"Best map {who}: {bm} {record_text(br)} · worst: {wm} {record_text(wr)}"
@@ -239,15 +263,11 @@ def report_items(report: Report, name) -> list[discord.ui.Item]:
         items += [layout.divider(), layout.block("🤝 Together", "\n".join(together))]
     items.append(
         layout.small(
-            f"From {embeds.plural(report.games_read, 'saved game')} for "
-            f"{name(report.players[0].puuid)}. {ROUGH}"
+            f"Together counts {first}'s "
+            f"{embeds.plural(report.games_read, 'saved game')}. {ROUGH}"
+            if report.together
+            else f"From {embeds.plural(report.games_read, 'saved game')} for "
+            f"{first}. {ROUGH}"
         )
     )
     return items
-
-
-def not_tracked_text(name: str, tag: str) -> str:
-    return (
-        f"The bot has no saved games for **{name}#{tag}** yet. Run "
-        "`/valorant stats` once and it starts saving them."
-    )
