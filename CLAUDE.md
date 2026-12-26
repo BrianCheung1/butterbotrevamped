@@ -88,45 +88,16 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
   are read or the players change). Work that must run during a command goes in
   `asyncio.to_thread`, reading rows a chunk at a time (`READ_CHUNK`) and keeping only
   what it needs, never every game at once (a 1,300-game history once took ~150 MB on a
-  1 GB server). Don't cache big API answers a job reads once (`keep=False`).
-- Screens in the Components V2 style (decision 0005: panels, not simple results) extend
-  `core.layout.OwnedLayout` (it shares `OwnedView`'s owner check and `close()` through
-  `views.Owned`): `draw()` adds a `layout.card(...)` of `heading`/`text`/
-  `small`/`divider`, `top(text, url, alt)` (the heading lines beside the screen's
-  picture, with its alt text; `picture(url, alt)` for any other thumbnail, never
-  `discord.ui.Thumbnail` directly), `section(text, button)` (a row with its button beside it) and
-  `row(...)` items, buttons made with `layout.button(label, callback)`; `open(interaction)` sends it (also after a defer), `show(interaction)`
-  redraws it on a click (clearing any old embed, so an embed message can switch to it).
-  A plain list in pages (a leaderboard) extends `layout.PagedList`: it draws
-  `page_items(rows, start)` in a card, `footer(...)` adds "Page 2/3" when there are pages,
-  and Previous/Next show only with more than one page.
-  A screen with tabs builds each tab as a `layout.Page` (name, icon, headline, body items,
-  footnote) and draws `layout.page_items(subject, page, url, alt)`: `## icon subject`, the
-  page's name and headline beside the picture, the body, the footnote last (`/stats`,
-  `/player`, `/tft stats`, `/valorant stats`). Background work redraws a screen with
-  `update()` (it stays greyed out after a timeout); the first edit also clears the embed,
-  so a loading embed can become the screen. Build a screen's items directly (never an
-  embed turned into a card).
-  Two other bases: `layout.Still(*items)` for a card with nothing to press
-  (`/profile`: not a panel, so never greyed out), and `layout.LastingLayout` for a
-  public panel whose buttons must work after a restart (the lottery panel: fixed
-  `custom_id`s, one copy registered with `bot.add_view` in `cog_load`, each post
-  redrawn with `edit(view=..., embed=None)`). Never subclass `LayoutView` directly.
-  A button anyone may press on an owned panel (How to play) sets `button.anyone = True`;
-  don't override `interaction_check` for it. To put a different screen on a panel's
-  message outside a click (a game that timed out), call `panel.edit_panel(new_view)`: it
-  picks the message, the newest click's token or the channel, like `close()`. Tests read a screen with `layout_text(view)`;
-  `press` and `pick` reach buttons and menus inside cards. A Refresh button that calls a
-  rate-limited API starts with `layout.begin_refresh(interaction, cooldown, key, what)`:
-  one `core.cooldown.Cooldown` per thing looked up, shared by everyone. A finished panel
-  greys out (`remove_on_timeout` only for a one-off button under a result). Every `Owned`
-  panel is in `views.PANELS` (decision 0006): `main.py` greys them all out when the bot
-  stops, so never leave a panel outside `Owned`. A public panel you only look through gets
-  `timeout=views.UNTIL_RESTART` (no timer); past `PANEL_LIMIT` of those, the least
-  recently used greys out. Games, bets, forms and private panels keep a timer (a
-  private message can only be edited for 15 minutes, so it couldn't grey out later). Background work that redraws a panel goes through `update()`, which keeps a
-  stopped panel greyed. Buttons under a card switch its page or act on the whole message
-  (tabs, Refresh); a menu that changes what the card shows goes inside it.
+  1 GB server). Don't cache big API answers a job reads once (`keep=False`). Sizes,
+  measurements and how to measure on the server are in `docs/performance.md`.
+- Screens in the Components V2 style (decision 0005) extend `core.layout.OwnedLayout`,
+  `layout.PagedList` (a list in pages), `layout.Still` (nothing to press) or
+  `layout.LastingLayout` (buttons that work after a restart); never `LayoutView`
+  directly. Build items directly with `layout.card`/`top`/`section`/`row`, never an embed
+  turned into a card; tabs are `layout.Page`s drawn with `layout.page_items`. Redraw from
+  background work with `update()`. Every panel is `Owned` so it greys out when the bot
+  stops. How to build one (sending, redrawing, Refresh cooldowns, timeouts, tests) is in
+  `docs/screens.md`; read it before writing or changing a screen.
 - How a screen should look (lines, sections, which control to use, pictures) is in
   `docs/ui-style.md`: check a new or changed screen against it.
 - Forms (modals): each input goes in a `discord.ui.Label` whose description says what the
@@ -162,21 +133,20 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
 ## Checks (all must pass before a commit)
 
 Hooks in `.claude/settings.json` format each edited `.py` file and block a `git commit`
-that fails these. The venv's tools are in `.venv/Scripts/` on Windows and `.venv/bin/` on
-Linux; the venv should be Python 3.13, like CI and the server.
+that fails these. The venv should be Python 3.13, like CI and the server (on Windows the
+tools are in `.venv/Scripts/` instead of `.venv/bin/`).
 
 ```bash
-.venv/Scripts/ruff check .              # Linux: .venv/bin/ruff check .
-.venv/Scripts/ruff format .             # Linux: .venv/bin/ruff format .
-.venv/Scripts/python -m pytest -q       # Linux: .venv/bin/python -m pytest -q
+.venv/bin/ruff check .
+.venv/bin/ruff format .
+.venv/bin/python -m pytest -q
 ```
 
 Tests use a temporary database and the stand-ins in `tests/fakes.py`, never the real bot.
 Command and button tests build the real cog on `FakeBot(db)` (the services `main.py`
 builds) and call `cog.command.callback(cog, interaction, ...)`; anything that moves money
 ends with `assert_books_balance(bot, *user_ids)`. See which lines a change leaves untested
-with `.venv/Scripts/python -m pytest -q --cov=butterbot --cov-report=term-missing`
-(`.venv/bin/python` on Linux).
+with `.venv/bin/python -m pytest -q --cov=butterbot --cov-report=term-missing`.
 `tests/test_architecture.py` checks the rules under "Writing code" (layers, SQL only in
 repositories, money through the ledger, shared helpers, times, private errors). When it fails,
 follow the rule; a real exception goes in that test's allowlist with its reason.
@@ -192,7 +162,8 @@ follow the rule; a real exception goes in that test's allowlist with its reason.
    first start on `main` after the merge posts it to every patch notes channel, so write it
    for players. Internal work (tests, refactors, deploy) gets no entry and no version.
    A PR that finishes a slice from `PLAN.md` also ticks it off there (moves it to Done with
-   its PR number). Then open the PR, and end its body with the attribution line.
+   its PR number). A PR that adds or changes a scheduled job updates README's "Scheduled
+   jobs" table. Then open the PR.
 2. "Test on server": follow `/test-on-server`.
 3. **Merge only when the owner says "merge"**: follow `/merge`.
 4. After merging: follow `/post-merge`.
@@ -205,7 +176,7 @@ follow the rule; a real exception goes in that test's allowlist with its reason.
 
 ## Windows quirks
 
-These apply on Windows only; on Linux, git and the shell keep LF as is.
+Only when working from Windows (the main machine is Linux; git and the shell keep LF there).
 
 - Git converts line endings; committed files must have LF. Check with
   `git show HEAD:<file> | tr -cd '\r' | wc -c` (should print 0).

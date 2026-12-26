@@ -48,6 +48,8 @@ Two leaderboard clean-up commands live there too and mods can use them:
 | 04:45 UTC | Database backup, checked and gzipped | Backups channel (owner only) |
 | Every 6 hours | Refresh stored Valorant ranks | — |
 | Every 6 hours | Refresh stored TFT ranks | — |
+| Every 5 minutes | Valorant "Download games": leaderboard players' unsaved games in full, newest first (their match lists read every 6 hours, a new player's on the next run), then Games pied counted again in the background | — |
+| Every 2 minutes, until done | Valorant "Upgrade saved games": old saved games downloaded again for their round data | — |
 | 10:00 UTC (and on first start) | TFT unit, item and trait names from Community Dragon | — |
 | Daily (and on startup) | Forget saved messages older than 30 days | — |
 | Hourly | DM reminders before a `/daily` streak runs out | DMs |
@@ -127,7 +129,7 @@ tests/                   pytest, mirroring butterbot/features/
 | `views.py` | `OwnedView`: the base for buttons and menus that belong to one person ("these buttons aren't yours", disable on timeout). |
 | `pagination.py` | `PaginatedView`: First/Previous/Next/Last pages for any list; `page_buttons()` for a Previous/Next pair inside a view with tabs or a picker. |
 | `notice.py` | `Notice`: a one-line success/failure result shown at the top of a panel. |
-| `cache.py` | `TTLCache`: a size-limited in-memory cache with a lifetime per entry (API responses). |
+| `cache.py` | `TTLCache`: a size-limited in-memory cache with a lifetime per entry (API responses); with `stale_for`, an expired answer is kept a while as a fallback when the API is down. `keep`/`kept` save a cache to `database/cache/*.json` so it survives a restart. |
 | `checks.py` | `is_owner`, `is_owner_or_mod_check`, and `@owner_command` (owner only, dev server only, hidden). |
 | `extensions.py` | Finds every `butterbot/features/*/cog.py` for startup and `/reload`. |
 | `command_sync.py` | Syncs slash commands at startup when their definitions changed. |
@@ -170,7 +172,7 @@ Features that need nothing shared (movies, valorant, player) build their own in 
 | `work` | `catalog`, `rules`, `shop`, `repository`, `service`, `errors`, `views`, `cog` | Mining and fishing, levels, the shop and equipping. `catalog.py` holds the items, prices and loot tables; `shop.py` is the `/shop` screen (kept out of `views.py` for size). |
 | `steal` | `rules`, `repository`, `service`, `errors`, `views`, `cog` | Stealing from other players: odds, take, cooldowns and a minimum balance (tuning at the top of `rules.py`); the `/steal` panel in `views.py`. |
 | `stats` | `repository`, `views`, `cog` | `/stats`, `/leaderboard` and the daily leaderboard post. |
-| `valorant` | `rules` (`ranks`, `mmr`, `matches`, `games`), `api`, `repository`, `service`, `views`, `cog` | HenrikDev lookups with a rate limiter, every stored match, stats by period, rank refresh and leaderboard. |
+| `valorant` | `rules` (`ranks`, `mmr`, `matches`, `games`), `rounds` (π, 4/20s, goose eggs), `api`, `repository`, `service`, `views`, `breakdowns`, `icons`, `chart`, `emojis/`, `cog` | HenrikDev lookups with a rate limiter, every stored match, stats by period, rank refresh and leaderboard. |
 | `riot` | `rules`, `repository`, `service`, `accounts`, `views`, `cog` | `/link`: a Riot account per Discord user, which Valorant and TFT show when the name is left out (decision 0010). |
 | `movies` | `api`, `repository`, `views`, `cog` | OMDb search, a picker to save a movie, and each server's list. |
 | `patchnotes` | `rules`, `repository`, `service`, `views`, `cog` | Announces each new `CHANGELOG.md` version once, from `main`, and pages through them in `/patchnotes`. |
@@ -197,6 +199,8 @@ Features that need nothing shared (movies, valorant, player) build their own in 
 ---
 
 ## Development
+
+With the venv active (`source .venv/bin/activate`; Python 3.13, like CI and the server):
 
 ```bash
 pip install -r requirements-dev.txt
@@ -230,6 +234,12 @@ no entry, and a branch being tested on the server announces nothing.
 The full flow for a change (checks, testing on the server, merging, deploying) is in
 [CLAUDE.md](CLAUDE.md#workflow), with its steps as Claude Code commands in
 [`.claude/commands/`](.claude/commands/).
+
+More docs: [`docs/screens.md`](docs/screens.md) (building a screen),
+[`docs/ui-style.md`](docs/ui-style.md) (how screens look),
+[`docs/performance.md`](docs/performance.md) (memory and speed on the 1 GB server),
+[`docs/decisions/`](docs/decisions/) (why things are the way they are) and
+[`PLAN.md`](PLAN.md) (what's next).
 
 ## License
 

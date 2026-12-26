@@ -132,11 +132,11 @@ Decided 2026-12-19: all five fixed in PR review/profile-stats ("Games net" with 
 | `/movie add` saving | concurrency | ✅ `ON CONFLICT DO NOTHING`: "Already on this server's list" |
 | `/help` | card UI | ✅ menu inside the card, sections built from the live commands |
 | `/bot-stats` | self-updating | ⚠️ pages built once on a panel open until a restart → fixed: Refresh |
-| `/invite` | commands | 💬 asks for Administrator; the bot needs far less |
+| `/invite` | commands | 💬 asks for Administrator; the bot needs far less (still open) |
 | Owner tools (`/reload`, `/sync`, `/restart`, `/player`) | commands | ✅ owner only, dev server only |
-| `/mute` | commands | 💬 no duration means 28 days (Discord's most), easy to do by mistake |
+| `/mute` | commands | ✅ no duration now means 1 hour (#122) |
 | `/unmute` someone not muted | commands | ⚠️ said "can talk again" → fixed: "isn't muted" |
-| Old embed panels left | card UI | 💬 one-button results (Work again, Equip now, Protected) are fine as embeds; bigger ones could move to V2 later: patch notes pages, heist lobby, `/title` and `/equip` pickers, emote approval/delete, `/player` |
+| Old embed panels left | card UI | ✅ all moved to V2 (#123, #128); one-button results stay as embeds |
 | Money features' cards | card UI | ✅ converted and checked in #110–#114 (V2, consistency pass); concurrency in Pass 1 |
 
 ✅ fine · ⚠️ fixed in this PR · 💬 your call

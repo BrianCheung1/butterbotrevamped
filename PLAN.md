@@ -6,8 +6,6 @@ Check a slice against the code before starting it; this file can go stale.
 
 ## Up next
 
-Components V2 and modals (decision 0005), in this order:
-
 - [ ] **Valorant game-ended alerts:** post a short summary when a linked player finishes a
   Competitive game (poll the match lists, busier players more often). Needs a decision: it
   adds a table for who's watched and where to post.
