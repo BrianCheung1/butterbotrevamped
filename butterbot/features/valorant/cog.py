@@ -140,6 +140,7 @@ class Valorant(commands.Cog):
         self.api = HenrikClient()
         self.repo = PlayerRepository(bot.database)
         self._loading: set[asyncio.Task] = set()
+        self._counting: asyncio.Task | None = None  # Games pied's background count
         self._save_left: int | None = None  # games the last Download games run left
         self.loading = LoadingRepository(bot.database)
         self.service = ValorantService(
@@ -200,6 +201,8 @@ class Valorant(commands.Cog):
         self.bot.riot_links.forget("valorant")
         for task in self._loading:
             task.cancel()
+        if self._counting:
+            self._counting.cancel()
         self.daily_leaderboard.cancel()
         self.refresh_ranks.cancel()
         self.upgrade_saved_games.cancel()
@@ -373,6 +376,7 @@ class Valorant(commands.Cog):
         await view.update()  # the loading embed becomes the screen
         if loading and not view.gone:
             await self._keep_loading(view, interaction)
+        self._count_later()  # it may have downloaded games
 
     async def _keep_loading(
         self, view: views.StatsScreen, interaction: discord.Interaction
@@ -387,6 +391,14 @@ class Valorant(commands.Cog):
         )  # fmt: skip
         await self.loading.add(entry)
         self._track(self._run_loading(view, entry, FINISH_FOR))
+
+    def _count_later(self) -> None:
+        """Count Games pied again in the background after a change (new or
+        removed players, downloaded games), once at a time: a click then
+        finds it counted. While one runs another isn't started; a change it
+        missed is counted on the next click (pi_board checks what changed)."""
+        if self._counting is None or self._counting.done():
+            self._counting = asyncio.create_task(self._read_pied())
 
     def _track(self, coro) -> None:
         task = asyncio.create_task(coro)
@@ -611,6 +623,7 @@ class Valorant(commands.Cog):
         screen = views.MMRScreen(report, interaction.user.id, region, self._refresh_mmr)
         file = await screen.chart()
         await screen.open(interaction, **({"file": file} if file else {}))
+        self._count_later()  # a new or renamed player: count again
 
     async def _mmr_or_refuse(
         self, interaction, name, tag, region, period, fresh: bool = False, link=None
@@ -723,6 +736,7 @@ class Valorant(commands.Cog):
             players = [tuple(k.rsplit("#", 1)) for k in keys]
             removed = await self.service.remove(players)
             logger.info(f"[VALORANT] {interaction.user.id} removed {removed}")
+            self._count_later()  # count the boards without them
             return [f"{n}#{t}" for n, t in removed]
 
         panel = RemoveChecklist(
@@ -753,6 +767,8 @@ class Valorant(commands.Cog):
         """Updates saved players' ranks for the leaderboard and autocomplete
         (Download games saves their games)."""
         result = await self.service.refresh(pause=REFRESH_PAUSE)
+        if result.updated or result.removed:  # names may have changed
+            await self._read_pied()
         note(
             self.refresh_ranks,
             f"Updated **{plural(result.updated, 'rank')}**"

@@ -302,6 +302,11 @@ class ValorantService:
         # reads a game's JSON once, not on every board
         self._pied: dict[str, tuple[str | None, rounds.PiGame]] = {}  # act, game
         self._pied_lock = asyncio.Lock()
+        self._pied_version = 0  # goes up whenever _pied gains games
+        # The score-line boards as last counted (_pi_boards), and what they
+        # were counted from: counted again only when that changes
+        self._counted: tuple[tuple, tuple] | None = None
+        self._count_lock = asyncio.Lock()
 
     async def locate(
         self, name: str, tag: str, region: str | None = None
@@ -1024,15 +1029,25 @@ class ValorantService:
     async def pi_board(self) -> PiBoard:
         """Leaderboard players who've been pied, most games pied first, from
         every saved game and from this act's, with how many of their games are
-        read out of the ones the bot knows of (no API calls)."""
+        read out of the ones the bot knows of (no API calls). The counting is
+        kept until games are read or the players change (read_pied counts it
+        again in the background after a job), so a click only adds the
+        players' current ranks and names."""
         players = await self.repo.all()
         games = await self._pi_games()
         act = await self.games.latest_season() if self.games else None
-        # Off the event loop: it reads every saved game's marks (~0.4 s for
-        # 11,000 games on the server, more as games are saved)
-        board, counted, act_board, act_counted, others = await asyncio.to_thread(
-            _pi_boards, players, games, act
-        )
+        tracked = frozenset(_board_key(p) for p in players)
+        key = (self._pied_version, tracked, act)
+        async with self._count_lock:  # two clicks at once count once
+            if self._counted is None or self._counted[0] != key:
+                # Off the event loop: every saved game's marks (~0.4 s for
+                # 11,000 games on the server, more as games are saved)
+                result = await asyncio.to_thread(_pi_boards, players, games, act)
+                self._counted = (key, result)
+            board, counted, act_board, act_counted, others = self._counted[1]
+        now = {_board_key(p): p for p in players}  # current ranks and names
+        board, act_board = _fresh(board, now), _fresh(act_board, now)
+        others = {m: (_fresh(a, now), _fresh(b, now)) for m, (a, b) in others.items()}
         puuids = sorted(counted.puuids)
         unread = await self.games.unsaved(puuids) if self.games else 0
         return PiBoard(
@@ -1051,12 +1066,14 @@ class ValorantService:
             for start in range(0, len(new), READ_CHUNK):  # a few MB at a time
                 rows = await self.games.logged_games(new[start : start + READ_CHUNK])
                 self._pied.update(await asyncio.to_thread(_read_pi, rows))
+                self._pied_version += 1
             return [self._pied[i] for i in ids if i in self._pied]
 
     async def read_pied(self) -> None:
-        """Read for Games pied the saved games not read yet: the jobs call it
-        after saving games, so a Games pied click has nothing left to read."""
-        await self._pi_games()
+        """Read for Games pied the saved games not read yet and count the
+        boards again if anything changed: the jobs call it after saving games
+        or changing players, so a Games pied click has nothing left to do."""
+        await self.pi_board()
 
     def pied_data(self) -> dict:
         """The games read for Games pied, to keep over a restart (JSON)."""
@@ -1086,6 +1103,7 @@ class ValorantService:
         except (KeyError, TypeError, ValueError):
             return 0
         self._pied.update(games)
+        self._pied_version += 1
         return len(games)
 
     async def remove(self, players: list[tuple[str, str]]) -> list[tuple[str, str]]:
@@ -1206,6 +1224,20 @@ def _read_records(
         if record:
             records.append(record)
     return records, first
+
+
+def _board_key(player: dict) -> tuple[str, str]:
+    return (player["name"].lower(), player["tag"].lower())
+
+
+def _fresh(rows: list[dict], players: dict[tuple[str, str], dict]) -> list[dict]:
+    """Kept board rows with each player's current saved row (rank, Riot's
+    spelling) under their counts and place."""
+    return [
+        {**players.get(_board_key(r), r), "count": r["count"],
+         "exact": r["exact"], "place": r["place"]}
+        for r in rows
+    ]  # fmt: skip
 
 
 def _pi_boards(players: list[dict], games: list, act: str | None) -> tuple:
