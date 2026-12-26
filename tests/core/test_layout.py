@@ -157,6 +157,23 @@ async def test_update_redraws_onto_the_message_and_stays_grey_after_timeout():
     assert go.disabled
 
 
+async def test_update_stops_quietly_when_the_message_was_deleted():
+    from types import SimpleNamespace
+
+    from tests.fakes import FakeMessage
+
+    class Deleted(FakeMessage):
+        async def edit(self, **kwargs):
+            raise discord.NotFound(SimpleNamespace(status=404, reason="x"), "gone")
+
+    view = Demo()
+    await view.open(FakeInteraction())
+    view.message = Deleted()
+    await view.update()  # no error: someone deleted it while it loaded
+    assert view.gone and view.is_finished()
+    await view.update()  # later background redraws do nothing
+
+
 def disabled(view) -> bool:
     return next(
         i for i in view.walk_children() if getattr(i, "label", "") == "Go"
