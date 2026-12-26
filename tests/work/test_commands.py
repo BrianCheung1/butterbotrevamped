@@ -57,7 +57,7 @@ async def test_a_second_session_points_to_the_first(cog, bot):
     [reply] = i.sent
     assert reply["ephemeral"] and "already mining" in layout_text(reply["view"])
     jump = next(c for c in items(reply["view"]) if getattr(c, "url", None))
-    assert jump.label == "Jump to session"
+    assert jump.label == "Jump to session" and not jump.disabled
     assert await bot.wallet(1) == paid
 
 

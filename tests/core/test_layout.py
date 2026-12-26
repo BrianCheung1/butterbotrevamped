@@ -360,6 +360,8 @@ def test_a_button_that_cant_be_pressed_is_grey():
     on = layout.button("Hit", Demo().draw, style=discord.ButtonStyle.primary)
     assert off.disabled and off.style == discord.ButtonStyle.secondary
     assert not on.disabled and on.style == discord.ButtonStyle.primary
+    link = layout.button("Tracker.gg", url="https://tracker.gg")  # no callback
+    assert not link.disabled and link.style == discord.ButtonStyle.link
 
 
 async def test_a_click_waits_for_a_background_redraw_to_reach_discord():

@@ -55,7 +55,11 @@ async def test_invite_links_to_the_bots_own_id(info):
     view = i.sent[0]["view"]
     assert "Invite Butterbot" in layout_text(view)
     link = next(c for c in items(view) if isinstance(c, discord.ui.Button))
-    assert link.label == "Add to server" and "client_id=1234" in link.url
+    assert (
+        link.label == "Add to server"
+        and not link.disabled
+        and "client_id=1234" in link.url
+    )
     assert "embed" not in i.sent[0] or i.sent[0]["embed"] is None
 
 
