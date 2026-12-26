@@ -22,7 +22,9 @@ The bot runs on a server with **1 GB of RAM** (and 2 GB of swap) and answers eve
    whole stored match list) passes `keep=False`, so it isn't held in the API cache.
 4. **Bounded caches only.** `core.cache.TTLCache` has a size and a lifetime;
    `stale_for` keeps an expired answer only as a fallback for when the API is down.
-5. **Heavy scripts on the server** stream rows one at a time, open the database
+5. **Big files go through disk.** The nightly backup copies the database to a temporary
+   file and gzips it a piece at a time; a copy in memory is the database's whole size.
+6. **Heavy scripts on the server** stream rows one at a time, open the database
    read-only and run under `nice`. A script that loaded every game at once once pushed
    the whole server into swap.
 
@@ -37,6 +39,8 @@ The bot runs on a server with **1 GB of RAM** (and 2 GB of swap) and answers eve
 | One player's all-time stats, all games at once | 185 MB peak, 29 s (with swap) |
 | The same, 100 at a time in a thread (#176) | ~40 MB, 1.9 s |
 | Counting every Games pied board | ~0.45 s for 11,664 games (in a thread) |
+| `/valorant stats` totals, 1,329 games (now in a thread) | ~190 ms |
+| Nightly backup, 253 MB database, through a temp file | 73 MB peak, 44 MB gzipped (was ~500 MB in memory) |
 | New saved games | ~800 a month |
 
 Peak memory with the biggest history (1,329 games, all time, then Refresh): 213 MB, no
