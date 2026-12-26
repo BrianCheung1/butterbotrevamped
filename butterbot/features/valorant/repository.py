@@ -101,6 +101,14 @@ class PlayerRepository:
             f"SELECT {COLUMNS} FROM valorant_players WHERE rank IS NOT NULL AND elo IS NOT NULL"
         )
 
+    async def tracked(self) -> list[dict]:
+        """Every player whose games the bot can find (a known puuid), ranked
+        or not: name, tag (as Riot writes them) and puuid."""
+        return await self._rows(
+            "SELECT coalesce(shown_name, name) AS name, coalesce(shown_tag, tag) AS tag, "
+            "puuid FROM valorant_players WHERE puuid IS NOT NULL"
+        )
+
     async def search_names(self, prefix: str, limit: int = 25) -> list[str]:
         rows = await self._rows(
             "SELECT DISTINCT coalesce(shown_name, name) AS name FROM valorant_players "
@@ -178,6 +186,25 @@ class GameRepository:
             ) as cursor:
                 for match_id, game, log in await cursor.fetchall():
                     out[match_id] = (game, log)
+        return out
+
+    async def game_ids(self) -> set[str]:
+        """Every saved game."""
+        async with self._conn.execute("SELECT match_id FROM valorant_games") as cursor:
+            return {r[0] for r in await cursor.fetchall()}
+
+    async def game_texts(self, ids: list[str]) -> list[str]:
+        """These saved games as JSON text (no round logs), left for the caller
+        to read off the event loop."""
+        out: list[str] = []
+        for start in range(0, len(ids), 500):  # SQLite variable limit
+            chunk = ids[start : start + 500]
+            async with self._conn.execute(
+                "SELECT data FROM valorant_games "
+                f"WHERE match_id IN ({','.join('?' * len(chunk))})",
+                chunk,
+            ) as cursor:
+                out += [r[0] for r in await cursor.fetchall()]
         return out
 
     async def logged_ids(self) -> set[str]:

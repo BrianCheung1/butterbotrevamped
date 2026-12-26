@@ -34,7 +34,7 @@ from butterbot.features.channels import rules as channel_rules
 from butterbot.features.riot.accounts import following, with_account
 from butterbot.features.riot.rules import Found, Link
 from butterbot.features.riot.service import Game, LinkError
-from butterbot.features.valorant import rules, views
+from butterbot.features.valorant import matchup_views, rules, views
 from butterbot.features.valorant.api import (
     ApiUnavailable,
     HenrikClient,
@@ -43,6 +43,7 @@ from butterbot.features.valorant.api import (
     ValorantError,
     ValorantNotConfigured,
 )
+from butterbot.features.valorant.matchup import MatchupService
 from butterbot.features.valorant.repository import (
     GameRepository,
     LoadingMessage,
@@ -67,6 +68,7 @@ FINISH_FOR = 13 * 60
 
 SAVE_START_DELAY = 10 * 60  # seconds after startup before Download games first runs
 PIED_CACHE = "valorant_pied"  # games read for Games pied, kept over a restart
+MATCHUP_CACHE = "valorant_matchup"  # games read for /valorant matchup, the same
 LISTS_CACHE = "valorant_lists"  # Download games' queue, kept over a restart
 SAVE_EVERY = 5  # minutes between Download games runs (service.save_budget each)
 EMOJIS = Path(__file__).with_name("emojis")  # agents, ranks, guns, π
@@ -146,6 +148,7 @@ class Valorant(commands.Cog):
         self.service = ValorantService(
             self.api, self.repo, GameRepository(bot.database)
         )
+        self.matchups = MatchupService(self.repo, GameRepository(bot.database))
 
     async def cog_load(self) -> None:
         lasting(self.bot, views.BOARD_KEY, self._board_page)
@@ -186,6 +189,10 @@ class Valorant(commands.Cog):
             await self.service.read_pied()
         except Exception:
             logger.exception("[VALORANT] reading saved games for Games pied failed")
+        try:  # /valorant matchup's records, from the same saved games
+            await self.matchups.read()
+        except Exception:
+            logger.exception("[VALORANT] reading saved games for matchups failed")
 
     async def _load_emojis(self) -> None:
         """Find the bot's Valorant emojis, uploading the ones it doesn't have
@@ -222,6 +229,11 @@ class Valorant(commands.Cog):
             logger.info(f"[VALORANT] {read} games read for Games pied kept")
         except Exception as e:
             logger.warning(f"[VALORANT] couldn't read the kept Games pied games: {e}")
+        try:  # games read for /valorant matchup: the same
+            read = self.matchups.load(await cache.kept(MATCHUP_CACHE))
+            logger.info(f"[VALORANT] {read} games read for matchups kept")
+        except Exception as e:
+            logger.warning(f"[VALORANT] couldn't read the kept matchup games: {e}")
         try:  # Download games' lists: reading them all again takes a while
             queued = self.service.load_lists(await cache.kept(LISTS_CACHE))
             logger.info(f"[VALORANT] {queued} games queued to save kept")
@@ -243,6 +255,10 @@ class Valorant(commands.Cog):
             await cache.keep(PIED_CACHE, self.service.pied_data())
         except Exception as e:
             logger.warning(f"[VALORANT] couldn't keep the Games pied games: {e}")
+        try:
+            await cache.keep(MATCHUP_CACHE, self.matchups.data())
+        except Exception as e:
+            logger.warning(f"[VALORANT] couldn't keep the matchup games: {e}")
         try:
             await cache.keep(LISTS_CACHE, self.service.lists_data())
         except Exception as e:
@@ -572,6 +588,37 @@ class Valorant(commands.Cog):
                 await view.update()
             except discord.HTTPException:
                 pass
+
+    @group.command(
+        name="matchup",
+        description="Pick your team, map and agents to see their records together.",
+    )
+    async def matchup(self, interaction: discord.Interaction) -> None:
+        async def run(answered, name, tag, region, link) -> None:
+            await self._matchup(answered, name, tag, link)
+
+        await with_account(
+            interaction, self.bot.riot_links, "valorant", None, None, None, run
+        )
+
+    async def _matchup(
+        self, interaction: discord.Interaction, name: str, tag: str, link: Link | None
+    ) -> None:
+        if not interaction.response.is_done():
+            await interaction.response.defer()  # the first read can take a moment
+        played = await self.matchups.read()
+        names = self.matchups.names
+        me = link.valorant_puuid if link and link.valorant_puuid in names else None
+        me = me or next(
+            (p for p, (n, t) in names.items()
+             if (n.lower(), t.lower()) == (name.lower(), tag.lower())),
+            None,
+        )  # fmt: skip
+        if me is None or not played.get(me):
+            await refuse(interaction, matchup_views.not_tracked_text(name, tag))
+            return
+        panel = matchup_views.MatchupPanel(interaction.user.id, me, played, names)
+        await panel.open(interaction)
 
     @group.command(name="mmr", description="See a player's rank and recent RR changes.")
     @app_commands.describe(

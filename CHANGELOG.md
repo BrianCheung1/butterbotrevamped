@@ -13,6 +13,18 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.88.0 - 2026-12-26
+
+/valorant matchup: your lineup's records together.
+
+### New
+
+- 🗺️ `/valorant matchup` opens a panel: add teammates, pick the map and agents from menus,
+  then **Show report**. On top is a rough **prediction** of your win chance, with how often
+  it was right on past games (about 51%: Competitive games are matched close to 50/50) and
+  which record each player counted as. Below it are everyone's records for what you picked
+  (that map, that agent, a better agent there) and how you do together.
+
 ## 1.87.0 - 2026-12-26
 
 Buttons instead of links, and a one-tap daily claim.
