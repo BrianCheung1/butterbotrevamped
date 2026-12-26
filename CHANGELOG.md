@@ -13,6 +13,16 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.90.0 - 2026-12-26
+
+/valorant matchup is gone.
+
+### Removed
+
+- 🗺️ `/valorant matchup` is removed. Checked on thousands of past games, nothing known
+  before a match (records, maps, agents, duos) called winners better than a coin flip:
+  Competitive matchmaking evens it out. Your stats and leaderboards are unchanged.
+
 ## 1.89.0 - 2026-12-26
 
 /valorant matchup's win chance is calibrated.

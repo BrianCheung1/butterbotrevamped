@@ -10,14 +10,14 @@ Check a slice against the code before starting it; this file can go stale.
   Win or Loss (maybe with coins), settled when the game is saved, with a best-predictors
   board. Needs a decision: a predictions table; shares "a game ended" with the alerts.
 - [ ] **Mid-game odds:** a team's chance from the round score (9-6 on attack), from the
-  saved games' round logs.
+  saved games' round logs. The only prediction that measured as reliable (see Done).
 - [ ] **Valorant game-ended alerts:** post a short summary when a linked player finishes a
   Competitive game (poll the match lists, busier players more often). Needs a decision: it
   adds a table for who's watched and where to post.
 
 ## Done
 
-- [x] **/valorant matchup:** a lineup's records (map, agent, best pick, together) picked in a panel, with a rough records estimate (calls ~51% of past games right: nothing known before a game, even a trained model, beat ~52% on 11,553 saved games).
+- [x] #180-#183 **/valorant matchup** (1.88.0-1.89.0), removed in 1.90.0: no pre-match model was reliable. On 11,473 saved team games (each predicted from earlier games only, tested on the newest 20%) records, map/agent records, duo records and a 13-signal trained model all called 51-52% right, and a calibrated chance read 48.5-51.5% for nearly every lineup: Competitive matchmaking evens out what's known before a game. The round score does carry signal (the team ahead wins 64.5% after round 3, 87.7% after 18): see Mid-game odds.
 
 - [x] #153 `/link`: Riot account links for Valorant and TFT, the account form, Valorant stats right-click, ranks on `/profile`, `/player` fix (1.75.0, decision 0010)
 - [x] #152 Split `valorant/rules.py` into a `rules/` package: ranks, mmr, matches, games (decision 0009)
