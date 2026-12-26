@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.88.1 - 2026-12-26
+
+Panels keep working after a slow click.
+
+### Fixed
+
+- 🔧 When Discord said "This interaction failed" on a menu or button, the panel stopped
+  answering after that. It now shows your pick anyway and keeps working.
+
 ## 1.88.0 - 2026-12-26
 
 /valorant matchup: a rough win prediction for any lineup.
