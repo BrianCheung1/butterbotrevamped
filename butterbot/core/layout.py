@@ -24,6 +24,8 @@ from butterbot.core.pagination import clamp, lasting_nav, page_buttons, page_cou
 from butterbot.core.replies import refuse
 from butterbot.core.views import PANELS, UNTIL_RESTART, Owned
 
+UNKNOWN_INTERACTION = 10062  # Discord: a click answered after its 3 s
+
 MAX_TEXT = 4000  # Discord's limit for all text on one V2 message
 
 
@@ -256,10 +258,21 @@ class OwnedLayout(Owned, Drawn):
             self.redraw()
             # The newest click's token lasts longest: close() edits through it
             # when there's no message (a private screen, or one switched in).
-            self.origin = interaction
+            before, self.origin = self.origin, interaction
             clear = {"content": None, "embed": None, **edit}
             if not interaction.response.is_done():
-                await interaction.response.edit_message(view=self, **clear)
+                try:
+                    await interaction.response.edit_message(view=self, **clear)
+                except discord.NotFound as e:
+                    if e.code != UNKNOWN_INTERACTION:
+                        raise
+                    # The click came too late to answer (Discord allows 3 s).
+                    # The redraw's new items only listen once they're on the
+                    # message, so put them there another way: otherwise the
+                    # message keeps the old items and every later click is
+                    # dropped.
+                    self.origin = before
+                    await self.edit_panel(self, **clear)
                 return
             message = await interaction.edit_original_response(view=self, **clear)
             # Keep a public message to edit later, like open() (a private one is

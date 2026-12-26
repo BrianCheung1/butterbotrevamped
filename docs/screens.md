@@ -39,6 +39,9 @@ page's name and headline beside the picture, the body, the footnote last. Used b
 - `open(interaction)` sends the screen (also after a `defer`).
 - `show(interaction)` redraws it on a click, clearing any old embed, so an embed message
   can switch to it.
+  A click Discord already dropped (answered after 3 s, error 10062) is redrawn through
+  `edit_panel` instead: a redraw's new items only listen once they're on the message, so
+  without that every later click on the panel would be dropped too.
 - Background work redraws a screen with `update()`. It keeps a stopped panel greyed out,
   and the first edit also clears the embed, so a loading embed can become the screen. If
   the message was deleted, `update()` stops the panel quietly (`panel.gone`).

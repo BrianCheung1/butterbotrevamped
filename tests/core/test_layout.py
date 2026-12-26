@@ -408,3 +408,38 @@ def test_spotting_a_table_is_quick_on_a_long_word():
     start = time.monotonic()
     assert not layout.is_table("https://tracker.gg/valorant/profile/" + "x" * 5000)
     assert time.monotonic() - start < 0.5
+
+
+def discord_error(kind, code: int):
+    response = type("R", (), {"status": 404, "reason": "Not Found"})()
+    return kind(response, {"code": code, "message": "Unknown interaction"})
+
+
+async def test_a_click_answered_too_late_still_redraws_the_message():
+    # Discord drops a click not answered within 3 s. The redraw's new items
+    # must still reach the message, or every later click is dropped too.
+    view = Demo()
+    await view.open(FakeInteraction())
+    view.body = "picked"
+    late = FakeInteraction()
+
+    async def too_late(**kwargs):
+        raise discord_error(discord.NotFound, layout.UNKNOWN_INTERACTION)
+
+    late.response.edit_message = too_late
+    await press(view, "Go", late)
+    assert "picked" in layout_text(view.message.edits[-1]["view"])
+    assert view.origin is not late  # its token never worked
+
+
+async def test_other_click_errors_still_show():
+    view = Demo()
+    await view.open(FakeInteraction())
+    gone = FakeInteraction()
+
+    async def deleted(**kwargs):
+        raise discord_error(discord.NotFound, 10008)  # Unknown message
+
+    gone.response.edit_message = deleted
+    with pytest.raises(discord.NotFound):
+        await press(view, "Go", gone)
