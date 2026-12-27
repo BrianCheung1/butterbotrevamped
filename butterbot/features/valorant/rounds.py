@@ -293,8 +293,9 @@ class PiCounts:
 
 
 # puuid, name, tag (lower-case), then its marks: pied, ended on π, hit 4/20,
-# ended on 4/20, a goose egg
-PiPlayer = tuple[str, str, str, bool, bool, bool, bool, bool]
+# ended on 4/20, a goose egg; then first bloods, first deaths and the game's
+# rounds (for the Openers boards)
+PiPlayer = tuple[str, str, str, bool, bool, bool, bool, bool, int, int, int]
 PiGame = tuple[str, tuple[PiPlayer, ...]]  # start time (API format), pi_players
 # Each score line's place in a PiPlayer: (hit it, ended on it); None when
 # only the end counts
@@ -303,20 +304,25 @@ MARKS: dict[str, tuple[int, int | None]] = {
     "blaze": (5, 6),
     "zero": (7, None),
 }
+OPENERS = {"fb": 8, "fd": 9}  # first bloods and first deaths in a PiPlayer
+ROUNDS_AT = 10  # the game's rounds in a PiPlayer
 
 
 def pi_players(game: dict, log: list[dict]) -> tuple[PiPlayer, ...]:
     """Everyone in a saved game and its score lines (see MARKS): whether they
     hit 3/14 and 4/20 (see hit_score), whether the game ended on each, and
-    whether it was a goose egg. Worked out once per game, as the game never
-    changes once saved."""
+    whether it was a goose egg, then their first bloods and first deaths and
+    the game's rounds. Worked out once per game, as the game never changes
+    once saved."""
     players = game["players"]
     team = [(p.get("team") or "").lower() for p in players]
+    fb, fd = game.get("fb") or {}, game.get("fd") or {}
+    played = sum((game.get("rounds") or {}).values())
     return tuple(
         (p["puuid"], p["name"].lower(), p["tag"].lower(),
          hit_score(log, team, i, PI_SCORE), ended_on(p, PI_SCORE),
          hit_score(log, team, i, BLAZE_SCORE), ended_on(p, BLAZE_SCORE),
-         goose_egg(p))
+         goose_egg(p), fb.get(p["puuid"], 0), fd.get(p["puuid"], 0), played)
         for i, p in enumerate(players)
     )  # fmt: skip
 
@@ -353,6 +359,41 @@ def pi_counts(
                 if end is not None and p[end]:
                     exact[key] = exact.get(key, 0) + 1
     return PiCounts(counts, counted, set(puuids), last, first, exact)
+
+
+@dataclass
+class Openers:
+    """One tracked player's opening duels across saved games."""
+
+    games: int = 0
+    rounds: int = 0
+    fb: int = 0  # rounds they got the first kill
+    fd: int = 0  # rounds they died first
+
+
+def opener_counts(
+    games: list[PiGame], tracked: set[tuple[str, str]]
+) -> dict[tuple[str, str], Openers]:
+    """First bloods, first deaths, games and rounds for each tracked (name,
+    tag), lower-case, matched by puuid like pi_counts (games from before a
+    rename count)."""
+    games = list(games)
+    puuids = {
+        puuid: (name, tag)
+        for _, game in games
+        for puuid, name, tag, *_ in game
+        if (name, tag) in tracked
+    }
+    out: dict[tuple[str, str], Openers] = {}
+    for _, game in games:
+        for p in game:
+            if p[0] in puuids and len(p) > ROUNDS_AT:
+                o = out.setdefault(puuids[p[0]], Openers())
+                o.games += 1
+                o.rounds += p[ROUNDS_AT]
+                o.fb += p[OPENERS["fb"]]
+                o.fd += p[OPENERS["fd"]]
+    return out
 
 
 def ended_on(player: dict, score: tuple[int, int]) -> bool:
