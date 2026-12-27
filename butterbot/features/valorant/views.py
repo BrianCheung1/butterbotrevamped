@@ -28,7 +28,12 @@ from butterbot.core.pagination import page_buttons
 from butterbot.core.replies import refuse
 from butterbot.core.views import UNTIL_RESTART, tab_button
 from butterbot.features.valorant import breakdowns, chart, icons, rules
-from butterbot.features.valorant.service import MMRReport, PiBoard, StatsReport
+from butterbot.features.valorant.service import (
+    MIN_OPENER_GAMES,
+    MMRReport,
+    PiBoard,
+    StatsReport,
+)
 
 logger = setup_logger("Valorant")
 
@@ -166,6 +171,25 @@ SCORE_LINES = [
               "Nobody's ended a game on 0 kills"),
 ]  # fmt: skip
 LINES = {line.mark: line for line in SCORE_LINES}
+
+
+@dataclass(frozen=True)
+class OpenerLine:
+    """An Openers board (rounds.OPENERS): first bloods or first deaths."""
+
+    mark: str  # "fb" or "fd"
+    label: str  # its switch and the player's line: "First bloods"
+    emoji: str
+    column: str  # the count's column: "FB"
+    meaning: str  # the small line under the board
+
+
+OPENERS_TAB = "openers"
+OPENER_LINES = [
+    OpenerLine("fb", "First bloods", "🩸", "FB", "First blood: the round's first kill"),
+    OpenerLine("fd", "First deaths", "💀", "FD", "First death: the round's first to die"),
+]  # fmt: skip
+OPENER = {line.mark: line for line in OPENER_LINES}
 
 
 def pi_mark() -> str:
@@ -1329,6 +1353,26 @@ def pi_lines(
     )
 
 
+def opener_lines(players: list[dict], start: int, line: OpenerLine, act: bool) -> str:
+    """An Openers board: place, the count out of the player's rounds and its
+    share, like the score lines' rows (rank icon, a lined-up box, the name)."""
+    if not players:
+        return (
+            f"Nobody has {MIN_OPENER_GAMES} games saved {'this act ' if act else ''}"
+            "yet."
+        )
+    rows = [["#", f"{line.column}/rounds", "%"]]
+    after = ["Player"]
+    for i, p in enumerate(players, start=start + 1):
+        rows.append(
+            [str(p.get("place", i)), f"{p['count']:,}/{p['rounds']:,}",
+             f"{100 * p['rate']:.1f}%"]
+        )  # fmt: skip
+        after.append(embeds.player_name(player(p["name"], p["tag"])))
+    ranks = [icons.rank(p.get("rank")) for p in players]
+    return embeds.icon_rows(rows, [line.emoji, *ranks], right={0, 1, 2}, after=after)
+
+
 def pi_act_read(board: PiBoard) -> str:
     """The This act footer: which act, and how many of its games are read."""
     return (
@@ -1366,8 +1410,27 @@ class LeaderboardScreen(layout.PagedList):
         self.ranks, self.pied, self.load_pied = players, None, pi_board
         self.tab = "ranks"
         self.all_time = False  # score lines: this act (if known) or all time
+        self.opener = "fb"  # the Openers tab: first bloods or first deaths
 
     def page_items(self, rows: list[dict], start: int) -> list[discord.ui.Item]:
+        if self.tab == OPENERS_TAB:
+            line = OPENER[self.opener]
+            act = not self.all_time and bool(self.pied.act)
+            return [
+                layout.heading(f"{line.emoji} Most {line.label.lower()}"),
+                self._openers(),
+                *([self._spans()] if self.pied.act else []),
+                layout.text(opener_lines(rows, start, line, act)),
+                layout.small(
+                    f"{line.meaning} • % of rounds, so more games don't mean a "
+                    f"higher place • {MIN_OPENER_GAMES}+ games"
+                ),
+                *([] if act else [layout.small(pi_all_time_note(self.pied))]),
+                self.footer(
+                    embeds.plural(len(self.rows), "player"),
+                    pi_act_read(self.pied) if act else pi_read(self.pied),
+                ),
+            ]
         if line := LINES.get(self.tab):
             act = not self.all_time and bool(self.pied.act)
             return [
@@ -1401,6 +1464,7 @@ class LeaderboardScreen(layout.PagedList):
                         self._tab(line.label, line.icon() or None, line.mark)
                         for line in SCORE_LINES
                     ),
+                    self._tab("Openers", OPENER["fb"].emoji, OPENERS_TAB),
                 )  # fmt: skip
             )
         if self.pages > 1:
@@ -1419,16 +1483,32 @@ class LeaderboardScreen(layout.PagedList):
 
         return layout.row(span("This act", False), span("All time", True))
 
+    def _openers(self) -> discord.ui.ActionRow:
+        """First bloods / First deaths, inside the Openers card."""
+
+        def pick(line: OpenerLine) -> discord.ui.Button:
+            async def switch(interaction: discord.Interaction) -> None:
+                self.opener, self.page = line.mark, 0
+                self.rows = self._pied_rows()
+                await self.show(interaction)
+
+            return tab_button(line.label, line.emoji, self.opener == line.mark, switch)
+
+        return layout.row(*(pick(line) for line in OPENER_LINES))
+
     def _pied_rows(self) -> list[dict]:
-        return self.pied.ranked(self.tab, not self.all_time and bool(self.pied.act))
+        mark = self.opener if self.tab == OPENERS_TAB else self.tab
+        return self.pied.ranked(mark, not self.all_time and bool(self.pied.act))
 
     def _tab(self, label: str, emoji: str | None, tab: str) -> discord.ui.Button:
+        counted = tab in LINES or tab == OPENERS_TAB  # from saved games
+
         async def switch(interaction: discord.Interaction) -> None:
-            if tab in LINES and self.pied is None:
+            if counted and self.pied is None:
                 await interaction.response.defer()  # reads every saved game
                 self.pied = await self.load_pied()
             self.tab, self.page = tab, 0
-            self.rows = self._pied_rows() if tab in LINES else self.ranks
+            self.rows = self._pied_rows() if counted else self.ranks
             await self.show(interaction)
 
         if not emoji and tab in LINES:
@@ -1471,6 +1551,16 @@ def _pied_line(entry: dict, board: PiBoard | None) -> str:
         if line.ended and any(r.get("exact") for _, r in spans):
             exact = [f"**{r.get('exact', 0)}** {span}" for span, r in spans]
             lines.append(embeds.fact(f"{EXACT} Ended {line.ended}", " • ".join(exact)))
+    for line in OPENER_LINES:  # "🩸 First bloods • 14.2% this act (#3) • ..."
+        spans = [("this act", row(board.ranked(line.mark, True)))] if board.act else []
+        spans.append(("all time", row(board.ranked(line.mark, False))))
+        shares = [
+            f"**{100 * r['rate']:.1f}%** (#{r['place']}) {span}"
+            for span, r in spans
+            if r.get("rounds")
+        ]
+        if shares:
+            lines.append(embeds.fact(f"{line.emoji} {line.label}", " • ".join(shares)))
     return "\n".join(lines)
 
 

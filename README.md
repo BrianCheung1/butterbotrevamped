@@ -172,7 +172,7 @@ Features that need nothing shared (movies, valorant, player) build their own in 
 | `work` | `catalog`, `rules`, `shop`, `repository`, `service`, `errors`, `views`, `cog` | Mining and fishing, levels, the shop and equipping. `catalog.py` holds the items, prices and loot tables; `shop.py` is the `/shop` screen (kept out of `views.py` for size). |
 | `steal` | `rules`, `repository`, `service`, `errors`, `views`, `cog` | Stealing from other players: odds, take, cooldowns and a minimum balance (tuning at the top of `rules.py`); the `/steal` panel in `views.py`. |
 | `stats` | `repository`, `views`, `cog` | `/stats`, `/leaderboard` and the daily leaderboard post. |
-| `valorant` | `rules` (`ranks`, `mmr`, `matches`, `games`), `rounds` (π, 4/20s, goose eggs), `api`, `repository`, `service`, `views`, `breakdowns`, `icons`, `chart`, `emojis/`, `cog` | HenrikDev lookups with a rate limiter, every stored match, stats by period, rank refresh and leaderboard. |
+| `valorant` | `rules` (`ranks`, `mmr`, `matches`, `games`), `rounds` (π, 4/20s, goose eggs, openers), `api`, `repository`, `service`, `views`, `breakdowns`, `icons`, `chart`, `emojis/`, `cog` | HenrikDev lookups with a rate limiter, every stored match, stats by period, rank refresh and leaderboard. |
 | `riot` | `rules`, `repository`, `service`, `accounts`, `views`, `cog` | `/link`: a Riot account per Discord user, which Valorant and TFT show when the name is left out (decision 0010). |
 | `movies` | `api`, `repository`, `views`, `cog` | OMDb search, a picker to save a movie, and each server's list. |
 | `patchnotes` | `rules`, `repository`, `service`, `views`, `cog` | Announces each new `CHANGELOG.md` version once, from `main`, and pages through them in `/patchnotes`. |

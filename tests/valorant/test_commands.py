@@ -512,7 +512,7 @@ async def test_4_20s_and_goose_eggs_have_their_own_tabs(cog):
     labels = [
         c.label for c in screen.walk_children() if isinstance(c, discord.ui.Button)
     ]
-    assert labels == ["Ranks", "π Games pied", "🌿 4/20s", "🥚 Goose eggs"]
+    assert labels == ["Ranks", "π Games pied", "🌿 4/20s", "🥚 Goose eggs", "Openers"]
     await press(screen, "🌿 4/20s", FakeInteraction())
     text = layout_text(screen)
     assert "Most 4/20s" in text and "Exact" in text and "amy#EU2" in text
@@ -522,6 +522,29 @@ async def test_4_20s_and_goose_eggs_have_their_own_tabs(cog):
     assert "Most goose eggs" in text and "BoB#NA1" in text
     assert "Exact" not in text  # a 0-kill game can only end on it
     assert "ended the game with 0 kills and 10+ deaths" in text
+
+
+async def test_the_openers_tab_ranks_first_bloods_and_deaths_by_share(cog):
+    from butterbot.features.valorant.service import PiBoard
+
+    cog.service = Service()
+    fb = [{**BOARD[1], "count": 412, "rounds": 2950, "rate": 412 / 2950, "place": 1}]
+    fd = [{**BOARD[0], "count": 300, "rounds": 1000, "rate": 0.3, "place": 1}]
+
+    async def pi_board():
+        return PiBoard([], 40, 40, others={"fb": (fb, []), "fd": (fd, fd)})
+
+    cog.service.pi_board = pi_board
+    await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
+    screen = i.followups[0]["view"]
+    await press(screen, "Openers", FakeInteraction())
+    text = layout_text(screen)
+    assert "Most first bloods" in text and "412/2,950" in text and "14.0%" in text
+    assert "amy#EU2" in text and "% of rounds, so more games" in text
+    await press(screen, "First deaths", FakeInteraction())
+    text = layout_text(screen)
+    assert "Most first deaths" in text and "300/1,000" in text and "30.0%" in text
+    assert "BoB#NA1" in text
 
 
 # ---------------- Linked accounts (/link) ----------------

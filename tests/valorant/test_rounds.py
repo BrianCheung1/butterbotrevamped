@@ -664,9 +664,11 @@ def test_log_stats_count_4_20s_and_goose_eggs():
 
 def test_pi_players_carry_every_score_line():
     named = [{**p, "name": p["puuid"].title(), "tag": "NA1"} for p in PLAYERS]
-    game = {"players": [{**named[0], "kills": 4, "deaths": 20}, *named[1:]]}
+    game = {"players": [{**named[0], "kills": 4, "deaths": 20}, *named[1:]],
+            "fb": {"me": 3}, "fd": {"me": 5, "x": 1}, "rounds": {"red": 7, "blue": 13}}  # fmt: skip
     me = rounds.pi_players(game, blaze_log([shot(2, 0)]))[0]
-    assert me == ("me", "me", "na1", False, False, True, True, False)
+    # the marks, then first bloods, first deaths and the game's rounds
+    assert me == ("me", "me", "na1", False, False, True, True, False, 3, 5, 20)
 
 
 def test_pi_counts_count_any_score_line():
@@ -753,3 +755,34 @@ async def test_the_pi_board_is_counted_again_only_after_a_change(
     await players.save("You", "NA1", "Gold 2", 20)  # a new player too
     await service.pi_board()
     assert len(counts) == 3
+
+
+def test_opener_counts_add_up_games_rounds_first_bloods_and_deaths():
+    me = ("me", "me", "na1", False, False, False, False, False, 3, 1, 20)
+    renamed = ("me", "new", "na1", False, False, False, False, False, 1, 4, 25)
+    other = ("x", "x", "na1", False, False, False, False, False, 9, 9, 20)
+    old = ("me", "me", "na1", False, False, False, False, False)  # an old shape
+    games = [("t1", (me, other)), ("t2", (renamed,)), ("t3", (old,))]
+    counted = rounds.opener_counts(games, {("me", "na1")})
+    assert counted == {("me", "na1"): rounds.Openers(games=2, rounds=45, fb=4, fd=5)}
+
+
+def test_opener_boards_rank_by_share_of_rounds_with_enough_games():
+    from butterbot.features.valorant import service as svc
+
+    def game(fb_a, fb_b, fb_c):
+        return ("t", (("a", "a", "na1", *[False] * 5, fb_a, 0, 20),
+                      ("b", "b", "na1", *[False] * 5, fb_b, 0, 20),
+                      ("c", "c", "na1", *[False] * 5, fb_c, 0, 20)))  # fmt: skip
+
+    games = [game(2, 4, 4)] * svc.MIN_OPENER_GAMES + [game(0, 0, 4)]
+    players = [{"name": n, "tag": "NA1", "rank": "Gold 1"} for n in "abc"]
+    board = svc._opener_board(players, games, "fb")
+    assert [(p["name"], p["count"], p["rounds"], p["place"]) for p in board] == [
+        ("c", 84, 420, 1),
+        ("b", 80, 420, 2),
+        ("a", 40, 420, 3),
+    ]  # by share, not count: more games don't mean a higher place
+    assert board[0]["rate"] == 84 / 420
+    few = svc._opener_board(players, games[: svc.MIN_OPENER_GAMES - 1], "fb")
+    assert few == []  # not enough games yet

@@ -13,6 +13,19 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.91.0 - 2026-12-26
+
+First bloods and first deaths on the Valorant leaderboard.
+
+### New
+
+- 🩸 `/valorant leaderboard` has an **Openers** tab: who gets the most first bloods, or
+  switch to first deaths, this act or all time. It shows each player's count out of their
+  rounds (412/2,950) and ranks by the share (14.0%), so playing more doesn't mean a
+  higher place. You need 20 saved games to be on it.
+- Looking yourself up on the leaderboard shows your first-blood and first-death share
+  and place.
+
 ## 1.90.0 - 2026-12-26
 
 /valorant matchup is gone.
