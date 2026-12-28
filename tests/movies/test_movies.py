@@ -1,12 +1,16 @@
 """OMDb client (with a fake HTTP session) and the movies table."""
 
+from datetime import UTC, datetime
+
 import pytest
 
 from butterbot.features.movies.api import (
+    Movie,
     MovieNotFound,
     MoviesNotConfigured,
     OmdbClient,
     OmdbUnavailable,
+    parse_movie,
 )
 from butterbot.features.movies.repository import MovieRepository
 
@@ -120,6 +124,53 @@ async def test_no_key_makes_no_request():
     assert session.requests == []
 
 
+def test_possessive_adds_apostrophes():
+    from butterbot.features.movies.api import possessive
+
+    assert possessive("shadows edge") == "shadow's edge"
+    assert possessive("The Shadow's Edge") == "The Shadow's Edge"
+    assert possessive("us") == "us"  # too short to be one
+
+
+async def test_find_tries_the_apostrophe_and_imdb_links(monkeypatch):
+    from butterbot.features.movies.api import SearchResult
+
+    api, _ = client(FakeResponse(200, SEARCH))
+    asked = []
+
+    async def search(query):
+        asked.append(query)
+        if query == "shadows edge":
+            return [SearchResult("tt9", "The Edge of the Shadows", "2022")]
+        if query == "shadow's edge":
+            return [
+                SearchResult("tt1", "The Shadow's Edge", "2025"),
+                SearchResult("tt9", "The Edge of the Shadows", "2022"),
+            ]
+        raise MovieNotFound("Movie not found!")  # fmt: skip
+
+    monkeypatch.setattr(api, "search", search)
+    found = await api.find("shadows edge")
+    assert [r.imdb_id for r in found] == ["tt9", "tt1"]  # typed first, no repeats
+    assert asked == ["shadows edge", "shadow's edge"]
+    asked.clear()
+    with pytest.raises(MovieNotFound):
+        await api.find("zzz")
+    assert asked == ["zzz"]  # nothing to add an apostrophe to
+
+    async def details(imdb_id):
+        assert imdb_id == "tt1375666"
+        return parse_movie(DETAILS)
+
+    monkeypatch.setattr(api, "details", details)
+    [linked] = await api.find("https://www.imdb.com/title/tt1375666/?ref_=nv")
+    assert (linked.imdb_id, linked.title, linked.year) == (
+        "tt1375666",
+        "Inception",
+        "2010",
+    )
+
+
 # ---------------- Repository ----------------
 
 
@@ -128,86 +179,89 @@ async def repo(db):
     return MovieRepository(db)
 
 
-async def add(repo, guild, title, imdb_id):
-    return await repo.add(guild, title, imdb_id, f"https://imdb/{imdb_id}", 7, "bob")
+def film(title, imdb_id, **details) -> Movie:
+    fields = dict.fromkeys(
+        ("year", "runtime", "genre", "director", "actors", "plot", "poster", "rating")
+    )
+    return Movie(imdb_id, title, **{**fields, **details})
+
+
+async def add(repo, guild, title, imdb_id, **details):
+    return await repo.add(guild, film(title, imdb_id, **details), 7, "bob")
 
 
 async def test_add_list_remove(repo):
-    assert await add(repo, 1, "zodiac", "tt2")
+    assert await add(repo, 1, "zodiac", "tt2", year="2007", rating="7.7")
     assert await add(repo, 1, "Alien", "tt1")
     assert not await add(repo, 1, "Alien", "tt1")
     assert await add(repo, 2, "Alien", "tt1")  # servers are separate
     movies = await repo.for_guild(1)
     assert [m.title for m in movies] == ["Alien", "zodiac"]
     assert movies[0].added_by_id == 7 and movies[0].added_at
+    assert movies[0].details is None  # nothing known about it
+    assert movies[1].details.year == "2007" and movies[1].details.rating == "7.7"
+    assert movies[1].imdb_link == "https://www.imdb.com/title/tt2/"
     assert await repo.remove(1, "tt1")
     assert not await repo.remove(1, "tt1")
     assert [m.title for m in await repo.for_guild(2)] == ["Alien"]
 
 
-async def test_search_titles_escapes_wildcards(repo):
-    await add(repo, 1, "100% Wolf", "tt1")
-    await add(repo, 1, "Wolf_Man", "tt2")
-    await add(repo, 1, "Wolfwalkers", "tt3")
-    assert await repo.search_titles(1, "%") == [("100% Wolf", "tt1")]
-    assert await repo.search_titles(1, "f_m") == [("Wolf_Man", "tt2")]
-    assert len(await repo.search_titles(1, "WOLF")) == 3
-    assert await repo.search_titles(2, "wolf") == []
+async def test_details_saved_later(repo):
+    await add(repo, 1, "Alien", "tt1")
+    await repo.save_details(1, film("Alien", "tt1", plot="Space.", poster="p.jpg"))
+    saved = await repo.get(1, "tt1")
+    assert saved.details.plot == "Space." and saved.details.poster == "p.jpg"
+    assert await repo.get(1, "tt9") is None
+
+
+async def test_watched_and_its_date(repo):
+    await add(repo, 1, "Alien", "tt1")
+    when = datetime(2026, 12, 20, 21, tzinfo=UTC)
+    assert not await repo.set_watched_date(1, "tt1", when)  # not watched yet
+    assert await repo.set_watched(1, "tt1", when, 8, "amy")
+    saved = await repo.get(1, "tt1")
+    assert (saved.watched_at, saved.watched_by_id, saved.watched_by_name) == (
+        when, 8, "amy",
+    )  # fmt: skip
+    earlier = datetime(2026, 12, 1, 12, tzinfo=UTC)
+    assert await repo.set_watched_date(1, "tt1", earlier)
+    saved = await repo.get(1, "tt1")
+    assert saved.watched_at == earlier and saved.watched_by_name == "amy"
+    assert await repo.set_watched(1, "tt1", None)
+    saved = await repo.get(1, "tt1")
+    assert saved.watched_at is saved.watched_by_id is saved.watched_by_name is None
+    assert not await repo.set_watched(1, "tt9", when)
+
+
+async def test_ratings_average_change_and_go_with_the_movie(repo):
+    await add(repo, 1, "Alien", "tt1")
+    assert await repo.rate(1, "tt1", 7, "bob", 6)
+    assert await repo.rate(1, "tt1", 8, "amy", 9)
+    assert await repo.rate(1, "tt1", 7, "Bob", 8)  # changed, not added
+    assert [(r.user_name, r.score) for r in await repo.ratings(1, "tt1")] == [
+        ("amy", 9), ("Bob", 8),
+    ]  # fmt: skip
+    saved = await repo.get(1, "tt1")
+    assert saved.average == 8.5 and saved.ratings == 2
+    assert not await repo.rate(1, "tt9", 7, "bob", 5)  # no such movie
+    assert not await repo.rate(2, "tt1", 7, "bob", 5)  # another server
+    await repo.remove(1, "tt1")
+    await add(repo, 1, "Alien", "tt1")
+    assert await repo.ratings(1, "tt1") == []  # removed with the movie
+
+
+async def test_the_board_is_remembered(repo):
+    assert await repo.board(1) is None
+    await repo.set_board(1, 10, 20)
+    assert await repo.board(1) == (10, 20)
+    await repo.set_board(1, None, None)
+    assert await repo.board(1) is None
 
 
 def test_error_text_explains_key_and_limit_problems():
-    from butterbot.features.movies.cog import error_text
+    from butterbot.features.movies.views import error_text
 
     assert "invalid key" in error_text(OmdbUnavailable("Invalid API key!"))
     assert "today" in error_text(OmdbUnavailable("Request limit reached!"))
     assert "isn't responding" in error_text(OmdbUnavailable("HTTP 500"))
     assert "inception" in error_text(MovieNotFound("x"), "inception")
-
-
-# ---------------- /movie remove ----------------
-
-
-class Perms:
-    def __init__(self, mod: bool) -> None:
-        self.moderate_members = mod
-
-
-async def try_remove(db, user_id: int, mod: bool = False):
-    from types import SimpleNamespace
-
-    from butterbot.features.movies.cog import Movies
-    from tests.fakes import FakeInteraction, FakeUser
-
-    repo = MovieRepository(db)
-    await add(repo, 1, "Alien", "tt1")  # added by user 7
-    cog = Movies.__new__(Movies)
-    cog.repo = repo
-    i = FakeInteraction(FakeUser(user_id))
-    member = SimpleNamespace(guild_permissions=Perms(mod))
-    i.guild = SimpleNamespace(get_member=lambda _id: member, name="Server")
-    i.guild_id = 1
-    i.client = SimpleNamespace(owner_id=None)
-    await Movies.remove.callback(cog, i, "tt1")
-    return i, [m.title for m in await repo.for_guild(1)]
-
-
-async def test_only_the_adder_or_a_mod_can_remove_a_movie(db):
-    i, left = await try_remove(db, user_id=8)
-    assert left == ["Alien"] and i.sent[-1]["ephemeral"]
-    assert "Only bob (who added it) or a mod" in i.sent[-1]["embed"].description
-
-
-@pytest.mark.parametrize("user_id, mod", [(7, False), (8, True), (1, False)])
-async def test_adder_mod_and_bot_owner_can_remove(db, user_id, mod):
-    _, left = await try_remove(db, user_id, mod)
-    assert left == []
-
-
-async def test_a_movie_someone_just_removed_is_not_removed_twice(db, monkeypatch):
-    async def gone(self, guild_id, imdb_id):
-        return False  # another remove got there first
-
-    monkeypatch.setattr(MovieRepository, "remove", gone)
-    i, _ = await try_remove(db, user_id=7)
-    assert i.sent[-1]["ephemeral"]
-    assert "already off the list" in i.sent[-1]["embed"].description

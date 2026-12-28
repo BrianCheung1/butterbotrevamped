@@ -14,9 +14,9 @@ from butterbot.core.logger import setup_logger
 logger = setup_logger("ValorantAPI")
 
 API_BASE = "https://api.henrikdev.xyz/valorant"
-# HenrikDev's limit for the key: 30 a minute on a Basic key. Set VAL_RATE_LIMIT
+# HenrikDev's limit for the key: 45 a minute on a Basic key. Set VAL_RATE_LIMIT
 # in .env to what your key allows (e.g. 90 for an Advanced key).
-MAX_PER_MINUTE = int(os.getenv("VAL_RATE_LIMIT") or 30)
+MAX_PER_MINUTE = int(os.getenv("VAL_RATE_LIMIT") or 45)
 # Background work leaves this many requests a minute for people's commands.
 RESERVE = 10
 NOW, LATER = 0, 1  # request priorities: someone is waiting / background

@@ -1,6 +1,7 @@
-"""/movie add (search, pick, save, back), /movie list and its autocomplete,
+"""Add a movie (search, pick, save, back) and the movie board,
 run end to end with a fake movie database."""
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import discord
@@ -9,7 +10,17 @@ import pytest
 from butterbot.features.movies.api import Movie, MovieNotFound, OmdbUnavailable
 from butterbot.features.movies.api import SearchResult as Result
 from butterbot.features.movies.cog import Movies
-from tests.fakes import FakeBot, FakeInteraction, FakeUser, layout_text, pick, press
+from tests.fakes import (
+    FakeBot,
+    FakeChannel,
+    FakeInteraction,
+    FakeUser,
+    fill,
+    http_error,
+    layout_text,
+    pick,
+    press,
+)
 
 RESULTS = [Result("tt1", "Alien", "1979"), Result("tt2", "Aliens", "1986")]
 
@@ -35,6 +46,9 @@ class FakeOmdb:
             raise self.error
         return self.results
 
+    async def find(self, text):
+        return await self.search(text)
+
     async def details(self, imdb_id):
         if self.error:
             raise self.error
@@ -59,11 +73,11 @@ def in_server(user=None) -> FakeInteraction:
 
 
 async def search(cog, title="alien"):
-    await cog.add.callback(cog, i := in_server(), title)
+    await cog._search(i := in_server(), title)  # the Add a movie form
     return i
 
 
-# ---------------- /movie add ----------------
+# ---------------- Add a movie ----------------
 
 
 async def test_searching_shows_results_to_pick_from(cog):
@@ -113,21 +127,36 @@ async def test_a_movie_that_fails_to_load_is_refused_privately(cog):
 @pytest.mark.parametrize(
     "error, text",
     [
-        (MovieNotFound("none"), "No movies found for **zzz**."),
+        (MovieNotFound("none"), "No movies found for **zzz**. Check the spelling"),
         (OmdbUnavailable("down"), "isn't responding"),
+        (None, "No movies found for **zzz**"),  # an empty answer
     ],
 )
-async def test_search_errors_are_private(cog, error, text):
+async def test_nothing_found_offers_search_again(cog, error, text):
     cog.api.error = error
-    i = await search(cog, "zzz")
-    [refusal] = i.followups
-    assert refusal["ephemeral"] and text in refusal["embed"].description
+    if error is None:
+        cog.api.results = []
+    [reply] = (await search(cog, "zzz")).followups
+    picker = reply["view"]
+    assert reply["ephemeral"] and text in layout_text(picker)
+    cog.api.error, cog.api.results = None, RESULTS
+    await press(picker, "Search again", p := in_server())
+    [form] = p.modals
+    fill(form, "title_input", "alien")
+    await form.on_submit(f := in_server())
+    assert f.deferred and "**Alien** (1979)" in layout_text(picker)
+    assert "No movies found" not in layout_text(picker)
 
 
-async def test_no_results_is_private(cog):
-    cog.api.results = []
-    [refusal] = (await search(cog, "zzz")).followups
-    assert refusal["ephemeral"] and "No movies found" in refusal["embed"].description
+async def test_search_again_from_a_movie_card(cog):
+    picker = (await search(cog)).followups[0]["view"]
+    await pick(picker, "tt1", in_server())
+    await press(picker, "Search again", p := in_server())
+    cog.api.results = [Result("tt2", "Aliens", "1986")]
+    fill(p.modals[0], "title_input", "aliens")
+    await p.modals[0].on_submit(in_server())
+    text = layout_text(picker)
+    assert "Results for “aliens”" in text and "Alien** (1979)" not in text
 
 
 def test_a_card_without_extras_still_reads_well():
@@ -138,47 +167,292 @@ def test_a_card_without_extras_still_reads_well():
     assert layout_text(Still(*movie_items(bare))) == "## 🎬 Unknown\nNo plot available."
 
 
-# ---------------- /movie list and autocomplete ----------------
+# ---------------- the board and its private cards ----------------
 
 
-async def save(cog, n: int) -> None:
+class Perms:
+    def __init__(self, mod: bool) -> None:
+        self.moderate_members = mod
+
+
+def member(user_id=7, name="Ripley", mod=False) -> FakeInteraction:
+    """Someone in the server who can (or can't) time out members."""
+    i = in_server(FakeUser(user_id, name))
+    seat = SimpleNamespace(guild_permissions=Perms(mod))
+    i.guild = SimpleNamespace(id=1, name="Nostromo", get_member=lambda _id: seat)
+    i.client = SimpleNamespace(owner_id=None)
+    i.channel_id = 55
+    return i
+
+
+async def save(cog, n: int, by=(7, "Ripley"), **details) -> None:
     for k in range(n):
-        await cog.repo.add(
-            1, f"Movie {k:02}", f"tt{k}", f"https://imdb/{k}", 7, "Ripley"
-        )
+        film = Movie(
+            f"tt{k}", f"Movie {k:02}", details.get("year", "2000"), None, None,
+            None, None, details.get("plot"), None, None,
+        )  # fmt: skip
+        await cog.repo.add(1, film, *by)
 
 
-async def test_an_empty_list_says_how_to_add_one(cog):
-    await cog.list_movies.callback(cog, i := in_server())
-    screen = i.sent[0]["view"]
-    assert "`/movie add`" in layout_text(screen)
-    assert "0 movies" in layout_text(screen)
-    assert not [c for c in screen.walk_children() if hasattr(c, "label")]
-    assert screen.is_finished()  # nothing to press: it holds no panel slot
+@pytest.fixture
+def channel(cog):
+    """The channel the board is posted in, found by the bot."""
+    here = FakeChannel(55)
+    cog.bot.get_channel = lambda channel_id: here if channel_id == 55 else None
+    return here
 
 
-async def test_the_list_pages_five_at_a_time(cog):
-    await save(cog, 7)
-    await cog.list_movies.callback(cog, i := in_server())
+async def post_board(cog, who=None):
+    await cog.board.callback(cog, i := who or member(mod=True))
     [reply] = i.sent
-    text = layout_text(screen := reply["view"])
-    assert "## 🍿 Nostromo's movie list" in text and "Movie 00" in text
-    assert "Page 1/2 • 7 movies" in text
-    assert not screen.is_finished()
-    await press(screen, "Next", n := in_server())
-    text = layout_text(n.edits[0]["view"])
-    assert "Movie 05" in text and "added by Ripley" in text
+    message = await i.original_response()
+    return reply["view"], message.id
 
 
-async def test_autocomplete_suggests_saved_movies(cog):
+def board_edits(channel, message_id):
+    return channel.get_partial_message(message_id).edits
+
+
+async def card(cog, imdb_id="tt0", who=None, board=None):
+    """A movie's private card, opened from the board's menu."""
+    if board is None:
+        board, _ = await post_board(cog)
+    await pick(board, imdb_id, i := who or member())
+    [reply] = i.sent or i.followups
+    assert reply["ephemeral"]
+    return reply["view"]
+
+
+def labels(view) -> list[str]:
+    return [getattr(c, "label", "") for c in view.walk_children()]
+
+
+async def test_the_board_shows_what_to_watch_and_what_was_watched(cog, channel):
+    await save(cog, 12)
+    await cog.repo.set_watched(1, "tt11", datetime(2026, 12, 1, tzinfo=UTC), 7, "R")
+    await cog.repo.rate(1, "tt11", 8, "Dallas", 9)
+    board, message_id = await post_board(cog)
+    text = layout_text(board)
+    assert "## 🎬 Nostromo's movies" in text and "🍿 To watch (11)" in text
+    assert "**[Movie 00]" in text and "Movie 10" not in text
+    assert "and 1 more in the Full list" in text
+    assert "✅ Recently watched" in text and "⭐ 9.0 (1 rating)" in text
+    assert await cog.repo.board(1) == (55, message_id)
+    assert {"Pick for tonight", "Add a movie", "Full list"} <= set(labels(board))
+
+
+async def test_posting_again_moves_the_board(cog, channel):
+    _, first = await post_board(cog)
+    _, second = await post_board(cog)
+    assert channel.get_partial_message(first).deleted
+    assert await cog.repo.board(1) == (55, second)
+
+
+async def test_only_mods_post_the_board():
+    from butterbot.features.movies.cog import Movies
+
+    [check] = Movies.board.checks
+    assert check(member(mod=True)) and not check(member())
+
+
+async def test_an_empty_board_says_how_to_add_one(cog, channel):
+    board, _ = await post_board(cog)
+    assert "Press **Add a movie**" in layout_text(board)
+    menu = next(c for c in board.walk_children() if isinstance(c, discord.ui.Select))
+    assert menu.disabled and menu.custom_id == "movie:open"
+
+
+async def test_anyone_can_rate_any_time_and_the_board_updates(cog, channel):
+    await save(cog, 1)
+    board, message_id = await post_board(cog)
+    view = await card(cog, who=member(8, "Dallas"), board=board)
+    assert "Watched" not in labels(view)  # Dallas didn't add it
+    assert "Remove" not in labels(view)
+    await pick(view, "9", member(8, "Dallas"))
+    text = layout_text(view)
+    assert "You rated it **9/10**" in text and "Dallas (you)" in text
+    [edit] = board_edits(channel, message_id)
+    assert "⭐ 9.0 (1 rating)" in layout_text(edit["view"])
+    await cog.repo.rate(1, "tt0", 7, "Ripley", 5)
+    await pick(view, "8", member(8, "Dallas"))  # changes theirs, reads others'
+    text = layout_text(view)
+    assert "⭐ 6.5 from 2 ratings" in text and "`5/10` Ripley" in text
+    menu = next(c for c in view.walk_children() if isinstance(c, discord.ui.Select))
+    assert menu.placeholder == "Your rating: 8/10"
+
+
+async def test_whoever_added_it_marks_it_watched(cog, channel):
+    await save(cog, 2)
+    board, message_id = await post_board(cog)
+    view = await card(cog, board=board)  # Ripley added it
+    await press(view, "Watched", member())
+    text = layout_text(view)
+    assert "✅ Watched <t:" in text and "marked by Ripley" in text
+    assert "Remove" not in labels(view)  # watched: a mod's call now
+    assert "✅ Recently watched" in layout_text(
+        board_edits(channel, message_id)[-1]["view"]
+    )
+    await press(view, "Not watched", member())
+    assert "Back on the To watch list" in layout_text(view)
+    assert (await cog.repo.get(1, "tt0")).watched_at is None
+
+
+async def test_a_mod_marks_any_movie_and_removes_watched_ones(cog, channel):
+    await save(cog, 1)
+    view = await card(cog, who=member(9, "Ash", mod=True))
+    await press(view, "Watched", member(9, "Ash", mod=True))
+    assert "marked by Ash" in layout_text(view)
+    assert "Remove" in labels(view)
+
+
+async def test_a_stale_card_is_still_refused(cog, channel):
+    await save(cog, 1)
+    view = await card(cog, who=member(9, "Ash", mod=True))
+    await press(view, "Watched", r := member(9, "Ash", mod=False))  # no longer a mod
+    assert "Only Ripley (who added it) or a mod" in r.sent[0]["embed"].description
+
+
+async def test_change_date_form(cog, channel):
+    await save(cog, 1)
+    view = await card(cog)
+    await press(view, "Watched", member())
+    await press(view, "Change date", m := member())
+    [form] = m.modals
+    fill(form, "day", "2026-13-01")
+    await form.on_submit(bad := member())
+    assert "like 2026-12-25" in bad.sent[0]["embed"].description
+    fill(form, "day", "2026-12-01")
+    await form.on_submit(member())
+    saved = await cog.repo.get(1, "tt0")
+    assert saved.watched_at == datetime(2026, 12, 1, 12, tzinfo=UTC)
+    assert "Watched <t:" in layout_text(view)
+
+
+def test_a_watched_day_cant_be_in_the_future():
+    from butterbot.features.movies.views import watched_day
+
+    today = datetime(2026, 12, 28, 3, tzinfo=UTC)
+    assert watched_day(" 2026-12-28 ", today).hour == 12
+    with pytest.raises(ValueError, match="hasn't happened"):
+        watched_day("2026-12-29", today)
+
+
+async def test_remove_asks_twice(cog, channel):
+    await save(cog, 2)
+    board, message_id = await post_board(cog)
+    view = await card(cog, board=board)
+    await cog.repo.rate(1, "tt0", 8, "Dallas", 6)
+    await press(view, "Remove", member())
+    assert "and its 1 rating off the list for good" in layout_text(view)
+    await press(view, "Press again to remove", member())
+    assert "Removed **Movie 00**" in layout_text(view)
+    assert [m.imdb_id for m in await cog.repo.for_guild(1)] == ["tt1"]
+    assert "Movie 00" not in layout_text(board_edits(channel, message_id)[-1]["view"])
+
+
+async def test_a_movie_removed_elsewhere_says_so(cog, channel):
+    await save(cog, 2)
+    board, _ = await post_board(cog)
+    view = await card(cog)
+    await cog.repo.remove(1, "tt0")
+    await press(view, "Watched", member())
+    assert "That movie was removed" in layout_text(view)
+    await pick(board, "tt0", stale := member())  # the board's old menu
+    assert stale.sent[0]["ephemeral"]
+    assert "removed from the list" in stale.sent[0]["embed"].description
+
+
+async def test_full_list_has_tabs_and_pages(cog, channel):
+    await save(cog, 12)
+    await cog.repo.set_watched(1, "tt3", datetime(2026, 12, 1, tzinfo=UTC), 7, "R")
+    board, _ = await post_board(cog)
+    await press(board, "Full list", i := member())
+    [reply] = i.sent
+    view = reply["view"]
+    assert reply["ephemeral"]
+    text = layout_text(view)
+    assert "Page 1/2 • 11 movies" in text and "added by Ripley" in text
+    await press(view, "Next", member())
+    assert "Movie 11" in layout_text(view)
+    await press(view, "Watched (1)", member())
+    assert "**[Movie 03]" in layout_text(view)
+    await pick(view, "tt3", member())
+    assert layout_text(view).startswith("## 🎬 Movie 03")
+    await press(view, "Full list", member())
+    assert "Watched" in layout_text(view)
+
+
+async def test_pick_for_tonight_and_reroll(cog, channel):
     await save(cog, 3)
-    choices = await cog.saved_autocomplete(in_server(), "movie 01")
-    assert [(c.name, c.value) for c in choices] == [("Movie 01", "tt1")]
+    await cog.repo.set_watched(1, "tt2", datetime(2026, 12, 1, tzinfo=UTC), 7, "R")
+    board, _ = await post_board(cog)
+    await press(board, "Pick for tonight", i := member())
+    [reply] = i.sent
+    pick_ = reply["view"]
+    assert not reply.get("ephemeral")  # for the channel
+    first = pick_.pick.imdb_id
+    assert first in ("tt0", "tt1") and "## 🎲 Tonight:" in layout_text(pick_)
+    await press(pick_, "Reroll", member())
+    assert pick_.pick.imdb_id not in (first, "tt2")
 
 
-async def test_autocomplete_never_raises(cog, monkeypatch):
-    async def broken(guild_id, current):
-        raise RuntimeError("database gone")
+async def test_pick_for_tonight_with_nothing_to_watch(cog, channel):
+    board, _ = await post_board(cog)
+    await press(board, "Pick for tonight", i := member())
+    assert i.sent[0]["ephemeral"] and "Nothing left" in i.sent[0]["embed"].description
 
-    monkeypatch.setattr(cog.repo, "search_titles", broken)
-    assert await cog.saved_autocomplete(in_server(), "a") == []
+
+async def test_add_a_movie_from_the_board(cog, channel):
+    board, message_id = await post_board(cog)
+    await press(board, "Add a movie", i := member())
+    [form] = i.modals
+    fill(form, "title_input", "alien")
+    await form.on_submit(f := member())
+    [reply] = f.followups
+    assert reply["ephemeral"]
+    picker = reply["view"]
+    await pick(picker, "tt1", member())
+    await press(picker, "Save to server list", member())
+    saved = await cog.repo.get(1, "tt1")
+    assert saved.details.director == "Ridley Scott"  # details kept at add
+    assert "**[Alien]" in layout_text(board_edits(channel, message_id)[-1]["view"])
+
+
+async def test_an_old_movie_gets_its_details_once(cog, channel):
+    await cog.repo.add(1, Movie("tt1", "Alien", *[None] * 8), 7, "Ripley")
+    view = await card(cog, "tt1")
+    assert "In space, no one can hear you scream." in layout_text(view)
+    assert (await cog.repo.get(1, "tt1")).details.director == "Ridley Scott"
+
+
+async def test_a_deleted_board_is_forgotten(cog, channel):
+    await save(cog, 1)
+    _, message_id = await post_board(cog)
+    message = channel.get_partial_message(message_id)
+
+    async def gone(**kwargs):
+        raise http_error("Unknown Message", 404, discord.NotFound)
+
+    message.edit = gone
+    await cog.refresh(1)
+    assert await cog.repo.board(1) is None
+
+
+async def test_a_new_click_replaces_the_old_private_panel(cog, channel):
+    await save(cog, 2)
+    board, _ = await post_board(cog)
+    await pick(board, "tt0", first := member())
+    await press(board, "Full list", second := member())
+    assert (await first.original_response()).deleted  # one private panel
+    assert first.sent[0]["view"].is_finished()
+    await press(board, "Full list", member(8, "Dallas"))
+    assert not (await second.original_response()).deleted  # someone else's stays
+
+
+def test_old_boards_keep_working_after_a_restart(cog):
+    from butterbot.features.movies.views import MovieBoard
+
+    registered = MovieBoard(cog.actions)
+    ids = {getattr(c, "custom_id", None) for c in registered.walk_children()}
+    assert {"movie:open", "movie:tonight", "movie:add", "movie:full"} <= ids
+    assert registered.is_persistent()

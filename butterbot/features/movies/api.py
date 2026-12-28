@@ -1,6 +1,7 @@
 """OMDb (https://www.omdbapi.com) movie search and details."""
 
 import os
+import re
 from dataclasses import dataclass
 
 import aiohttp
@@ -9,6 +10,8 @@ from butterbot.core.cache import TTLCache
 from butterbot.core.logger import setup_logger
 
 logger = setup_logger("MoviesAPI")
+
+IMDB_ID = re.compile(r"\btt\d{7,9}\b")  # in an IMDb link or on its own
 
 OMDB_URL = "https://www.omdbapi.com/"
 SEARCH_TTL = 3600
@@ -64,6 +67,12 @@ class Movie:
 
 def imdb_link(imdb_id: str) -> str:
     return f"https://www.imdb.com/title/{imdb_id}/"
+
+
+def possessive(title: str) -> str:
+    """The title with words ending in s written with an apostrophe
+    ("shadows edge" -> "shadow's edge"), as titles often are."""
+    return re.sub(r"\b([A-Za-z]{3,})s\b(?!')", r"\1's", title)
 
 
 def parse_search(data: dict) -> list[SearchResult]:
@@ -145,6 +154,26 @@ class OmdbClient:
             {"s": title, "type": "movie"}, f"s:{title.lower()}", SEARCH_TTL
         )
         return parse_search(data)
+
+    async def find(self, text: str) -> list[SearchResult]:
+        """What a player typed in Add a movie: an IMDb link or id finds that
+        movie; a title is searched as typed and with apostrophes ("shadows
+        edge" also as "shadow's edge": OMDb only matches whole words), the
+        typed one's results first."""
+        if found := IMDB_ID.search(text):
+            movie = await self.details(found[0])
+            return [SearchResult(movie.imdb_id, movie.title, movie.year or "?")]
+        results: dict[str, SearchResult] = {}
+        missing = None
+        for query in dict.fromkeys((text, possessive(text))):
+            try:
+                for result in await self.search(query):
+                    results.setdefault(result.imdb_id, result)
+            except MovieNotFound as e:
+                missing = e
+        if not results and missing:
+            raise missing
+        return list(results.values())
 
     async def details(self, imdb_id: str) -> Movie:
         data = await self._get(

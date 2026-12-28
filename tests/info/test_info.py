@@ -40,9 +40,9 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
             "mute",
             "unmute",
             "notifications",
+            "movie board",
         }
         assert tags["emote delete"] == "🔒 Needs Manage Emojis"
-        assert tags["movie remove"] == "🛡️ Mods or whoever added it"
         assert tags["emote copy"] is None and tags["daily"] is None
 
         found = sections(groups)

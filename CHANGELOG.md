@@ -13,6 +13,35 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.92.0 - 2026-12-28
+
+A movie board for the whole server: add movies, rate them, mark them watched, pick one for tonight.
+
+### New
+
+- 🎬 Mods post the server's **movie board** with `/movie board`. It shows what's to watch
+  and what was watched lately, and keeps itself up to date.
+- ➕ Anyone can add a movie with the board's **Add a movie** button. Typing "shadows edge"
+  also finds *The Shadow's Edge*, and if a movie still isn't found you can paste its IMDb link.
+  Mistyped? **Search again** right there.
+- ⭐ Open any movie from the board's menu to see its poster and plot and rate it out of
+  10. Its card shows everyone's scores, and the board shows the server's average.
+- ✅ Whoever added a movie, or a mod, marks it **Watched** (and can fix the date).
+- 🎲 **Pick for tonight** posts a random movie nobody has watched, with **Reroll**.
+- 📋 **Full list** shows every movie in To watch and Watched tabs.
+
+### Changed
+
+- Removing a movie is the **Remove** button on its card: whoever added it can remove it
+  until it's watched, mods any time.
+
+- Opening a private panel again (the lottery's buttons, `/notifications`, `/link`,
+  `/equip`, the steal panel and more) replaces your last one instead of piling them up.
+
+### Removed
+
+- `/movie add`, `/movie list` and `/movie remove`: the movie board does all three.
+
 ## 1.91.0 - 2026-12-26
 
 First bloods and first deaths on the Valorant leaderboard.

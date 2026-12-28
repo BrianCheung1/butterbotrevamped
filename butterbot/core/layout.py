@@ -232,10 +232,49 @@ class LastingLayout(Drawn):
         super().__init__(timeout=None)
 
 
+class PrivatePanels:
+    """Each person's newest private panel of each kind (decision 0013). A
+    private message can't be edited by a later command or click, so opening
+    the same kind again deletes the old one instead: a few clicks leave one
+    panel, not a pile. Deleting works while the old token lasts (15 minutes);
+    past that, or once dismissed, the old one just stays."""
+
+    def __init__(self) -> None:
+        self._latest: dict[tuple[int, str], tuple[OwnedLayout, object]] = {}
+
+    async def replace(self, panel: "OwnedLayout", message) -> None:
+        """`panel` was just sent privately on `message`: delete the owner's
+        previous one of its kind."""
+        if panel.owner_id is None:
+            return
+        key = (panel.owner_id, panel.private_kind or type(panel).__name__)
+        old = self._latest.get(key)
+        self._latest[key] = (panel, message)
+        if old is None or old[0] is panel:
+            return
+        old_panel, old_message = old
+        old_panel.stop()  # it won't time out onto a deleted message
+        try:
+            await old_message.delete()
+        except discord.HTTPException:
+            pass  # dismissed, or too old to delete
+
+    def clear(self) -> None:
+        """Forget every panel (tests)."""
+        self._latest.clear()
+
+
+PRIVATE = PrivatePanels()
+
+
 class OwnedLayout(Owned, Drawn):
     """A V2 screen that belongs to one person, like OwnedView: anyone else is
     told so, and its buttons grey out when it times out. Build it in `draw()`
-    (called again by `redraw` after a change)."""
+    (called again by `redraw` after a change). Sent privately, it replaces
+    the owner's last private panel of the same `private_kind` (its class
+    name unless set): PrivatePanels."""
+
+    private_kind: str | None = None  # panels that replace each other share one
 
     def __init__(
         self,
@@ -324,6 +363,8 @@ class OwnedLayout(Owned, Drawn):
         # which expires: close() then uses the newest click (see show).
         self.message = None if send.get("ephemeral") else message
         PANELS.track(self)  # on a message now: it counts toward the limit
+        if send.get("ephemeral"):
+            await PRIVATE.replace(self, message)
 
 
 def _age(interaction: discord.Interaction) -> float:

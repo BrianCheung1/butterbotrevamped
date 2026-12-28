@@ -63,6 +63,14 @@ page's name and headline beside the picture, the body, the footnote last. Used b
   `layout.begin_refresh(interaction, cooldown, key, what)`: one `core.cooldown.Cooldown`
   per thing looked up, shared by everyone.
 
+## Private panels
+
+- Opening a panel privately (`open(interaction, ephemeral=True)`) deletes the same
+  person's last private panel of the same kind, so clicks don't pile them up (decision
+  0013). The kind is the class name; panels that should replace each other set the
+  same `private_kind` (the movie board's cards and search). It only works for 15
+  minutes: an older one stays, greyed out by its timeout.
+
 ## Timeouts and restarts
 
 - A finished panel greys out (`remove_on_timeout` only for a one-off button under a
