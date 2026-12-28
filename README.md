@@ -21,7 +21,7 @@ It runs on discord.py slash commands with a single SQLite database.
 | 🎯 Valorant | `/valorant stats`, `/valorant mmr`, `/valorant leaderboard` |
 | 🔗 Riot account | `/link` (Valorant and TFT then show yours by default) |
 | 🧩 TFT | `/tft stats` (placements, your comps and units, the best comp, and every game's board), `/tft leaderboard` |
-| 🎬 Movies | `/movie add`, `/movie list`, `/movie remove` (whoever added it, or a mod) |
+| 🎬 Movies | `/movie add`, `/movie list` (To watch and Watched tabs; mark watched, rate 1-10, Pick for tonight; Remove for whoever added it, or a mod) |
 | 😀 Emotes | `/emote copy` (moderators approve), `/emote delete` (Manage Emojis) |
 | 🔇 Moderation | `/mute`, `/unmute` (mods; only shown to members with Timeout Members) |
 | ⚙️ Server settings | `/notifications` (mods): an overview of what the bot posts where, with a page to set up each notification |
@@ -174,7 +174,7 @@ Features that need nothing shared (movies, valorant, player) build their own in 
 | `stats` | `repository`, `views`, `cog` | `/stats`, `/leaderboard` and the daily leaderboard post. |
 | `valorant` | `rules` (`ranks`, `mmr`, `matches`, `games`), `rounds` (π, 4/20s, goose eggs, openers), `api`, `repository`, `service`, `views`, `breakdowns`, `icons`, `chart`, `emojis/`, `cog` | HenrikDev lookups with a rate limiter, every stored match, stats by period, rank refresh and leaderboard. |
 | `riot` | `rules`, `repository`, `service`, `accounts`, `views`, `cog` | `/link`: a Riot account per Discord user, which Valorant and TFT show when the name is left out (decision 0010). |
-| `movies` | `api`, `repository`, `views`, `cog` | OMDb search, a picker to save a movie, and each server's list. |
+| `movies` | `api`, `repository`, `views`, `cog` | OMDb search, a picker to save a movie, and each server's watch list with ratings. |
 | `patchnotes` | `rules`, `repository`, `service`, `views`, `cog` | Announces each new `CHANGELOG.md` version once, from `main`, and pages through them in `/patchnotes`. |
 | `player` | `rules`, `repository`, `service`, `views`, `cog` | `/player`: the owner's view of one player (record, money ledger, stats) and fixes that are logged and can be undone. |
 | `emotes` | `rules`, `views`, `cog` | Copy an emote from another server after a moderator approves; delete one from a picker. |

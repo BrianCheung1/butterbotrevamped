@@ -29,7 +29,6 @@ GLOBAL_COMMANDS = {
     "mine",
     "movie add",
     "movie list",
-    "movie remove",
     "mute",
     "notifications",
     "patchnotes",

@@ -1,6 +1,7 @@
 """/movie add (search, pick, save, back), /movie list and its autocomplete,
 run end to end with a fake movie database."""
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import discord
@@ -9,7 +10,15 @@ import pytest
 from butterbot.features.movies.api import Movie, MovieNotFound, OmdbUnavailable
 from butterbot.features.movies.api import SearchResult as Result
 from butterbot.features.movies.cog import Movies
-from tests.fakes import FakeBot, FakeInteraction, FakeUser, layout_text, pick, press
+from tests.fakes import (
+    FakeBot,
+    FakeInteraction,
+    FakeUser,
+    fill,
+    layout_text,
+    pick,
+    press,
+)
 
 RESULTS = [Result("tt1", "Alien", "1979"), Result("tt2", "Aliens", "1986")]
 
@@ -138,36 +147,186 @@ def test_a_card_without_extras_still_reads_well():
     assert layout_text(Still(*movie_items(bare))) == "## 🎬 Unknown\nNo plot available."
 
 
-# ---------------- /movie list and autocomplete ----------------
+# ---------------- /movie list: the hub ----------------
 
 
-async def save(cog, n: int) -> None:
+class Perms:
+    def __init__(self, mod: bool) -> None:
+        self.moderate_members = mod
+
+
+def member(user_id=7, name="Ripley", mod=False) -> FakeInteraction:
+    """Someone in the server who can (or can't) time out members."""
+    i = in_server(FakeUser(user_id, name))
+    seat = SimpleNamespace(guild_permissions=Perms(mod))
+    i.guild = SimpleNamespace(id=1, name="Nostromo", get_member=lambda _id: seat)
+    i.client = SimpleNamespace(owner_id=None)
+    return i
+
+
+async def save(cog, n: int, **details) -> None:
     for k in range(n):
-        await cog.repo.add(
-            1, f"Movie {k:02}", f"tt{k}", f"https://imdb/{k}", 7, "Ripley"
-        )
+        film = Movie(
+            f"tt{k}", f"Movie {k:02}", details.get("year", "2000"), None, None,
+            None, None, details.get("plot"), None, None,
+        )  # fmt: skip
+        await cog.repo.add(1, film, 7, "Ripley")
+
+
+async def hub(cog, title=None, who=None):
+    await cog.list_movies.callback(cog, i := who or member(), title)
+    [reply] = i.sent or i.followups
+    return reply["view"]
 
 
 async def test_an_empty_list_says_how_to_add_one(cog):
-    await cog.list_movies.callback(cog, i := in_server())
-    screen = i.sent[0]["view"]
-    assert "`/movie add`" in layout_text(screen)
-    assert "0 movies" in layout_text(screen)
-    assert not [c for c in screen.walk_children() if hasattr(c, "label")]
-    assert screen.is_finished()  # nothing to press: it holds no panel slot
+    text = layout_text(screen := await hub(cog))
+    assert "`/movie add`" in text and "0 movies" in text
+    tonight = next(c for c in screen.walk_children() if getattr(c, "label", "") ==
+                   "Pick for tonight")  # fmt: skip
+    assert tonight.disabled  # nothing to pick from
 
 
-async def test_the_list_pages_five_at_a_time(cog):
-    await save(cog, 7)
-    await cog.list_movies.callback(cog, i := in_server())
-    [reply] = i.sent
-    text = layout_text(screen := reply["view"])
-    assert "## 🍿 Nostromo's movie list" in text and "Movie 00" in text
-    assert "Page 1/2 • 7 movies" in text
-    assert not screen.is_finished()
-    await press(screen, "Next", n := in_server())
-    text = layout_text(n.edits[0]["view"])
-    assert "Movie 05" in text and "added by Ripley" in text
+async def test_the_list_pages_ten_at_a_time(cog):
+    await save(cog, 12)
+    text = layout_text(screen := await hub(cog))
+    assert "## 🎬 Nostromo's movies" in text and "**[Movie 00]" in text
+    assert "(2000)" in text and "added by Ripley" in text
+    assert "Page 1/2 • 12 movies" in text and "Movie 10" not in text
+    await press(screen, "Next", n := member())
+    assert "Movie 10" in layout_text(n.edits[0]["view"])
+
+
+async def watch_first(cog, who=None):
+    """Open Movie 00 from the menu and mark it watched."""
+    screen = await hub(cog, who=who)
+    await pick(screen, "tt0", member())
+    await press(screen, "Watched", member(8, "Dallas"))
+    return screen
+
+
+async def test_watched_moves_a_movie_to_the_watched_tab(cog):
+    await save(cog, 2)
+    screen = await watch_first(cog)
+    text = layout_text(screen)
+    assert "✅ Watched <t:" in text and "marked by Dallas" in text
+    assert "No ratings yet" in text
+    await press(screen, "Back to list", member())
+    text = layout_text(screen)
+    assert "**[Movie 00]" not in text and "To watch (1)" not in text
+    labels = [getattr(c, "label", "") for c in screen.walk_children()]
+    assert "To watch (1)" in labels and "Watched (1)" in labels
+    await press(screen, "Watched (1)", member())
+    text = layout_text(screen)
+    assert "**[Movie 00]" in text and "watched <t:" in text
+
+
+async def test_rating_shows_everyones_scores_and_the_average(cog):
+    await save(cog, 1)
+    screen = await watch_first(cog)
+    await pick(screen, "9", member())
+    text = layout_text(screen)
+    assert "You rated it **9/10**" in text and "Ripley (you)" in text
+    await cog.repo.rate(1, "tt0", 8, "Dallas", 6)
+    await pick(screen, "8", member())  # changes yours, reads theirs
+    text = layout_text(screen)
+    assert "⭐ 7.0 from 2 ratings" in text and "`6/10` Dallas" in text
+    menu = next(c for c in screen.walk_children() if isinstance(c, discord.ui.Select))
+    assert menu.placeholder == "Your rating: 8/10"
+    await press(screen, "Back to list", member())
+    await press(screen, "Watched (1)", member())
+    assert "⭐ 7.0 (2 ratings)" in layout_text(screen)
+
+
+async def test_only_whoever_marked_it_or_a_mod_can_undo_watched(cog):
+    await save(cog, 1)
+    screen = await watch_first(cog)  # marked by Dallas (8)
+    await press(screen, "Not watched", r := member())
+    [refusal] = r.sent
+    assert refusal["ephemeral"] and "Only Dallas (who marked it)" in (
+        refusal["embed"].description
+    )
+    await press(screen, "Not watched", member(9, "Ash", mod=True))
+    assert "Back on the To watch list" in layout_text(screen)
+    assert (await cog.repo.get(1, "tt0")).watched_at is None
+
+
+async def test_change_date_form(cog):
+    await save(cog, 1)
+    screen = await watch_first(cog)
+    await press(screen, "Change date", m := member(8, "Dallas"))
+    [form] = m.modals
+    fill(form, "day", "2026-13-01")
+    await form.on_submit(bad := member(8))
+    assert "like 2026-12-25" in bad.sent[0]["embed"].description
+    fill(form, "day", "2026-12-01")
+    await form.on_submit(member(8))
+    saved = await cog.repo.get(1, "tt0")
+    assert saved.watched_at == datetime(2026, 12, 1, 12, tzinfo=UTC)
+    assert "Watched <t:" in layout_text(screen)
+
+
+def test_a_watched_day_cant_be_in_the_future():
+    from butterbot.features.movies.views import watched_day
+
+    today = datetime(2026, 12, 28, 3, tzinfo=UTC)
+    assert watched_day(" 2026-12-28 ", today).hour == 12
+    with pytest.raises(ValueError, match="hasn't happened"):
+        watched_day("2026-12-29", today)
+
+
+async def test_remove_asks_twice_and_only_for_the_adder_or_a_mod(cog):
+    await save(cog, 2)
+    screen = await hub(cog)
+    await pick(screen, "tt0", member())
+    await press(screen, "Remove", r := member(8, "Dallas"))
+    assert "Only Ripley (who added it) or a mod" in r.sent[0]["embed"].description
+    await cog.repo.rate(1, "tt0", 8, "Dallas", 6)
+    await press(screen, "Remove", member())
+    assert "and its 1 rating off the list for good" in layout_text(screen)
+    await press(screen, "Press again to remove", member())
+    assert "Removed **Movie 00**" in layout_text(screen)
+    assert [m.imdb_id for m in await cog.repo.for_guild(1)] == ["tt1"]
+
+
+async def test_a_movie_removed_elsewhere_says_so(cog):
+    await save(cog, 2)
+    screen = await hub(cog)
+    await pick(screen, "tt0", member())
+    await cog.repo.remove(1, "tt0")
+    await press(screen, "Watched", member())
+    assert "That movie was removed" in layout_text(screen)
+
+
+async def test_pick_for_tonight_and_reroll(cog):
+    await save(cog, 3)
+    await cog.repo.set_watched(1, "tt2", datetime(2026, 12, 1, tzinfo=UTC), 7, "R")
+    screen = await hub(cog)
+    await press(screen, "Pick for tonight", member())
+    first = screen.open_movie.imdb_id
+    assert first in ("tt0", "tt1")  # never a watched one
+    await press(screen, "Reroll", member())
+    assert screen.open_movie.imdb_id not in (first, "tt2")
+    await press(screen, "Watched", member())
+    labels = [getattr(c, "label", "") for c in screen.walk_children()]
+    assert "Reroll" not in labels  # five buttons at most
+
+
+async def test_an_old_movie_gets_its_details_once(cog):
+    await cog.repo.add(1, Movie("tt1", "Alien", *[None] * 8), 7, "Ripley")
+    screen = await hub(cog, "tt1")  # the autocomplete's pick
+    assert "In space, no one can hear you scream." in layout_text(screen)
+    assert (await cog.repo.get(1, "tt1")).details.director == "Ridley Scott"
+
+
+async def test_opening_a_typed_title_or_an_unknown_one(cog):
+    await save(cog, 2)
+    screen = await hub(cog, "movie 01")
+    assert layout_text(screen).startswith("## 🎬 Movie 01")
+    await cog.list_movies.callback(cog, i := member(), "Nope")
+    assert i.sent[0]["ephemeral"] and "isn't on this server's list" in (
+        i.sent[0]["embed"].description
+    )
 
 
 async def test_autocomplete_suggests_saved_movies(cog):

@@ -1,16 +1,14 @@
-"""/movie add|list|remove: each server's shared list of movies to watch."""
+"""/movie add|list: each server's watch list (decision 0012)."""
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
-from butterbot.core import embeds
-from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
-from butterbot.features.movies.api import MoviesError, OmdbClient, imdb_link
+from butterbot.features.movies.api import MoviesError, OmdbClient
 from butterbot.features.movies.repository import MovieRepository
-from butterbot.features.movies.views import MovieListScreen, MoviePicker, error_text
+from butterbot.features.movies.views import MovieHub, MoviePicker, error_text
 
 logger = setup_logger("Movies")
 
@@ -37,9 +35,7 @@ class Movies(commands.Cog):
     async def _save(self, interaction: discord.Interaction, movie) -> bool:
         added = await self.repo.add(
             interaction.guild_id,
-            movie.title,
-            movie.imdb_id,
-            movie.link,
+            movie,
             interaction.user.id,
             interaction.user.display_name,
         )
@@ -68,13 +64,6 @@ class Movies(commands.Cog):
             interaction.user.id, title, results, self.api.details, self._save
         ).open(interaction)
 
-    @group.command(name="list", description="List the server's movies.")
-    async def list_movies(self, interaction: discord.Interaction) -> None:
-        movies = await self.repo.for_guild(interaction.guild_id)
-        await MovieListScreen(movies, interaction.guild.name, interaction).open(
-            interaction
-        )
-
     async def saved_autocomplete(
         self, interaction: discord.Interaction, current: str
     ) -> list[app_commands.Choice[str]]:
@@ -89,43 +78,34 @@ class Movies(commands.Cog):
         ]
 
     @group.command(
-        name="remove",
-        description="Remove a movie you added (mods can remove any).",
-        extras={"only": "Mods or whoever added it"},
+        name="list",
+        description="The server's watch list: mark movies watched, rate them, "
+        "pick one for tonight.",
     )
-    @app_commands.describe(title="The movie to remove")
+    @app_commands.describe(title="Open one movie's card")
     @app_commands.autocomplete(title=saved_autocomplete)
-    async def remove(self, interaction: discord.Interaction, title: str) -> None:
-        # Picking from autocomplete sends the IMDb id; typing sends the title.
+    async def list_movies(
+        self, interaction: discord.Interaction, title: str | None = None
+    ) -> None:
         movies = await self.repo.for_guild(interaction.guild_id)
-        wanted = title.strip().lower()
-        movie = next((m for m in movies if m.imdb_id == title.strip()), None) or next(
-            (m for m in movies if m.title.lower() == wanted), None
-        )
-        if movie is None:
-            await refuse(interaction, "That movie isn't on this server's list.")
-            return
-        if movie.added_by_id != interaction.user.id and not is_owner_or_mod_check(
-            interaction
-        ):
-            await refuse(
-                interaction,
-                f"Only {movie.added_by_name} (who added it) or a mod can remove "
-                f"**{movie.title}**.",
+        hub = MovieHub(self.repo, self.api.details, movies, interaction)
+        if title:
+            # Picking from autocomplete sends the IMDb id; typing sends the title.
+            wanted = title.strip()
+            movie = next((m for m in movies if m.imdb_id == wanted), None) or next(
+                (m for m in movies if m.title.lower() == wanted.lower()), None
             )
-            return
-        if not await self.repo.remove(interaction.guild_id, movie.imdb_id):
-            # Someone else removed it a moment ago.
-            await refuse(interaction, f"**{movie.title}** is already off the list.")
-            return
-        logger.info(f"[MOVIE] {interaction.user.id} removed {movie.imdb_id}")
-        await interaction.response.send_message(
-            embed=embeds.success(
-                "Movie removed",
-                description=f"**[{movie.title}]({imdb_link(movie.imdb_id)})** "
-                "is off the list.",
-            )
-        )
+            if movie is None:
+                await refuse(
+                    interaction,
+                    f"**{wanted}** isn't on this server's list. Add it with "
+                    "`/movie add`.",
+                )
+                return
+            if movie.details is None:
+                await interaction.response.defer()  # OMDb can take a few seconds
+            await hub.load(movie.imdb_id)
+        await hub.open(interaction)
 
 
 async def setup(bot) -> None:

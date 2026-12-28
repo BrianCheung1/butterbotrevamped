@@ -13,6 +13,26 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.92.0 - 2026-12-28
+
+The movie list is a watch list now: mark movies watched, rate them, pick one for tonight.
+
+### New
+
+- 🎬 `/movie list` has **To watch** and **Watched** tabs. Open any movie from the menu to
+  see its poster, plot and who added it.
+- ✅ Press **Watched** on a movie once you've seen it. Got the day wrong? **Change date**
+  (whoever marked it, or a mod).
+- ⭐ Rate a watched movie out of 10. Its card shows everyone's scores, and the Watched tab
+  shows the server's average.
+- 🎲 **Pick for tonight** opens a random movie you haven't watched, with **Reroll**.
+- `/movie list title:` opens one movie's card straight away.
+
+### Changed
+
+- Removing a movie is the **Remove** button on its card (press it twice), so
+  `/movie remove` is gone.
+
 ## 1.91.0 - 2026-12-26
 
 First bloods and first deaths on the Valorant leaderboard.

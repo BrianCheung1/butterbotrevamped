@@ -43,6 +43,19 @@ ADDED_COLUMNS = {
     "lottery_draws": {"jackpot": "INTEGER NOT NULL DEFAULT 0"},
     "tft_players": {"shown_name": "TEXT", "shown_tag": "TEXT"},
     "valorant_players": {"puuid": "TEXT", "shown_name": "TEXT", "shown_tag": "TEXT"},
+    "movies": {
+        "year": "TEXT",
+        "runtime": "TEXT",
+        "genre": "TEXT",
+        "director": "TEXT",
+        "actors": "TEXT",
+        "plot": "TEXT",
+        "poster": "TEXT",
+        "imdb_rating": "TEXT",
+        "watched_at": "TIMESTAMP",
+        "watched_by_id": "INTEGER",
+        "watched_by_name": "TEXT",
+    },  # fmt: skip
 }
 
 

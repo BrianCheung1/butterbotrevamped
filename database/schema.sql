@@ -278,7 +278,30 @@ CREATE TABLE IF NOT EXISTS movies (
     added_by_id INTEGER NOT NULL,
     added_by_name TEXT NOT NULL,
     added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    -- OMDb's details, saved when the movie is added (decision 0012)
+    year TEXT,
+    runtime TEXT,
+    genre TEXT,
+    director TEXT,
+    actors TEXT,
+    plot TEXT,
+    poster TEXT,
+    imdb_rating TEXT,
+    watched_at TIMESTAMP,
+    watched_by_id INTEGER,
+    watched_by_name TEXT,
     UNIQUE (guild_id, imdb_id)
+);
+
+-- Each person's score for a movie on their server's list, 1 to 10.
+CREATE TABLE IF NOT EXISTS movie_ratings (
+    guild_id INTEGER NOT NULL,
+    imdb_id TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    user_name TEXT NOT NULL,
+    score INTEGER NOT NULL CHECK (score BETWEEN 1 AND 10),
+    rated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (guild_id, imdb_id, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS guild_settings (
