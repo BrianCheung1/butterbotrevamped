@@ -1,4 +1,4 @@
-"""/movie add (search, pick, save, back), /movie list and its autocomplete,
+"""Add a movie (search, pick, save, back) and the movie board,
 run end to end with a fake movie database."""
 
 from datetime import UTC, datetime
@@ -70,11 +70,11 @@ def in_server(user=None) -> FakeInteraction:
 
 
 async def search(cog, title="alien"):
-    await cog.add.callback(cog, i := in_server(), title)
+    await cog._search(i := in_server(), title)  # the Add a movie form
     return i
 
 
-# ---------------- /movie add ----------------
+# ---------------- Add a movie ----------------
 
 
 async def test_searching_shows_results_to_pick_from(cog):

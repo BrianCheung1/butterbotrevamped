@@ -1,4 +1,4 @@
-"""The /movie add picker (V2), the server's movie board (`/movie board`),
+"""The Add a movie picker (V2), the server's movie board (`/movie board`),
 each movie's private card (rate it, mark it watched, remove it), the Full
 list with To watch and Watched tabs, and Pick for tonight (decision 0012)."""
 
@@ -86,7 +86,7 @@ def movie_items(movie: Movie, status: Notice | None = None) -> list[discord.ui.I
 
 
 class MoviePicker(OwnedLayout):
-    """/movie add: the results with a menu, then the picked movie's card with
+    """Add a movie: the results with a menu, then the picked movie's card with
     Save, Back and IMDb under it, all on one message. Only the person who
     searched can use it."""
 
@@ -100,7 +100,7 @@ class MoviePicker(OwnedLayout):
     ) -> None:
         super().__init__(
             owner_id,
-            hint="Run `/movie add` to search for your own movie.",
+            hint="Press **Add a movie** on the movie board to search for your own.",
             timeout=PICKER_TIMEOUT,
         )
         self.query, self.results = query, results

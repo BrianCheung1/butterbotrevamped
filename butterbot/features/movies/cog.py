@@ -1,6 +1,5 @@
-"""/movie add and /movie board: each server's movie board, where anyone adds
-and rates movies, and whoever added one (or a mod) marks it watched
-(decision 0012)."""
+"""/movie board: each server's movie board, where anyone adds and rates
+movies, and whoever added one (or a mod) marks it watched (decision 0012)."""
 
 from functools import partial
 
@@ -70,11 +69,10 @@ class Movies(commands.Cog):
             await self.refresh(interaction.guild_id)
         return added
 
-    async def _search(
-        self, interaction: discord.Interaction, title: str, private: bool = False
-    ) -> None:
-        """Search OMDb and show the results to pick from and save."""
-        await interaction.response.defer(ephemeral=private, thinking=True)
+    async def _search(self, interaction: discord.Interaction, title: str) -> None:
+        """The Add a movie form was sent: search OMDb and show the results to
+        pick from and save, privately."""
+        await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             results = await self.api.search(title)
         except MoviesError as e:
@@ -85,14 +83,7 @@ class Movies(commands.Cog):
             return
         await MoviePicker(
             interaction.user.id, title, results, self.api.details, self._save
-        ).open(interaction, **({"ephemeral": True} if private else {}))
-
-    @group.command(name="add", description="Search for a movie and add it to the list.")
-    @app_commands.describe(title="The movie title to search for")
-    async def add(
-        self, interaction: discord.Interaction, title: app_commands.Range[str, 1, 100]
-    ) -> None:
-        await self._search(interaction, title)
+        ).open(interaction, ephemeral=True)
 
     # ---------------- the board ----------------
 
@@ -188,9 +179,7 @@ class Movies(commands.Cog):
         await TonightPick(interaction.user.id, waiting).open(interaction)
 
     async def _ask_add(self, interaction: discord.Interaction) -> None:
-        await interaction.response.send_modal(
-            AddMovieModal(partial(self._search, private=True))
-        )
+        await interaction.response.send_modal(AddMovieModal(self._search))
 
 
 async def setup(bot) -> None:
