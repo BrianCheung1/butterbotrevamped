@@ -21,7 +21,7 @@ It runs on discord.py slash commands with a single SQLite database.
 | 🎯 Valorant | `/valorant stats`, `/valorant mmr`, `/valorant leaderboard` |
 | 🔗 Riot account | `/link` (Valorant and TFT then show yours by default) |
 | 🧩 TFT | `/tft stats` (placements, your comps and units, the best comp, and every game's board), `/tft leaderboard` |
-| 🎬 Movies | `/movie add`, `/movie list` (To watch and Watched tabs; mark watched, rate 1-10, Pick for tonight; Remove for whoever added it, or a mod) |
+| 🎬 Movies | `/movie board` (mods post the server's board: anyone adds and rates movies 1-10, whoever added one or a mod marks it watched, Pick for tonight, Full list), `/movie add` |
 | 😀 Emotes | `/emote copy` (moderators approve), `/emote delete` (Manage Emojis) |
 | 🔇 Moderation | `/mute`, `/unmute` (mods; only shown to members with Timeout Members) |
 | ⚙️ Server settings | `/notifications` (mods): an overview of what the bot posts where, with a page to set up each notification |

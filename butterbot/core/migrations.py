@@ -38,6 +38,8 @@ ADDED_COLUMNS = {
         "backups_channel_id": "INTEGER",
         "mod_log_events": "TEXT",
         "leaderboard_events": "TEXT",
+        "movie_board_channel_id": "INTEGER",
+        "movie_board_message_id": "INTEGER",
     },
     "lottery_tickets": {"free_tickets": "INTEGER NOT NULL DEFAULT 0"},
     "lottery_draws": {"jackpot": "INTEGER NOT NULL DEFAULT 0"},

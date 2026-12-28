@@ -1,11 +1,12 @@
-"""Each server's saved movies (the movies table) and their ratings
-(movie_ratings), decision 0012."""
+"""Each server's saved movies (the movies table), their ratings
+(movie_ratings) and where its movie board is (two guild_settings columns),
+decision 0012."""
 
 from dataclasses import dataclass
 from datetime import datetime
 
 from butterbot.core.clock import parse_stored_time, to_db_time, utcnow
-from butterbot.core.database import DatabaseManager, like
+from butterbot.core.database import DatabaseManager
 from butterbot.features.movies.api import Movie
 
 DETAILS = (
@@ -185,13 +186,26 @@ class MovieRepository:
         ) as cursor:
             return [Rating(*r) for r in await cursor.fetchall()]
 
-    async def search_titles(
-        self, guild_id: int, text: str, limit: int = 25
-    ) -> list[tuple[str, str]]:
-        """(title, imdb_id) of saved movies whose title contains the text."""
+    async def board(self, guild_id: int) -> tuple[int, int] | None:
+        """(channel id, message id) of the server's movie board, if posted."""
         async with self._conn.execute(
-            "SELECT title, imdb_id FROM movies WHERE guild_id = ? "
-            "AND lower(title) LIKE ? ESCAPE '\\' ORDER BY title COLLATE NOCASE LIMIT ?",
-            (guild_id, like(text, anywhere=True), limit),
+            "SELECT movie_board_channel_id, movie_board_message_id "
+            "FROM guild_settings WHERE guild_id = ?",
+            (guild_id,),
         ) as cursor:
-            return [(r[0], r[1]) for r in await cursor.fetchall()]
+            row = await cursor.fetchone()
+        return (row[0], row[1]) if row and row[0] and row[1] else None
+
+    async def set_board(
+        self, guild_id: int, channel_id: int | None, message_id: int | None
+    ) -> None:
+        """Remember the server's board (None, None: it's gone)."""
+        async with self.db.transaction():
+            await self._conn.execute(
+                "INSERT INTO guild_settings (guild_id, movie_board_channel_id, "
+                "movie_board_message_id) VALUES (?, ?, ?) ON CONFLICT(guild_id) "
+                "DO UPDATE SET "
+                "movie_board_channel_id = excluded.movie_board_channel_id, "
+                "movie_board_message_id = excluded.movie_board_message_id",
+                (guild_id, channel_id, message_id),
+            )

@@ -28,7 +28,7 @@ GLOBAL_COMMANDS = {
     "lottery",
     "mine",
     "movie add",
-    "movie list",
+    "movie board",
     "mute",
     "notifications",
     "patchnotes",

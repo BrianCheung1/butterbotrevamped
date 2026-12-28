@@ -21,7 +21,20 @@ page stayed fast; a card with the poster and plot needs the movie's details.
 
 ## Choice
 
-Option 1 (owner, 2026-12-28). Anyone can mark a movie watched; only whoever marked it or
-a mod can undo it or change its date. Removing a movie removes its ratings. Movies saved
-before this have no details: their card loads them from OMDb once and saves them.
-Votes ("I want to watch") and a Top rated tab come next, as a `movie_votes` table.
+Option 1 (owner, 2026-12-28), shown on one board per server (`/movie board`, posted
+by a mod) that anyone can use:
+
+- **Anyone** adds movies and rates them, any time (one score each, changeable).
+- **Whoever added a movie, or a mod**, marks it watched, undoes that or changes the date.
+- **Remove**: whoever added it while it's still to watch, or a mod (a watched movie's
+  ratings only go when a mod removes it). Removing a movie removes its ratings.
+- The board is a public `LastingLayout` (it works after a restart), redrawn whenever
+  anything changes; every control answers privately, except Pick for tonight, which
+  posts its pick. Where it is goes in two `guild_settings` columns
+  (`movie_board_channel_id`, `movie_board_message_id`): one per server, like the other
+  channel settings, so no new table. Posting it again moves it. `/movie list` is gone:
+  the board's Full list does its job.
+
+Movies saved before this have no details: their card loads them from OMDb once and
+saves them. Votes ("I want to watch") and a Top rated tab come next, as a `movie_votes`
+table.

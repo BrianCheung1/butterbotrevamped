@@ -446,6 +446,7 @@ def test_owned_panels_keep_the_owner_check():
 LASTING = {
     "PublicPanel": "the lottery panel: its numbers update live for everyone",
     "StreakReminder": "a DM read hours later: Claim daily must work after restarts",
+    "MovieBoard": "the server's movie board: posted once, used for weeks",
 }
 
 

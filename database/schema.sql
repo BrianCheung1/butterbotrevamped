@@ -314,7 +314,9 @@ CREATE TABLE IF NOT EXISTS guild_settings (
     crash_log_channel_id INTEGER,
     backups_channel_id INTEGER,
     mod_log_events TEXT,  -- comma-separated event keys; NULL: every event
-    leaderboard_events TEXT  -- the same, for the Daily leaderboards posts
+    leaderboard_events TEXT,  -- the same, for the Daily leaderboards posts
+    movie_board_channel_id INTEGER,  -- where /movie board was posted
+    movie_board_message_id INTEGER
 );
 
 -- Messages with attachments or stickers, so delete and edit logs can show

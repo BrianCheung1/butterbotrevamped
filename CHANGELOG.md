@@ -15,23 +15,27 @@ the rebuilt bot.
 
 ## 1.92.0 - 2026-12-28
 
-The movie list is a watch list now: mark movies watched, rate them, pick one for tonight.
+A movie board for the whole server: add movies, rate them, mark them watched, pick one for tonight.
 
 ### New
 
-- 🎬 `/movie list` has **To watch** and **Watched** tabs. Open any movie from the menu to
-  see its poster, plot and who added it.
-- ✅ Press **Watched** on a movie once you've seen it. Got the day wrong? **Change date**
-  (whoever marked it, or a mod).
-- ⭐ Rate a watched movie out of 10. Its card shows everyone's scores, and the Watched tab
-  shows the server's average.
-- 🎲 **Pick for tonight** opens a random movie you haven't watched, with **Reroll**.
-- `/movie list title:` opens one movie's card straight away.
+- 🎬 Mods post the server's **movie board** with `/movie board`. It shows what's to watch
+  and what was watched lately, and keeps itself up to date.
+- ➕ Anyone can add a movie from the board (or with `/movie add`).
+- ⭐ Open any movie from the board's menu to see its poster and plot and rate it out of
+  10. Its card shows everyone's scores, and the board shows the server's average.
+- ✅ Whoever added a movie, or a mod, marks it **Watched** (and can fix the date).
+- 🎲 **Pick for tonight** posts a random movie nobody has watched, with **Reroll**.
+- 📋 **Full list** shows every movie in To watch and Watched tabs.
 
 ### Changed
 
-- Removing a movie is the **Remove** button on its card (press it twice), so
-  `/movie remove` is gone.
+- Removing a movie is the **Remove** button on its card: whoever added it can remove it
+  until it's watched, mods any time.
+
+### Removed
+
+- `/movie list` and `/movie remove`: the movie board does both.
 
 ## 1.91.0 - 2026-12-26
 

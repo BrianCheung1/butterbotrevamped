@@ -1,9 +1,10 @@
-"""The /movie add picker (V2), the movie card and the /movie list hub:
-To watch and Watched tabs, each movie's card (mark it watched, rate it,
-remove it) and Pick for tonight (decision 0012)."""
+"""The /movie add picker (V2), the server's movie board (`/movie board`),
+each movie's private card (rate it, mark it watched, remove it), the Full
+list with To watch and Watched tabs, and Pick for tonight (decision 0012)."""
 
 import random
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, time
 
 import discord
@@ -12,11 +13,11 @@ from butterbot.core import embeds, layout
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.clock import parse_stored_time, utcnow
 from butterbot.core.embeds import Color, clip
-from butterbot.core.layout import OwnedLayout
+from butterbot.core.layout import LastingLayout, OwnedLayout
 from butterbot.core.notice import Notice
 from butterbot.core.pagination import page_buttons, page_count
 from butterbot.core.replies import refuse
-from butterbot.core.views import UNTIL_RESTART, tab_button
+from butterbot.core.views import tab_button
 from butterbot.features.economy.views import FORM_TIMEOUT
 from butterbot.features.movies.api import (
     Movie,
@@ -30,6 +31,9 @@ from butterbot.features.movies.repository import MovieRepository, Rating, SavedM
 PICKER_TIMEOUT = 180
 PER_PAGE = 10
 SHOWN_RATINGS = 15  # names on a card; the rest are counted
+PRIVATE_TIMEOUT = 600  # a private message can only be edited for 15 minutes
+BOARD_TO_WATCH = 10  # movies on the board; the rest are in the Full list
+BOARD_WATCHED = 5
 TO_WATCH, WATCHED = "to_watch", "watched"
 TABS = {TO_WATCH: ("To watch", "🍿"), WATCHED: ("Watched", "✅")}
 
@@ -184,15 +188,15 @@ def score_text(saved: SavedMovie) -> str:
 
 
 def list_line(n: int, saved: SavedMovie) -> str:
+    """A movie in a list: title and year, its score, then who added it (To
+    watch) or when it was watched."""
     year = f" ({saved.details.year})" if saved.details and saved.details.year else ""
+    score = score_text(saved)
     title = f"`{n}.` **[{saved.title}]({saved.imdb_link})**{year}"
+    title += f" • {score}" if score else ""
     if saved.watched_at is None:
         return f"{title}\n-# added by {saved.added_by_name}{_added(saved)}"
-    score = score_text(saved)
-    return (
-        f"{title}{f' • {score}' if score else ''}\n"
-        f"-# watched {embeds.date(saved.watched_at)}"
-    )
+    return f"{title}\n-# watched {embeds.date(saved.watched_at)}"
 
 
 def ratings_block(ratings: list[Rating], viewer_id: int) -> str:
@@ -232,8 +236,7 @@ def saved_items(
             f" • marked by {saved.watched_by_name}"
         )
     items += [layout.divider(), layout.text("\n".join(facts))]
-    if saved.watched_at is not None:
-        items.append(layout.text(ratings_block(ratings, viewer_id)))
+    items.append(layout.text(ratings_block(ratings, viewer_id)))
     if status:
         items.append(layout.text(status.text))
     return items
@@ -272,13 +275,30 @@ class WatchedDateModal(discord.ui.Modal):
         await self.hub.change_date(interaction, self.day.value)
 
 
+def may_mark(user_id: int, is_mod: bool, saved: SavedMovie) -> bool:
+    """Watched, Not watched and Change date: whoever added it, or a mod."""
+    return is_mod or saved.added_by_id == user_id
+
+
+def may_remove(user_id: int, is_mod: bool, saved: SavedMovie) -> bool:
+    """Remove: a mod, or whoever added it while it's still to watch (a watched
+    movie's ratings stay unless a mod removes it)."""
+    return is_mod or (saved.added_by_id == user_id and saved.watched_at is None)
+
+
+Changed = Callable[[], Awaitable[None]]
+
+
+async def nothing_changed() -> None:
+    pass
+
+
 class MovieHub(OwnedLayout):
-    """/movie list: the server's movies in To watch and Watched tabs, ten a
-    page, with a menu inside the card to open one. A movie's card can be
-    marked watched (anyone), have its date changed or be unmarked (whoever
-    marked it, or a mod), rated 1-10 (once watched) and removed (whoever
-    added it, or a mod). Pick for tonight opens a random movie to watch,
-    with Reroll."""
+    """The movie board's Full list and a movie's own card, private to whoever
+    opened it: To watch and Watched tabs, ten a page, with a menu inside the
+    card to open one. On a movie's card anyone can rate it 1-10; whoever
+    added it or a mod can mark it watched (or not) and change the date;
+    Remove is theirs while it's to watch, a mod's after."""
 
     def __init__(
         self,
@@ -286,34 +306,32 @@ class MovieHub(OwnedLayout):
         details: Callable[[str], Awaitable[Movie]],
         movies: list[SavedMovie],
         interaction: discord.Interaction,
+        on_change: Changed = nothing_changed,
     ) -> None:
         super().__init__(
             interaction.user.id,
-            hint="Run `/movie list` to open your own.",
-            timeout=UNTIL_RESTART,
+            hint="Open a movie from the movie board to get your own.",
+            timeout=PRIVATE_TIMEOUT,
             origin=interaction,
         )
-        self.repo, self.details = repo, details
+        self.repo, self.details, self.on_change = repo, details, on_change
         self.guild_id = interaction.guild_id
         self.guild_name = interaction.guild.name
+        self.is_mod = is_owner_or_mod_check(interaction)
         self.movies = movies
         self.tab, self.page = TO_WATCH, 0
         self.open_movie: SavedMovie | None = None
         self.ratings: list[Rating] = []
-        self.rolled = False  # opened by Pick for tonight: Reroll instead of a list
         self.removing = False  # Remove pressed once: asks to press again
         self.status: Notice | None = None
 
     # ---------------- what's shown ----------------
 
     def rows(self, tab: str | None = None) -> list[SavedMovie]:
-        tab = tab or self.tab
-        if tab == TO_WATCH:
-            return [m for m in self.movies if m.watched_at is None]
-        return sorted(
-            (m for m in self.movies if m.watched_at is not None),
-            key=lambda m: m.watched_at,
-            reverse=True,
+        return (
+            to_watch(self.movies)
+            if (tab or self.tab) == TO_WATCH
+            else watched(self.movies)
         )
 
     @property
@@ -342,23 +360,13 @@ class MovieHub(OwnedLayout):
                     "\n".join(list_line(n, m) for n, m in enumerate(shown, start + 1))
                 )
             )
-            select = discord.ui.Select(
-                placeholder="Open a movie",
-                options=[
-                    discord.SelectOption(label=clip(m.title, 100), value=m.imdb_id)
-                    for m in shown
-                ],
-            )
-            select.callback = self._picked
-            items.append(layout.row(select))
+            items.append(layout.row(movie_menu(shown, self._picked)))
         elif self.tab == TO_WATCH:
             items.append(
-                layout.text("Nothing to watch yet. Add one with `/movie add`.")
+                layout.text("Nothing to watch yet. Press **Add a movie** on the board.")
             )
         else:
-            items.append(
-                layout.text("Nothing watched yet. Open a movie and press **Watched**.")
-            )
+            items.append(layout.text("Nothing watched yet."))
         if self.status:
             items.append(layout.text(self.status.text))
         parts = [embeds.plural(len(rows), "movie")]
@@ -366,73 +374,65 @@ class MovieHub(OwnedLayout):
             parts.insert(0, f"Page {self.page + 1}/{self.pages}")
         items.append(layout.small(" • ".join(parts)))
         self.add_item(layout.card(*items))
-
-        tabs = [
-            tab_button(f"{label} ({len(self.rows(key))})", icon, key == self.tab,
-                       self._tab(key))
-            for key, (label, icon) in TABS.items()
-        ]  # fmt: skip
-        tonight = layout.button(
-            "Pick for tonight",
-            self._roll if self.rows(TO_WATCH) else None,
-            emoji="🎲",
-            style=discord.ButtonStyle.success,
+        self.add_item(
+            layout.row(
+                *(
+                    tab_button(
+                        f"{label} ({len(self.rows(key))})",
+                        icon,
+                        key == self.tab,
+                        self._tab(key),
+                    )
+                    for key, (label, icon) in TABS.items()
+                )
+            )
         )
-        self.add_item(layout.row(*tabs, tonight))
         if self.pages > 1:
             self.add_item(layout.row(*page_buttons(self.page, self.pages, self._turn)))
 
     def _draw_card(self, saved: SavedMovie) -> None:
         status = self.status
         items = saved_items(saved, self.ratings, self.owner_id, status)
-        watched = saved.watched_at is not None
-        if watched:
-            mine = next(
-                (r.score for r in self.ratings if r.user_id == self.owner_id), None
-            )
-            rate = discord.ui.Select(
-                placeholder=f"Your rating: {mine}/10" if mine else "Rate it out of 10",
-                options=[
-                    discord.SelectOption(
-                        label=f"{n}/10", value=str(n), default=n == mine
-                    )
-                    for n in range(10, 0, -1)
-                ],
-            )
-            rate.callback = self._rate
-            items.append(layout.row(rate))  # changes what the card shows
-        color = status.color if status else (Color.SUCCESS if watched else Color.INFO)
+        mine = next((r.score for r in self.ratings if r.user_id == self.owner_id), None)
+        rate = discord.ui.Select(
+            placeholder=f"Your rating: {mine}/10" if mine else "Rate it out of 10",
+            options=[
+                discord.SelectOption(label=f"{n}/10", value=str(n), default=n == mine)
+                for n in range(10, 0, -1)
+            ],
+        )
+        rate.callback = self._rate
+        items.append(layout.row(rate))  # changes what the card shows: inside it
+        watched_ = saved.watched_at is not None
+        color = status.color if status else (Color.SUCCESS if watched_ else Color.INFO)
         self.add_item(layout.card(*items, color=color))
 
-        if watched:
-            buttons = [
-                layout.button("Not watched", self._unwatch, emoji="↩️"),
-                layout.button("Change date", self._ask_date, emoji="📅"),
-            ]
-        else:
-            buttons = [
-                layout.button(
-                    "Watched", self._watch, emoji="✅",
-                    style=discord.ButtonStyle.success,
+        buttons = []
+        if may_mark(self.owner_id, self.is_mod, saved):
+            if watched_:
+                buttons += [
+                    layout.button("Not watched", self._unwatch, emoji="↩️"),
+                    layout.button("Change date", self._ask_date, emoji="📅"),
+                ]
+            else:
+                buttons.append(
+                    layout.button(
+                        "Watched",
+                        self._watch,
+                        emoji="✅",
+                        style=discord.ButtonStyle.success,
+                    )
                 )
-            ]  # fmt: skip
-        buttons.append(
-            layout.button(
-                "Press again to remove" if self.removing else "Remove",
-                self._remove,
-                emoji="🗑️",
-                style=discord.ButtonStyle.danger,
-            )
-        )
-        if self.rolled and not watched:
+        if may_remove(self.owner_id, self.is_mod, saved):
             buttons.append(
                 layout.button(
-                    "Reroll",
-                    self._roll if len(self.rows(TO_WATCH)) > 1 else None,
-                    emoji="🎲",
+                    "Press again to remove" if self.removing else "Remove",
+                    self._remove,
+                    emoji="🗑️",
+                    style=discord.ButtonStyle.danger,
                 )
             )
-        buttons.append(layout.button("Back to list", self._back, emoji="🔙"))
+        buttons.append(layout.button("Full list", self._back, emoji="📋"))
         buttons.append(discord.ui.Button(label="IMDb", url=saved.imdb_link))
         self.add_item(layout.row(*buttons))
 
@@ -451,28 +451,16 @@ class MovieHub(OwnedLayout):
         await self.show(interaction)
 
     async def _back(self, interaction: discord.Interaction) -> None:
-        self.open_movie, self.rolled, self.removing, self.status = (
-            None, False, False, None,
-        )  # fmt: skip
+        self.open_movie, self.removing, self.status = None, False, None
         await self.reload()
         await self.show(interaction)
 
     async def _picked(self, interaction: discord.Interaction) -> None:
-        self.rolled = False
-        await self._show_movie(interaction, interaction.data["values"][0])
-
-    async def _roll(self, interaction: discord.Interaction) -> None:
-        await self.reload()
-        choices = self.rows(TO_WATCH)
-        if self.open_movie is not None and len(choices) > 1:
-            choices = [m for m in choices if m.imdb_id != self.open_movie.imdb_id]
-        if not choices:
-            await refuse(
-                interaction, "Nothing left to watch. Add one with `/movie add`."
-            )
-            return
-        self.rolled = True
-        await self._show_movie(interaction, random.choice(choices).imdb_id)
+        await interaction.response.defer()  # an old movie's details can be slow
+        if not await self.load(interaction.data["values"][0]):
+            self.status = Notice.info("ℹ️ That movie was removed.")
+            await self.reload()
+        await self.show(interaction)
 
     # ---------------- reading ----------------
 
@@ -507,69 +495,60 @@ class MovieHub(OwnedLayout):
         await self.reload()
         return self.open_movie is not None
 
-    async def _show_movie(self, interaction: discord.Interaction, imdb_id: str) -> None:
-        await interaction.response.defer()
-        if not await self.load(imdb_id):
-            self.open_movie, self.rolled = None, False
-            self.status = Notice.info("ℹ️ That movie was removed.")
-            await self.reload()
-        await self.show(interaction)
-
     # ---------------- changing ----------------
-
-    def _may_undo(self, interaction: discord.Interaction, saved: SavedMovie) -> bool:
-        return saved.watched_by_id == interaction.user.id or is_owner_or_mod_check(
-            interaction
-        )
 
     async def _current(self, interaction: discord.Interaction) -> SavedMovie | None:
         """The open movie read again; None (and the list shown) if it's gone."""
         await self.reload()
         if self.open_movie is None:
-            self.rolled, self.removing = False, False
+            self.removing = False
             self.status = Notice.info("ℹ️ That movie was removed.")
             await self.show(interaction)
         return self.open_movie
 
+    async def _done(self, interaction: discord.Interaction, status: Notice) -> None:
+        """Show what a change did, then redraw the board for everyone."""
+        self.removing = False
+        await self.reload()
+        self.status = status
+        await self.show(interaction)
+        await self.on_change()
+
+    async def _refuse_mark(self, interaction, saved: SavedMovie) -> bool:
+        if may_mark(interaction.user.id, is_owner_or_mod_check(interaction), saved):
+            return False
+        await refuse(
+            interaction,
+            f"Only {saved.added_by_name} (who added it) or a mod can change "
+            f"whether **{saved.title}** was watched.",
+        )
+        return True
+
     async def _watch(self, interaction: discord.Interaction) -> None:
         if (saved := await self._current(interaction)) is None:
+            return
+        if await self._refuse_mark(interaction, saved):
             return
         if saved.watched_at is None:
             await self.repo.set_watched(
                 self.guild_id, saved.imdb_id, utcnow(),
                 interaction.user.id, interaction.user.display_name,
             )  # fmt: skip
-        self.removing = False
-        await self.reload()
-        self.status = Notice.success("Marked watched today.")
-        await self.show(interaction)
+        await self._done(interaction, Notice.success("Marked watched today."))
 
     async def _unwatch(self, interaction: discord.Interaction) -> None:
         if (saved := await self._current(interaction)) is None:
             return
-        if not self._may_undo(interaction, saved):
-            await refuse(
-                interaction,
-                f"Only {saved.watched_by_name} (who marked it) or a mod can mark "
-                f"**{saved.title}** not watched.",
-            )
+        if await self._refuse_mark(interaction, saved):
             return
         await self.repo.set_watched(self.guild_id, saved.imdb_id, None)
-        self.removing = False
-        await self.reload()
-        self.status = Notice.info("ℹ️ Back on the To watch list. Ratings are kept.")
-        await self.show(interaction)
+        await self._done(
+            interaction, Notice.info("ℹ️ Back on the To watch list. Ratings are kept.")
+        )
 
     async def _ask_date(self, interaction: discord.Interaction) -> None:
         saved = self.open_movie
-        if saved is None:
-            return
-        if not self._may_undo(interaction, saved):
-            await refuse(
-                interaction,
-                f"Only {saved.watched_by_name} (who marked it) or a mod can change "
-                f"when **{saved.title}** was watched.",
-            )
+        if saved is None or await self._refuse_mark(interaction, saved):
             return
         await interaction.response.send_modal(WatchedDateModal(self, saved))
 
@@ -585,9 +564,7 @@ class MovieHub(OwnedLayout):
         if not await self.repo.set_watched_date(self.guild_id, saved.imdb_id, day):
             await refuse(interaction, f"**{saved.title}** isn't marked watched now.")
             return
-        await self.reload()
-        self.status = Notice.success(f"Watched {embeds.date(day)}.")
-        await self.show(interaction)
+        await self._done(interaction, Notice.success(f"Watched {embeds.date(day)}."))
 
     async def _rate(self, interaction: discord.Interaction) -> None:
         score = int(interaction.data["values"][0])
@@ -597,22 +574,16 @@ class MovieHub(OwnedLayout):
             self.guild_id, saved.imdb_id, interaction.user.id,
             interaction.user.display_name, score,
         )  # fmt: skip
-        self.removing = False
-        await self.reload()
-        self.status = Notice.success(f"You rated it **{score}/10**.")
-        await self.show(interaction)
+        await self._done(interaction, Notice.success(f"You rated it **{score}/10**."))
 
     async def _remove(self, interaction: discord.Interaction) -> None:
         if (saved := await self._current(interaction)) is None:
             return
-        if saved.added_by_id != interaction.user.id and not is_owner_or_mod_check(
-            interaction
+        if not may_remove(
+            interaction.user.id, is_owner_or_mod_check(interaction), saved
         ):
-            await refuse(
-                interaction,
-                f"Only {saved.added_by_name} (who added it) or a mod can remove "
-                f"**{saved.title}**.",
-            )
+            who = "a mod" if saved.watched_at else f"{saved.added_by_name} or a mod"
+            await refuse(interaction, f"Only {who} can remove **{saved.title}**.")
             return
         if not self.removing:
             self.removing = True
@@ -628,7 +599,188 @@ class MovieHub(OwnedLayout):
             await self.show(interaction)
             return
         await self.repo.remove(self.guild_id, saved.imdb_id)
-        self.open_movie, self.rolled, self.removing = None, False, False
-        await self.reload()
-        self.status = Notice.success(f"Removed **{saved.title}**.")
+        self.open_movie = None
+        await self._done(interaction, Notice.success(f"Removed **{saved.title}**."))
+
+
+# ---------------- the movie board ----------------
+
+
+def to_watch(movies: list[SavedMovie]) -> list[SavedMovie]:
+    return [m for m in movies if m.watched_at is None]
+
+
+def watched(movies: list[SavedMovie]) -> list[SavedMovie]:
+    """Watched movies, the latest first."""
+    return sorted(
+        (m for m in movies if m.watched_at is not None),
+        key=lambda m: m.watched_at,
+        reverse=True,
+    )
+
+
+def movie_menu(
+    movies: list[SavedMovie], callback, custom_id: str | None = None
+) -> discord.ui.Select:
+    """A menu of these movies (at most 25) that opens the one picked."""
+    menu = discord.ui.Select(
+        placeholder="Open a movie: its card, rating and more",
+        options=[
+            discord.SelectOption(label=clip(m.title, 100), value=m.imdb_id)
+            for m in movies[:25]
+        ]
+        or [discord.SelectOption(label="No movies yet", value="none")],
+        disabled=not movies,
+        **({"custom_id": custom_id} if custom_id else {}),
+    )
+    menu.callback = callback
+    return menu
+
+
+@dataclass(frozen=True)
+class BoardActions:
+    """What the board's controls do (the cog's methods), for any post."""
+
+    open: Callable[[discord.Interaction, str], Awaitable[None]]
+    tonight: Callable[[discord.Interaction], Awaitable[None]]
+    add: Callable[[discord.Interaction], Awaitable[None]]
+    full: Callable[[discord.Interaction], Awaitable[None]]
+
+
+class MovieBoard(LastingLayout):
+    """The server's movie board (`/movie board`): what's to watch and what was
+    watched lately, for everyone, redrawn whenever anything changes. Every
+    control answers only whoever used it, privately (Pick for tonight
+    posts its pick). Lasting: it works after a restart. Without movies it's
+    the copy cog_load registers so old posts' clicks arrive."""
+
+    def __init__(
+        self,
+        actions: BoardActions,
+        guild_name: str = "",
+        movies: list[SavedMovie] | None = None,
+    ) -> None:
+        super().__init__()
+        self.actions, self.guild_name = actions, guild_name
+        self.movies = movies or []
+        self.redraw()
+
+    def draw(self) -> None:
+        waiting, seen = to_watch(self.movies), watched(self.movies)
+        shown, recent = waiting[:BOARD_TO_WATCH], seen[:BOARD_WATCHED]
+        lines = [list_line(n, m) for n, m in enumerate(shown, 1)]
+        if len(waiting) > len(shown):
+            lines.append(f"-# and {len(waiting) - len(shown)} more in the Full list")
+        items = [
+            layout.heading(f"🎬 {self.guild_name}'s movies"),
+            layout.block(
+                f"🍿 To watch ({len(waiting)})",
+                "\n".join(lines) or "Nothing yet. Press **Add a movie**.",
+            ),
+        ]
+        if recent:
+            items += [
+                layout.divider(),
+                layout.block(
+                    "✅ Recently watched",
+                    "\n".join(watched_line(m) for m in recent),
+                ),
+            ]
+        items.append(
+            layout.row(movie_menu(shown + recent, self._open, custom_id="movie:open"))
+        )
+        items.append(
+            layout.small(
+                "Anyone can add and rate movies • whoever added one, or a mod, "
+                "marks it watched"
+            )
+        )
+        self.add_item(layout.card(*items))
+        self.add_item(
+            layout.row(
+                layout.button("Pick for tonight", self.actions.tonight, emoji="🎲",
+                              style=discord.ButtonStyle.success,
+                              custom_id="movie:tonight"),
+                layout.button("Add a movie", self.actions.add, emoji="➕",
+                              style=discord.ButtonStyle.primary,
+                              custom_id="movie:add"),
+                layout.button("Full list", self.actions.full, emoji="📋",
+                              custom_id="movie:full"),
+            )
+        )  # fmt: skip
+
+    async def _open(self, interaction: discord.Interaction) -> None:
+        await self.actions.open(interaction, interaction.data["values"][0])
+
+
+def watched_line(saved: SavedMovie) -> str:
+    score = score_text(saved)
+    return (
+        f"**[{saved.title}]({saved.imdb_link})** • "
+        f"{embeds.date(saved.watched_at)}{f' • {score}' if score else ''}"
+    )
+
+
+class TonightPick(OwnedLayout):
+    """Pick for tonight: a random movie nobody has watched, posted for the
+    channel, with Reroll for whoever asked."""
+
+    def __init__(self, user_id: int, movies: list[SavedMovie]) -> None:
+        super().__init__(
+            user_id,
+            hint="Press **Pick for tonight** on the movie board for your own pick.",
+            timeout=PICKER_TIMEOUT,
+        )
+        self.movies = movies
+        self.pick = random.choice(movies)
+
+    def draw(self) -> None:
+        saved = self.pick
+        details = saved.details
+        facts = " • ".join(
+            x for x in (details.year, details.runtime, details.genre) if x
+        ) if details else ""  # fmt: skip
+        head = f"## 🎲 Tonight: {saved.title}" + (f"\n-# {facts}" if facts else "")
+        items = [layout.top(head, details and details.poster, f"{saved.title} poster")]
+        if details and details.plot:
+            items.append(layout.text(clip(details.plot, 500)))
+        score = score_text(saved)
+        items.append(
+            layout.small(
+                f"Added by {saved.added_by_name}{f' • {score}' if score else ''}"
+            )
+        )
+        self.add_item(layout.card(*items))
+        self.add_item(
+            layout.row(
+                layout.button(
+                    "Reroll", self._reroll if len(self.movies) > 1 else None, emoji="🎲"
+                ),
+                discord.ui.Button(label="IMDb", url=saved.imdb_link),
+            )
+        )
+
+    async def _reroll(self, interaction: discord.Interaction) -> None:
+        self.pick = random.choice([m for m in self.movies if m is not self.pick])
         await self.show(interaction)
+
+
+class AddMovieModal(discord.ui.Modal):
+    """The board's Add a movie: the title to search for."""
+
+    def __init__(self, search: Callable[[discord.Interaction, str], Awaitable[None]]):
+        super().__init__(title="Add a movie", timeout=FORM_TIMEOUT)
+        self.search = search
+        self.title_input = discord.ui.TextInput(
+            placeholder="Interstellar", min_length=1, max_length=100
+        )
+        self.add_item(
+            discord.ui.Label(
+                text="Movie title",
+                description="You pick the right one from what's found next",
+                component=self.title_input,
+            )
+        )
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await self.search(interaction, self.title_input.value.strip())

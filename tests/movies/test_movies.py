@@ -202,14 +202,12 @@ async def test_ratings_average_change_and_go_with_the_movie(repo):
     assert await repo.ratings(1, "tt1") == []  # removed with the movie
 
 
-async def test_search_titles_escapes_wildcards(repo):
-    await add(repo, 1, "100% Wolf", "tt1")
-    await add(repo, 1, "Wolf_Man", "tt2")
-    await add(repo, 1, "Wolfwalkers", "tt3")
-    assert await repo.search_titles(1, "%") == [("100% Wolf", "tt1")]
-    assert await repo.search_titles(1, "f_m") == [("Wolf_Man", "tt2")]
-    assert len(await repo.search_titles(1, "WOLF")) == 3
-    assert await repo.search_titles(2, "wolf") == []
+async def test_the_board_is_remembered(repo):
+    assert await repo.board(1) is None
+    await repo.set_board(1, 10, 20)
+    assert await repo.board(1) == (10, 20)
+    await repo.set_board(1, None, None)
+    assert await repo.board(1) is None
 
 
 def test_error_text_explains_key_and_limit_problems():
