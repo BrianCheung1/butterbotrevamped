@@ -541,7 +541,7 @@ class MovieHub(OwnedLayout):
             )  # fmt: skip
         self.removing = False
         await self.reload()
-        self.status = Notice.success("Marked watched today. Rate it below.")
+        self.status = Notice.success("Marked watched today.")
         await self.show(interaction)
 
     async def _unwatch(self, interaction: discord.Interaction) -> None:
