@@ -8,10 +8,11 @@ from discord import app_commands
 from discord.ext import commands
 
 from butterbot.core.checks import is_owner_or_mod_check
+from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import LOOKUP_ERRORS, find_channel
 from butterbot.core.replies import refuse
-from butterbot.features.movies.api import MoviesError, OmdbClient
+from butterbot.features.movies.api import OmdbClient
 from butterbot.features.movies.repository import MovieRepository
 from butterbot.features.movies.views import (
     AddMovieModal,
@@ -20,7 +21,6 @@ from butterbot.features.movies.views import (
     MovieHub,
     MoviePicker,
     TonightPick,
-    error_text,
     to_watch,
 )
 
@@ -43,6 +43,8 @@ class Movies(commands.Cog):
         )
         self._stale: set[int] = set()  # servers whose board needs a redraw
         self._redrawing: set[int] = set()
+        # (server, person) -> their latest private panel from the board
+        self._open_panels: dict[tuple[int, int], OwnedLayout] = {}
 
     async def cog_load(self) -> None:
         if not self.api.configured:
@@ -71,19 +73,29 @@ class Movies(commands.Cog):
 
     async def _search(self, interaction: discord.Interaction, title: str) -> None:
         """The Add a movie form was sent: search OMDb and show the results to
-        pick from and save, privately."""
+        pick from and save, privately (with Search again)."""
         await interaction.response.defer(ephemeral=True, thinking=True)
-        try:
-            results = await self.api.find(title)
-        except MoviesError as e:
-            await refuse(interaction, error_text(e, title))
-            return
-        if not results:
-            await refuse(interaction, f"No movies found for **{title}**.")
-            return
-        await MoviePicker(
-            interaction.user.id, title, results, self.api.details, self._save
-        ).open(interaction, ephemeral=True)
+        picker = MoviePicker(
+            interaction.user.id, self.api.find, self.api.details, self._save
+        )
+        await picker.search(title)
+        await self._private(interaction, picker)
+
+    async def _private(self, interaction: discord.Interaction, panel) -> None:
+        """Open someone's private panel from the board, deleting the one they
+        opened before, so a few clicks on the board leave one panel, not a
+        pile. (Discord can't answer a click by editing an older private
+        message, but it can delete one for 15 minutes.)"""
+        key = (interaction.guild_id, interaction.user.id)
+        old = self._open_panels.get(key)
+        await panel.open(interaction, ephemeral=True)
+        self._open_panels[key] = panel
+        if old is not None and old is not panel:
+            old.stop()
+            try:
+                await old.origin.delete_original_response()
+            except (discord.HTTPException, AttributeError):
+                pass  # dismissed, or older than 15 minutes
 
     # ---------------- the board ----------------
 
@@ -163,11 +175,11 @@ class Movies(commands.Cog):
             await interaction.response.defer(ephemeral=True, thinking=True)
         hub = self._hub(interaction, movies)
         await hub.load(imdb_id)
-        await hub.open(interaction, ephemeral=True)
+        await self._private(interaction, hub)
 
     async def _full(self, interaction: discord.Interaction) -> None:
         movies = await self.repo.for_guild(interaction.guild_id)
-        await self._hub(interaction, movies).open(interaction, ephemeral=True)
+        await self._private(interaction, self._hub(interaction, movies))
 
     async def _tonight(self, interaction: discord.Interaction) -> None:
         waiting = to_watch(await self.repo.for_guild(interaction.guild_id))

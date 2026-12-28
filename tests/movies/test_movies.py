@@ -259,7 +259,7 @@ async def test_the_board_is_remembered(repo):
 
 
 def test_error_text_explains_key_and_limit_problems():
-    from butterbot.features.movies.cog import error_text
+    from butterbot.features.movies.views import error_text
 
     assert "invalid key" in error_text(OmdbUnavailable("Invalid API key!"))
     assert "today" in error_text(OmdbUnavailable("Request limit reached!"))

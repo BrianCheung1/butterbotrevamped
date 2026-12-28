@@ -127,21 +127,36 @@ async def test_a_movie_that_fails_to_load_is_refused_privately(cog):
 @pytest.mark.parametrize(
     "error, text",
     [
-        (MovieNotFound("none"), "No movies found for **zzz**."),
+        (MovieNotFound("none"), "No movies found for **zzz**. Check the spelling"),
         (OmdbUnavailable("down"), "isn't responding"),
+        (None, "No movies found for **zzz**"),  # an empty answer
     ],
 )
-async def test_search_errors_are_private(cog, error, text):
+async def test_nothing_found_offers_search_again(cog, error, text):
     cog.api.error = error
-    i = await search(cog, "zzz")
-    [refusal] = i.followups
-    assert refusal["ephemeral"] and text in refusal["embed"].description
+    if error is None:
+        cog.api.results = []
+    [reply] = (await search(cog, "zzz")).followups
+    picker = reply["view"]
+    assert reply["ephemeral"] and text in layout_text(picker)
+    cog.api.error, cog.api.results = None, RESULTS
+    await press(picker, "Search again", p := in_server())
+    [form] = p.modals
+    fill(form, "title_input", "alien")
+    await form.on_submit(f := in_server())
+    assert f.deferred and "**Alien** (1979)" in layout_text(picker)
+    assert "No movies found" not in layout_text(picker)
 
 
-async def test_no_results_is_private(cog):
-    cog.api.results = []
-    [refusal] = (await search(cog, "zzz")).followups
-    assert refusal["ephemeral"] and "No movies found" in refusal["embed"].description
+async def test_search_again_from_a_movie_card(cog):
+    picker = (await search(cog)).followups[0]["view"]
+    await pick(picker, "tt1", in_server())
+    await press(picker, "Search again", p := in_server())
+    cog.api.results = [Result("tt2", "Aliens", "1986")]
+    fill(p.modals[0], "title_input", "aliens")
+    await p.modals[0].on_submit(in_server())
+    text = layout_text(picker)
+    assert "Results for “aliens”" in text and "Alien** (1979)" not in text
 
 
 def test_a_card_without_extras_still_reads_well():
@@ -421,6 +436,17 @@ async def test_a_deleted_board_is_forgotten(cog, channel):
     message.edit = gone
     await cog.refresh(1)
     assert await cog.repo.board(1) is None
+
+
+async def test_a_new_click_replaces_the_old_private_panel(cog, channel):
+    await save(cog, 2)
+    board, _ = await post_board(cog)
+    await pick(board, "tt0", first := member())
+    await press(board, "Full list", second := member())
+    assert first.original_deleted  # one private panel at a time
+    assert first.sent[0]["view"].is_finished()
+    await press(board, "Full list", member(8, "Dallas"))
+    assert not second.original_deleted  # someone else's stays
 
 
 def test_old_boards_keep_working_after_a_restart(cog):

@@ -87,14 +87,14 @@ def movie_items(movie: Movie, status: Notice | None = None) -> list[discord.ui.I
 
 class MoviePicker(OwnedLayout):
     """Add a movie: the results with a menu, then the picked movie's card with
-    Save, Back and IMDb under it, all on one message. Only the person who
+    Save, Back and IMDb under it, all on one private message. Search again
+    asks for another title and shows its results here. Only the person who
     searched can use it."""
 
     def __init__(
         self,
         owner_id: int,
-        query: str,
-        results: list[SearchResult],
+        find: Callable[[str], Awaitable[list[SearchResult]]],
         details: Callable[[str], Awaitable[Movie]],
         save: Callable[[discord.Interaction, Movie], Awaitable[bool]],
     ) -> None:
@@ -103,30 +103,51 @@ class MoviePicker(OwnedLayout):
             hint="Press **Add a movie** on the movie board to search for your own.",
             timeout=PICKER_TIMEOUT,
         )
-        self.query, self.results = query, results
-        self.details, self.save = details, save
+        self.find, self.details, self.save = find, details, save
+        self.query, self.results = "", []
         self.movie: Movie | None = None
         self.saved = False
         self.status: Notice | None = None
 
+    async def search(self, query: str) -> None:
+        """Look `query` up; what was found (or why nothing was) shows on the
+        next draw."""
+        self.query, self.movie, self.saved, self.status = query, None, False, None
+        try:
+            self.results = await self.find(query)
+        except MoviesError as e:
+            self.results = []
+            if not isinstance(e, MovieNotFound):
+                self.status = Notice.failure(error_text(e, query))
+        if not self.results and self.status is None:
+            self.status = Notice.failure(
+                f"No movies found for **{clip(query, 100)}**. Check the spelling, "
+                "or paste the movie's IMDb link."
+            )
+
     def draw(self) -> None:
+        again = layout.button("Search again", self._ask, emoji="🔍")
         if self.movie is None:
-            select = discord.ui.Select(
-                placeholder="Pick a movie for its details",
-                options=[
-                    discord.SelectOption(
-                        label=clip(f"{r.title} ({r.year})", 100), value=r.imdb_id
-                    )
-                    for r in self.results[:25]
-                ],
-            )
-            select.callback = self._picked
-            # The menu picks what the card shows: inside it.
-            self.add_item(
-                layout.card(
-                    *results_items(self.query, self.results), layout.row(select)
+            items = results_items(self.query, self.results) if self.results else [
+                layout.heading(f"🎬 Searching for “{clip(self.query, 80)}”")
+            ]  # fmt: skip
+            if self.results:
+                select = discord.ui.Select(
+                    placeholder="Pick a movie for its details",
+                    options=[
+                        discord.SelectOption(
+                            label=clip(f"{r.title} ({r.year})", 100), value=r.imdb_id
+                        )
+                        for r in self.results[:25]
+                    ],
                 )
-            )
+                select.callback = self._picked
+                items.append(layout.row(select))  # picks what the card shows
+            if self.status:
+                items.append(layout.text(self.status.text))
+            color = self.status.color if self.status else Color.INFO
+            self.add_item(layout.card(*items, color=color))
+            self.add_item(layout.row(again))
             return
         movie, status = self.movie, self.status
         color = status.color if status else Color.INFO
@@ -139,10 +160,18 @@ class MoviePicker(OwnedLayout):
         )
         back = layout.button("Back to results", self._back, emoji="🔙")
         link = discord.ui.Button(label="IMDb", url=movie.link)
-        self.add_item(layout.row(save, back, link))
+        self.add_item(layout.row(save, back, again, link))
+
+    async def _ask(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_modal(AddMovieModal(self._searched))
+
+    async def _searched(self, interaction: discord.Interaction, query: str) -> None:
+        """The Search again form was sent: its results replace these."""
+        await interaction.response.defer()  # OMDb can take a few seconds
+        await self.search(query)
+        await self.show(interaction)
 
     async def _picked(self, interaction: discord.Interaction) -> None:
-        self.rolled = False
         imdb_id = interaction.data["values"][0]
         await interaction.response.defer()  # OMDb can take a few seconds
         try:
