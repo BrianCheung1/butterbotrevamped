@@ -13,6 +13,16 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.93.0 - 2026-12-28
+
+The lottery panel stays live.
+
+### Changed
+
+- 🎟️ The `/lottery` panel keeps updating for good, instead of freezing after 15 quiet
+  minutes. It even picks up again after the bot restarts and after the nightly draw,
+  without anyone clicking it.
+
 ## 1.92.0 - 2026-12-28
 
 A movie board for the whole server: add movies, rate them, mark them watched, pick one for tonight.
