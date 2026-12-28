@@ -46,6 +46,9 @@ class FakeOmdb:
             raise self.error
         return self.results
 
+    async def find(self, text):
+        return await self.search(text)
+
     async def details(self, imdb_id):
         if self.error:
             raise self.error

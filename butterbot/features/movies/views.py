@@ -772,12 +772,13 @@ class AddMovieModal(discord.ui.Modal):
         super().__init__(title="Add a movie", timeout=FORM_TIMEOUT)
         self.search = search
         self.title_input = discord.ui.TextInput(
-            placeholder="Interstellar", min_length=1, max_length=100
+            placeholder="Interstellar", min_length=1, max_length=200
         )
         self.add_item(
             discord.ui.Label(
-                text="Movie title",
-                description="You pick the right one from what's found next",
+                text="Movie title or IMDb link",
+                description="You pick the right one next. Not found? Paste its "
+                "IMDb link",
                 component=self.title_input,
             )
         )

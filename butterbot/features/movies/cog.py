@@ -74,7 +74,7 @@ class Movies(commands.Cog):
         pick from and save, privately."""
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            results = await self.api.search(title)
+            results = await self.api.find(title)
         except MoviesError as e:
             await refuse(interaction, error_text(e, title))
             return

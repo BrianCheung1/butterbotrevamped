@@ -10,6 +10,7 @@ from butterbot.features.movies.api import (
     MoviesNotConfigured,
     OmdbClient,
     OmdbUnavailable,
+    parse_movie,
 )
 from butterbot.features.movies.repository import MovieRepository
 
@@ -121,6 +122,53 @@ async def test_no_key_makes_no_request():
     with pytest.raises(MoviesNotConfigured):
         await api.search("x")
     assert session.requests == []
+
+
+def test_possessive_adds_apostrophes():
+    from butterbot.features.movies.api import possessive
+
+    assert possessive("shadows edge") == "shadow's edge"
+    assert possessive("The Shadow's Edge") == "The Shadow's Edge"
+    assert possessive("us") == "us"  # too short to be one
+
+
+async def test_find_tries_the_apostrophe_and_imdb_links(monkeypatch):
+    from butterbot.features.movies.api import SearchResult
+
+    api, _ = client(FakeResponse(200, SEARCH))
+    asked = []
+
+    async def search(query):
+        asked.append(query)
+        if query == "shadows edge":
+            return [SearchResult("tt9", "The Edge of the Shadows", "2022")]
+        if query == "shadow's edge":
+            return [
+                SearchResult("tt1", "The Shadow's Edge", "2025"),
+                SearchResult("tt9", "The Edge of the Shadows", "2022"),
+            ]
+        raise MovieNotFound("Movie not found!")  # fmt: skip
+
+    monkeypatch.setattr(api, "search", search)
+    found = await api.find("shadows edge")
+    assert [r.imdb_id for r in found] == ["tt9", "tt1"]  # typed first, no repeats
+    assert asked == ["shadows edge", "shadow's edge"]
+    asked.clear()
+    with pytest.raises(MovieNotFound):
+        await api.find("zzz")
+    assert asked == ["zzz"]  # nothing to add an apostrophe to
+
+    async def details(imdb_id):
+        assert imdb_id == "tt1375666"
+        return parse_movie(DETAILS)
+
+    monkeypatch.setattr(api, "details", details)
+    [linked] = await api.find("https://www.imdb.com/title/tt1375666/?ref_=nv")
+    assert (linked.imdb_id, linked.title, linked.year) == (
+        "tt1375666",
+        "Inception",
+        "2010",
+    )
 
 
 # ---------------- Repository ----------------
