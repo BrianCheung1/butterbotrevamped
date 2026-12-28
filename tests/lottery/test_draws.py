@@ -87,31 +87,6 @@ async def test_a_panel_that_cant_be_edited_stops_being_updated(setup):
     await open_panel(cog, 6)
     cog.live[6].message = BrokenMessage()
 
-    before = cog.last_change
     await cog.refresh()
     assert list(cog.live) == [5]
     assert len(good.edits) == 1
-    assert cog.last_change >= before
-
-
-async def test_closing_skips_broken_panels_and_forgets_them_all(setup):
-    cog, *_ = setup
-    good = await open_panel(cog, 5)
-    await open_panel(cog, 6)
-    cog.live[6].message = BrokenMessage()
-
-    await cog.close_all()
-    assert cog.live == {}
-    [edit] = good.edits
-    assert "stopped updating" in layout_text(edit["view"])
-    assert not edit["view"].is_dispatchable()  # no buttons left
-
-    await cog.close_all()  # nothing left: no more edits
-    assert len(good.edits) == 1
-
-
-async def test_refresh_with_no_panels_only_marks_the_change(setup):
-    cog, *_ = setup
-    cog.last_change = DAY - timedelta(hours=1)
-    await cog.refresh()
-    assert cog.last_change > DAY - timedelta(hours=1)

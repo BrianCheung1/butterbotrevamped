@@ -1,5 +1,5 @@
 """The public /lottery panel: what everyone sees, buttons that answer privately,
-live updates, one panel per channel, and panels closing when idle."""
+live updates for good (kept over restarts), one panel per channel."""
 
 import asyncio
 from datetime import timedelta
@@ -100,7 +100,7 @@ async def test_buttons_answer_privately_and_update_public_panels(setup):
 
 async def test_a_panel_from_before_a_restart_updates_again_when_used(setup):
     """A restart forgets which panels to update; their buttons still work.
-    A click on one puts it back: it shows the change, then closes when idle."""
+    A click on one puts it back: it shows the change at once."""
     cog, service, _ = setup
     channel = FakeChannel(5)
     cog.live = {}  # the restart
@@ -178,23 +178,61 @@ async def test_the_private_panel_updates_public_panels_too(setup):
     assert len(cog.live[5].message.edits) == 1
 
 
-async def test_idle_panels_close_and_stop_updating(setup, monkeypatch):
+async def test_panels_stay_live_and_are_kept_over_a_restart(
+    setup, tmp_path, monkeypatch
+):
+    from butterbot.core import cache
+
+    monkeypatch.setattr(cache, "CACHE_DIR", tmp_path)
+    cog, service, _ = setup
+    await cog.lottery.callback(cog, FakeInteraction(FakeUser(1), FakeChannel(5)))
+    posted = cog.live[5].message.id
+    assert await cache.kept(lottery_cog.KEPT) == {"5": posted}
+
+    cog.live = {}  # the restart
+    channels = {}
+
+    def partial(channel_id):
+        return channels.setdefault(channel_id, FakeChannel(channel_id))
+
+    cog.bot.get_partial_messageable = partial
+    await cog.restore()
+    await service.buy(2, 1)
+    await cog.refresh()  # no click needed: it's live again
+    [edit] = channels[5].get_partial_message(posted).edits
+    assert "Someone bought **1 ticket**" in shown(edit)
+
+
+async def test_past_the_limit_the_oldest_panel_freezes(setup, monkeypatch):
+    monkeypatch.setattr(lottery_cog, "LIVE_LIMIT", 2)
     cog, _, _ = setup
-    channel = FakeChannel(5)
-    await cog.lottery.callback(cog, FakeInteraction(FakeUser(1), channel))
-    panel = cog.live[5].message
+    for channel_id in (5, 6, 7):
+        await cog.lottery.callback(
+            cog, FakeInteraction(FakeUser(1), FakeChannel(channel_id))
+        )
+    assert list(cog.live) == [6, 7]
 
-    later = cog.last_change + timedelta(minutes=10)
-    monkeypatch.setattr(lottery_cog, "utcnow", lambda: later)
-    await cog.close_idle_panels.coro(cog)
-    assert cog.live  # still within 15 minutes
 
-    later += timedelta(minutes=6)
-    await cog.close_idle_panels.coro(cog)
-    assert not cog.live
-    [edit] = panel.edits
-    assert "stopped updating" in shown(edit)
-    assert not edit["view"].is_dispatchable()  # no buttons left
+async def test_a_deleted_panel_is_forgotten_for_the_next_start(
+    setup, tmp_path, monkeypatch
+):
+    from butterbot.core import cache
+
+    monkeypatch.setattr(cache, "CACHE_DIR", tmp_path)
+    cog, _, _ = setup
+    await cog.lottery.callback(cog, FakeInteraction(FakeUser(1), FakeChannel(5)))
+
+    class Gone(FakeMessage):
+        async def edit(self, **kwargs):
+            import discord
+
+            from tests.fakes import http_error
+
+            raise http_error("Unknown Message", 404, discord.NotFound)
+
+    cog.live[5].message = Gone(1)
+    await cog.refresh()
+    assert cog.live == {} and await cache.kept(lottery_cog.KEPT) == {}
 
 
 async def test_buy_from_the_public_panel_opens_a_form_with_your_limits(setup):

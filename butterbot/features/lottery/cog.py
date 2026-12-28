@@ -1,5 +1,7 @@
 """/lottery: a public panel showing the jackpot and who's playing, private
-panels to buy tickets (views.py), and the draw at midnight UTC."""
+panels to buy tickets (views.py), and the draw at midnight UTC. Public panels
+stay live for good: the bot keeps where they are over restarts
+(database/cache/lottery_panels.json) and redraws them on every change."""
 
 import asyncio
 import datetime
@@ -9,7 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core.clock import utcnow
+from butterbot.core import cache
 from butterbot.core.logger import setup_logger
 from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.channels import rules as channel_rules
@@ -23,7 +25,8 @@ from butterbot.features.lottery.views import (
 logger = setup_logger("Lottery")
 
 ANNOUNCE_IN = channel_rules.LEADERBOARDS
-IDLE_FOR = datetime.timedelta(minutes=15)  # a public panel stops updating after
+LIVE_LIMIT = 50  # live public panels at once; past it the oldest freezes
+KEPT = "lottery_panels"  # where they are, kept over restarts
 
 
 @dataclass
@@ -37,19 +40,18 @@ class Lottery(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.service: LotteryService = bot.lottery
-        self.live: dict[int, Live] = {}  # channel id -> its public panel
-        self.last_change = utcnow()
+        # channel id -> its public panel, the least recently posted first
+        self.live: dict[int, Live] = {}
         self._redrawing = False  # a refresh() is editing the panels
         self._stale = False  # something changed since its numbers were read
         self._tasks: set[asyncio.Task] = set()
 
     async def cog_load(self) -> None:
         self.bot.add_view(self._buttons())  # old panels' buttons keep working
-        start_jobs(self.bot, self.midnight_draw, self.close_idle_panels)
+        start_jobs(self.bot, self.midnight_draw)
 
     async def cog_unload(self) -> None:
         self.midnight_draw.cancel()
-        self.close_idle_panels.cancel()
 
     def _busy(self, user_id: int) -> bool:
         return user_id in self.bot.active_blackjack_players
@@ -98,8 +100,37 @@ class Lottery(commands.Cog):
             if hasattr(channel, "get_partial_message")
             else sent
         )
+        await self._track(channel_id, message)
+
+    async def _track(self, channel_id: int, message) -> None:
+        """Keep `message` live as the channel's panel (the newest), freezing
+        the oldest past LIVE_LIMIT, and remember them for the next start."""
+        self.live.pop(channel_id, None)
         self.live[channel_id] = Live(message)
-        self.last_change = utcnow()
+        while len(self.live) > LIVE_LIMIT:
+            oldest = self.live.pop(next(iter(self.live)))
+            await self._freeze(oldest)
+        await self._save()
+
+    async def _freeze(self, live: Live) -> None:
+        """Stop updating a panel: freeze its numbers and take its buttons off."""
+        panel = self._public_panel(await self._public_data(), closed=True)
+        try:
+            await live.message.edit(view=panel, embed=None)
+        except discord.HTTPException:
+            pass
+
+    async def _save(self) -> None:
+        await cache.keep(
+            KEPT, {str(channel): live.message.id for channel, live in self.live.items()}
+        )
+
+    async def restore(self) -> None:
+        """At startup: the panels that were live before the restart, so the
+        next change (or the catch-up below) redraws them without a click."""
+        for channel_id, message_id in ((await cache.kept(KEPT)) or {}).items():
+            channel = self.bot.get_partial_messageable(int(channel_id))
+            self.live[int(channel_id)] = Live(channel.get_partial_message(message_id))
 
     async def refresh(self) -> None:
         """Show the latest numbers on every live public panel.
@@ -108,11 +139,11 @@ class Lottery(commands.Cog):
         with fresh numbers, so a slow redraw never puts older numbers over
         newer ones, and a burst of buys edits each panel a few times, not
         once per buy."""
-        self.last_change = utcnow()
         self._stale = True
         if self._redrawing:
             return
         self._redrawing = True
+        gone = False  # a panel was deleted: forget it for the next start too
         try:
             while self._stale and self.live:
                 self._stale = False
@@ -128,42 +159,28 @@ class Lottery(commands.Cog):
                             f"Lottery panel in {channel_id} can't update: {e}"
                         )
                         self.live.pop(channel_id, None)
+                        gone = True
         finally:
             self._redrawing = False
+        if gone:
+            await self._save()
 
     def adopt(self, pressed: discord.Interaction) -> None:
-        """A click on a public panel this bot isn't updating (it was posted
-        before a restart, which forgets `live`): update it again, and close it
-        after 15 quiet minutes like the rest, counted from this click. A
+        """A click on a public panel this bot isn't updating (frozen past the
+        limit, or posted before the panels were kept): update it again. A
         channel's newer panel keeps its place."""
         channel_id = pressed.channel_id or 0
         if pressed.message is not None and channel_id not in self.live:
-            self.live[channel_id] = Live(pressed.message)
-            # Its numbers are from before the restart (maybe before a draw):
-            # redraw it now, without holding up the click's answer.
-            task = asyncio.create_task(self.refresh())
+
+            async def take_back() -> None:
+                await self._track(channel_id, pressed.message)
+                # Its numbers may be old (maybe from before a draw): redraw
+                # it now, without holding up the click's answer.
+                await self.refresh()
+
+            task = asyncio.create_task(take_back())
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
-
-    async def close_all(self) -> None:
-        """Stop updating the public panels: freeze their numbers and take the
-        buttons off."""
-        if not self.live:
-            return
-        panel = self._public_panel(await self._public_data(), closed=True)
-        for live in self.live.values():  # no buttons: one panel serves them all
-            try:
-                await live.message.edit(view=panel, embed=None)
-            except discord.HTTPException:
-                pass
-        self.live.clear()
-
-    @tasks.loop(minutes=1)
-    @keep_running
-    async def close_idle_panels(self) -> None:
-        """Stops updating public lottery panels after 15 minutes with no changes."""
-        if self.live and utcnow() - self.last_change >= IDLE_FOR:
-            await self.close_all()
 
     async def hold_draws(self) -> None:
         for result in await self.service.draw_due():
@@ -199,7 +216,9 @@ class Lottery(commands.Cog):
     @midnight_draw.before_loop
     async def _ready(self) -> None:
         await self.bot.wait_until_ready()
+        await self.restore()
         await self.hold_draws()  # catch up on missed draws
+        await self.refresh()  # numbers from before the restart: show today's
 
 
 async def setup(bot) -> None:
