@@ -443,10 +443,10 @@ async def test_a_new_click_replaces_the_old_private_panel(cog, channel):
     board, _ = await post_board(cog)
     await pick(board, "tt0", first := member())
     await press(board, "Full list", second := member())
-    assert first.original_deleted  # one private panel at a time
+    assert (await first.original_response()).deleted  # one private panel
     assert first.sent[0]["view"].is_finished()
     await press(board, "Full list", member(8, "Dallas"))
-    assert not second.original_deleted  # someone else's stays
+    assert not (await second.original_response()).deleted  # someone else's stays
 
 
 def test_old_boards_keep_working_after_a_restart(cog):

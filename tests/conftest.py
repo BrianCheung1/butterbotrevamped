@@ -47,9 +47,12 @@ async def db(tmp_path, schema_db):
 @pytest.fixture(autouse=True)
 def fresh_panels():
     """Each test starts with no open panels and the usual limit."""
+    from butterbot.core.layout import PRIVATE
     from butterbot.core.views import PANEL_LIMIT, PANELS
 
     PANELS.clear()
+    PRIVATE.clear()
     PANELS.limit = PANEL_LIMIT
     yield
     PANELS.clear()
+    PRIVATE.clear()

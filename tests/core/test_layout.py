@@ -443,3 +443,61 @@ async def test_other_click_errors_still_show():
     gone.response.edit_message = deleted
     with pytest.raises(discord.NotFound):
         await press(view, "Go", gone)
+
+
+# ---------------- Private panels replace the last one (decision 0013) ----------------
+
+
+class OtherKind(Demo):
+    pass
+
+
+def owned(kind=None, user=7):
+    """A panel of class `kind` (Demo) for this person."""
+    panel = (kind or Demo)()
+    panel.owner_id = user
+    return panel
+
+
+async def open_private(panel, user=7):
+    await panel.open(i := FakeInteraction(FakeUser(user)), ephemeral=True)
+    return await i.original_response()
+
+
+async def test_opening_a_private_panel_again_deletes_the_last_one():
+    first = await open_private(old := owned())
+    second = await open_private(owned())
+    assert first.deleted and not second.deleted
+    assert old.is_finished()  # it won't try to grey out a deleted message
+
+
+async def test_other_kinds_people_and_public_panels_are_left_alone():
+    mine = await open_private(owned())
+    await open_private(owned(OtherKind))  # another kind
+    await open_private(owned(user=8), user=8)  # someone else
+    await owned().open(FakeInteraction(FakeUser(7)))  # public: never replaces
+    assert not mine.deleted
+
+
+async def test_panels_sharing_a_kind_replace_each_other():
+    class Search(Demo):
+        private_kind = "movies"
+
+    class Card(Demo):
+        private_kind = "movies"
+
+    search = await open_private(owned(Search))
+    await open_private(owned(Card))
+    assert search.deleted
+
+
+async def test_an_old_panel_that_cant_be_deleted_is_left():
+    from tests.fakes import http_error
+
+    first = await open_private(owned())
+
+    async def too_old():
+        raise http_error("Unknown Webhook", 404, discord.NotFound)
+
+    first.delete = too_old
+    await open_private(owned())  # no error: the new one still opens

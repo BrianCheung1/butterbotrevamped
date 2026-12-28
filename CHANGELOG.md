@@ -29,12 +29,14 @@ A movie board for the whole server: add movies, rate them, mark them watched, pi
 - ✅ Whoever added a movie, or a mod, marks it **Watched** (and can fix the date).
 - 🎲 **Pick for tonight** posts a random movie nobody has watched, with **Reroll**.
 - 📋 **Full list** shows every movie in To watch and Watched tabs.
-- Clicking the board again replaces your last private card instead of piling up new ones.
 
 ### Changed
 
 - Removing a movie is the **Remove** button on its card: whoever added it can remove it
   until it's watched, mods any time.
+
+- Opening a private panel again (the lottery's buttons, `/notifications`, `/link`,
+  `/equip`, the steal panel and more) replaces your last one instead of piling them up.
 
 ### Removed
 

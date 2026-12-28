@@ -91,6 +91,8 @@ class MoviePicker(OwnedLayout):
     asks for another title and shows its results here. Only the person who
     searched can use it."""
 
+    private_kind = "movies"  # replaces the person's last movie card or search
+
     def __init__(
         self,
         owner_id: int,
@@ -328,6 +330,8 @@ class MovieHub(OwnedLayout):
     card to open one. On a movie's card anyone can rate it 1-10; whoever
     added it or a mod can mark it watched (or not) and change the date;
     Remove is theirs while it's to watch, a mod's after."""
+
+    private_kind = "movies"  # replaces the person's last movie card or search
 
     def __init__(
         self,

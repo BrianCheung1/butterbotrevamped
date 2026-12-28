@@ -98,6 +98,8 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
   background work with `update()`. Every panel is `Owned` so it greys out when the bot
   stops. How to build one (sending, redrawing, Refresh cooldowns, timeouts, tests) is in
   `docs/screens.md`; read it before writing or changing a screen.
+  A private panel replaces its owner's last one of the same kind (decision 0013): give
+  panels that should replace each other one `private_kind`.
 - How a screen should look (lines, sections, which control to use, pictures) is in
   `docs/ui-style.md`: check a new or changed screen against it.
 - Forms (modals): each input goes in a `discord.ui.Label` whose description says what the
