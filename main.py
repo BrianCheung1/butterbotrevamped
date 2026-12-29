@@ -11,6 +11,7 @@ import discord
 from discord.ext import commands
 from dotenv import load_dotenv
 
+from butterbot.core import checks
 from butterbot.core.changelog import released_version
 from butterbot.core.clock import utcnow
 from butterbot.core.command_sync import sync_changed
@@ -77,6 +78,8 @@ class MyBot(commands.Bot):
         Unlike on_ready, this is guaranteed to run exactly once even
         if the bot reconnects after a network drop.
         """
+        self.owner_ids = checks.owners(self.application)  # from the Developer Portal
+        self.logger.info(f"Bot owners from the Developer Portal: {len(self.owner_ids)}")
         self.version = await asyncio.to_thread(released_version)
         await self._init_db()
         await self._init_services()
@@ -195,10 +198,8 @@ class MyBot(commands.Bot):
         """Send changed slash commands to Discord, so a deploy never needs /sync."""
         if self.application_id is None:
             return  # not logged in (tests)
-        dev_guild = os.getenv("DEV_GUILD_ID")
-        guilds = [discord.Object(int(dev_guild))] if dev_guild else []
         try:
-            synced = await sync_changed(self.tree, self.database, guilds)
+            synced = await sync_changed(self.tree, self.database, [checks.DEV_GUILD])
         except discord.HTTPException as e:
             self.logger.error(f"Couldn't sync slash commands: {e}")
             return

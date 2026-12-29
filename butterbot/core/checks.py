@@ -4,11 +4,21 @@ import os
 
 import discord
 
-OWNER_ID = int(os.getenv("OWNER_ID"))
+
+def owners(app: discord.AppInfo | None) -> set[int]:
+    """The bot's owners, from its Developer Portal app: the account that owns
+    it, or a team's admins and developers. main.py sets them on the bot at
+    login, so no owner id goes in .env. Nobody before login (tests)."""
+    if app is None:
+        return set()
+    if app.team:
+        allowed = (discord.TeamMemberRole.admin, discord.TeamMemberRole.developer)
+        return {member.id for member in app.team.members if member.role in allowed}
+    return {app.owner.id}
 
 
 def is_owner(user_id: int, client: discord.Client) -> bool:
-    return user_id in (OWNER_ID, client.owner_id)
+    return user_id in (getattr(client, "owner_ids", None) or ())
 
 
 def is_owner_check(interaction: discord.Interaction) -> bool:
@@ -25,7 +35,17 @@ def is_owner_or_mod_check(interaction: discord.Interaction) -> bool:
     return bool(member and member.guild_permissions.moderate_members)
 
 
-DEV_GUILD = discord.Object(int(os.getenv("DEV_GUILD_ID")))
+def _dev_guild() -> discord.Object:
+    value = os.getenv("DEV_GUILD_ID")
+    if not value or not value.isdigit():
+        raise RuntimeError(
+            "DEV_GUILD_ID is missing from .env: set it to your dev server's id "
+            "(owner tools are registered only there)"
+        )
+    return discord.Object(int(value))
+
+
+DEV_GUILD = _dev_guild()
 
 
 def owner_command(command):

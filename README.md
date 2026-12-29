@@ -96,10 +96,9 @@ the database. The live bot runs 24/7 on a server; see [deploy/README.md](deploy/
 | Variable | Needed for |
 |---|---|
 | `TOKEN` | **Required.** The bot token from the Discord Developer Portal. |
-| `OWNER_ID` | **Required.** Your Discord user ID; owner-only commands check it. |
-| `DEV_GUILD_ID` | **Required.** The server where the owner and dev commands are registered. |
+| `DEV_GUILD_ID` | **Required.** The server where the owner and dev commands are registered. The bot owner is whoever owns the app in the Developer Portal (a team's admins and developers). |
 | `INVITE_LINK` | `/invite` |
-| `VAL_KEY` | `/valorant` — a [HenrikDev](https://docs.henrikdev.xyz) API key. The Basic key allows 30 requests a minute, and the bot stays under that. |
+| `VAL_KEY` | `/valorant` — a [HenrikDev](https://docs.henrikdev.xyz) API key. The bot sends at most 45 requests a minute; set `VAL_RATE_LIMIT` if your key allows a different number. |
 | `RIOT_KEY` | `/tft` — a Riot personal API key from the [Riot Developer Portal](https://developer.riotgames.com/). It allows 20 requests a second and 100 every 2 minutes, and the bot stays under that. |
 | `OMDBAPI_KEY` | Add a movie on `/movie board` — an [OMDb](https://www.omdbapi.com/apikey.aspx) key. The free tier allows 1,000 requests a day. |
 

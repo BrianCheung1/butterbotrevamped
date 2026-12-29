@@ -180,7 +180,7 @@ def member(user_id=7, name="Ripley", mod=False) -> FakeInteraction:
     i = in_server(FakeUser(user_id, name))
     seat = SimpleNamespace(guild_permissions=Perms(mod))
     i.guild = SimpleNamespace(id=1, name="Nostromo", get_member=lambda _id: seat)
-    i.client = SimpleNamespace(owner_id=None)
+    i.client = SimpleNamespace(owner_ids=set())
     i.channel_id = 55
     return i
 

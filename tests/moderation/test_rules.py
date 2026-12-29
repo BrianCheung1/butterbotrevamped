@@ -35,7 +35,7 @@ def interaction(moderator: Member, owner_id: int = 99):
     from types import SimpleNamespace
 
     guild = SimpleNamespace(owner_id=owner_id, get_member=lambda _id: moderator)
-    client = SimpleNamespace(owner_id=None)
+    client = SimpleNamespace(owner_ids={1})
     return SimpleNamespace(user=moderator, guild=guild, client=client)
 
 
@@ -46,7 +46,7 @@ def test_mods_cant_act_on_equal_or_higher_roles():
     assert not outranks(Member(6, 2), interaction(mod))
     assert outranks(Member(6, 3), interaction(mod))
     assert outranks(Member(6, 4), interaction(mod))
-    # The server owner and the bot owner (OWNER_ID=1 in tests) are exempt.
+    # The server owner and the bot owner (id 1 in tests) are exempt.
     assert not outranks(Member(6, 4), interaction(mod, owner_id=5))
     assert not outranks(Member(6, 4), interaction(Member(1, 0)))
 

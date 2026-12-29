@@ -7,10 +7,9 @@ from types import SimpleNamespace
 import discord
 import pytest
 
-from butterbot.core import checks
 from butterbot.features.moderation.cog import Moderation
 from butterbot.features.moderation.rules import DEFAULT_MUTE
-from tests.fakes import FakeBot, FakeInteraction, facts, http_error
+from tests.fakes import BOT_OWNER, FakeBot, FakeInteraction, facts, http_error
 
 SERVER_OWNER = 50
 
@@ -55,7 +54,7 @@ def interaction(user=MOD, *members: Member) -> FakeInteraction:
     i.guild = SimpleNamespace(
         id=1, owner_id=SERVER_OWNER, get_member=lambda uid: known.get(uid)
     )
-    i.client = SimpleNamespace(owner_id=None)
+    i.client = SimpleNamespace(owner_ids={BOT_OWNER})
     return i
 
 
@@ -103,7 +102,7 @@ async def test_who_cant_be_muted(cog, target, text):
 
 
 @pytest.mark.parametrize(
-    "boss", [Member(SERVER_OWNER, rank=1), Member(checks.OWNER_ID, rank=1)]
+    "boss", [Member(SERVER_OWNER, rank=1), Member(BOT_OWNER, rank=1)]
 )
 async def test_the_server_and_bot_owner_outrank_everyone(cog, boss):
     target = Member(20, rank=9)

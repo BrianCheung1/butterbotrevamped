@@ -161,6 +161,9 @@ class FakeInteraction:
         return message
 
 
+BOT_OWNER = 1  # the bot owner FakeBot reports
+
+
 class FakeBot:
     """The bot's services (the same build_services main.py uses) over a test
     database, with seeded dice.
@@ -182,6 +185,7 @@ class FakeBot:
         self.user = FakeUser(999, "Butterbot")
         self.guilds: list = []
         self.version: str | None = "1.17.0"
+        self.owner_ids = {BOT_OWNER}  # main.py reads them from the app at login
         self.application_id = None  # not logged in: start_jobs starts nothing
         self.dynamic_items: set = set()  # lasting buttons (core.pagination.lasting)
 

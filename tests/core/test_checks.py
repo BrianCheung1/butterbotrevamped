@@ -1,0 +1,43 @@
+"""The bot's owners come from its Developer Portal app; DEV_GUILD_ID is required."""
+
+from types import SimpleNamespace
+
+import discord
+import pytest
+
+from butterbot.core import checks
+
+
+def member(user_id, role):
+    return SimpleNamespace(id=user_id, role=role)
+
+
+def test_the_app_owner_is_the_bot_owner():
+    app = SimpleNamespace(team=None, owner=SimpleNamespace(id=42))
+    assert checks.owners(app) == {42}
+
+
+def test_a_teams_admins_and_developers_are_owners_but_not_read_only_members():
+    roles = discord.TeamMemberRole
+    team = SimpleNamespace(
+        members=[
+            member(1, roles.admin),
+            member(2, roles.developer),
+            member(3, roles.read_only),
+        ]
+    )
+    app = SimpleNamespace(team=team, owner=SimpleNamespace(id=99))
+    assert checks.owners(app) == {1, 2}
+
+
+def test_nobody_is_owner_before_login():
+    assert checks.owners(None) == set()
+    assert not checks.is_owner(1, SimpleNamespace(owner_ids=None))
+    assert checks.is_owner(1, SimpleNamespace(owner_ids={1}))
+
+
+@pytest.mark.parametrize("value", ["", "abc"])
+def test_a_missing_dev_guild_id_says_what_to_set(monkeypatch, value):
+    monkeypatch.setenv("DEV_GUILD_ID", value)
+    with pytest.raises(RuntimeError, match="DEV_GUILD_ID is missing"):
+        checks._dev_guild()

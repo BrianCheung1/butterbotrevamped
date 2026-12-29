@@ -377,7 +377,7 @@ async def test_the_command_answers_first_then_sends_the_overview(db):
     from tests.fakes import FakeBot
 
     bot = FakeBot(db)
-    bot.owner_id = 1  # not the user below: a mod
+    bot.owner_ids = {1}  # not the user below: a mod
     here = FakeChannel(10)
     guild = FakeGuild(here)
     await bot.channels.repo.set(1, "patchnotes_channel_id", 99)  # deleted
