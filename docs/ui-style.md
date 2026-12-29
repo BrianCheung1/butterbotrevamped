@@ -92,7 +92,7 @@ against it, on a phone-width window as well as desktop.
 - The open tab stays blue and can't be pressed; the others are grey (`tab_button`).
 - A link the player is meant to open is a link button, not a `[link](url)` in the text:
   bigger to tap, and it never stops working. Links stay in the text only in lists of
-  many rows (`/movie list`) and owner-only posts.
+  many rows (the movie board's Full list) and owner-only posts.
 - Green and red buttons only for a choice with consequences (Confirm, Cancel, Remove).
 - Buttons say what happens (`Refresh`, `Remove 3`), one or two words.
 - A screen nobody can use any more greys out; it never just stops answering.

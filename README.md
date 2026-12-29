@@ -55,6 +55,7 @@ Two leaderboard clean-up commands live there too and mods can use them:
 | 10:00 UTC (and on first start) | TFT unit, item and trait names from Community Dragon | — |
 | Daily (and on startup) | Forget saved messages older than 30 days | — |
 | Hourly | DM reminders before a `/daily` streak runs out | DMs |
+| Every 5 minutes | Heartbeat, so time the bot is offline doesn't count against streaks or draws | — |
 | Every 5 seconds | Errors the bot logged, grouped | Error log channel (owner only) |
 | On startup | A start/restart/crash report, with the PRs merged since the last start | Crash log channel (owner only) |
 | On startup (on `main`) | Announce each new `CHANGELOG.md` version | Patch notes channel |
@@ -130,7 +131,14 @@ tests/                   pytest, mirroring butterbot/features/
 | `replies.py` | `refuse(interaction, message)`: an error only the user sees, even after a public "thinking…" message (`send_private` for any other embed). |
 | `views.py` | `OwnedView`: the base for buttons and menus that belong to one person ("these buttons aren't yours", disable on timeout). |
 | `pagination.py` | `PaginatedView`: First/Previous/Next/Last pages for any list; `page_buttons()` for a Previous/Next pair inside a view with tabs or a picker. |
+| `layout.py` | Components V2 screens (decision 0005): `OwnedLayout`, `PagedList`, `Still`, `LastingLayout`, the `card`/`top`/`section`/`row` builders, tabs as `Page`s, and private panels that replace the owner's last one (decision 0013). |
 | `notice.py` | `Notice`: a one-line success/failure result shown at the top of a panel. |
+| `checklist.py` | `RemoveChecklist`: tick saved entries in menus, then Remove (`/valorant-remove`, `/tft-remove`). |
+| `places.py` | Leaderboard places, where equal scores share one (1, 1, 2). |
+| `cooldown.py` | One shared cooldown per thing looked up, for Refresh buttons on rate-limited APIs. |
+| `lookup.py` | Finds a saved channel or thread by id, reopening an archived thread before a post. |
+| `app_emojis.py` | The bot's own emojis, uploaded from a feature's image folder at startup (decision 0008). |
+| `activity.py` | What's running now (command, click, job) and who started it, for the error log's cards. |
 | `cache.py` | `TTLCache`: a size-limited in-memory cache with a lifetime per entry (API responses); with `stale_for`, an expired answer is kept a while as a fallback when the API is down. `keep`/`kept` save a cache to `database/cache/*.json` so it survives a restart. |
 | `checks.py` | `is_owner`, `is_owner_or_mod_check`, and `@owner_command` (owner only, dev server only, hidden). |
 | `extensions.py` | Finds every `butterbot/features/*/cog.py` for startup and `/reload`. |
@@ -139,6 +147,8 @@ tests/                   pytest, mirroring butterbot/features/
 | `scheduling.py` | `@keep_running`: a `tasks.loop` job that logs its error instead of stopping for good. `start_jobs`: starts a cog's jobs, only on a logged-in bot (not in tests). |
 | `uptime.py` | A heartbeat, clean-stop and downtime record, so cooldowns and streaks don't count time the bot was offline, and a restart can be told from a crash. |
 | `crash.py` | Saves a crash's traceback so the next start can report it. |
+| `changelog.py` | Reads `CHANGELOG.md`: the released version (`bot.version`) and each version's notes. |
+| `git.py` | Facts about the running checkout (commit, branch under test); the only place git runs. |
 | `clock.py` | UTC time helpers that match SQLite's timestamp format. |
 | `logger.py` | `setup_logger(name)`: coloured console output plus `discord.log`. |
 
@@ -159,7 +169,7 @@ Each feature splits its code by job. A small feature only has some of these file
 Services that several features share (economy, gambling, work, steal, heist, lottery, stats,
 patch notes, channels, message logs) are built once in `MyBot._init_services()` and live on the bot,
 e.g. `bot.economy` or `bot.channels`.
-Features that need nothing shared (movies, valorant, player) build their own in the cog.
+Features that need nothing shared (movies, valorant, tft, player) build their own in the cog.
 
 ### The features
 
@@ -175,8 +185,9 @@ Features that need nothing shared (movies, valorant, player) build their own in 
 | `steal` | `rules`, `repository`, `service`, `errors`, `views`, `cog` | Stealing from other players: odds, take, cooldowns and a minimum balance (tuning at the top of `rules.py`); the `/steal` panel in `views.py`. |
 | `stats` | `repository`, `views`, `cog` | `/stats`, `/leaderboard` and the daily leaderboard post. |
 | `valorant` | `rules` (`ranks`, `mmr`, `matches`, `games`), `rounds` (π, 4/20s, goose eggs, openers), `api`, `repository`, `service`, `views`, `breakdowns`, `icons`, `chart`, `emojis/`, `cog` | HenrikDev lookups with a rate limiter, every stored match, stats by period, rank refresh and leaderboard. |
+| `tft` | `rules`, `api`, `names`, `repository`, `service`, `views`, `breakdowns`, `icons`, `emojis/`, `cog` | Riot TFT lookups, saved games, comps and units, the 6-hour rank refresh and leaderboard; unit, item and trait names from Community Dragon. |
 | `riot` | `rules`, `repository`, `service`, `accounts`, `views`, `cog` | `/link`: a Riot account per Discord user, which Valorant and TFT show when the name is left out (decision 0010). |
-| `movies` | `api`, `repository`, `views`, `cog` | OMDb search, a picker to save a movie, and each server's watch list with ratings. |
+| `movies` | `api`, `repository`, `views`, `cog` | `/movie board`: each server's watch list with ratings 1-10 and watched dates, private movie cards, OMDb search (titles or IMDb links) and Pick for tonight (decision 0012). |
 | `patchnotes` | `rules`, `repository`, `service`, `views`, `cog` | Announces each new `CHANGELOG.md` version once, from `main`, and pages through them in `/patchnotes`. |
 | `player` | `rules`, `repository`, `service`, `views`, `cog` | `/player`: the owner's view of one player (record, money ledger, stats) and fixes that are logged and can be undone. |
 | `emotes` | `rules`, `views`, `cog` | Copy an emote from another server after a moderator approves; delete one from a picker. |
@@ -225,7 +236,7 @@ If players will notice the change, the PR adds a version at the top of
 ## 1.18.0 - 2026-12-12
 
 ### New
-- 🎬 `/movie add` now shows the poster and IMDb rating.
+- 🎬 `/movie board` shows each movie's poster and IMDb rating.
 ```
 
 The minor number goes up for anything new or changed, the patch number for fix-only releases.
