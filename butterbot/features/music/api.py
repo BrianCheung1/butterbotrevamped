@@ -44,8 +44,11 @@ class YouTube:
             info = entries[0]
         return Track(
             title=info.get("title") or "Untitled",
-            page=info.get("webpage_url") or info.get("original_url") or query,
-            seconds=0 if info.get("is_live") else int(info.get("duration") or 0),
+            page=info.get("webpage_url")
+            or info.get("original_url")
+            or f"https://www.youtube.com/watch?v={info.get('id', '')}",
+            seconds=int(info.get("duration") or 0),
+            live=bool(info.get("is_live")),
             artist=info.get("artist") or info.get("uploader") or info.get("channel"),
             thumbnail=info.get("thumbnail"),
         )

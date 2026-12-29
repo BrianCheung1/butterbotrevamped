@@ -8,7 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core import embeds
+from butterbot.core import activity, embeds
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
 from butterbot.core.notice import Notice
@@ -16,7 +16,7 @@ from butterbot.core.replies import refuse
 from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.music import rules
 from butterbot.features.music.api import LookupFailed, YouTube
-from butterbot.features.music.player import Player, ffmpeg_source
+from butterbot.features.music.player import Player, ffmpeg_source, place
 from butterbot.features.music.views import AddSongModal, Controls, MusicPanel
 
 logger = setup_logger("Music")
@@ -32,7 +32,7 @@ class Music(commands.Cog):
         self.panels: dict[int, MusicPanel] = {}  # each server's newest panel
         self._idle: dict[int, asyncio.Task] = {}  # leaving after quiet minutes
         self.make_source = ffmpeg_source  # tests play silence instead
-        self._starting = asyncio.Lock()  # two /play at once join only once
+        self._starting: dict[int, asyncio.Lock] = {}  # by server: join only once
 
     async def cog_load(self) -> None:
         start_jobs(self.bot, self.tick)
@@ -99,7 +99,7 @@ class Music(commands.Cog):
             return
         user = interaction.user
         track = replace(found, by_id=user.id, by_name=user.display_name)
-        async with self._starting:
+        async with self._starting.setdefault(interaction.guild_id, asyncio.Lock()):
             # Someone else's /play may have started the music meanwhile.
             player = self.players.get(interaction.guild_id)
             if player is not None and player.voice.channel != channel:
@@ -126,12 +126,12 @@ class Music(commands.Cog):
                     return
 
         title = f"**{track.title}** ({rules.clock(track.seconds)})"
-        place = await player.add(track)
+        added = await player.add(track)
         if player.current is track:
             player.notice = Notice.info(f"▶️ {user.display_name} started {title}")
-        elif track in player.queue:
+        elif place(player.queue, track):
             player.notice = Notice.info(
-                f"➕ {user.display_name} added {title}: #{place} in the queue"
+                f"➕ {user.display_name} added {title}: #{added} in the queue"
             )
         # else: YouTube gave no audio for it, and the panel already says so
         if from_form:
@@ -159,9 +159,11 @@ class Music(commands.Cog):
         """Post the player as the newest message, removing the old panel: one
         panel per server, always the latest."""
         guild_id = interaction.guild_id
-        old = self.panels.pop(guild_id, None)
         panel = MusicPanel(player, self._controls(), player.voice.channel.mention)
         await panel.open(interaction)
+        # Swapped only now: a /play posting at the same moment then finds this
+        # panel (or its own) and removes it, so one panel stays live.
+        old = self.panels.get(guild_id)
         # The interaction's own token stops working after 15 minutes: edit
         # through the channel instead, like the lottery panel.
         channel = interaction.channel
@@ -277,6 +279,11 @@ class Music(commands.Cog):
         player = self.players.get(guild_id)
         if player is None:
             return
+        activity.start(
+            activity.Activity(
+                "Music: someone joined or left voice", where=str(member.guild)
+            )
+        )
         if member.id == self.bot.user.id and after.channel is None:
             # kicked or disconnected from the voice channel
             await player.stop(Notice.info("⏹️ The bot was disconnected from voice"))

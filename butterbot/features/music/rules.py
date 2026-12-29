@@ -30,6 +30,7 @@ class Track:
     seconds: int
     artist: str | None = None
     thumbnail: str | None = None
+    live: bool = False
     by_id: int = 0
     by_name: str = ""
 
@@ -66,8 +67,10 @@ def search_refusal(query: str) -> str | None:
 
 def add_refusal(track: Track, queued: list[Track], user_id: int) -> str | None:
     """Why this song can't join the queue, or None."""
-    if track.seconds <= 0:
+    if track.live:
         return "Live streams can't be queued. Pick a song instead."
+    if track.seconds <= 0:
+        return "YouTube didn't say how long that video is, so it can't be queued."
     if track.seconds > MAX_SECONDS:
         return (
             f"**{track.title}** is {clock(track.seconds)} long: songs can be up to "

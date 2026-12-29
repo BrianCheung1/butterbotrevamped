@@ -66,7 +66,10 @@ class FakeYouTube:
         if query == "nothing":
             raise LookupFailed("Nothing on YouTube matches **nothing**.")
         seconds = {"long": 20 * 60, "live": 0}.get(query, 180)
-        return Track(query, f"https://youtu.be/{query}", seconds, artist="Artist")
+        return Track(
+            query, f"https://youtu.be/{query}", seconds, artist="Artist",
+            live=query == "live",
+        )  # fmt: skip
 
     async def stream(self, track: Track) -> str:
         if track.title in self.broken:

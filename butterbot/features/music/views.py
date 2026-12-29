@@ -50,12 +50,10 @@ class MusicPanel(layout.OwnedLayout):
             items += [layout.heading("⏹️ Music stopped"), layout.text(STOPPED)]
         elif track is None:
             loading = bool(player.queue)
-            items += [
-                layout.heading(
-                    "🎵 Loading the next song…" if loading else "🎵 Nothing playing"
-                ),
-                layout.text("" if loading else IDLE),
-            ]
+            if loading:  # Discord refuses an empty text, so no line under it
+                items.append(layout.heading("🎵 Loading the next song…"))
+            else:
+                items += [layout.heading("🎵 Nothing playing"), layout.text(IDLE)]
         else:
             items.append(layout.heading("🎵 Now playing"))
             items.append(layout.top(now_playing(player), track.thumbnail, track.title))
@@ -89,8 +87,9 @@ class MusicPanel(layout.OwnedLayout):
         """Add song, and the YouTube link for the song playing."""
         live = not self.player.stopped
         items = [layout.button("➕ Add song", self.controls.add if live else None)]
-        if self.player.current is not None and live:
-            items.append(layout.button("YouTube", url=self.player.current.page))
+        current = self.player.current
+        if live and current is not None and current.page.startswith("http"):
+            items.append(layout.button("YouTube", url=current.page))
         return layout.row(*items)
 
 

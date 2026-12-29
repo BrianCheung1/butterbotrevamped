@@ -4,13 +4,15 @@ and what YouTube's answers become."""
 import asyncio
 from types import SimpleNamespace
 
+import discord
 import pytest
 
 from butterbot.core.notice import Notice
 from butterbot.features.music import api
 from butterbot.features.music.api import LookupFailed, YouTube
-from butterbot.features.music.player import Player
+from butterbot.features.music.player import Player, place
 from butterbot.features.music.rules import Track
+from butterbot.features.music.views import Controls, MusicPanel
 from tests.music.conftest import FakeVoice, settle
 
 
@@ -73,8 +75,15 @@ async def test_find_reads_a_search_or_a_video(monkeypatch):
         "title": "Song", "webpage_url": "https://youtu.be/x", "duration": 213,
         "uploader": "Rick", "thumbnail": "https://i.ytimg.com/x.jpg",
     }  # fmt: skip
+    no_page = {"title": "Odd", "id": "abc"}  # no page or length given
     answers = iter(
-        [{"entries": [video]}, video, {"entries": []}, {**video, "is_live": True}]
+        [
+            {"entries": [video]},
+            video,
+            {"entries": []},
+            {**video, "is_live": True},
+            no_page,
+        ]
     )
     monkeypatch.setattr(api, "_extract", lambda query: next(answers))
     youtube = YouTube()
@@ -83,7 +92,9 @@ async def test_find_reads_a_search_or_a_video(monkeypatch):
     assert found.artist == "Rick" and found.page == "https://youtu.be/x"
     with pytest.raises(LookupFailed, match="Nothing on YouTube matches"):
         await youtube.find("zzz")
-    assert (await youtube.find("a live one")).seconds == 0  # refused as live
+    assert (await youtube.find("a live one")).live
+    odd = await youtube.find("odd")
+    assert odd.page == "https://www.youtube.com/watch?v=abc" and not odd.live
 
 
 @pytest.mark.parametrize(
@@ -131,3 +142,25 @@ async def test_a_second_skip_of_the_same_song_leaves_the_next_one():
     await player.skip("me", first)  # the same click, arriving late
     await settle()
     assert player.current.title == "b"
+
+
+def test_the_same_song_twice_has_two_places():
+    a, again = song("a"), song("a")
+    assert a == again  # equal by value...
+    assert place([a, again], again) == 2  # ...but each has its own place
+    assert place([a], again) == 0
+
+
+async def test_the_loading_panel_has_no_empty_text():
+    youtube = SlowYouTube()
+    player = Player(FakeVoice(None), youtube, changed, make_source=lambda u, v: u)
+    loading = asyncio.create_task(player.add(song("a")))
+    await settle()
+    await player.add(song("b"))
+    player.queue.append(song("c"))
+    panel = MusicPanel(player, Controls(*[changed] * 6), "#vc")
+    panel.draw()
+    texts = [i for i in panel.walk_children() if isinstance(i, discord.ui.TextDisplay)]
+    assert texts and all(t.content.strip() for t in texts)
+    youtube.release.set()
+    await loading

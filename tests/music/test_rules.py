@@ -28,7 +28,9 @@ def test_what_can_be_searched():
 
 def test_queue_limits():
     assert rules.add_refusal(song(), [], 1) is None
-    assert "Live streams" in rules.add_refusal(song(seconds=0), [], 1)
+    live = Track("Radio", "https://youtu.be/r", 0, live=True)
+    assert "Live streams" in rules.add_refusal(live, [], 1)
+    assert "how long" in rules.add_refusal(song(seconds=0), [], 1)
     assert "up to 15:00" in rules.add_refusal(
         song(seconds=rules.MAX_SECONDS + 1), [], 1
     )

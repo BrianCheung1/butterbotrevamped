@@ -30,6 +30,12 @@ def ffmpeg_source(url: str, volume: int) -> discord.PCMVolumeTransformer:
     return discord.PCMVolumeTransformer(audio, volume=volume / 100)
 
 
+def place(queue: list[Track], track: Track) -> int:
+    """The song's place in the queue (1 is next), or 0 when it isn't there.
+    By identity: the same song queued twice is two entries."""
+    return next((i for i, t in enumerate(queue, 1) if t is track), 0)
+
+
 class Player:
     def __init__(
         self,
@@ -86,7 +92,7 @@ class Player:
                 return 0
         else:
             await self.on_change()
-        return self.queue.index(track) + 1 if track in self.queue else 0
+        return place(self.queue, track)
 
     async def skip(self, by: str, track: Track) -> None:
         """Skip `track` if it's still the one playing (a second click on the
