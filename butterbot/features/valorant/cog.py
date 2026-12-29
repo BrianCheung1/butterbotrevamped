@@ -2,7 +2,6 @@
 the midnight leaderboard post and the 6-hour rank refresh."""
 
 import asyncio
-import os
 from datetime import UTC, timedelta
 from datetime import time as clock_time
 from functools import partial
@@ -14,7 +13,7 @@ from discord.ext import commands, tasks
 
 from butterbot.core import app_emojis, cache
 from butterbot.core.checklist import Entry, RemoveChecklist
-from butterbot.core.checks import is_owner_or_mod_check
+from butterbot.core.checks import DEV_GUILD, is_owner_or_mod_check
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import plural, relative, when
 from butterbot.core.layout import begin_refresh
@@ -57,7 +56,6 @@ from butterbot.features.valorant.service import (
     save_budget,
 )
 
-DEV_GUILD_ID = int(os.getenv("DEV_GUILD_ID"))
 LEADERBOARD_CHANNEL = channel_rules.LEADERBOARDS
 REFETCH_EVERY = 2  # minutes between batches of old games downloaded again
 REFRESH_PAUSE = 60  # seconds between refresh batches, to leave room for commands
@@ -722,7 +720,7 @@ class Valorant(commands.Cog):
         name="valorant-remove",
         description="Remove players from the Valorant leaderboard.",
     )
-    @app_commands.guilds(DEV_GUILD_ID)
+    @app_commands.guilds(DEV_GUILD)
     @app_commands.check(is_owner_or_mod_check)
     async def remove(self, interaction: discord.Interaction) -> None:
         board = await self.service.leaderboard()
