@@ -6,6 +6,7 @@ from datetime import timedelta
 
 import pytest
 
+from butterbot.core.replies import NO_PINGS
 from butterbot.features.lottery import cog as lottery_cog
 from butterbot.features.lottery.views import LotteryPanel, PublicPanel, public_card
 from tests.fakes import (
@@ -27,8 +28,10 @@ async def setup(make_lottery):
 
 
 def shown(edit: dict) -> str:
-    """What a public panel edit shows (always V2, never an embed)."""
+    """What a public panel edit shows (always V2, never an embed, and never a
+    ping for the winners it names)."""
     assert edit["embed"] is None
+    assert edit["allowed_mentions"] is NO_PINGS
     return layout_text(edit["view"])
 
 
@@ -210,7 +213,11 @@ async def test_past_the_limit_the_oldest_panel_freezes(setup, monkeypatch):
         await cog.lottery.callback(
             cog, FakeInteraction(FakeUser(1), FakeChannel(channel_id))
         )
+        if channel_id == 5:
+            frozen = cog.live[5].message
     assert list(cog.live) == [6, 7]
+    [freeze] = frozen.edits
+    assert freeze["allowed_mentions"] is NO_PINGS
 
 
 async def test_a_deleted_panel_is_forgotten_for_the_next_start(

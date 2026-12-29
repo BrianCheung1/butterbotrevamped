@@ -3,6 +3,7 @@ DM, live panels refreshed; and panels that can't be edited dropped quietly."""
 
 from datetime import timedelta
 
+import discord
 import pytest
 
 from butterbot.features.lottery.cog import ANNOUNCE_IN
@@ -23,8 +24,16 @@ from tests.lottery.test_lottery import Rigged
 class BrokenMessage(FakeMessage):
     """A panel whose message was deleted: every edit fails."""
 
+    error = discord.NotFound
+
     async def edit(self, **kwargs) -> None:
-        raise http_error("Unknown Message", 404)
+        raise http_error("Unknown Message", 404, kind=self.error)
+
+
+class HiccupMessage(BrokenMessage):
+    """Discord briefly down: the edit fails, but the message is still there."""
+
+    error = discord.DiscordServerError
 
 
 @pytest.fixture
@@ -90,3 +99,12 @@ async def test_a_panel_that_cant_be_edited_stops_being_updated(setup):
     await cog.refresh()
     assert list(cog.live) == [5]
     assert len(good.edits) == 1
+
+
+async def test_a_discord_hiccup_keeps_the_panel_live(setup):
+    cog, *_ = setup
+    await open_panel(cog, 5)
+    cog.live[5].message = HiccupMessage()
+
+    await cog.refresh()
+    assert list(cog.live) == [5]  # the next change redraws it

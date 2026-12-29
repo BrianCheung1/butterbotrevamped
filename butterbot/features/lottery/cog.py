@@ -13,6 +13,7 @@ from discord.ext import commands, tasks
 
 from butterbot.core import cache
 from butterbot.core.logger import setup_logger
+from butterbot.core.replies import NO_PINGS
 from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.channels import rules as channel_rules
 from butterbot.features.lottery.service import LotteryService
@@ -116,7 +117,7 @@ class Lottery(commands.Cog):
         """Stop updating a panel: freeze its numbers and take its buttons off."""
         panel = self._public_panel(await self._public_data(), closed=True)
         try:
-            await live.message.edit(view=panel, embed=None)
+            await live.message.edit(view=panel, embed=None, allowed_mentions=NO_PINGS)
         except discord.HTTPException:
             pass
 
@@ -152,14 +153,20 @@ class Lottery(commands.Cog):
                     # embed=None: a post from before V2 becomes the V2 panel.
                     try:
                         await live.message.edit(
-                            view=self._public_panel(data), embed=None
+                            view=self._public_panel(data),
+                            embed=None,
+                            allowed_mentions=NO_PINGS,
                         )
+                    except (discord.NotFound, discord.Forbidden) as e:
+                        # deleted, or the bot can't see the channel any more
+                        logger.warning(f"Lottery panel in {channel_id} is gone: {e}")
+                        self.live.pop(channel_id, None)
+                        gone = True
                     except discord.HTTPException as e:
+                        # a Discord hiccup: keep it, the next change redraws it
                         logger.warning(
                             f"Lottery panel in {channel_id} can't update: {e}"
                         )
-                        self.live.pop(channel_id, None)
-                        gone = True
         finally:
             self._redrawing = False
         if gone:

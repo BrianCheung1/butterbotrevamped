@@ -21,7 +21,7 @@ import discord
 from butterbot.core import activity
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
-from butterbot.core.replies import refuse
+from butterbot.core.replies import NO_PINGS, refuse
 
 logger = setup_logger("Panels")
 
@@ -96,7 +96,9 @@ class Owned:
         tries = []
         message = self.message
         if message is not None and not _by_token(message):
-            tries.append(partial(message.edit, view=view, **edit))
+            tries.append(
+                partial(message.edit, view=view, allowed_mentions=NO_PINGS, **edit)
+            )
         tokens = []
         if self.origin is not None:
             tokens.append((self.origin.created_at, self.origin.edit_original_response))
@@ -104,7 +106,9 @@ class Owned:
             tokens.append((message.created_at, message.edit))
         for sent, edit_via in sorted(tokens, key=lambda t: t[0], reverse=True):
             if utcnow() - sent <= TOKEN_LIFE:
-                tries.append(partial(edit_via, view=view, **edit))
+                tries.append(
+                    partial(edit_via, view=view, allowed_mentions=NO_PINGS, **edit)
+                )
         for attempt in tries:
             try:
                 await attempt()
@@ -126,7 +130,9 @@ class Owned:
         if not message_id or not hasattr(channel, "get_partial_message"):
             return
         try:
-            await channel.get_partial_message(message_id).edit(view=view, **edit)
+            await channel.get_partial_message(message_id).edit(
+                view=view, allowed_mentions=NO_PINGS, **edit
+            )
         except discord.HTTPException:
             pass  # deleted, private (ephemeral), or a channel the bot isn't in
 
