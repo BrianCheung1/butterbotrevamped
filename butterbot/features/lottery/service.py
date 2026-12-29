@@ -109,6 +109,10 @@ class LotteryService:
             saved=await self.repo.saved_tickets(user_id),
         )
 
+    async def jackpot(self) -> int:
+        """Tonight's jackpot, as the panel shows it."""
+        return await self.repo.jackpot()
+
     async def buy(self, user_id: int, count: int) -> tuple[int, int]:
         """(tickets bought for today's draw, wallet after)."""
         now = self.clock()

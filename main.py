@@ -224,10 +224,6 @@ class MyBot(commands.Bot):
         self.logger.info(f"Ping: {round(self.latency * 1000)} ms")
         self.logger.info("-------------------")
 
-        # Set presence — needs the gateway, so it belongs here.
-        activity = discord.Game(name="Butterbot")
-        await self.change_presence(status=discord.Status.online, activity=activity)
-
     async def close(self) -> None:
         """
         Graceful shutdown: close the DB connection before the event loop stops.
