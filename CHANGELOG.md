@@ -13,6 +13,20 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.95.0 - 2026-12-29
+
+Music! Play songs from YouTube in a voice channel.
+
+### New
+
+- 🎵 `/play` a song name or a YouTube link in your voice channel. A player panel shows
+  the song playing with its timer, who queued it, the volume and what's up next, with
+  Pause, Skip, Stop, volume and Add song buttons.
+- 🎵 Anyone in the voice channel can add songs, pause and change the volume. Whoever
+  queued a song (or a mod) can skip it, and mods can stop the music. Up to 50 songs
+  queued, 10 each, songs up to 15 minutes. The bot leaves after 3 quiet minutes.
+- 🎵 `/music` shows the player again at the bottom of the chat.
+
 ## 1.94.0 - 2026-12-29
 
 Butterbot's status changes every few minutes.
