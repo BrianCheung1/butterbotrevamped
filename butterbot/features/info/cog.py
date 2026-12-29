@@ -1,19 +1,58 @@
-"""/help, /ping and /invite."""
+"""/help, /ping and /invite, and the bot's rotating status."""
 
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 
-from butterbot.core import embeds, layout
+from butterbot.core import activity, embeds, layout
+from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.info.help import (
     HelpLayout,
     command_groups,
 )
+from butterbot.features.info.rules import status_lines
+
+STATUS_EVERY = 3  # minutes each status line shows
 
 
 class Info(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
+        self.turn = 0  # which status line shows next
+
+    async def cog_load(self) -> None:
+        start_jobs(self.bot, self.rotate_status)
+
+    def cog_unload(self) -> None:
+        self.rotate_status.cancel()
+
+    @tasks.loop(minutes=STATUS_EVERY)
+    @keep_running
+    async def rotate_status(self) -> None:
+        """Shows the next status line under the bot's name: /help, servers,
+        tonight's jackpot, the version."""
+        await self.show_status(self.turn)
+        self.turn += 1
+
+    @rotate_status.before_loop
+    async def _before_rotate(self) -> None:
+        await self.bot.wait_until_ready()
+
+    @commands.Cog.listener()
+    async def on_ready(self) -> None:
+        """A reconnect can drop the status: show the line it last showed again."""
+        activity.start(activity.Activity("Showing the bot's status after connecting"))
+        await self.show_status(max(self.turn - 1, 0))
+
+    async def show_status(self, turn: int) -> None:
+        lines = status_lines(
+            self.bot.version, len(self.bot.guilds), await self.bot.lottery.jackpot()
+        )
+        line = lines[turn % len(lines)]
+        try:
+            await self.bot.change_presence(activity=discord.CustomActivity(name=line))
+        except discord.ConnectionClosed:
+            pass  # reconnecting: on_ready shows it again once connected
 
     @app_commands.command(name="help", description="Browse the bot's commands.")
     @app_commands.allowed_installs(guilds=True, users=True)

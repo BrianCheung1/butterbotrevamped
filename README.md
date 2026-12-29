@@ -56,6 +56,7 @@ Two leaderboard clean-up commands live there too and mods can use them:
 | Daily (and on startup) | Forget saved messages older than 30 days | — |
 | Hourly | DM reminders before a `/daily` streak runs out | DMs |
 | Every 5 minutes | Heartbeat, so time the bot is offline doesn't count against streaks or draws | — |
+| Every 3 minutes | The next status line under the bot's name: `/help`, server count, tonight's jackpot, version | — |
 | Every 5 seconds | Errors the bot logged, grouped | Error log channel (owner only) |
 | On startup | A start/restart/crash report, with the PRs merged since the last start | Crash log channel (owner only) |
 | On startup (on `main`) | Announce each new `CHANGELOG.md` version | Patch notes channel |
@@ -195,7 +196,7 @@ Features that need nothing shared (movies, valorant, tft, player) build their ow
 | `logs` | `repository`, `cache`, `views`, `cog` | Logs messages to the log file and member, role and message changes to the mod-log channel. Only messages with attachments or stickers are kept in the database, for 30 days. |
 | `errorlog` | `report`, `cog` | Posts logged errors to the error log, and starts, crashes and reconnects (with what changed since the last start) to the crash log. |
 | `backups` | `rules`, `repository`, `views`, `cog` | The nightly database copy posted to the Backups channel, and `/backup`. |
-| `info` | `help`, `cog` | `/help` builds its pages from the loaded commands; `/ping` and `/invite`. |
+| `info` | `help`, `rules`, `cog` | `/help` builds its pages from the loaded commands; `/ping` and `/invite`; the rotating status under the bot's name. |
 
 ### Adding a feature
 

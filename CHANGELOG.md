@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.94.0 - 2026-12-29
+
+Butterbot's status changes every few minutes.
+
+### Changed
+
+- 💬 The status under Butterbot's name now rotates every 3 minutes: how to get started
+  (`/help`), how many servers it's in, tonight's lottery jackpot, and the current version.
+
 ## 1.93.1 - 2026-12-29
 
 Lottery winners stop getting pinged.
