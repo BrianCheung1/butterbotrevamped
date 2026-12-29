@@ -32,7 +32,9 @@ It runs on discord.py slash commands with a single SQLite database.
 
 Owner tools are registered only in the development server (`DEV_GUILD_ID`), hidden from
 non-administrators and refused for anyone but the owner: `/reload`, `/sync`, `/restart`,
-`/error-test`, `/backup`, `/bot-stats`, `/player`.
+`/error-test`, `/backup`, `/bot-stats`, `/player`. The bot owner is whoever owns the app in the
+Discord Developer Portal (for a team app, its admins and developers), plus the account in
+`OWNER_ID` if it's set.
 Two leaderboard clean-up commands live there too and mods can use them:
 `/valorant-remove` and `/tft-remove`, each a checklist of the board's players.
 
@@ -96,8 +98,8 @@ the database. The live bot runs 24/7 on a server; see [deploy/README.md](deploy/
 | Variable | Needed for |
 |---|---|
 | `TOKEN` | **Required.** The bot token from the Discord Developer Portal. |
-| `DEV_GUILD_ID` | **Required.** The server where the owner and dev commands are registered. The bot owner is whoever owns the app in the Developer Portal (a team's admins and developers). |
-| `OWNER_ID` | Another Discord user ID to treat as the bot owner, beside the Developer Portal owner. |
+| `DEV_GUILD_ID` | **Required.** The server where the owner tools are registered. The bot won't start without it. |
+| `OWNER_ID` | A Discord user ID that's also a bot owner, beside the app's owner in the Developer Portal. Set it when you use the bot from a different account than the one that owns the app. |
 | `INVITE_LINK` | `/invite` |
 | `VAL_KEY` | `/valorant` — a [HenrikDev](https://docs.henrikdev.xyz) API key. The bot sends at most 45 requests a minute; set `VAL_RATE_LIMIT` if your key allows a different number. |
 | `RIOT_KEY` | `/tft` — a Riot personal API key from the [Riot Developer Portal](https://developer.riotgames.com/). It allows 20 requests a second and 100 every 2 minutes, and the bot stays under that. |

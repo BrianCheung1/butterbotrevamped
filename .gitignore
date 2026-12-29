@@ -130,6 +130,9 @@ celerybeat.pid
 
 # Environments
 .env
+# Editor swap and lock files (nano writes ..env.swp while .env is open)
+*.swp
+*.swo
 .venv
 env/
 venv/
