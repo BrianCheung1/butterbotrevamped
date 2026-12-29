@@ -92,8 +92,15 @@ follow the rule; a real exception goes in that test's allowlist with its reason.
 
 ## Workflow
 
-1. Work on a branch. Before opening the PR, review the branch's diff with `/simplify` (reuse,
-   duplication, code in the wrong layer) and `/code-review` (bugs), and fix what they find.
+1. Work on a branch. Before opening the PR, review every feature thoroughly:
+   - `/simplify` (reuse, duplication, code in the wrong layer), run inline;
+   - `/code-review high` on the branch (bugs);
+   - your own logic pass: read every changed file whole, tick off each thing the owner asked
+     for, and walk the edge cases (empty and huge input, two clicks at once, a restart
+     mid-way, Discord or API errors, a missing `.env` value, other servers).
+
+   Verify each finding, fix the real ones, run the checks again, and list what the review
+   found and fixed in the PR body.
    When the change introduces a convention (a new shared helper, a "never do X"), add it to
    CLAUDE.md (or the matching `.claude/rules/` file) and a check for it to
    `tests/test_architecture.py`, so later code can't drift.
