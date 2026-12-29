@@ -15,7 +15,7 @@ from butterbot.core import embeds
 from butterbot.core.embeds import money
 from butterbot.core.layout import Still
 from butterbot.core.logger import setup_logger
-from butterbot.core.replies import refuse
+from butterbot.core.replies import NO_PINGS, refuse
 from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.core.uptime import HEARTBEAT_EVERY
 from butterbot.features.economy import rules, views
@@ -168,7 +168,8 @@ class Economy(EconomyRefusals, commands.Cog):
         if await self._claim(interaction) and interaction.message is not None:
             try:
                 await interaction.message.edit(
-                    view=views.StreakReminder(self._claim_from_reminder, claimed=True)
+                    view=views.StreakReminder(self._claim_from_reminder, claimed=True),
+                    allowed_mentions=NO_PINGS,
                 )
             except discord.HTTPException as e:  # the claim itself went through
                 logger.warning(f"Couldn't close a streak reminder: {e}")

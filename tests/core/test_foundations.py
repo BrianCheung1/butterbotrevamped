@@ -5,6 +5,7 @@ from discord.ext import tasks
 
 from butterbot.core.embeds import Color
 from butterbot.core.notice import Notice
+from butterbot.core.replies import NO_PINGS
 from butterbot.core.scheduling import keep_running
 from butterbot.core.views import OwnedView
 from butterbot.features.economy.errors import EconomyError
@@ -57,14 +58,16 @@ async def test_timeout_can_remove_the_buttons():
     view = Gone(1)
     view.message = FakeMessage()
     await view.close(content=None)
-    assert view.message.edits == [{"view": None, "content": None}]
+    assert view.message.edits == [
+        {"view": None, "allowed_mentions": NO_PINGS, "content": None}
+    ]
 
 
 async def test_timeout_edits_a_private_reply_through_its_interaction():
     origin = FakeInteraction()
     view = Panel(1, origin=origin)
     await view.on_timeout()
-    assert origin.original_edits == [{"view": view}]
+    assert origin.original_edits == [{"view": view, "allowed_mentions": NO_PINGS}]
 
 
 async def test_timeout_survives_a_deleted_message():

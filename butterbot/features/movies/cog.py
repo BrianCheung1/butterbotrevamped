@@ -10,7 +10,7 @@ from discord.ext import commands
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import LOOKUP_ERRORS, find_channel
-from butterbot.core.replies import refuse
+from butterbot.core.replies import NO_PINGS, refuse
 from butterbot.features.movies.api import OmdbClient
 from butterbot.features.movies.repository import MovieRepository
 from butterbot.features.movies.views import (
@@ -128,7 +128,9 @@ class Movies(commands.Cog):
         board = self._board(guild_id, await self.repo.for_guild(guild_id))
         try:
             channel = await find_channel(self.bot, channel_id)
-            await channel.get_partial_message(message_id).edit(view=board)
+            await channel.get_partial_message(message_id).edit(
+                view=board, allowed_mentions=NO_PINGS
+            )
         except discord.NotFound:  # the board or its channel was deleted
             await self.repo.set_board(guild_id, None, None)
         except LOOKUP_ERRORS as e:

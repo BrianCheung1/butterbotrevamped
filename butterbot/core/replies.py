@@ -4,6 +4,12 @@ import discord
 
 from butterbot.core.embeds import error_embed
 
+# Pass to every Message.edit that sends no `content`: discord.py applies the
+# bot's AllowedMentions.none() only to edits that pass `content`, so without it
+# Discord's default (every mention counts) applies and a V2 card's edit pings
+# everyone named in it (the lottery's winners).
+NO_PINGS = discord.AllowedMentions.none()
+
 
 async def send_private(interaction: discord.Interaction, embed: discord.Embed) -> None:
     """Send an embed only the user sees, even after a public defer().

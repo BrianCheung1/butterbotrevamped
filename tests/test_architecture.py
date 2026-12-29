@@ -546,3 +546,26 @@ def test_pictures_have_alt_text():
         if isinstance(node, ast.Attribute) and node.attr == "Thumbnail"
     ]
     assert found == []
+
+
+def test_message_edits_never_ping():
+    """discord.py applies the bot's AllowedMentions.none() to a Message.edit only
+    when it passes `content`; a V2 card edited without it pings everyone named in
+    the card. Every such edit passes `allowed_mentions=NO_PINGS` (core.replies),
+    including edits through partial(...) and ones whose arguments come in **kwargs."""
+    found = []
+    for path, tree in _files():
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            target, keywords = node.func, node.keywords
+            if getattr(target, "id", None) == "partial" and node.args:
+                target = node.args[0]  # partial(message.edit, ...) or (edit_via, ...)
+            name = getattr(target, "attr", None) or getattr(target, "id", "")
+            if not (name == "edit" or name.startswith("edit_via")):
+                continue
+            names = {k.arg for k in keywords}  # None stands for **kwargs
+            sends = names & {"view", "embed", "embeds", None}
+            if sends and not names & {"content", "allowed_mentions"}:
+                found.append(_where(path, node))
+    assert found == []

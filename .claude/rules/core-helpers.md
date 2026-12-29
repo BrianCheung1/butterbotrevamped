@@ -32,6 +32,9 @@ Reuse these instead of writing them again. `tests/test_architecture.py` checks m
   one, a short sentence on what it does); a job shows progress with `scheduling.note(loop,
   text)`, and background work with no loop with `scheduling.activity(name, text)`
 - `Notice` for a panel's one-line result
+- `allowed_mentions=replies.NO_PINGS` on every `message.edit(...)` without `content`:
+  discord.py applies the bot's no-pings setting only to edits that pass `content`, so a
+  V2 card's `<@id>` otherwise pings (sends and interaction edits always apply it)
 - `lookup.find_postable(bot or guild, channel_id)` to get a saved channel before posting
   in it: it finds threads (`guild.get_channel` doesn't) and reopens archived ones;
   `find_channel` to only look one up

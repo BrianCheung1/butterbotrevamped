@@ -23,7 +23,7 @@ from butterbot.core.cooldown import Cooldown, wait_text
 from butterbot.core.embeds import Color, clip, relative
 from butterbot.core.logger import setup_logger
 from butterbot.core.pagination import clamp, lasting_nav, page_buttons, page_count
-from butterbot.core.replies import refuse
+from butterbot.core.replies import NO_PINGS, refuse
 from butterbot.core.views import PANELS, UNTIL_RESTART, Owned
 
 UNKNOWN_INTERACTION = 10062  # Discord: a click answered after its 3 s
@@ -342,7 +342,9 @@ class OwnedLayout(Owned, Drawn):
             if self.is_finished():
                 self.grey_out()
             try:
-                await self.message.edit(view=self, content=None, embed=None)
+                await self.message.edit(
+                    view=self, content=None, embed=None, allowed_mentions=NO_PINGS
+                )
             except discord.NotFound:  # deleted while it loaded
                 self.gone = True
                 self.stop()
