@@ -3,10 +3,14 @@ description: Put the server back on main after a merge
 argument-hint: <merged branch>
 ---
 
-After merging `$ARGUMENTS`:
+After merging `$ARGUMENTS`, as separate commands (never chained onto `gh pr merge`):
 
-After merging: put the server back on `main` (`git checkout -q main`, delete the branch)
-and start the timer. It deploys the merge within about a minute of its checks passing, and
-the crash log lists what changed. Don't chain server steps onto `gh pr merge` in one command.
-Then check it really deployed: `journalctl -u butterbot-update` should show
-"deployed <sha>" with the merge commit's sha. Until it does, the server is still on the old code.
+1. On the server: `git checkout -q main`, delete the branch, then
+   `sudo systemctl start butterbot-update.timer` and
+   `sudo systemctl start --no-block butterbot-update.service`.
+2. Wait about 100 seconds; the deploy waits for the merge commit's checks to pass.
+   `journalctl -u butterbot-update` must show "deployed <sha>" with the merge commit's sha,
+   and `journalctl -u butterbot` "Loaded N features". Until then the server runs the old code.
+   With a new `CHANGELOG.md` version, also look for "Announced v<version>".
+3. Locally: `git checkout main && git pull`.
+4. Update the ButterBot status line in memory with the PR number, version and "live".

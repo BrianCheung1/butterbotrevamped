@@ -1,7 +1,8 @@
 """The code's conventions, checked so a new feature can't quietly break them.
 
-Each test names one rule from CLAUDE.md. When one fails, follow the rule rather than
-widening the test; a real exception goes in the test's allowlist with its reason.
+Each test names one rule from CLAUDE.md or `.claude/rules/`. When one fails, follow
+the rule rather than widening the test; a real exception goes in the test's allowlist
+with its reason.
 """
 
 import ast

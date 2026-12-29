@@ -28,58 +28,9 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
 - Each feature lives in `butterbot/features/<name>/`, split by job: `rules.py` (no Discord,
   no database; a `rules/` package of files by job once it's too big, like Valorant's), `repository.py` (SQL; writes go in `db.transaction()`), `service.py`,
   `views.py` (embeds and buttons, no SQL), and a thin `cog.py`. `core/` never imports a feature.
-- Reuse what's in `core/` instead of writing it again:
-  - `embeds.*` for every reply (`success`, `failure`, `make`, money formats); `embeds.plural(n,
-    word)` for a count ("3 tickets", never "ticket(s)") and `embeds.record(w, l, d)` for a
-    win/loss record ("5W-3L", "-1D" only with draws); `embeds.pill(text)` for a value
-    in a grey box and `embeds.table(rows, right, colors)` for lined-up columns in a code
-    block (colours show on desktop only, so never carry meaning alone); `embeds.icon_rows(rows, icons, right)` for
-    the same with an icon in front of each row (agents' faces), and `embeds.board_rows` for a
-    rank leaderboard's rows (short rank in the box, the full name#tag after it, never cut). Keep both out of the row
-    beside a thumbnail (`layout.is_table`)
-  - `OwnedView` for buttons and menus that belong to one person; `PaginatedView` for pages
-    (`page_buttons()` when the view rebuilds its own items); `tab_button` for every tab
-    (open tab blue and not pressable, the rest grey)
-  - `pagination.lasting(bot, key, render)` in `cog_load` (and `forget(key)` in
-    `cog_unload`) for a post meant to stay usable (the nightly leaderboards): its
-    `LastingChoice` menu and `lasting_nav` Previous/Next never time out and survive
-    restarts, and each click draws the page fresh. `render` returns a `layout.Post` (a
-    public card holding only lasting items); `layout.lasting_list` builds a plain list
-    board's page. Nightly posts are V2 cards (decision 0007): `channels.broadcast` takes
-    a `Post` or `Still`, the same copy goes to every server
-  - `@keep_running` under every `@tasks.loop`, started with `start_jobs(self.bot, ...)` in
-    `cog_load` (it skips them in tests, where they'd wait forever for a login). Both
-    feed the `/bot-stats` Jobs tab, which shows each job's docstring (every job needs
-    one, a short sentence on what it does); a job shows progress with `scheduling.note(loop,
-    text)`, and background work with no loop with `scheduling.activity(name, text)`
-  - `Notice` for a panel's one-line result
-  - `lookup.find_postable(bot or guild, channel_id)` to get a saved channel before posting
-    in it: it finds threads (`guild.get_channel` doesn't) and reopens archived ones;
-    `find_channel` to only look one up
-  - `database.like(text)` for a `LIKE ? ESCAPE '\'` pattern from what a player typed
-    (autocomplete, search)
-  - `replies.refuse(interaction, message)` for every error a player sees: private, even
-    after a public `defer()` (a plain follow-up would be public too). `send_private` does
-    the same for any other embed
-  - `core.app_emojis` for custom emojis (decision 0008): images in a feature's folder
-    (`features/valorant/emojis/`), uploaded by `load(bot, folder)` at startup;
-    `get(name)` gives `"<:name:id>"` or "" until loaded, so put the icon beside the
-    name (`labelled(icon, text)`), never instead of it. Never write an emoji id in code
-  - `core.activity` tells the error log what was running (command, panel click, job) and
-    who started it: commands, `Owned` clicks and `keep_running` jobs set it, so an error a
-    feature logs itself (`logger.error`) gets Who/Where/Options on its card. New ways in
-    (a listener, a non-owned panel) call `activity.start(...)`
-  - `core.places.placed(rows, score)` for leaderboard places (equal scores share one: 1, 1,
-    2), shown with `embeds.place_label(row["place"])`; a lookup ("#2 of 9") uses the same place
-  - `core.checklist.RemoveChecklist` for a tool that removes saved entries (the
-    leaderboard clean-ups): tick them in menus of 25, then Remove; never ask for
-    a typed list
-  - `riot.accounts.with_account` for a command whose Riot name and tag are optional
-    (decision 0010): it picks the caller's link, or opens the account form, then runs
-    the lookup. A game plugs into `bot.riot_links` with `register(key, Game(find,
-    open))`; `features/riot` never imports a game
-  - `@owner_command` for owner tools (owner only, dev server only, hidden)
-  - `@app_commands.check(is_owner_or_mod_check)` for mod commands (`/help` tags them)
+- Reuse what's in `core/` instead of writing it again. The list is in
+  `.claude/rules/core-helpers.md`, which loads when you open a file under `butterbot/` or
+  `tests/`; read it before writing feature code if it hasn't loaded.
 - Keep commands fast: the bot answers everyone on one event loop, so work that
   goes through many saved games (a whole history, every player's games) must not run
   there while someone waits. Work it out in the background when the data changes (after
@@ -90,23 +41,9 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
   what it needs, never every game at once (a 1,300-game history once took ~150 MB on a
   1 GB server). Don't cache big API answers a job reads once (`keep=False`). Sizes,
   measurements and how to measure on the server are in `docs/performance.md`.
-- Screens in the Components V2 style (decision 0005) extend `core.layout.OwnedLayout`,
-  `layout.PagedList` (a list in pages), `layout.Still` (nothing to press) or
-  `layout.LastingLayout` (buttons that work after a restart); never `LayoutView`
-  directly. Build items directly with `layout.card`/`top`/`section`/`row`, never an embed
-  turned into a card; tabs are `layout.Page`s drawn with `layout.page_items`. Redraw from
-  background work with `update()`. Every panel is `Owned` so it greys out when the bot
-  stops. How to build one (sending, redrawing, Refresh cooldowns, timeouts, tests) is in
-  `docs/screens.md`; read it before writing or changing a screen.
-  A private panel replaces its owner's last one of the same kind (decision 0013): give
-  panels that should replace each other one `private_kind`.
-- How a screen should look (lines, sections, which control to use, pictures) is in
-  `docs/ui-style.md`: check a new or changed screen against it.
-- Forms (modals): each input goes in a `discord.ui.Label` whose description says what the
-  player can enter right now (their wallet, tickets left today); `TextDisplay` for context
-  above them. A money amount uses `economy.views.AmountModal`. Give every modal
-  `timeout=FORM_TIMEOUT`: a form closed without submitting is otherwise kept forever.
-  Tests drive forms with `fill`, `tick`, `choose` and read `labels` (`tests/fakes.py`).
+- Screens (Components V2) and forms follow `.claude/rules/screens.md` (loads with `views.py`
+  files), `docs/screens.md` (how to build one) and `docs/ui-style.md` (how it looks); read
+  them before writing or changing a screen.
 - A new feature service is built in `butterbot/services.py` (`build_services`), which
   `main.py` and the tests' `FakeBot` both use; `main.py` then sets it on the bot.
 - A new table goes in `database/schema.sql` (`CREATE TABLE IF NOT EXISTS`); a new column on an
@@ -158,7 +95,8 @@ follow the rule; a real exception goes in that test's allowlist with its reason.
 1. Work on a branch. Before opening the PR, review the branch's diff with `/simplify` (reuse,
    duplication, code in the wrong layer) and `/code-review` (bugs), and fix what they find.
    When the change introduces a convention (a new shared helper, a "never do X"), add it to
-   CLAUDE.md and a check for it to `tests/test_architecture.py`, so later code can't drift.
+   CLAUDE.md (or the matching `.claude/rules/` file) and a check for it to
+   `tests/test_architecture.py`, so later code can't drift.
    When players will notice the change, add a version at the top of `CHANGELOG.md` (minor
    bump for anything new or changed, patch bump for fixes only; see the file's header): the
    first start on `main` after the merge posts it to every patch notes channel, so write it
@@ -176,16 +114,11 @@ follow the rule; a real exception goes in that test's allowlist with its reason.
    editing the database. To read the database on the server, open it read-only:
    `sqlite3.connect("file:database/database.db?mode=ro", uri=True)`.
 
-## Windows quirks
+## Gotchas
 
-Only when working from Windows (the main machine is Linux; git and the shell keep LF there).
-
-- Git converts line endings; committed files must have LF. Check with
-  `git show HEAD:<file> | tr -cd '\r' | wc -c` (should print 0).
-- Edit with the Edit tool. In a script, read and write as UTF-8 (`python -X utf8`) and write
-  with `newline="\n"`. Bash heredocs mangle `\n` and `\x..` escapes inside Python strings.
 - Anchor `.gitignore` folder patterns (`/backups/`): a bare `backups/` also hides
   `butterbot/features/backups/`, and ruff then skips those files too.
+- Working from Windows (the main machine is Linux): read `docs/windows.md` first.
 
 ## Before suggesting "next steps"
 
