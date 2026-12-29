@@ -6,15 +6,19 @@ import discord
 
 
 def owners(app: discord.AppInfo | None) -> set[int]:
-    """The bot's owners, from its Developer Portal app: the account that owns
-    it, or a team's admins and developers. main.py sets them on the bot at
-    login, so no owner id goes in .env. Nobody before login (tests)."""
+    """The bot's owners: whoever owns its Developer Portal app (a team's admins
+    and developers), plus OWNER_ID from .env when it's set. main.py sets them on
+    the bot at login. Only OWNER_ID before login (tests)."""
+    found = set()
+    value = os.getenv("OWNER_ID", "").strip()
+    if value.isdigit():
+        found.add(int(value))
     if app is None:
-        return set()
+        return found
     if app.team:
         allowed = (discord.TeamMemberRole.admin, discord.TeamMemberRole.developer)
-        return {member.id for member in app.team.members if member.role in allowed}
-    return {app.owner.id}
+        return found | {m.id for m in app.team.members if m.role in allowed}
+    return found | {app.owner.id}
 
 
 def is_owner(user_id: int, client: discord.Client) -> bool:

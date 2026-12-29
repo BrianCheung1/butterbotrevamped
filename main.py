@@ -79,8 +79,10 @@ class MyBot(commands.Bot):
         """
         from butterbot.core import checks  # reads .env on import: after load_dotenv
 
-        self.owner_ids = checks.owners(self.application)  # from the Developer Portal
-        self.logger.info(f"Bot owners from the Developer Portal: {len(self.owner_ids)}")
+        self.owner_ids = checks.owners(self.application)
+        self.logger.info(
+            f"Bot owners (Developer Portal + OWNER_ID): {len(self.owner_ids)}"
+        )
         self.version = await asyncio.to_thread(released_version)
         await self._init_db()
         await self._init_services()

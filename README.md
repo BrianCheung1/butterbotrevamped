@@ -97,6 +97,7 @@ the database. The live bot runs 24/7 on a server; see [deploy/README.md](deploy/
 |---|---|
 | `TOKEN` | **Required.** The bot token from the Discord Developer Portal. |
 | `DEV_GUILD_ID` | **Required.** The server where the owner and dev commands are registered. The bot owner is whoever owns the app in the Developer Portal (a team's admins and developers). |
+| `OWNER_ID` | Another Discord user ID to treat as the bot owner, beside the Developer Portal owner. |
 | `INVITE_LINK` | `/invite` |
 | `VAL_KEY` | `/valorant` — a [HenrikDev](https://docs.henrikdev.xyz) API key. The bot sends at most 45 requests a minute; set `VAL_RATE_LIMIT` if your key allows a different number. |
 | `RIOT_KEY` | `/tft` — a Riot personal API key from the [Riot Developer Portal](https://developer.riotgames.com/). It allows 20 requests a second and 100 every 2 minutes, and the bot stays under that. |

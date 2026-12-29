@@ -1,4 +1,5 @@
-"""The bot's owners come from its Developer Portal app; DEV_GUILD_ID is required."""
+"""The bot's owners: the Developer Portal app's owner plus OWNER_ID; DEV_GUILD_ID
+is required."""
 
 from types import SimpleNamespace
 
@@ -12,7 +13,27 @@ def member(user_id, role):
     return SimpleNamespace(id=user_id, role=role)
 
 
+@pytest.fixture(autouse=True)
+def no_owner_id(monkeypatch):
+    monkeypatch.delenv("OWNER_ID", raising=False)
+
+
 def test_the_app_owner_is_the_bot_owner():
+    app = SimpleNamespace(team=None, owner=SimpleNamespace(id=42))
+    assert checks.owners(app) == {42}
+
+
+@pytest.mark.parametrize("value", ["7", " 7 "])
+def test_owner_id_adds_an_owner_beside_the_app_owner(monkeypatch, value):
+    monkeypatch.setenv("OWNER_ID", value)
+    app = SimpleNamespace(team=None, owner=SimpleNamespace(id=42))
+    assert checks.owners(app) == {7, 42}
+    assert checks.owners(None) == {7}
+
+
+@pytest.mark.parametrize("value", ["", "abc"])
+def test_a_blank_or_bad_owner_id_is_ignored(monkeypatch, value):
+    monkeypatch.setenv("OWNER_ID", value)
     app = SimpleNamespace(team=None, owner=SimpleNamespace(id=42))
     assert checks.owners(app) == {42}
 
