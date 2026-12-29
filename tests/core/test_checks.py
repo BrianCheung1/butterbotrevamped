@@ -41,3 +41,26 @@ def test_a_missing_dev_guild_id_says_what_to_set(monkeypatch, value):
     monkeypatch.setenv("DEV_GUILD_ID", value)
     with pytest.raises(RuntimeError, match="DEV_GUILD_ID is missing"):
         checks._dev_guild()
+
+
+def test_main_imports_checks_only_after_loading_env():
+    """checks reads DEV_GUILD_ID on import: a top-level import in main.py runs
+    before load_dotenv() and stops the bot at startup."""
+    import ast
+    from pathlib import Path
+
+    tree = ast.parse(Path("main.py").read_text())
+    top = [
+        node.module if isinstance(node, ast.ImportFrom) else alias.name
+        for node in tree.body
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        for alias in node.names
+    ]
+    names = [
+        f"{node.module}.{alias.name}"
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+    ]
+    assert "butterbot.core.checks" not in top
+    assert "butterbot.core.checks" not in names
