@@ -74,19 +74,22 @@ class MusicPanel(layout.OwnedLayout):
         playing = live and track is not None
         c = self.controls
         pause = "▶️ Resume" if self.player.paused else "⏸️ Pause"
+        # Fixed ids: the timer redraws the panel every few seconds, and a click
+        # on the copy still on someone's screen must reach the new buttons.
         buttons = [
-            layout.button(pause, c.pause if playing else None),
-            layout.button("⏭️ Skip", c.skip if playing else None),
-            layout.button("⏹️ Stop", c.stop if live else None, style=discord.ButtonStyle.danger),
-            layout.button("🔉", c.quieter if live and self.player.volume > rules.VOLUME_MIN else None),
-            layout.button("🔊", c.louder if live and self.player.volume < rules.VOLUME_MAX else None),
+            layout.button(pause, c.pause if playing else None, custom_id="music:pause"),
+            layout.button("⏭️ Skip", c.skip if playing else None, custom_id="music:skip"),
+            layout.button("⏹️ Stop", c.stop if live else None, style=discord.ButtonStyle.danger, custom_id="music:stop"),
+            layout.button("🔉", c.quieter if live and self.player.volume > rules.VOLUME_MIN else None, custom_id="music:quieter"),
+            layout.button("🔊", c.louder if live and self.player.volume < rules.VOLUME_MAX else None, custom_id="music:louder"),
         ]  # fmt: skip
         return layout.row(*buttons)
 
     def _more(self) -> discord.ui.ActionRow:
         """Add song, and a link to the song playing (YouTube or SoundCloud)."""
         live = not self.player.stopped
-        items = [layout.button("➕ Add song", self.controls.add if live else None)]
+        add = self.controls.add if live else None
+        items = [layout.button("➕ Add song", add, custom_id="music:add")]
         current = self.player.current
         if live and current is not None and current.page.startswith("http"):
             items.append(layout.button(current.source, url=current.page))

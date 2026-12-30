@@ -226,3 +226,19 @@ async def test_a_song_from_soundcloud_says_so(cog, server):
     assert [(b.label, b.url) for b in links] == [
         ("SoundCloud", "https://soundcloud.com/a/b")
     ]
+
+
+async def test_buttons_keep_their_ids_over_redraws(cog, server):
+    """A click on the copy of the panel still on someone's screen must reach
+    the redrawn one (the timer redraws it every few seconds)."""
+    await play(cog, server, member(server, 1), "first song")
+    shown = panel(cog, server)
+
+    def ids():
+        return sorted(
+            b.custom_id for b in shown.walk_children() if getattr(b, "custom_id", None)
+        )
+
+    before = ids()
+    shown.redraw()
+    assert ids() == before and "music:pause" in before
