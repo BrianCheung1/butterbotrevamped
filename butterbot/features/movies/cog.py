@@ -53,12 +53,15 @@ class Movies(commands.Cog):
 
     # ---------------- adding ----------------
 
-    async def _save(self, interaction: discord.Interaction, movie) -> bool:
+    async def _save(
+        self, interaction: discord.Interaction, movie, note: str | None
+    ) -> bool:
         added = await self.repo.add(
             interaction.guild_id,
             movie,
             interaction.user.id,
             interaction.user.display_name,
+            note,
         )
         if added:
             logger.info(

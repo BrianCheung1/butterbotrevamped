@@ -15,6 +15,7 @@ from tests.fakes import (
     FakeChannel,
     FakeInteraction,
     FakeUser,
+    choose,
     fill,
     http_error,
     layout_text,
@@ -100,7 +101,7 @@ async def test_pick_save_and_back(cog):
     [thumb] = [c for c in view.walk_children() if isinstance(c, discord.ui.Thumbnail)]
     assert thumb.media.url == "https://img/alien.jpg"
 
-    await press(view, "Save to server list", s := in_server())
+    await save_picked(view, s := in_server())
     assert "Saved by" in layout_text(view) and s.edits
     assert [m.title for m in await cog.repo.for_guild(1)] == ["Alien"]
     saved = next(c for c in view.walk_children() if getattr(c, "label", "") == "Saved")
@@ -109,7 +110,7 @@ async def test_pick_save_and_back(cog):
     await press(view, "Back to results", in_server())
     assert layout_text(view).startswith("## 🎬 Results for")
     await pick(view, "tt1", in_server())
-    await press(view, "Save to server list", in_server())
+    await save_picked(view, in_server())
     assert "Already on this server's list" in layout_text(view)
     assert len(await cog.repo.for_guild(1)) == 1
 
@@ -221,6 +222,14 @@ async def card(cog, imdb_id="tt0", who=None, board=None):
     [reply] = i.sent or i.followups
     assert reply["ephemeral"]
     return reply["view"]
+
+
+async def save_picked(picker, who, note=""):
+    """Press Save to server list and send its form with `note`."""
+    await press(picker, "Save to server list", i := in_server())
+    [form] = i.modals
+    fill(form, "note", note)
+    await form.on_submit(who)
 
 
 def labels(view) -> list[str]:
@@ -412,8 +421,9 @@ async def test_add_a_movie_from_the_board(cog, channel):
     assert reply["ephemeral"]
     picker = reply["view"]
     await pick(picker, "tt1", member())
-    await press(picker, "Save to server list", member())
+    await save_picked(picker, member(), note="  Watch   it in the dark ")
     saved = await cog.repo.get(1, "tt1")
+    assert saved.added_note == "Watch it in the dark"  # spaces tidied
     assert saved.details.director == "Ridley Scott"  # details kept at add
     assert "**[Alien]" in layout_text(board_edits(channel, message_id)[-1]["view"])
 
@@ -456,3 +466,84 @@ def test_old_boards_keep_working_after_a_restart(cog):
     ids = {getattr(c, "custom_id", None) for c in registered.walk_children()}
     assert {"movie:open", "movie:tonight", "movie:add", "movie:full"} <= ids
     assert registered.is_persistent()
+
+
+async def test_the_save_form_note_shows_on_the_card_escaped(cog, channel):
+    view = (await search(cog)).followups[0]["view"]
+    await pick(view, "tt1", in_server())
+    await press(view, "Save to server list", i := in_server())
+    [form] = i.modals
+    assert not form.note.required  # the note is optional
+    await save_picked(view, in_server())
+    assert (await cog.repo.get(1, "tt1")).added_note is None  # left empty
+    await press(view, "Back to results", in_server())
+    await pick(view, "tt2", in_server())
+    await save_picked(view, in_server(), note="**best** @everyone")
+    text = layout_text(await card(cog, "tt2"))
+    assert "💬 “\\*\\*best\\*\\* @\u200beveryone”" in text
+
+
+async def test_rate_and_comment_form_saves_both_and_prefills(cog, channel):
+    await save(cog, 1)
+    view = await card(cog, who=member(8, "Dallas"))
+    await press(view, "Rate & comment", i := member(8, "Dallas"))
+    [form] = i.modals
+    assert form.comment.default is None
+    choose(form, "score", "7")
+    fill(form, "comment", "Slow start, great ending")
+    await form.on_submit(member(8, "Dallas"))
+    text = layout_text(view)
+    assert "You rated it **7/10** with your comment." in text
+    assert "Dallas (you)\n-# 💬 “Slow start, great ending”" in text
+    assert "Edit comment" in labels(view)
+
+    await pick(view, "9", member(8, "Dallas"))  # the quick menu keeps it
+    [r] = await cog.repo.ratings(1, "tt0")
+    assert (r.score, r.comment) == (9, "Slow start, great ending")
+
+    await press(view, "Edit comment", i := member(8, "Dallas"))
+    [form] = i.modals
+    assert form.comment.default == "Slow start, great ending"
+    assert [o.value for o in form.score.options if o.default] == ["9"]
+    choose(form, "score", "9")
+    fill(form, "comment", "   ")  # emptied: the comment goes
+    await form.on_submit(member(8, "Dallas"))
+    [r] = await cog.repo.ratings(1, "tt0")
+    assert (r.score, r.comment) == (9, None)
+    assert "Rate & comment" in labels(view)
+
+
+async def test_a_review_of_a_removed_movie_is_refused(cog, channel):
+    await save(cog, 1)
+    view = await card(cog, who=member(8, "Dallas"))
+    await press(view, "Rate & comment", i := member(8, "Dallas"))
+    [form] = i.modals
+    await cog.repo.remove(1, "tt0")
+    choose(form, "score", "5")
+    await form.on_submit(member(8, "Dallas"))
+    assert await cog.repo.ratings(1, "tt0") == []
+    assert "That movie was removed." in layout_text(view)
+
+
+async def test_long_comments_show_fewer_ratings_not_an_overfull_card(cog, channel):
+    await save(cog, 1)
+    for n in range(15):
+        await cog.repo.review(
+            1, "tt0", 100 + n, f"Fan {n:02}".ljust(32, "!"), 8, "*" * 120
+        )  # fmt: skip (escaped, twice as long)
+    view = await card(cog)
+    text = layout_text(view)
+    assert "-# and " in text and len(text) < 4000
+
+
+async def test_the_save_form_saves_the_movie_it_was_opened_for(cog, channel):
+    view = (await search(cog)).followups[0]["view"]
+    await pick(view, "tt1", in_server())
+    await press(view, "Save to server list", i := in_server())
+    [form] = i.modals
+    await press(view, "Back to results", in_server())
+    await pick(view, "tt2", in_server())  # Aliens shown while the form is open
+    fill(form, "note", "The first one")
+    await form.on_submit(in_server())
+    assert [m.title for m in await cog.repo.for_guild(1)] == ["Alien"]
+    assert "Save to server list" in labels(view)  # Aliens isn't saved

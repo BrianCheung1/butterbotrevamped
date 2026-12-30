@@ -290,6 +290,7 @@ CREATE TABLE IF NOT EXISTS movies (
     watched_at TIMESTAMP,
     watched_by_id INTEGER,
     watched_by_name TEXT,
+    added_note TEXT,  -- what the adder wrote about it (optional)
     UNIQUE (guild_id, imdb_id)
 );
 
@@ -300,6 +301,7 @@ CREATE TABLE IF NOT EXISTS movie_ratings (
     user_id INTEGER NOT NULL,
     user_name TEXT NOT NULL,
     score INTEGER NOT NULL CHECK (score BETWEEN 1 AND 10),
+    comment TEXT,  -- what they wrote with their score (optional)
     rated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (guild_id, imdb_id, user_id)
 );

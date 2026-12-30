@@ -13,6 +13,18 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.97.0 - 2026-12-30
+
+Say something about a movie when you add it or rate it.
+
+### New
+
+- 🎬 Saving a movie to the server's list asks for a short note on why to watch it
+  (optional). It shows under "Added by" on the movie's card.
+- 🎬 **Rate & comment** on a movie's card: pick a score and write a short comment
+  (optional). Comments show under each rating. Press **Edit comment** to change yours,
+  or empty it to remove it. The rating menu still changes just your score.
+
 ## 1.96.0 - 2026-12-30
 
 Pick your song from a list, and music can be heard now.
