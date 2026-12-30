@@ -53,14 +53,22 @@ class PatchNotes(commands.Cog):
         task.add_done_callback(self._tasks.discard)
 
     async def announce(self) -> None:
-        """Post each new release, recording it once posted. One that fails is
-        tried again at the next start; the ones after it wait, so versions
-        are always announced in order."""
+        """Post each new release, recording it once posted. One that fails
+        (an error, or every post refused, like a rate limit) is tried again at
+        the next start; the ones after it wait, so versions are always
+        announced in order."""
         try:
             for release in await self.service.to_announce():
                 stats = await self.bot.channels.broadcast(
                     self.bot, KEY, release_card(release)
                 )
+                if stats.failed and not stats.sent:
+                    logger.warning(
+                        f"v{release.version} wasn't posted anywhere "
+                        f"({embeds.plural(stats.failed, 'failed post')}); "
+                        "trying at next start"
+                    )
+                    return
                 await self.service.announced(release)
                 logger.info(
                     f"Announced v{release.version} in {embeds.plural(stats.sent, 'server')}"
