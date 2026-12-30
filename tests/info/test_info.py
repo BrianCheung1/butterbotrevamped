@@ -23,7 +23,7 @@ async def test_help_groups_by_feature(tmp_path):
 async def test_help_marks_mod_only_and_permission_commands(tmp_path):
     from butterbot.features.info.help import (
         MOD_NOTE,
-        HelpLayout,
+        help_post,
         overview_items,
         restriction,
         section_items,
@@ -73,11 +73,8 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
         assert "New here? Start with this" in overview[1]
         assert len(overview) <= 16
 
-        view = HelpLayout(1, groups, "1.17.0")  # every page fits Discord's limits
-        for key in ["overview", *found]:
-            view.key = key
-            view.redraw()
-            assert text(view)
+        for key in ["overview", *found]:  # every page fits Discord's limits
+            assert text(help_post(1, groups, "1.17.0", key))
     finally:
         for name in list(bot.extensions):
             await bot.unload_extension(name)

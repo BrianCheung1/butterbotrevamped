@@ -12,6 +12,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from butterbot.core import app_emojis, cache
+from butterbot.core import lasting as lasting_screens
 from butterbot.core.checklist import Entry, RemoveChecklist
 from butterbot.core.checks import DEV_GUILD, is_owner_or_mod_check
 from butterbot.core.clock import utcnow
@@ -147,6 +148,9 @@ class Valorant(commands.Cog):
 
     async def cog_load(self) -> None:
         lasting(self.bot, views.BOARD_KEY, self._board_page)
+        lasting_screens.register(
+            self.bot, views.LIST_KEY, self._list_page, views.LIST_HINT
+        )
         self.bot.riot_links.register("valorant", Game(self._find, self._open_linked))
         if not self.api.configured:
             logger.warning("VAL_KEY is not set; Valorant commands will say so.")
@@ -196,6 +200,7 @@ class Valorant(commands.Cog):
 
     async def cog_unload(self) -> None:
         forget(views.BOARD_KEY)
+        lasting_screens.forget(views.LIST_KEY)
         self.bot.riot_links.forget("valorant")
         for task in self._loading:
             task.cancel()
@@ -713,8 +718,17 @@ class Valorant(commands.Cog):
                 "Not on the leaderboard",
             )
             return
-        screen = views.LeaderboardScreen(board, interaction, self.service.pi_board)
-        await screen.open(interaction)
+        post = views.leaderboard_post(
+            board, None, views.BoardState(), interaction.user.id
+        )
+        await interaction.followup.send(view=post)
+
+    async def _list_page(self, interaction: discord.Interaction, owner: int, state):
+        """A click on /valorant leaderboard, maybe after a restart."""
+        shown = views.BoardState.read(state)
+        board = await self.service.leaderboard()
+        pied = await self.service.pi_board() if shown.counted else None
+        return views.leaderboard_post(board, pied, shown, owner)
 
     @app_commands.command(
         name="valorant-remove",

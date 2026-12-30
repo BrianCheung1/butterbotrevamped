@@ -6,6 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from butterbot.core import lasting as lasting_screens
 from butterbot.core.layout import Post, Still
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import LOOKUP_ERRORS, find_postable
@@ -19,15 +20,18 @@ from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.stats.views import (
     BOARD_CHOICES,
     BOARD_KEY,
+    LIST_HINT,
+    LIST_KEY,
     OVERVIEW,
-    LeaderboardScreen,
     Page,
     StatsScreen,
     game_stats_page,
     heist_steal_page,
     lasting_board,
+    leaderboard_post,
     load_all,
     lottery_stats_page,
+    read_list_state,
     records_page,
     work_stats_page,
 )
@@ -200,6 +204,7 @@ class Leaderboard(commands.Cog):
 
     async def cog_load(self) -> None:
         lasting(self.bot, BOARD_KEY, self._render)
+        lasting_screens.register(self.bot, LIST_KEY, self._list_page, LIST_HINT)
         start_jobs(self.bot, self.daily_post)
 
     async def _render(self, interaction: discord.Interaction, kind: str, page: int):
@@ -214,6 +219,7 @@ class Leaderboard(commands.Cog):
 
     def cog_unload(self) -> None:
         forget(BOARD_KEY)
+        lasting_screens.forget(LIST_KEY)
         self.daily_post.cancel()
 
     @app_commands.command(name="leaderboard", description="See the leaderboards.")
@@ -238,9 +244,17 @@ class Leaderboard(commands.Cog):
         await interaction.response.defer()
         kind = board.value if board else OVERVIEW
         boards, load = await self._load(kind, interaction.guild)
-        await LeaderboardScreen(
-            boards, kind, interaction.guild, load, interaction
-        ).open(interaction)
+        await interaction.followup.send(
+            view=leaderboard_post(
+                kind, boards, interaction.guild, 0, interaction.user.id
+            )
+        )
+
+    async def _list_page(self, interaction: discord.Interaction, owner: int, state):
+        """A click on /leaderboard, maybe after a restart."""
+        kind, page = read_list_state(state)
+        boards, _ = await self._load(kind, interaction.guild)
+        return leaderboard_post(kind, boards, interaction.guild, page, owner)
 
     async def _load(self, kind: str, guild: discord.Guild | None):
         """(the boards `kind` shows, by key; a loader for more of this

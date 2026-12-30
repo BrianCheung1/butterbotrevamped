@@ -6,6 +6,7 @@ import dataclasses
 import discord
 import pytest
 
+from butterbot.core import lasting
 from butterbot.core.embeds import Color
 from butterbot.features.valorant import cog as cog_module
 from butterbot.features.valorant import rules, views
@@ -27,6 +28,7 @@ from tests.fakes import (
     pick,
     pick_many,
     press,
+    redrawn,
 )
 from tests.valorant.test_rules import NOW
 from tests.valorant.test_screens import mmr_report, stats_report
@@ -91,6 +93,12 @@ def cog(db):
 
 async def saved_report(n=20):
     return dataclasses.replace(await stats_report(n), source="saved")
+
+
+async def click(screen, label):
+    """Press a button on a lasting screen: the screen it drew."""
+    await press(screen, label, pressed := FakeInteraction())
+    return redrawn(pressed)
 
 
 # ---------------- Errors ----------------
@@ -367,17 +375,16 @@ async def test_the_leaderboard(cog):
 
 async def test_the_leaderboards_games_pied_tab(cog):
     cog.service = Service()
+    lasting.register(cog.bot, views.LIST_KEY, cog._list_page, views.LIST_HINT)
     await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
     screen = i.followups[0]["view"]
-    assert not screen.is_finished()  # one page, but tabs to press
-    await press(screen, "π Games pied", click := FakeInteraction())
-    text = layout_text(screen)
+    await press(screen, "π Games pied", pressed := FakeInteraction())
+    text = layout_text(screen := redrawn(pressed))
     assert "`1     3      -` amy#EU2\n❔ `2     1      -` BoB#NA1" in text
     assert "2 players • 40/52 games read" in text
-    assert click.response.is_done()  # deferred while it reads the saved games
-    await press(screen, "Ranks", FakeInteraction())
-    await press(screen, "π Games pied", FakeInteraction())
-    assert cog.service.pi_reads == 1  # read once per screen
+    assert pressed.response.is_done()  # deferred while it reads the saved games
+    screen = await click(screen, "Ranks")
+    assert cog.service.pi_reads == 1  # the Ranks tab doesn't need saved games
 
 
 async def test_finding_one_player_on_the_leaderboard(cog):
@@ -480,18 +487,19 @@ async def test_games_pied_switches_between_this_act_and_all_time(cog):
         )  # fmt: skip
 
     cog.service.pi_board = pi_board
+    lasting.register(cog.bot, views.LIST_KEY, cog._list_page, views.LIST_HINT)
     await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
     screen = i.followups[0]["view"]
-    await press(screen, "π Games pied", FakeInteraction())
+    screen = await click(screen, "π Games pied")
     text = layout_text(screen)  # opens on this act
     assert "`1     1      -` BoB#NA1" in text and "amy" not in text
     assert "1 player • V26 Act 6 • 9 games read" in text
-    await press(screen, "All time", FakeInteraction())
+    screen = await click(screen, "All time")
     text = layout_text(screen)
     assert "`1     3      -` amy#EU2" in text
     assert "40/52 games read" in text
     assert "Counting from <t:1791943969:D>. A game counts once" in text
-    await press(screen, "This act", FakeInteraction())
+    screen = await click(screen, "This act")
     text = layout_text(screen)
     assert "amy" not in text and "Counting from" not in text
 
@@ -507,17 +515,16 @@ async def test_4_20s_and_goose_eggs_have_their_own_tabs(cog):
         return PiBoard([], 40, 40, others={"blaze": (blazed, []), "zero": (eggs, eggs)})
 
     cog.service.pi_board = pi_board
+    lasting.register(cog.bot, views.LIST_KEY, cog._list_page, views.LIST_HINT)
     await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
     screen = i.followups[0]["view"]
-    labels = [
-        c.label for c in screen.walk_children() if isinstance(c, discord.ui.Button)
-    ]
+    labels = [c.item.label for c in screen.walk_children() if hasattr(c, "item")]
     assert labels == ["Ranks", "π Games pied", "🌿 4/20s", "🥚 Goose eggs", "Openers"]
-    await press(screen, "🌿 4/20s", FakeInteraction())
+    screen = await click(screen, "🌿 4/20s")
     text = layout_text(screen)
     assert "Most 4/20s" in text and "Exact" in text and "amy#EU2" in text
     assert "4/20: your score hit 4 kills, 20 deaths" in text
-    await press(screen, "🥚 Goose eggs", FakeInteraction())
+    screen = await click(screen, "🥚 Goose eggs")
     text = layout_text(screen)
     assert "Most goose eggs" in text and "BoB#NA1" in text
     assert "Exact" not in text  # a 0-kill game can only end on it
@@ -535,13 +542,14 @@ async def test_the_openers_tab_ranks_first_bloods_and_deaths_by_share(cog):
         return PiBoard([], 40, 40, others={"fb": (fb, []), "fd": (fd, fd)})
 
     cog.service.pi_board = pi_board
+    lasting.register(cog.bot, views.LIST_KEY, cog._list_page, views.LIST_HINT)
     await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
     screen = i.followups[0]["view"]
-    await press(screen, "Openers", FakeInteraction())
+    screen = await click(screen, "Openers")
     text = layout_text(screen)
     assert "Most first bloods" in text and "412/2,950" in text and "14.0%" in text
     assert "amy#EU2" in text and "% of rounds, so more games" in text
-    await press(screen, "First deaths", FakeInteraction())
+    screen = await click(screen, "First deaths")
     text = layout_text(screen)
     assert "Most first deaths" in text and "300/1,000" in text and "30.0%" in text
     assert "BoB#NA1" in text

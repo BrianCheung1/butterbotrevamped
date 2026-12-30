@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.101.0 - 2026-12-30
+
+Leaderboards, `/help` and `/patchnotes` keep working after the bot updates.
+
+### Changed
+
+- 🏆 **`/leaderboard`, `/valorant leaderboard` and `/tft leaderboard`** no longer grey out
+  when the bot restarts or updates: their tabs, menus and pages keep working, and each
+  click shows the latest standings.
+- 📖 **`/help` and `/patchnotes`** keep working after a restart too.
+
 ## 1.100.0 - 2026-12-30
 
 `/movies` and `/settings notifications`: two commands renamed.

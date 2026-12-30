@@ -6,10 +6,8 @@ from collections import defaultdict
 import discord
 from discord import app_commands
 
-from butterbot.core import layout
+from butterbot.core import lasting, layout
 from butterbot.core.checks import is_owner_or_mod_check
-from butterbot.core.layout import OwnedLayout
-from butterbot.core.views import UNTIL_RESTART
 
 OVERVIEW = "overview"  # Discord needs a non-empty option value
 CATEGORIES = {
@@ -158,44 +156,35 @@ def section_items(key: str, groups: dict[str, list]) -> list:
     return [*items, layout.small(footer)]
 
 
-class HelpLayout(OwnedLayout):
-    """The overview, or one section's commands, with a menu to switch."""
+HELP_KEY = "help"  # /help's lasting screen (decision 0015)
+HELP_HINT = "Run `/help` to open your own."
 
-    def __init__(
-        self, owner_id: int, groups: dict[str, list], version: str | None = None
-    ) -> None:
-        super().__init__(
-            owner_id, hint="Run `/help` to open your own.", timeout=UNTIL_RESTART
+
+def help_post(
+    owner: int, groups: dict[str, list], version: str | None, key: str = OVERVIEW
+) -> layout.Post:
+    """The overview, or one section's commands, with a menu to switch.
+    Lasting: the menu still works after a restart (its option is the section
+    it opens)."""
+    found = sections(groups)
+    if key not in found:
+        key = OVERVIEW  # an old menu's section that has no commands now
+    items = (
+        overview_items(groups, version)
+        if key == OVERVIEW
+        else section_items(key, groups)
+    )
+    choices = [(OVERVIEW, ("📖", "Overview", "Getting started and every category"))]
+    choices += [(k, section_label(k)) for k in found]
+    options = [
+        discord.SelectOption(
+            label=name, value=k, emoji=icon, description=about[:100],
+            default=k == key,
         )
-        self.groups = groups
-        self.version = version
-        self.key = OVERVIEW
-
-    def draw(self) -> None:
-        if self.key == OVERVIEW:
-            items = overview_items(self.groups, self.version)
-        else:
-            items = section_items(self.key, self.groups)
-        menu = discord.ui.Select(
-            placeholder="Choose a category...", options=self.options()
-        )
-        menu.callback = self.pick
-        self.add_item(layout.card(*items, layout.row(menu)))
-
-    def options(self) -> list[discord.SelectOption]:
-        choices = [(OVERVIEW, ("📖", "Overview", "Getting started and every category"))]
-        choices += [(key, section_label(key)) for key in sections(self.groups)]
-        return [
-            discord.SelectOption(
-                label=name, value=key, emoji=icon, description=about[:100],
-                default=key == self.key,
-            )
-            for key, (icon, name, about) in choices[:25]
-        ]  # fmt: skip
-
-    async def pick(self, interaction: discord.Interaction) -> None:
-        self.key = interaction.data["values"][0]
-        await self.show(interaction)
+        for k, (icon, name, about) in choices[:25]
+    ]  # fmt: skip
+    menu = lasting.menu(HELP_KEY, owner, "s", options, "Choose a category...")
+    return layout.Post(layout.card(*items, layout.row(menu)))
 
 
 def command_groups(tree: app_commands.CommandTree) -> dict[str, list]:

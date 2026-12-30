@@ -3,17 +3,16 @@ announced (once, and only from main), and /patchnotes."""
 
 from datetime import date
 
-import discord
 import pytest
 
-from butterbot.core import changelog
+from butterbot.core import changelog, lasting
 from butterbot.core.changelog import ChangelogError, Release
 from butterbot.features.patchnotes import rules
 from butterbot.features.patchnotes.cog import PatchNotes
 from butterbot.features.patchnotes.repository import PatchNoteRepository
 from butterbot.features.patchnotes.service import PatchNoteService
-from butterbot.features.patchnotes.views import release_card
-from tests.fakes import FakeBot, FakeInteraction, layout_text, pick, press
+from butterbot.features.patchnotes.views import NOTES_HINT, NOTES_KEY, release_card
+from tests.fakes import FakeBot, FakeInteraction, layout_text, pick, press, redrawn
 
 TEXT = """# Changelog
 
@@ -211,7 +210,9 @@ def versions(count: int) -> list[Release]:
 def make_cog(db, releases) -> PatchNotes:
     bot = FakeBot(db)
     bot.patchnotes = service(db, releases)
-    return PatchNotes(bot)
+    cog = PatchNotes(bot)
+    lasting.register(bot, NOTES_KEY, cog._notes_page, NOTES_HINT)  # as cog_load
+    return cog
 
 
 async def open_list(cog) -> tuple[dict, object]:
@@ -221,8 +222,19 @@ async def open_list(cog) -> tuple[dict, object]:
 
 
 def menu_values(view) -> list[str]:
-    [menu] = [c for c in view.walk_children() if isinstance(c, discord.ui.Select)]
-    return [o.value for o in menu.options]
+    """The versions the list's menu opens ("r.1.2.0" opens 1.2.0)."""
+    [menu] = [c.item for c in view.walk_children() if isinstance(c, lasting.Choose)]
+    return [o.value.removeprefix("r.") for o in menu.options]
+
+
+async def click(view, label: str):
+    await press(view, label, i := FakeInteraction())
+    return redrawn(i)
+
+
+async def open_version(view, version: str):
+    await pick(view, f"r.{version}", i := FakeInteraction())
+    return redrawn(i)
 
 
 async def test_patchnotes_lists_versions_with_their_summaries(db):
@@ -232,32 +244,36 @@ async def test_patchnotes_lists_versions_with_their_summaries(db):
     assert "Summary of 1.1.0" in text
     assert "Butterbot is on **v1.17.0**." in text  # FakeBot's version
     assert menu_values(view) == ["1.2.0", "1.1.0", "1.0.0"]
-    assert not [c for c in view.walk_children() if getattr(c, "label", "") == "Next"]
+    assert not [c for c in view.walk_children() if isinstance(c, lasting.Press)]
     assert "embed" not in reply
 
 
 async def test_picking_a_version_shows_the_patch_and_back_returns(db):
     _, view = await open_list(make_cog(db, versions(3)))
-    await pick(view, "1.1.0", i := FakeInteraction())
-    assert i.edits[0]["embed"] is None  # an old embed message becomes the card
+    await pick(view, "r.1.1.0", i := FakeInteraction())
+    assert i.original_edits[0]["embed"] is None  # an old embed becomes the card
+    view = redrawn(i)
     assert "Butterbot v1.1.0" in layout_text(view)
     assert "Thing in 1.1.0" in layout_text(view)
-    await press(view, "Older", FakeInteraction())
+    view = await click(view, "Older")
     assert "Butterbot v1.0.0" in layout_text(view)
-    assert all(
-        c.disabled for c in view.walk_children() if getattr(c, "label", "") == "Older"
-    )  # the oldest
-    await press(view, "All versions", FakeInteraction())
+    [older] = [
+        c.item
+        for c in view.walk_children()
+        if isinstance(c, lasting.Press) and c.item.label == "Older"
+    ]
+    assert older.disabled  # the oldest
+    view = await click(view, "All versions")
     assert layout_text(view).startswith("## 🛠️ Patch notes")
 
 
 async def test_a_long_list_pages_and_back_keeps_the_page(db):
     _, view = await open_list(make_cog(db, versions(12)))
     assert menu_values(view)[0] == "1.11.0" and len(menu_values(view)) == 10
-    await press(view, "Next", FakeInteraction())
+    view = await click(view, "Next")
     assert menu_values(view) == ["1.1.0", "1.0.0"]
-    await pick(view, "1.0.0", FakeInteraction())
-    await press(view, "All versions", FakeInteraction())
+    view = await open_version(view, "1.0.0")
+    view = await click(view, "All versions")
     assert menu_values(view) == ["1.1.0", "1.0.0"]  # still page 2
 
 
@@ -266,8 +282,17 @@ async def test_patchnotes_opens_the_chosen_version(db):
     await cog.patchnotes.callback(cog, i := FakeInteraction(), "v1.0.0")
     [reply] = i.sent
     assert "Butterbot v1.0.0" in layout_text(reply["view"])
-    await press(reply["view"], "All versions", FakeInteraction())
-    assert menu_values(reply["view"]) == ["1.1.0", "1.0.0"]  # its page
+    view = await click(reply["view"], "All versions")
+    assert menu_values(view) == ["1.1.0", "1.0.0"]  # its page
+
+
+async def test_a_version_no_longer_listed_opens_the_list(db):
+    """An old button after its version left CHANGELOG.md."""
+    from butterbot.features.patchnotes.views import notes_post
+
+    assert layout_text(notes_post(versions(2), 1, "r.0.1.0")).startswith(
+        "## 🛠️ Patch notes"
+    )
 
 
 async def test_a_version_can_be_typed_with_a_capital_v(db):

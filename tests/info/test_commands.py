@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import discord
 import pytest
 
+from butterbot.core import lasting
 from butterbot.features.info.cog import Info
 from butterbot.features.moderation.cog import Moderation
 from tests.fakes import (
@@ -15,6 +16,7 @@ from tests.fakes import (
     items,
     layout_text,
     pick,
+    redrawn,
 )
 
 
@@ -33,17 +35,19 @@ async def test_help_opens_on_the_overview_and_shows_a_category(info):
     assert "embed" not in reply  # a V2 screen
     view = reply["view"]
     assert layout_text(view).startswith("## 📖 Butterbot Help")
+    await info.cog_load()  # its menu is lasting: registered at startup
     await pick(view, "server", p := FakeInteraction())
-    [edit] = p.edits
-    assert edit["embed"] is None and edit["view"] is view
-    assert "/mute" in layout_text(
-        view
-    ) and "Everything Butterbot can do" not in layout_text(view)
-    menu = next(c for c in items(view) if isinstance(c, discord.ui.Select))
+    [edit] = p.original_edits
+    assert edit["embed"] is None
+    view = redrawn(p)
+    text = layout_text(view)
+    assert "/mute" in text and "Everything Butterbot can do" not in text
+    menu = next(c.item for c in items(view) if isinstance(c, lasting.Choose))
     assert [o.value for o in menu.options if o.default] == ["server"]
 
-    assert not await view.interaction_check(other := FakeInteraction(FakeUser(999)))
+    await pick(view, "bot", other := FakeInteraction(FakeUser(999)))
     assert "aren't yours" in other.sent[0]["embed"].description
+    assert not other.original_edits
 
 
 async def test_invite_links_to_the_bots_own_id(info):

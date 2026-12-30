@@ -230,6 +230,11 @@ class OwnedView(Owned, discord.ui.View):
         self.own(owner_id, hint, origin)
 
 
+def tab_style(active: bool) -> discord.ButtonStyle:
+    """A tab's colour: the open tab blue, the others grey."""
+    return discord.ButtonStyle.primary if active else discord.ButtonStyle.secondary
+
+
 def tab_button(
     label: str,
     emoji: str | None,
@@ -245,7 +250,7 @@ def tab_button(
     button = discord.ui.Button(
         label=label,
         emoji=emoji,
-        style=discord.ButtonStyle.primary if active else discord.ButtonStyle.secondary,
+        style=tab_style(active),
         disabled=active and not reopen,
         row=row,
     )

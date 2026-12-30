@@ -12,6 +12,15 @@ is in [`ui-style.md`](ui-style.md). The short rules are in `CLAUDE.md`.
   and Previous/Next show only with more than one page.
 - **`layout.Still(*items)`**: a card with nothing to press (`/profile`). Not a panel, so
   never greyed out.
+- **`core.lasting`**: a command's screen that keeps working after a restart or crash
+  (decision 0015: the command leaderboards, `/help`, `/patchnotes`). Nothing is kept in
+  memory: each control's custom_id holds the screen's key, its owner (0: anyone) and a
+  short state ("pi.t.fb.2"), and a click draws that state again as a `layout.Post`.
+  Register the renderer in `cog_load` (`lasting.register(bot, key, render, hint)`),
+  build controls with `lasting.button`/`tab`/`pages`/`menu` (each with its own `slot`),
+  and read any state back safely: an old button may name a tab or page that's gone.
+  `layout.owned_list` is `lasting_list` with an owner. Tests follow a click with
+  `redrawn(interaction)`.
 - **`layout.LastingLayout`**: a public panel whose buttons must work after a restart (the
   lottery panel): fixed `custom_id`s, one copy registered with `bot.add_view` in
   `cog_load`, each post redrawn with `edit(view=..., embed=None)`.
@@ -99,6 +108,8 @@ the bot redraws it without a click.
 | Nightly leaderboards (server, Valorant, TFT) | No: a new post each night | `pagination.lasting`: the custom_id holds board, part and page, a click draws it fresh |
 | Streak reminder DM | Once, when Claim daily takes its button off | `LastingLayout` |
 | `/profile` Stats buttons | No | Dynamic item (`riot/cog.py`) |
+| `/leaderboard`, `/valorant leaderboard`, `/tft leaderboard` | No: each click draws the board as it is then | `core.lasting` (decision 0015): owner and state in each custom_id |
+| `/help`, `/patchnotes` | No | `core.lasting` |
 | Link buttons (mod log Jump to message, `/invite`, Tracker.gg) | No | Links: nothing to answer |
 
 **Until restart**: `UNTIL_RESTART`, in `PANELS`, count toward `PANEL_LIMIT` (50):
@@ -107,9 +118,7 @@ the bot redraws it without a click.
 |---|---|
 | `/valorant stats` | While its games load, until done or out of time |
 | `/valorant mmr`, leaderboard lookup card | No |
-| `/leaderboard`, `/valorant leaderboard`, `/tft leaderboard` | No |
 | `/stats`, `/tft stats` | No |
-| `/help`, `/patchnotes` | No |
 | Music panel | Song timer every 15 s while playing, and on queue changes; greys out when the music stops. One per server, so `limited = False`: never pushed out by the limit |
 
 **Timed**: grey out when the time ends (and on a clean stop):

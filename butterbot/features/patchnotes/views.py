@@ -4,11 +4,10 @@ from datetime import UTC, datetime, time
 
 import discord
 
-from butterbot.core import embeds, layout
+from butterbot.core import embeds, lasting, layout
 from butterbot.core.changelog import Release
 from butterbot.core.embeds import Color
-from butterbot.core.pagination import page_buttons, page_count
-from butterbot.core.views import UNTIL_RESTART
+from butterbot.core.pagination import clamp, page_count
 from butterbot.features.patchnotes import rules
 
 PER_PAGE = 10  # versions on one page of the list
@@ -35,115 +34,75 @@ def release_card(release: Release) -> layout.Still:
     return layout.Still(layout.card(*release_items(release), color=Color.SUCCESS))
 
 
-class PatchNotesView(layout.OwnedLayout):
-    """The list of versions, newest first, with a menu to open one; an open
-    version has Newer / Older buttons and a way back to the list."""
+NOTES_KEY = "patchnotes"  # /patchnotes' lasting screen (decision 0015)
+NOTES_HINT = "Run `/patchnotes` yourself."
 
-    def __init__(
-        self,
-        releases: list[Release],
-        interaction: discord.Interaction,
-        open_version: str | None = None,
-        current: str | None = None,
-    ) -> None:
-        super().__init__(
-            interaction.user.id,
-            hint="Run `/patchnotes` yourself.",
-            timeout=UNTIL_RESTART,
-            origin=interaction,
+
+def list_state(page: int) -> str:
+    return f"l.{page}"
+
+
+def read_state(version: str) -> str:
+    return f"r.{version}"
+
+
+def notes_post(
+    releases: list[Release], owner: int, state: str, current: str | None = None
+) -> layout.Post:
+    """/patchnotes: the list of versions, newest first, with a menu to open
+    one ("l.<page>"); an open version ("r.<version>") has Newer / Older
+    buttons and a way back to the list. Lasting: every click draws it again,
+    also after a restart. A version no longer listed opens the list."""
+    kind, _, value = state.partition(".")
+    versions = [r.version for r in releases]
+    if kind == "r" and value in versions:
+        return _release_post(releases, versions.index(value), owner)
+    pages = page_count(len(releases), PER_PAGE)
+    page = clamp(layout.page_number(value), pages)
+    shown = releases[page * PER_PAGE : (page + 1) * PER_PAGE]
+    options = [
+        discord.SelectOption(
+            label=f"v{r.version}",
+            value=read_state(r.version),
+            description=embeds.clip(r.summary, 100),
         )
-        self.releases = releases
-        self.current = current  # the version the bot runs
-        self.pages = page_count(len(releases), PER_PAGE)
-        self.reading: int | None = None  # index of the release being read
-        self.page = 0
-        if open_version is not None:
-            self._open(
-                next(i for i, r in enumerate(releases) if r.version == open_version)
-            )
-
-    # ---------------- Screens ----------------
-
-    def draw(self) -> None:
-        if self.reading is not None:
-            self._draw_release()
-            return
-        shown = self._page_releases()
-        menu = discord.ui.Select(
-            placeholder="Read a version…",
-            options=[
-                discord.SelectOption(
-                    label=f"v{r.version}",
-                    value=r.version,
-                    description=embeds.clip(r.summary, 100),
-                )
-                for r in shown
-            ],
-        )
-        menu.callback = self._pick
-        items = [layout.heading("🛠️ Patch notes")]
-        if self.current:
-            items.append(layout.text(f"Butterbot is on **v{self.current}**."))
-        items.append(
-            layout.text(
-                "\n\n".join(
-                    f"**v{r.version}** • {released_at(r)}\n{r.summary}" for r in shown
-                )
+        for r in shown
+    ]
+    menu = lasting.menu(NOTES_KEY, owner, "m", options, "Read a version…")
+    items = [layout.heading("🛠️ Patch notes")]
+    if current:
+        items.append(layout.text(f"Butterbot is on **v{current}**."))
+    items.append(
+        layout.text(
+            "\n\n".join(
+                f"**v{r.version}** • {released_at(r)}\n{r.summary}" for r in shown
             )
         )
-        # The menu picks what the card shows: inside it.
-        items.append(layout.row(menu))
-        if self.pages > 1:
-            items.append(layout.small(f"Page {self.page + 1}/{self.pages}"))
-        self.add_item(layout.card(*items))
-        if self.pages > 1:
-            self.add_item(layout.row(*page_buttons(self.page, self.pages, self._turn)))
+    )
+    items.append(layout.row(menu))  # the menu picks what the card shows: inside it
+    if pages > 1:
+        items.append(layout.small(f"Page {page + 1}/{pages}"))
+    nav = lasting.pages(NOTES_KEY, owner, page, pages, list_state)
+    return layout.Post(layout.card(*items), *([layout.row(*nav)] if pages > 1 else []))
 
-    def _draw_release(self) -> None:
-        release = self.releases[self.reading]
-        self.add_item(
-            layout.card(
-                *release_items(release),
-                layout.small(
-                    f"Version {self.reading + 1} of {len(self.releases)} • newest first"
-                ),
-                color=Color.SUCCESS,
-            )
-        )
-        buttons = [layout.button("All versions", self._back, emoji="📜")]
-        for label, emoji, step in (("Newer", "◀️", -1), ("Older", "▶️", 1)):
-            target = self.reading + step
-            go = None
-            if 0 <= target < len(self.releases):
 
-                async def go(interaction, target=target) -> None:
-                    await self._read(interaction, target)
-
-            buttons.append(layout.button(label, go, emoji=emoji))
-        self.add_item(layout.row(*buttons))
-
-    def _page_releases(self) -> list[Release]:
-        return self.releases[self.page * PER_PAGE : (self.page + 1) * PER_PAGE]
-
-    # ---------------- Moving around ----------------
-
-    def _open(self, index: int) -> None:
-        self.reading = index
-        self.page = index // PER_PAGE  # Back returns to the page holding it
-
-    async def _pick(self, interaction: discord.Interaction) -> None:
-        version = interaction.data["values"][0]
-        index = next(i for i, r in enumerate(self.releases) if r.version == version)
-        await self._read(interaction, index)
-
-    async def _read(self, interaction: discord.Interaction, index: int) -> None:
-        self._open(index)
-        await self.show(interaction)
-
-    async def _turn(self, interaction: discord.Interaction, page: int) -> None:
-        self.page = page
-        await self.show(interaction)
-
-    async def _back(self, interaction: discord.Interaction) -> None:
-        self.reading = None
-        await self.show(interaction)
+def _release_post(releases: list[Release], index: int, owner: int) -> layout.Post:
+    release = releases[index]
+    card = layout.card(
+        *release_items(release),
+        layout.small(f"Version {index + 1} of {len(releases)} • newest first"),
+        color=Color.SUCCESS,
+    )
+    buttons = [
+        lasting.button(NOTES_KEY, owner, "a", list_state(index // PER_PAGE),
+                       "All versions", emoji="📜")
+    ]  # fmt: skip
+    for slot, label, emoji, step in (("w", "Newer", "◀️", -1), ("o", "Older", "▶️", 1)):
+        target = index + step
+        inside = 0 <= target < len(releases)
+        to = releases[target if inside else index].version
+        buttons.append(
+            lasting.button(NOTES_KEY, owner, slot, read_state(to), label,
+                           emoji=emoji, disabled=not inside)
+        )  # fmt: skip
+    return layout.Post(card, layout.row(*buttons))

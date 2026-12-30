@@ -465,6 +465,30 @@ def test_lasting_layouts_are_few():
     assert found == set(LASTING)
 
 
+def test_lasting_screens_are_forgotten_on_unload():
+    """A cog that registers a core.lasting screen (decision 0015) forgets it
+    in cog_unload, so a reload doesn't leave the old cog drawing it."""
+
+    def keys(tree, name: str, arg: int) -> set[str]:
+        return {
+            ast.unparse(node.args[arg])
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and ast.unparse(node.func).split(".")[-1] == name
+            and "lasting" in ast.unparse(node.func)
+            and len(node.args) > arg
+        }
+
+    found = []
+    for path, tree in _files():
+        if path.parent == CORE:
+            continue
+        registered = keys(tree, "register", 1)
+        if registered != keys(tree, "forget", 0):
+            found.append(f"{path.relative_to(ROOT)}: {sorted(registered)}")
+    assert found == []
+
+
 # Panels left out of PANEL_LIMIT (`limited = False`), and why: one per server
 # at most, and it ends on its own, so they can't pile up.
 UNLIMITED = {

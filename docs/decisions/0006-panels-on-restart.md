@@ -1,5 +1,7 @@
 # 0006: Every panel greys out when the bot stops
 
+Partly replaced by 0015: the command leaderboards, `/help` and `/patchnotes` last.
+
 ## Context
 
 Owned panels (`views.Owned`: `OwnedView`, `OwnedLayout`, `PaginatedView`) live in memory.

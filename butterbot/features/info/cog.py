@@ -4,12 +4,9 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core import activity, embeds, layout
+from butterbot.core import activity, embeds, lasting, layout
 from butterbot.core.scheduling import keep_running, start_jobs
-from butterbot.features.info.help import (
-    HelpLayout,
-    command_groups,
-)
+from butterbot.features.info.help import HELP_HINT, HELP_KEY, command_groups, help_post
 from butterbot.features.info.rules import status_lines
 
 STATUS_EVERY = 3  # minutes each status line shows
@@ -21,9 +18,11 @@ class Info(commands.Cog):
         self.turn = 0  # which status line shows next
 
     async def cog_load(self) -> None:
+        lasting.register(self.bot, HELP_KEY, self._help_page, HELP_HINT)
         start_jobs(self.bot, self.rotate_status)
 
     def cog_unload(self) -> None:
+        lasting.forget(HELP_KEY)
         self.rotate_status.cancel()
 
     @tasks.loop(minutes=STATUS_EVERY)
@@ -59,9 +58,13 @@ class Info(commands.Cog):
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
     async def help_command(self, interaction: discord.Interaction) -> None:
         groups = command_groups(self.bot.tree)
-        await HelpLayout(interaction.user.id, groups, self.bot.version).open(
-            interaction
+        await interaction.response.send_message(
+            view=help_post(interaction.user.id, groups, self.bot.version)
         )
+
+    async def _help_page(self, interaction: discord.Interaction, owner: int, key):
+        """A section picked on /help, maybe after a restart."""
+        return help_post(owner, command_groups(self.bot.tree), self.bot.version, key)
 
     @app_commands.command(name="ping", description="Check the bot's latency.")
     async def ping(self, interaction: discord.Interaction) -> None:
