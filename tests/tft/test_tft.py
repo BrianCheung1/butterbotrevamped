@@ -5,10 +5,12 @@ import asyncio
 import json
 import re
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import discord
 import pytest
 
+from butterbot.core import lasting, layout
 from butterbot.features.tft import breakdowns, names, rules, views
 from butterbot.features.tft.api import (
     LATER,
@@ -20,7 +22,15 @@ from butterbot.features.tft.api import (
 )
 from butterbot.features.tft.repository import TftRepository
 from butterbot.features.tft.service import NoGames, TftService, _build_names
-from tests.fakes import FakeInteraction, items, layout_text, pick, press
+from tests.fakes import (
+    FakeInteraction,
+    FakeUser,
+    items,
+    layout_text,
+    pick,
+    press,
+    redrawn,
+)
 
 T0 = datetime(2026, 12, 1, 20, 0, tzinfo=UTC)
 NAMES = {
@@ -536,13 +546,19 @@ async def test_the_leaderboard_pages_and_medals(db):
     assert "-# Page 1/2 • 12 players • Ranks updated <t:" in post
     assert "No ranked players" in layout_text(views.board_post([], 0))
 
-    screen = views.LeaderboardScreen(players, i := FakeInteraction())
-    await screen.open(i)
+    async def render(interaction, owner, state):
+        return views.leaderboard_post(players, owner, layout.page_number(state))
+
+    lasting.register(SimpleNamespace(add_dynamic_items=lambda *_: None), views.LIST_KEY,
+                     render, views.LIST_HINT)  # fmt: skip
+    screen = views.leaderboard_post(players, 7, 0)  # /tft leaderboard, for user 7
     assert "-# Page 1/2 • 12 players • Ranks updated <t:" in layout_text(screen)
-    await press(screen, "Next", i)
-    text = layout_text(screen)
+    await press(screen, "Next", i := FakeInteraction(FakeUser(7)))
+    text = layout_text(screen := redrawn(i))
     assert "❔ `11  Gold I  89` P10#NA1" in text and "P0#" not in text
     assert "Page 2/2" in text
+    await press(screen, "Previous", other := FakeInteraction(FakeUser(8)))
+    assert not other.original_edits  # someone else's: refused
 
 
 async def test_a_wrong_region_keeps_the_saved_rank_and_region(db):

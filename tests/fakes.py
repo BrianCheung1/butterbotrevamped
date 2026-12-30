@@ -235,30 +235,44 @@ def layout_text(view_or_items) -> str:
     return "\n".join(i.content for i in found if isinstance(i, discord.ui.TextDisplay))
 
 
+def _control(item):
+    """The button or menu itself: a lasting one (a DynamicItem) wraps it."""
+    return getattr(item, "item", item)
+
+
 async def press(view, label: str, interaction: "FakeInteraction") -> None:
     """Click the view's button with this label, as Discord would."""
-    button = next((c for c in items(view) if getattr(c, "label", None) == label), None)
+    button = next(
+        (c for c in items(view) if getattr(_control(c), "label", None) == label), None
+    )
     assert button is not None, f"no {label!r} button on the view"
-    assert not button.disabled, f"the {label!r} button is disabled"
+    assert not _control(button).disabled, f"the {label!r} button is disabled"
     await button.callback(interaction)
+
+
+def redrawn(interaction: "FakeInteraction"):
+    """The screen a click on a lasting screen (core.lasting) drew."""
+    assert interaction.original_edits, "the click drew nothing"
+    return interaction.original_edits[-1]["view"]
 
 
 async def pick(view, value: str, interaction: "FakeInteraction") -> None:
     """Choose `value` in whichever of the view's menus offers it."""
-    menu = next(
+    found = next(
         (
             c
             for c in items(view)
-            if isinstance(c, discord.ui.Select)
-            and value in [o.value for o in c.options]
+            if isinstance(_control(c), discord.ui.Select)
+            and value in [o.value for o in _control(c).options]
         ),
         None,
     )
-    assert menu is not None, f"no menu on the view offers {value!r}"
+    assert found is not None, f"no menu on the view offers {value!r}"
+    menu = _control(found)
     assert not menu.disabled, f"the menu offering {value!r} is disabled"
     interaction.data["values"] = [value]
     menu._refresh_state(interaction, interaction.data)  # as discord.py does
-    await menu.callback(interaction)
+    await found.callback(interaction)
 
 
 async def pick_many(view, values: list[str], interaction: "FakeInteraction") -> None:

@@ -26,6 +26,11 @@ Reuse these instead of writing them again. `tests/test_architecture.py` checks m
   public card holding only lasting items); `layout.lasting_list` builds a plain list
   board's page. Nightly posts are V2 cards (decision 0007): `channels.broadcast` takes
   a `Post` or `Still`, the same copy goes to every server
+- `core.lasting` for a command's screen that keeps working after a restart or crash
+  (decision 0015): `register(bot, key, render, hint)` in `cog_load`, controls from
+  `lasting.button`/`tab`/`pages`/`menu` whose custom_id holds the owner and state, and
+  render(interaction, owner, state) returns a `layout.Post`; `layout.owned_list` for a
+  plain list
 - `@keep_running` under every `@tasks.loop`, started with `start_jobs(self.bot, ...)` in
   `cog_load` (it skips them in tests, where they'd wait forever for a login). Both
   feed the `/bot-stats` Jobs tab, which shows each job's docstring (every job needs

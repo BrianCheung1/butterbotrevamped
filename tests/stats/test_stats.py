@@ -17,6 +17,7 @@ from tests.fakes import (
     layout_text,
     pick,
     press,
+    redrawn,
 )
 
 
@@ -96,11 +97,19 @@ class FakeGuild:
 
 
 async def test_leaderboard_overview_then_a_board_and_back():
+    """/leaderboard is lasting (decision 0015): each click draws the screen
+    its button names, for its owner only."""
+    from types import SimpleNamespace
+
+    from butterbot.core import lasting
     from butterbot.features.stats.views import (
         BOARD_CHOICES,
+        LIST_HINT,
+        LIST_KEY,
         OVERVIEW,
-        LeaderboardScreen,
+        leaderboard_post,
         load_all,
+        read_list_state,
     )
 
     boards = {
@@ -111,47 +120,40 @@ async def test_leaderboard_overview_then_a_board_and_back():
     async def load(kind):
         return boards.get(kind, [])
 
-    me = FakeInteraction(FakeUser(7))
-    view = LeaderboardScreen(await load_all(load), OVERVIEW, FakeGuild(), load, me)
-    await view.open(me)
-    [menu] = [c for c in items(view) if isinstance(c, discord.ui.Select)]
-    assert [o.value for o in menu.options] == [OVERVIEW, *BOARD_CHOICES]
+    async def render(interaction, owner, state):
+        kind, page = read_list_state(state)
+        return leaderboard_post(kind, await load_all(load), FakeGuild(), page, owner)
+
+    lasting.register(SimpleNamespace(add_dynamic_items=lambda *_: None), LIST_KEY,
+                     render, LIST_HINT)  # fmt: skip
+    view = leaderboard_post(OVERVIEW, await load_all(load), FakeGuild(), 0, 7)
+    [menu] = [c.item for c in items(view) if isinstance(c, lasting.Choose)]
+    assert [o.value for o in menu.options] == [
+        f"{k}.0" for k in [OVERVIEW, *BOARD_CHOICES]
+    ]
 
     overview = layout_text(view)
     assert overview.startswith("## 🏆 Leaderboards")
     assert "Cash in your wallet" not in overview  # in the menu instead
     assert "💰 **Balance** • P1 **$50** • You: #2" in overview
     assert "No one yet" in overview and "Updated <t:" in overview
-    assert "Next" not in [getattr(c, "label", None) for c in items(view)]
+    assert not any(isinstance(c, lasting.Press) for c in items(view))  # one page
 
-    await pick(view, "mining_level", FakeInteraction(FakeUser(7)))
-    text = layout_text(view)
+    await pick(view, "mining_level.0", i := FakeInteraction(FakeUser(7)))
+    text = layout_text(view := redrawn(i))
     assert "Top miners" in text and "Level **9**" in text
     assert "-# Level up with /mine" in text
     assert "Page 1/3 • 25 players • You're not ranked • Updated <t:" in text
-    await press(view, "Next", FakeInteraction(FakeUser(7)))
-    assert "Page 2/3" in layout_text(view)
+    await press(view, "Next", i := FakeInteraction(FakeUser(7)))
+    assert "Page 2/3" in layout_text(view := redrawn(i))
 
-    import asyncio
+    await press(view, "Next", other := FakeInteraction(FakeUser(8)))
+    assert not other.original_edits  # someone else's screen: refused
+    assert read_list_state("nonsense.4") == (OVERVIEW, 0)  # an old or bad id
 
-    gate = asyncio.Event()
-
-    async def slow(kind):
-        await gate.wait()
-        return boards.get(kind, [])
-
-    view.load = slow  # a Next click while another board loads
-    switching = asyncio.create_task(pick(view, "balance", FakeInteraction(FakeUser(7))))
-    await asyncio.sleep(0)
-    await press(view, "Next", FakeInteraction(FakeUser(7)))
-    assert "Top miners" in layout_text(view)  # the board that's loaded
-    gate.set()
-    await switching
-    assert "Richest wallets" in layout_text(view)
-
-    await pick(view, OVERVIEW, FakeInteraction(FakeUser(7)))
-    assert layout_text(view).startswith("## 🏆 Leaderboards")
-    assert "Next" not in [getattr(c, "label", None) for c in items(view)]
+    await pick(view, f"{OVERVIEW}.0", i := FakeInteraction(FakeUser(7)))
+    assert layout_text(view := redrawn(i)).startswith("## 🏆 Leaderboards")
+    assert not any(isinstance(c, lasting.Press) for c in items(view))
 
 
 async def test_stats_view_disables_the_page_on_screen():

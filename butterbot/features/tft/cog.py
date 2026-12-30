@@ -10,7 +10,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core import app_emojis, cache
+from butterbot.core import app_emojis, cache, layout
+from butterbot.core import lasting as lasting_screens
 from butterbot.core.checklist import Entry, RemoveChecklist
 from butterbot.core.checks import DEV_GUILD, is_owner_or_mod_check
 from butterbot.core.layout import begin_refresh
@@ -78,6 +79,9 @@ class Tft(commands.Cog):
 
     async def cog_load(self) -> None:
         lasting(self.bot, views.BOARD_KEY, self._board_page)
+        lasting_screens.register(
+            self.bot, views.LIST_KEY, self._list_page, views.LIST_HINT
+        )
         self.bot.riot_links.register("tft", Game(self._find, self._open_linked))
         if not self.api.configured:
             logger.warning("RIOT_KEY is not set; TFT commands will say so.")
@@ -102,6 +106,7 @@ class Tft(commands.Cog):
 
     async def cog_unload(self) -> None:
         forget(views.BOARD_KEY)
+        lasting_screens.forget(views.LIST_KEY)
         self.bot.riot_links.forget("tft")
         if self._emojis:
             self._emojis.cancel()
@@ -279,6 +284,7 @@ class Tft(commands.Cog):
             return
         await interaction.response.defer()
         board = await self.service.leaderboard()
+        user = interaction.user.id
         if name and tag:
             name, tag = name.strip().lstrip("@"), tag.strip().lstrip("#")
             key = (name.lower(), tag.lower())
@@ -295,7 +301,12 @@ class Tft(commands.Cog):
                 "Not on the leaderboard",
             )
             return
-        await views.LeaderboardScreen(board, interaction).open(interaction)
+        await interaction.followup.send(view=views.leaderboard_post(board, user, 0))
+
+    async def _list_page(self, interaction, owner: int, state: str):
+        """A /tft leaderboard page turned, maybe after a restart."""
+        board = await self.service.leaderboard()
+        return views.leaderboard_post(board, owner, layout.page_number(state))
 
     @app_commands.command(
         name="tft-remove", description="Remove players from the TFT leaderboard."

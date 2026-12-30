@@ -14,7 +14,7 @@ from butterbot.features.valorant.service import (
     PiBoard,
     ValorantService,
 )
-from tests.fakes import FakeInteraction, items, layout_text, page_parts
+from tests.fakes import items, layout_text, page_parts
 from tests.valorant.test_rules import NOW, iso, stored_match
 from tests.valorant.test_tabs import controls
 
@@ -310,12 +310,12 @@ async def test_leaderboard_rows_are_short_and_the_footer_says_when():
     post = layout_text(views.board_post(rows, 0))  # the nightly post
     assert "❔ `1  Gold 3  40` bob#na1" in post
     assert "1 player • Ranks updated <t:" in post and "Page" not in post
-    screen = views.LeaderboardScreen(rows, FakeInteraction())
-    screen.redraw()
+    screen = views.leaderboard_post(rows, None, views.BoardState(), 1)
     text = layout_text(screen)
     assert "❔ `1  Gold 3  40` bob#na1" in text
     assert "1 player • Ranks updated <t:" in text and "Page" not in text
-    assert not [c for c in screen.walk_children() if isinstance(c, discord.ui.Button)]
+    labels = [c.item.label for c in screen.walk_children() if hasattr(c, "item")]
+    assert labels == ["Ranks", "π Games pied", "🌿 4/20s", "🥚 Goose eggs", "Openers"]
 
     async def stats(interaction):
         pass

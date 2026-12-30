@@ -430,24 +430,20 @@ def placement_card(entry: dict, place: int, total: int) -> layout.Still:
     return layout.Still(layout.card(*items, layout.row(link)))
 
 
-class LeaderboardScreen(layout.PagedList):
-    """/tft leaderboard in pages of 10, for the person who asked."""
+LIST_KEY = "tft_list"  # /tft leaderboard's lasting pages (decision 0015)
+LIST_HINT = "Run `/tft leaderboard` to get your own."
 
-    def __init__(self, players: list[dict], interaction) -> None:
-        super().__init__(
-            interaction.user.id,
-            players,
-            BOARD_PER_PAGE,
-            hint="Run `/tft leaderboard` to get your own.",
-            origin=interaction,
-        )
-        self.updated = updated(players)
 
-    def page_items(self, rows: list[dict], start: int) -> list[discord.ui.Item]:
-        return [
-            *board_items(rows, start),
-            self.footer(
-                embeds.plural(len(self.rows), "player"),
-                layout.ranks_updated(self.updated),
-            ),
-        ]
+def leaderboard_post(players: list[dict], owner: int, page: int) -> layout.Post:
+    """/tft leaderboard in pages of 10, for the person who asked: lasting, so
+    its pages still turn after a restart, drawn from the board as it is then."""
+    return layout.owned_list(
+        LIST_KEY,
+        owner,
+        players,
+        BOARD_PER_PAGE,
+        board_items,
+        page,
+        embeds.plural(len(players), "player"),
+        layout.ranks_updated(updated(players)),
+    )

@@ -11,11 +11,18 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from butterbot.core import embeds
+from butterbot.core import embeds, lasting
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
 from butterbot.features.patchnotes.service import PatchNoteService
-from butterbot.features.patchnotes.views import PatchNotesView, release_card
+from butterbot.features.patchnotes.views import (
+    NOTES_HINT,
+    NOTES_KEY,
+    list_state,
+    notes_post,
+    read_state,
+    release_card,
+)
 
 logger = setup_logger("PatchNotes")
 KEY = "patchnotes_channel_id"
@@ -28,7 +35,11 @@ class PatchNotes(commands.Cog):
         self.started = False
         self._tasks: set[asyncio.Task] = set()
 
+    async def cog_load(self) -> None:
+        lasting.register(self.bot, NOTES_KEY, self._notes_page, NOTES_HINT)
+
     async def cog_unload(self) -> None:
+        lasting.forget(NOTES_KEY)
         for task in self._tasks:
             task.cancel()
 
@@ -86,10 +97,14 @@ class PatchNotes(commands.Cog):
                 f"e.g. {versions[0]}.",
             )
             return
-        view = PatchNotesView(
-            releases, interaction, wanted or None, current=self.bot.version
-        )
-        await view.open(interaction)
+        state = read_state(wanted) if wanted else list_state(0)
+        post = notes_post(releases, interaction.user.id, state, self.bot.version)
+        await interaction.response.send_message(view=post)
+
+    async def _notes_page(self, interaction: discord.Interaction, owner: int, state):
+        """A click on /patchnotes, maybe after a restart."""
+        releases = await self.service.releases()
+        return notes_post(releases, owner, state, self.bot.version)
 
     @patchnotes.autocomplete("version")
     async def version_autocomplete(

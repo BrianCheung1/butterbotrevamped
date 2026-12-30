@@ -4,14 +4,14 @@ leaderboard, removals."""
 import asyncio
 from collections.abc import Awaitable, Callable
 from copy import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import partial
 from io import BytesIO
 
 import discord
 
-from butterbot.core import embeds, layout
+from butterbot.core import embeds, lasting, layout
 from butterbot.core.app_emojis import as_emoji, labelled
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import (
@@ -24,7 +24,7 @@ from butterbot.core.embeds import (
 )
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
-from butterbot.core.pagination import page_buttons
+from butterbot.core.pagination import clamp, page_buttons, page_count
 from butterbot.core.replies import refuse
 from butterbot.core.views import UNTIL_RESTART, tab_button
 from butterbot.features.valorant import breakdowns, chart, icons, rules
@@ -1388,138 +1388,137 @@ def pi_read(board: PiBoard) -> str:
     return f"{board.read:,}/{board.known:,} games read"
 
 
-class LeaderboardScreen(layout.PagedList):
-    """/valorant leaderboard in pages of 10, for the person who asked: the
-    Ranks tab, and a tab for each score line (SCORE_LINES: read from saved
-    games the first time one opens), this act or all time."""
+LIST_KEY = "valorant_list"  # /valorant leaderboard's lasting screen (decision 0015)
+LIST_HINT = "Run `/valorant leaderboard` to get your own."
+RANKS_TAB = "ranks"
 
-    def __init__(
-        self,
-        players: list[dict],
-        interaction,
-        pi_board: Callable[[], Awaitable[PiBoard]] | None = None,
-    ) -> None:
-        super().__init__(
-            interaction.user.id,
-            players,
-            PER_PAGE,
-            hint="Run `/valorant leaderboard` to get your own.",
-            origin=interaction,
+
+@dataclass(frozen=True)
+class BoardState:
+    """What /valorant leaderboard shows, as its buttons carry it: the tab
+    (Ranks, a score line or Openers), this act or all time, first bloods or
+    first deaths, and the page. `str()` is the state a button draws."""
+
+    tab: str = RANKS_TAB
+    all_time: bool = False
+    opener: str = "fb"
+    page: int = 0
+
+    def __str__(self) -> str:
+        span = "t" if self.all_time else "a"
+        return f"{self.tab}.{span}.{self.opener}.{self.page}"
+
+    @classmethod
+    def read(cls, state: str) -> "BoardState":
+        """The state a button names; the Ranks tab for anything it can't read
+        (a button from an older version)."""
+        tab, span, opener, page = (state.split(".") + ["", "", "", ""])[:4]
+        if tab not in LINES and tab != OPENERS_TAB:
+            tab = RANKS_TAB
+        return cls(
+            tab,
+            span == "t",
+            opener if opener in OPENER else "fb",
+            layout.page_number(page),
         )
-        self.updated = updated(players)
-        self.ranks, self.pied, self.load_pied = players, None, pi_board
-        self.tab = "ranks"
-        self.all_time = False  # score lines: this act (if known) or all time
-        self.opener = "fb"  # the Openers tab: first bloods or first deaths
 
-    def page_items(self, rows: list[dict], start: int) -> list[discord.ui.Item]:
-        if self.tab == OPENERS_TAB:
-            line = OPENER[self.opener]
-            act = not self.all_time and bool(self.pied.act)
-            return [
-                layout.heading(f"{line.emoji} Most {line.label.lower()}"),
-                self._openers(),
-                *([self._spans()] if self.pied.act else []),
-                layout.text(opener_lines(rows, start, line, act)),
-                layout.small(
-                    f"{line.meaning} • % of rounds, so more games don't mean a "
-                    f"higher place • {MIN_OPENER_GAMES}+ games"
-                ),
-                *([] if act else [layout.small(pi_all_time_note(self.pied))]),
-                self.footer(
-                    embeds.plural(len(self.rows), "player"),
-                    pi_act_read(self.pied) if act else pi_read(self.pied),
-                ),
-            ]
-        if line := LINES.get(self.tab):
-            act = not self.all_time and bool(self.pied.act)
-            return [
-                layout.heading(f"{line.emoji()} {line.heading}"),
-                *([self._spans()] if self.pied.act else []),
-                layout.text(pi_lines(rows, start, line, act)),
-                layout.small(line.meaning),
-                *([] if act else [layout.small(pi_all_time_note(self.pied))]),
-                self.footer(
-                    embeds.plural(len(self.rows), "player"),
-                    pi_act_read(self.pied) if act else pi_read(self.pied),
-                ),
-            ]
-        return [
-            *board_items(rows, start),
-            self.footer(
-                embeds.plural(len(self.rows), "player"),
-                layout.ranks_updated(self.updated),
+    @property
+    def counted(self) -> bool:
+        """Read from saved games (a score line or Openers), not the ranks."""
+        return self.tab in LINES or self.tab == OPENERS_TAB
+
+    def to(self, **changes) -> str:
+        return str(replace(self, **changes))
+
+
+def leaderboard_post(
+    players: list[dict], pied: PiBoard | None, state: BoardState, owner: int
+) -> layout.Post:
+    """/valorant leaderboard in pages of 10, for the person who asked: the
+    Ranks tab, and a tab for each score line (SCORE_LINES) and Openers, read
+    from saved games, this act or all time. Lasting: every click draws it
+    again from the board as it is then, also after a restart. `pied` is
+    needed for a counted tab."""
+    act = state.counted and not state.all_time and bool(pied.act)
+    if state.tab == OPENERS_TAB:
+        rows = pied.ranked(state.opener, act)
+    elif state.counted:
+        rows = pied.ranked(state.tab, act)
+    else:
+        rows = players
+    pages = page_count(len(rows), PER_PAGE)
+    page = clamp(state.page, pages)
+    start = page * PER_PAGE
+    shown = rows[start : start + PER_PAGE]
+
+    def footer(*parts: str) -> discord.ui.TextDisplay:
+        if pages > 1:
+            parts = (f"Page {page + 1}/{pages}", *parts)
+        return layout.small(" • ".join(parts))
+
+    def spans() -> discord.ui.ActionRow:
+        """This act / All time, inside a score line's card."""
+        return layout.row(
+            *(
+                lasting.tab(LIST_KEY, owner, slot, state.to(all_time=all_time, page=0),
+                            label, None, state.all_time == all_time)
+                for slot, label, all_time in (("sa", "This act", False),
+                                              ("st", "All time", True))
+            )
+        )  # fmt: skip
+
+    count = embeds.plural(len(rows), "player")
+    if state.tab == OPENERS_TAB:
+        line = OPENER[state.opener]
+        openers = layout.row(
+            *(
+                lasting.tab(LIST_KEY, owner, f"o{o.mark}", state.to(opener=o.mark, page=0),
+                            o.label, o.emoji, state.opener == o.mark)
+                for o in OPENER_LINES
+            )
+        )  # fmt: skip
+        items = [
+            layout.heading(f"{line.emoji} Most {line.label.lower()}"),
+            openers,
+            *([spans()] if pied.act else []),
+            layout.text(opener_lines(shown, start, line, act)),
+            layout.small(
+                f"{line.meaning} • % of rounds, so more games don't mean a "
+                f"higher place • {MIN_OPENER_GAMES}+ games"
             ),
+            *([] if act else [layout.small(pi_all_time_note(pied))]),
+            footer(count, pi_act_read(pied) if act else pi_read(pied)),
+        ]
+    elif line := LINES.get(state.tab):
+        items = [
+            layout.heading(f"{line.emoji()} {line.heading}"),
+            *([spans()] if pied.act else []),
+            layout.text(pi_lines(shown, start, line, act)),
+            layout.small(line.meaning),
+            *([] if act else [layout.small(pi_all_time_note(pied))]),
+            footer(count, pi_act_read(pied) if act else pi_read(pied)),
+        ]
+    else:
+        items = [
+            *board_items(shown, start),
+            footer(count, layout.ranks_updated(updated(players))),
         ]
 
-    def draw(self) -> None:
-        start = self.page * self.per_page
-        rows = self.rows[start : start + self.per_page]
-        self.add_item(layout.card(*self.page_items(rows, start)))
-        if self.load_pied:
-            self.add_item(
-                layout.row(
-                    self._tab("Ranks", Icon.WIN, "ranks"),
-                    *(
-                        self._tab(line.label, line.icon() or None, line.mark)
-                        for line in SCORE_LINES
-                    ),
-                    self._tab("Openers", OPENER["fb"].emoji, OPENERS_TAB),
-                )  # fmt: skip
-            )
-        if self.pages > 1:
-            self.add_item(layout.row(*page_buttons(self.page, self.pages, self._turn)))
+    def tab(label: str, emoji: str | None, name: str) -> lasting.Press:
+        if not emoji and name in LINES:
+            label = f"{LINES[name].fallback} {label}"  # no emoji yet: in the label
+        return lasting.tab(LIST_KEY, owner, f"t{name}", state.to(tab=name, page=0),
+                           label, emoji, state.tab == name)  # fmt: skip
 
-    def _spans(self) -> discord.ui.ActionRow:
-        """This act / All time, inside a score line's card."""
-
-        def span(label: str, all_time: bool) -> discord.ui.Button:
-            async def switch(interaction: discord.Interaction) -> None:
-                self.all_time, self.page = all_time, 0
-                self.rows = self._pied_rows()
-                await self.show(interaction)
-
-            return tab_button(label, None, self.all_time == all_time, switch)
-
-        return layout.row(span("This act", False), span("All time", True))
-
-    def _openers(self) -> discord.ui.ActionRow:
-        """First bloods / First deaths, inside the Openers card."""
-
-        def pick(line: OpenerLine) -> discord.ui.Button:
-            async def switch(interaction: discord.Interaction) -> None:
-                self.opener, self.page = line.mark, 0
-                self.rows = self._pied_rows()
-                await self.show(interaction)
-
-            return tab_button(line.label, line.emoji, self.opener == line.mark, switch)
-
-        return layout.row(*(pick(line) for line in OPENER_LINES))
-
-    def _pied_rows(self) -> list[dict]:
-        mark = self.opener if self.tab == OPENERS_TAB else self.tab
-        return self.pied.ranked(mark, not self.all_time and bool(self.pied.act))
-
-    def _tab(self, label: str, emoji: str | None, tab: str) -> discord.ui.Button:
-        counted = tab in LINES or tab == OPENERS_TAB  # from saved games
-
-        async def switch(interaction: discord.Interaction) -> None:
-            if counted and self.pied is None:
-                await interaction.response.defer()  # reads every saved game
-                self.pied = await self.load_pied()
-            self.tab, self.page = tab, 0
-            self.rows = self._pied_rows() if counted else self.ranks
-            await self.show(interaction)
-
-        if not emoji and tab in LINES:
-            label = f"{LINES[tab].fallback} {label}"  # no emoji yet: in the label
-        return tab_button(label, emoji, self.tab == tab, switch)
-
-    async def open(self, interaction: discord.Interaction, **send) -> None:
-        if self.load_pied:  # tabs to press, even on one page
-            await OwnedLayout.open(self, interaction, **send)
-        else:
-            await super().open(interaction, **send)
+    tabs = layout.row(
+        tab("Ranks", Icon.WIN, RANKS_TAB),
+        *(tab(line.label, line.icon() or None, line.mark) for line in SCORE_LINES),
+        tab("Openers", OPENER["fb"].emoji, OPENERS_TAB),
+    )
+    nav = lasting.pages(LIST_KEY, owner, page, pages, lambda p: state.to(page=p))
+    return layout.Post(
+        layout.card(*items), tabs, *([layout.row(*nav)] if pages > 1 else [])
+    )
 
 
 def _pied_line(entry: dict, board: PiBoard | None) -> str:

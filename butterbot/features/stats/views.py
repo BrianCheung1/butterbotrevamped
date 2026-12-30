@@ -2,10 +2,11 @@
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
 import discord
 
-from butterbot.core import embeds, layout
+from butterbot.core import embeds, lasting, layout
 from butterbot.core.clock import from_db_time, utcnow
 from butterbot.core.embeds import Icon, money, money_short, signed, signed_short
 from butterbot.core.layout import OwnedLayout
@@ -13,7 +14,6 @@ from butterbot.core.pagination import (
     LastingChoice,
     clamp,
     lasting_nav,
-    page_buttons,
     page_count,
 )
 from butterbot.core.views import UNTIL_RESTART, tab_button
@@ -325,55 +325,36 @@ def lasting_board(
     return layout.Post(card, *lasting_nav(BOARD_KEY, kind, page, pages))
 
 
-class LeaderboardScreen(OwnedLayout):
+LIST_KEY = "server_list"  # /leaderboard's lasting screen (decision 0015)
+LIST_HINT = "Run `/leaderboard` to get your own."
+
+
+def list_state(kind: str, page: int = 0) -> str:
+    return f"{kind}.{page}"
+
+
+def read_list_state(state: str) -> tuple[str, int]:
+    """(board, page) from a /leaderboard button; the overview for anything else."""
+    kind, _, page = state.partition(".")
+    if kind not in BOARD_CHOICES:
+        return OVERVIEW, 0
+    return kind, layout.page_number(page)
+
+
+def leaderboard_post(
+    kind: str, boards: dict[str, list[dict]], guild, page: int, owner: int
+) -> layout.Post:
     """/leaderboard: the nightly post's cards for the person who asked, with
     their rank: an overview of every board, or one board in pages, and a
-    menu to switch.
-
-    `boards` holds the rows loaded so far, by board key."""
-
-    def __init__(
-        self,
-        boards: dict[str, list[dict]],
-        kind: str,
-        guild: discord.Guild | None,
-        load: Callable[[str], Awaitable[list[dict]]],
-        interaction: discord.Interaction,
-    ) -> None:
-        super().__init__(
-            interaction.user.id,
-            hint="Run `/leaderboard` to get your own.",
-            timeout=UNTIL_RESTART,
-            origin=interaction,
-        )
-        self.boards, self.kind, self.guild, self.load = boards, kind, guild, load
-        self.viewer_id = interaction.user.id
-        self.page = 0
-
-    def draw(self) -> None:
-        menu = discord.ui.Select(placeholder=PICK, options=board_options(self.kind))
-        menu.callback = self._switch
-        card, self.page, pages = board_card(
-            self.kind, self.boards, self.guild, self.page, layout.row(menu),
-            self.viewer_id,
-        )  # fmt: skip
-        self.add_item(card)
-        if pages > 1:
-            self.add_item(layout.row(*page_buttons(self.page, pages, self._turn)))
-
-    async def _turn(self, interaction: discord.Interaction, page: int) -> None:
-        self.page = page
-        await self.show(interaction)
-
-    async def _switch(self, interaction: discord.Interaction) -> None:
-        kind = interaction.data["values"][0]
-        # Loaded first: a click meanwhile still draws the board that's there.
-        if kind == OVERVIEW:
-            self.boards = await load_all(self.load)
-        else:
-            self.boards = self.boards | {kind: await self.load(kind)}
-        self.kind, self.page = kind, 0
-        await self.show(interaction)
+    menu to switch. Lasting, so it still works after a restart; each click
+    draws the boards as they are then."""
+    options = board_options(kind)
+    for option in options:
+        option.value = list_state(option.value)
+    menu = layout.row(lasting.menu(LIST_KEY, owner, "b", options, PICK))
+    card, page, pages = board_card(kind, boards, guild, page, menu, owner)
+    nav = lasting.pages(LIST_KEY, owner, page, pages, partial(list_state, kind))
+    return layout.Post(card, *([layout.row(*nav)] if pages > 1 else []))
 
 
 async def load_all(

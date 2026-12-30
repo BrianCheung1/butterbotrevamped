@@ -18,6 +18,7 @@ from datetime import datetime
 
 import discord
 
+from butterbot.core import lasting
 from butterbot.core.clock import utcnow
 from butterbot.core.cooldown import Cooldown, wait_text
 from butterbot.core.embeds import Color, clip, relative
@@ -168,8 +169,9 @@ class Still(discord.ui.LayoutView):  # nothing to redraw: no draw()
 
 class Post(discord.ui.LayoutView):
     """A public post that stays usable for good (the nightly leaderboards):
-    no owner, no timer, and only lasting items (core.pagination's LastingPage
-    and LastingChoice) or links to press, so its buttons work after a restart
+    no timer, and only lasting items (core.pagination's LastingPage and
+    LastingChoice, or core.lasting's, which can belong to one owner) or links
+    to press, so its buttons work after a restart
     and one Post can go to every server. Send it with view=Post(...)."""
 
     def __init__(self, *items: discord.ui.Item) -> None:
@@ -204,6 +206,35 @@ def lasting_list(
     if parts:
         items.append(small(" • ".join(parts)))
     return Post(card(*items), *lasting_nav(key, "", page, pages))
+
+
+def owned_list(
+    key: str,
+    owner: int,
+    rows: list,
+    per_page: int,
+    page_items: Callable[[list, int], list[discord.ui.Item]],
+    page: int,
+    *footer: str,
+) -> Post:
+    """lasting_list for a command's list (decision 0015): the same page, with
+    core.lasting's Previous/Next that only `owner` can press; each draws the
+    page number as its state."""
+    pages = page_count(len(rows), per_page)
+    page = clamp(page, pages)
+    start = page * per_page
+    parts = (f"Page {page + 1}/{pages}", *footer) if pages > 1 else footer
+    items = page_items(rows[start : start + per_page], start)
+    if parts:
+        items.append(small(" • ".join(parts)))
+    nav = [row(*lasting.pages(key, owner, page, pages, str))] if pages > 1 else []
+    return Post(card(*items), *nav)
+
+
+def page_number(state: str) -> int:
+    """A page from a lasting state ("3"); 0 for anything else (only ASCII
+    digits: int() refuses some characters isdigit() allows, like "²")."""
+    return int(state) if state.isascii() and state.isdigit() else 0
 
 
 class Drawn(discord.ui.LayoutView):
