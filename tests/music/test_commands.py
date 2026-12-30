@@ -1,18 +1,39 @@
 """/play, the player panel's buttons, the queue moving on, and leaving."""
 
+from types import SimpleNamespace
+
+import discord
+
 from butterbot.core.replies import NO_PINGS
 from butterbot.features.music import cog as music_cog
 from butterbot.features.music import rules
-from butterbot.features.music.views import AddSongModal, MusicPanel
-from tests.fakes import fill, layout_text, press
+from butterbot.features.music.views import AddSongModal, MusicPanel, SongPicker
+from tests.fakes import fill, layout_text, pick, press
 from tests.music.conftest import MOD, click, member, settle
 
 
-async def play(cog, server, user, song: str):
+async def play(cog, server, user, song: str, choice: int = 0):
+    """/play `song`, then pick result `choice` from the private list (a link
+    is queued without one). The pick's click is `i.picked`."""
     i = click(server, user)
     await cog.play.callback(cog, i, song)
     await settle()
+    i.picked = None
+    if (picker := shown_picker(i)) is not None:
+        i.picked = click(server, user)
+        await pick(picker, str(choice), i.picked)
+        await settle()
     return i
+
+
+def shown_picker(i) -> SongPicker | None:
+    views = [f.get("view") for f in i.followups]
+    return next((v for v in views if isinstance(v, SongPicker)), None)
+
+
+def posted(server):
+    """The last panel posted in the text channel (after a pick)."""
+    return server.text.sent[-1]["view"]
 
 
 def refusal(i) -> str:
@@ -31,11 +52,12 @@ async def test_play_joins_your_channel_and_posts_the_player(cog, server):
     assert cog.connected.channel is server.voice
     assert player.current.title == "first song" and player.current.by_id == 1
     assert cog.connected.source.url == "stream:first song"
-    [sent] = i.followups  # the reply to the "thinking..." message
-    text = layout_text(sent["view"])
+    [picker] = i.followups  # the private list replaces the "thinking..." message
+    assert picker["ephemeral"] and isinstance(picker["view"], SongPicker)
+    text = layout_text(posted(server))  # the panel goes in the channel
     assert "Now playing" in text and "**first song**" in text
     assert "Queued by <@1>" in text and "▶️ User1 started" in text
-    assert "Nothing queued" in text and "🔊 100%" in text
+    assert "Nothing queued" in text and "🔊 50%" in text
 
 
 async def test_a_second_song_queues_and_the_panel_moves_down(cog, server):
@@ -64,12 +86,14 @@ async def test_refused_before_anything_plays(cog, server):
 
     for song, why in [
         ("https://open.spotify.com/track/x", "Spotify links"),
-        ("long", "songs can be up to 15:00"),
-        ("live", "Live streams"),
-        ("nothing", "Nothing on YouTube matches"),
+        ("https://bandcamp.com/x", "Only SoundCloud and YouTube links"),
+        ("nothing", "Nothing playable matches"),
     ]:
         i = await play(cog, server, member(server, 1), song)
-        assert why in refusal(i), song
+        assert i.picked is None and why in refusal(i), song
+    for song, why in [("long", "songs can be up to 15:00"), ("live", "Live streams")]:
+        i = await play(cog, server, member(server, 1), song)
+        assert why in refusal(i.picked), song  # refused when picked
     assert cog.players == {}  # nothing joined voice for a refused song
 
 
@@ -105,7 +129,7 @@ async def test_pause_and_volume_from_the_panel(cog, server):
     assert cog.connected.is_playing()
 
     await press(view, "🔊", click(server, user))
-    assert player.volume == 110 and cog.connected.source.volume == 1.1
+    assert player.volume == 60 and cog.connected.source.volume == 0.6
     player.volume = rules.VOLUME_MAX
     view.redraw()
     louder = next(b for b in view.walk_children() if getattr(b, "label", "") == "🔊")
@@ -161,8 +185,14 @@ async def test_add_song_form_queues_privately(cog, server):
     await form.on_submit(submit)
     await settle()
     [reply] = submit.followups
-    assert reply["ephemeral"] and "added **from the form**" in reply["embed"].title
-    assert "from the form" in layout_text(panel(cog, server))
+    assert reply["ephemeral"] and isinstance(reply["view"], SongPicker)
+    choose = click(server, user)
+    await pick(reply["view"], "2", choose)
+    await settle()
+    text = layout_text(reply["view"])
+    assert "added **from the form (remix)**" in text  # the picker says what it did
+    assert "from the form (remix)" in layout_text(panel(cog, server))
+    assert len(server.text.sent) == 1  # the same panel, not a new one
 
 
 async def test_leaves_after_quiet_minutes(cog, server, monkeypatch):
@@ -217,12 +247,12 @@ async def test_the_timer_redraws_a_playing_song(cog, server):
 
 
 async def test_a_song_from_soundcloud_says_so(cog, server):
-    i = await play(cog, server, member(server, 1), "soundcloud sandstorm")
-    [sent] = i.followups
-    text = layout_text(sent["view"])
+    await play(cog, server, member(server, 1), "soundcloud sandstorm")
+    view = posted(server)
+    text = layout_text(view)
     assert "started **soundcloud sandstorm** (3:00) from SoundCloud" in text
     assert "Uploader • from SoundCloud" in text
-    links = [b for b in sent["view"].walk_children() if getattr(b, "url", None)]
+    links = [b for b in view.walk_children() if getattr(b, "url", None)]
     assert [(b.label, b.url) for b in links] == [
         ("SoundCloud", "https://soundcloud.com/a/b")
     ]
@@ -242,3 +272,49 @@ async def test_buttons_keep_their_ids_over_redraws(cog, server):
     before = ids()
     shown.redraw()
     assert ids() == before and "music:pause" in before
+
+
+async def test_the_picker_lists_exact_names_and_queues_each_pick(cog, server):
+    user = member(server, 1)
+    i = await play(cog, server, user, "story")
+    picker = shown_picker(i)
+    text = layout_text(picker)
+    assert "`1.` **story**" in text and "`3.` **story (remix)**" in text
+    assert "Artist • 3:00" in text and "from YouTube" in text
+    [menu] = [m for m in picker.walk_children() if hasattr(m, "options")]
+    assert [o.label for o in menu.options] == [
+        "1. story", "2. story (live)", "3. story (remix)"
+    ]  # fmt: skip
+    again = click(server, user)
+    await pick(picker, "1", again)  # a second pick from the same list
+    await settle()
+    player = cog.players[server.guild.id]
+    assert player.current.title == "story"
+    assert [t.title for t in player.queue] == ["story (live)"]
+    assert "#1 in the queue" in layout_text(picker)
+
+
+async def test_a_pick_after_leaving_voice_is_refused(cog, server):
+    user = member(server, 1)
+    i = click(server, user)
+    await cog.play.callback(cog, i, "song")
+    user.voice = None  # left before picking
+    late = click(server, user)
+    await pick(shown_picker(i), "0", late)
+    assert "Join a voice channel first" in refusal(late)
+    assert cog.players == {}
+
+
+async def test_a_link_is_queued_without_a_list(cog, server):
+    i = await play(cog, server, member(server, 1), "https://youtu.be/abc")
+    assert i.picked is None
+    [sent] = i.followups  # the public panel replaces "thinking..."
+    assert not sent.get("ephemeral")
+    assert "**https://youtu.be/abc**" in layout_text(sent["view"])
+
+
+async def test_a_pick_in_a_channel_the_bot_cant_post_in_still_plays(cog, server):
+    server.text.fail = discord.Forbidden(SimpleNamespace(status=403, reason=""), "")
+    i = await play(cog, server, member(server, 1), "song")
+    assert cog.players[server.guild.id].current.title == "song"
+    assert "started **song**" in layout_text(shown_picker(i))  # told in the list

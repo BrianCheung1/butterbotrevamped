@@ -8,7 +8,7 @@ QUEUE_LIMIT = 50  # songs waiting, the playing one not counted
 PER_PERSON = 10  # songs one person may have waiting
 MAX_SECONDS = 15 * 60  # the longest song that can be queued
 IDLE_SECONDS = 3 * 60  # leave after this long alone or with nothing to play
-VOLUME_START = 100  # percent
+VOLUME_START = 50  # percent
 VOLUME_STEP = 10
 VOLUME_MIN, VOLUME_MAX = 0, 150
 UP_NEXT_SHOWN = 5  # queued songs listed on the panel
@@ -16,6 +16,7 @@ BAR_WIDTH = 16
 
 SPOTIFY = re.compile(r"(?:open\.spotify\.com|spotify:)", re.I)
 URL = re.compile(r"^https?://", re.I)
+SOUNDCLOUD = re.compile(r"^https?://(?:www\.|m\.|on\.)?soundcloud\.com/", re.I)
 YOUTUBE = re.compile(
     r"^https?://(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)/", re.I
 )
@@ -31,7 +32,7 @@ class Track:
     artist: str | None = None
     thumbnail: str | None = None
     live: bool = False
-    source: str = "YouTube"  # or "SoundCloud", when YouTube refused the search
+    source: str = "YouTube"  # or "SoundCloud"
     by_id: int = 0
     by_name: str = ""
 
@@ -61,8 +62,11 @@ def search_refusal(query: str) -> str | None:
             "Spotify links can't be played yet. Type the song's title and artist "
             "instead, e.g. `blinding lights the weeknd`."
         )
-    if URL.match(query) and not YOUTUBE.match(query):
-        return "Only YouTube links work. Or type the song's name to search for it."
+    if URL.match(query) and not (YOUTUBE.match(query) or SOUNDCLOUD.match(query)):
+        return (
+            "Only SoundCloud and YouTube links work. Or type the song's name to "
+            "search for it."
+        )
     return None
 
 

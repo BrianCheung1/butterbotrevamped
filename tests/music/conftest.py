@@ -56,25 +56,35 @@ class FakeVoice:
 
 
 class FakeSongs:
-    """Every search finds a 3-minute song named after it; `long`, `live` and
-    `broken` titles test the limits and a song YouTube won't give."""
+    """A search finds three songs, the first named after it: from YouTube, or
+    SoundCloud when it starts with "soundcloud ". `long`, `live` and `broken`
+    titles test the limits and a song that won't play; `nothing` finds none.
+    A link finds one YouTube video named after it."""
 
     def __init__(self) -> None:
         self.broken: set[str] = set()
 
-    async def find(self, query: str) -> Track:
+    async def search(self, query: str) -> list[Track]:
         if query == "nothing":
-            raise LookupFailed("Nothing on YouTube matches **nothing**.")
+            raise LookupFailed("Nothing playable matches **nothing**.")
+        if query.startswith("soundcloud "):
+            return [
+                Track(
+                    query, "https://soundcloud.com/a/b", 180, artist="Uploader",
+                    source="SoundCloud",
+                )
+            ]  # fmt: skip
         seconds = {"long": 20 * 60, "live": 0}.get(query, 180)
-        if query.startswith("soundcloud "):  # YouTube refused this search
-            return Track(
-                query, "https://soundcloud.com/a/b", 180, artist="Uploader",
-                source="SoundCloud",
-            )  # fmt: skip
-        return Track(
-            query, f"https://youtu.be/{query}", seconds, artist="Artist",
-            live=query == "live",
-        )  # fmt: skip
+        return [
+            Track(
+                title, f"https://youtu.be/{title}", seconds, artist="Artist",
+                live=query == "live",
+            )
+            for title in (query, f"{query} (live)", f"{query} (remix)")
+        ]  # fmt: skip
+
+    async def link(self, url: str) -> Track:
+        return Track(url, url, 200, artist="Channel")
 
     async def stream(self, track: Track) -> str:
         if track.title in self.broken:

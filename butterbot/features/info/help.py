@@ -22,7 +22,7 @@ CATEGORIES = {
     "stats": ("📊", "Stats", "Your profile, stats and the leaderboards"),
     "patchnotes": ("🛠️", "Patch notes", "What changed in each update"),
     "movies": ("🎬", "Movies", "The server's movie list"),
-    "music": ("🎵", "Music", "Play songs from YouTube in a voice channel"),
+    "music": ("🎵", "Music", "Play songs from SoundCloud or YouTube in voice"),
     "valorant": ("🎯", "Valorant", "Ranks, matches and leaderboards"),
     "tft": ("♟️", "TFT", "Ranks, games and leaderboards"),
     "riot": ("🔗", "Riot account", "Link yours: Valorant and TFT show it by default"),

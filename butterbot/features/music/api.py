@@ -1,5 +1,6 @@
-"""Finding songs on YouTube, or SoundCloud when YouTube refuses, through
-yt-dlp (decision 0014).
+"""Finding songs on SoundCloud, or YouTube when SoundCloud has nothing
+playable, through yt-dlp (decision 0014). YouTube blocks servers like ours on
+and off, so it comes second.
 
 yt-dlp is blocking and slow (1-3 s a lookup), so every call runs in a thread,
 at most LOOKUPS at a time so a burst of /play can't pile threads up on the
@@ -17,7 +18,17 @@ from butterbot.features.music.rules import Track
 logger = setup_logger("Music")
 
 LOOKUPS = 2  # yt-dlp lookups running at once
-SOUNDCLOUD_TRIES = 5  # SoundCloud results tried, past locked tracks and previews
+RESULTS = 5  # songs a search offers to pick from
+SOUNDCLOUD_LISTED = 8  # SoundCloud results checked, past locked tracks and previews
+
+
+def search_options(results: int) -> dict:
+    """Options for a search's top `results` as a list, without each one's
+    details. The count is needed: OPTIONS keeps one result, so a playlist
+    link plays only its first video."""
+    return {"extract_flat": True, "playlistend": results}
+
+
 OPTIONS = {
     "format": "bestaudio/best",
     "noplaylist": True,  # a link with &list= plays just that video
@@ -53,32 +64,40 @@ class LookupFailed(Exception):
 
 
 class Songs:
-    """Finds songs on YouTube, and on SoundCloud when YouTube refuses a
-    search (it blocks servers like ours on and off, decision 0014)."""
+    """Finds songs: a search lists SoundCloud's playable results, or
+    YouTube's when SoundCloud has none; a link is looked up as it is."""
 
     def __init__(self) -> None:
         self._turns = asyncio.Semaphore(LOOKUPS)
 
-    async def find(self, query: str) -> Track:
-        """The first YouTube result for a search, or the video a link points at
-        (who queued it is filled in by the cog). A search YouTube won't answer
-        is looked up on SoundCloud instead; a link can't be."""
-        if rules.URL.match(query):
-            return await self._youtube(query)
-        try:
-            return await self._youtube(query)
-        except LookupFailed as refused:
-            found = await self._soundcloud(query)
-            if found is not None:
-                return found
-            if refused.blocked:
-                raise LookupFailed(
-                    "YouTube is refusing the bot right now, and SoundCloud has "
-                    f"nothing playable for **{query[:80]}**. Try another song, or "
-                    "try again later.",
-                    blocked=True,
-                ) from refused
-            raise
+    async def search(self, query: str) -> list[Track]:
+        """Up to RESULTS songs to pick from, with their exact names (who picks
+        one is filled in by the cog)."""
+        found = await self._soundcloud(query)
+        if not found:
+            found = await self._youtube_search(query)
+        if not found:
+            raise LookupFailed(
+                f"Nothing playable matches **{query[:80]}** on SoundCloud or "
+                "YouTube. Try other words."
+            )
+        return found
+
+    async def link(self, url: str) -> Track:
+        """The song a SoundCloud or YouTube link points at."""
+        if rules.SOUNDCLOUD.match(url):
+            info = await self._extract(url, "SoundCloud")
+            if refusal := _unplayable(info):
+                raise LookupFailed(refusal)
+            return _track(info, "SoundCloud", url)
+        info = await self._extract(url, "YouTube")
+        if "entries" in info:  # a playlist link: its first video
+            entries = [e for e in info["entries"] or [] if e]
+            if not entries:
+                raise LookupFailed("That link has no videos to play.")
+            info = entries[0]
+        page = f"https://www.youtube.com/watch?v={info.get('id', '')}"
+        return _track(info, "YouTube", page)
 
     async def stream(self, track: Track) -> str:
         """A fresh audio link for the song, good for a few hours."""
@@ -88,46 +107,82 @@ class Songs:
             raise LookupFailed(f"{track.source} gave no audio for **{track.title}**.")
         return url
 
-    async def _youtube(self, query: str) -> Track:
-        info = await self._extract(query, "YouTube")
-        if "entries" in info:  # a search
-            entries = [e for e in info["entries"] or [] if e]
-            if not entries:
-                raise LookupFailed(f"Nothing on YouTube matches **{query[:80]}**.")
-            info = entries[0]
-        page = f"https://www.youtube.com/watch?v={info.get('id', '')}"
-        return _track(info, "YouTube", page)
-
-    async def _soundcloud(self, query: str) -> Track | None:
-        """The first of SoundCloud's top results that plays in full: many big
-        labels' tracks are locked (DRM) or only a 30-second preview, and
-        hour-long mixes are over the limit."""
+    async def _soundcloud(self, query: str) -> list[Track]:
+        """SoundCloud's top results that play in full: many big labels'
+        tracks are locked (DRM) or only a 30-second preview, and hour-long
+        mixes are over the limit. Each one's details are read to know."""
         try:
             listing = await self._extract(
-                f"scsearch{SOUNDCLOUD_TRIES}:{query}", "SoundCloud", flat=True
+                f"scsearch{SOUNDCLOUD_LISTED}:{query}",
+                "SoundCloud",
+                search_options(SOUNDCLOUD_LISTED),
             )
         except LookupFailed:
-            return None
+            return []
         links = [e.get("url") for e in listing.get("entries") or [] if e]
-        for link in [url for url in links if url]:
-            try:
-                info = await self._extract(link, "SoundCloud")
-            except LookupFailed:
-                continue  # locked
-            if "preview" in (info.get("format_id") or ""):
-                continue
-            if not 0 < (info.get("duration") or 0) <= rules.MAX_SECONDS:
-                continue
-            return _track(info, "SoundCloud", link)
-        return None
+        links = [url for url in links if url]
 
-    async def _extract(self, query: str, source: str, *, flat: bool = False) -> dict:
+        async def details(url: str) -> dict | None:
+            try:
+                return await self._extract(url, "SoundCloud")
+            except LookupFailed:
+                return None  # locked
+
+        infos = await asyncio.gather(*(details(url) for url in links))
+        found = [
+            _track(info, "SoundCloud", url)
+            for url, info in zip(links, infos, strict=True)
+            if info is not None and _unplayable(info) is None
+        ]
+        return found[:RESULTS]
+
+    async def _youtube_search(self, query: str) -> list[Track]:
+        """YouTube's top results: names and lengths only, which YouTube still
+        gives the server. Whether one plays is known only when it starts."""
+        try:
+            listing = await self._extract(
+                f"ytsearch{RESULTS}:{query}", "YouTube", search_options(RESULTS)
+            )
+        except LookupFailed:
+            return []
+        found = []
+        for entry in [e for e in listing.get("entries") or [] if e]:
+            if entry.get("live_status") == "is_live" or not entry.get("id"):
+                continue
+            if not 0 < (entry.get("duration") or 0) <= rules.MAX_SECONDS:
+                continue
+            thumbnails = entry.get("thumbnails") or []
+            page = f"https://www.youtube.com/watch?v={entry['id']}"
+            found.append(
+                _track(
+                    {
+                        **entry,
+                        "thumbnail": thumbnails[-1].get("url") if thumbnails else None,
+                    },
+                    "YouTube",
+                    page,
+                )
+            )
+        return found
+
+    async def _extract(
+        self, query: str, source: str, extra: dict | None = None
+    ) -> dict:
         async with self._turns:
             try:
-                return await asyncio.to_thread(_extract, query, flat)
+                return await asyncio.to_thread(_extract, query, extra or {})
             except Exception as e:  # yt-dlp raises its own DownloadError and more
                 logger.warning(f"{source} lookup failed for {query[:80]!r}: {e}")
                 raise _why(str(e), source) from e
+
+
+def _unplayable(info: dict) -> str | None:
+    """Why a SoundCloud track can't be queued, or None."""
+    if "preview" in (info.get("format_id") or ""):
+        return "SoundCloud only has a 30-second preview of that song."
+    if not 0 < (info.get("duration") or 0) <= rules.MAX_SECONDS:
+        return f"Songs can be up to {rules.clock(rules.MAX_SECONDS)} long."
+    return None
 
 
 def _track(info: dict, source: str, fallback_page: str) -> Track:
@@ -142,10 +197,10 @@ def _track(info: dict, source: str, fallback_page: str) -> Track:
     )
 
 
-def _extract(query: str, flat: bool = False) -> dict:
+def _extract(query: str, extra: dict) -> dict:
     import yt_dlp  # imported on first use: it's big, and only music needs it
 
-    with yt_dlp.YoutubeDL({**options(), "extract_flat": flat}) as ydl:
+    with yt_dlp.YoutubeDL({**options(), **extra}) as ydl:
         return ydl.extract_info(query, download=False)
 
 
@@ -156,8 +211,8 @@ def _why(error: str, source: str) -> LookupFailed:
         return LookupFailed("That video is age-restricted, so the bot can't play it.")
     if "sign in" in text or "not a bot" in text or "429" in text:
         return LookupFailed(
-            "YouTube is refusing the bot's links right now. Type the song's name "
-            "instead, and the bot will look for it on SoundCloud.",
+            "YouTube is refusing the bot right now. Search the song's name "
+            "instead to find it on SoundCloud.",
             blocked=True,
         )
     if "drm" in text:

@@ -70,53 +70,6 @@ async def _ready(value):
     return value
 
 
-async def test_find_reads_a_search_or_a_video(monkeypatch):
-    video = {
-        "title": "Song", "webpage_url": "https://youtu.be/x", "duration": 213,
-        "uploader": "Rick", "thumbnail": "https://i.ytimg.com/x.jpg",
-    }  # fmt: skip
-    no_page = {"title": "Odd", "id": "abc"}  # no page or length given
-    answers = iter(
-        [
-            {"entries": [video]},
-            video,
-            {"entries": []},  # nothing on YouTube...
-            {"entries": []},  # ...or SoundCloud
-            {**video, "is_live": True},
-            no_page,
-        ]
-    )
-    monkeypatch.setattr(api, "_extract", lambda query, flat=False: next(answers))
-    youtube = Songs()
-    assert (await youtube.find("song")).seconds == 213
-    found = await youtube.find("https://youtu.be/x")
-    assert found.artist == "Rick" and found.page == "https://youtu.be/x"
-    with pytest.raises(LookupFailed, match="Nothing on YouTube matches"):
-        await youtube.find("zzz")
-    assert (await youtube.find("a live one")).live
-    odd = await youtube.find("odd")
-    assert odd.page == "https://www.youtube.com/watch?v=abc" and not odd.live
-
-
-@pytest.mark.parametrize(
-    "error, says",
-    [
-        ("Sign in to confirm you're not a bot", "refusing the bot's links"),
-        ("HTTP Error 429: Too Many Requests", "refusing the bot's links"),
-        ("Private video", "private or unavailable"),
-        ("Sign in to confirm your age", "age-restricted"),
-        ("something odd", "Couldn't get that song"),
-    ],
-)
-async def test_youtube_errors_say_what_to_do(monkeypatch, error, says):
-    def fail(query, flat=False):
-        raise RuntimeError(error)
-
-    monkeypatch.setattr(api, "_extract", fail)
-    with pytest.raises(LookupFailed, match=says):
-        await Songs().find("https://youtu.be/x")  # a link: no SoundCloud try
-
-
 async def test_stopping_while_a_song_loads_plays_nothing():
     youtube = SlowSongs()
     voice = FakeVoice(None)
@@ -178,43 +131,121 @@ def test_cookies_are_used_only_when_the_file_is_there(monkeypatch, tmp_path):
     assert api.options()["cookiefile"] == str(cookies)
 
 
-def soundcloud(answers: dict):
-    """An _extract where YouTube refuses the bot and SoundCloud answers from
-    `answers` (by URL; a missing one is locked)."""
+class FakeExtract:
+    """yt-dlp as the bot uses it: searches list `listed` (as many as asked
+    for), and each link answers from `details`; a link missing there is
+    locked (SoundCloud) or refused (YouTube)."""
 
-    def extract(query, flat=False):
-        if query.startswith("scsearch"):
-            return {"entries": [{"url": url} for url in answers]}
-        if answers.get(query):
-            return answers[query]
+    def __init__(self, listed: dict[str, list[dict]], details: dict[str, dict]):
+        self.listed, self.details, self.asked = listed, details, []
+
+    def __call__(self, query: str, extra: dict) -> dict:
+        self.asked.append(query)
+        options = {**api.OPTIONS, **extra}
+        if ":" in query and query.split(":")[0] in ("scsearch8", "ytsearch5"):
+            site = "soundcloud" if query.startswith("sc") else "youtube"
+            entries = self.listed.get(site, [])[: options["playlistend"]]
+            return {"entries": entries}
+        if query in self.details:
+            return self.details[query]
         if "soundcloud" in query:
             raise RuntimeError("This video is DRM protected")
         raise RuntimeError("Sign in to confirm you're not a bot")
 
-    return extract
+
+SANDSTORM = {
+    "title": "Sandstorm (Radio Edit)", "duration": 227.1, "uploader": "Darude",
+    "format_id": "hls_aac_160k", "thumbnail": "https://i1.sndcdn.com/x.jpg",
+}  # fmt: skip
 
 
-async def test_a_search_youtube_refuses_plays_from_soundcloud(monkeypatch):
-    track = {"title": "Sandstorm", "duration": 227.1, "uploader": "Darude",
-             "format_id": "hls_aac_160k"}  # fmt: skip
-    monkeypatch.setattr(
-        api,
-        "_extract",
-        soundcloud({
-            "https://soundcloud.com/locked": None,  # DRM: raises below
-            "https://soundcloud.com/preview": {**track, "format_id": "http_mp3_preview"},
-            "https://soundcloud.com/mix": {**track, "duration": 7200},
-            "https://soundcloud.com/darude/sandstorm": track,
-        }),
+async def test_a_search_lists_soundcloud_songs_that_play_in_full(monkeypatch):
+    links = [f"https://soundcloud.com/x/{n}" for n in range(8)]
+    fake = FakeExtract(
+        {"soundcloud": [{"url": u} for u in links]},
+        {
+            # links[0] is locked (DRM): not in details
+            links[1]: {**SANDSTORM, "format_id": "http_mp3_preview"},  # 30 s preview
+            links[2]: {**SANDSTORM, "duration": 7200},  # a 2-hour mix
+            **{u: {**SANDSTORM, "title": f"Sandstorm {n}"} for n, u in enumerate(links) if n >= 3},
+        },
     )  # fmt: skip
-    found = await Songs().find("darude sandstorm")
-    assert found.source == "SoundCloud" and found.seconds == 227
-    assert found.page == "https://soundcloud.com/darude/sandstorm"
-    assert found.artist == "Darude"
+    monkeypatch.setattr(api, "_extract", fake)
+    found = await Songs().search("darude sandstorm")
+    assert [t.title for t in found] == [f"Sandstorm {n}" for n in range(3, 8)]
+    assert all(t.source == "SoundCloud" and t.artist == "Darude" for t in found)
+    assert found[0].page == links[3] and found[0].seconds == 227
+    assert not any(q.startswith("ytsearch") for q in fake.asked)  # SoundCloud had some
+
+
+async def test_youtube_is_listed_when_soundcloud_has_nothing_playable(monkeypatch):
+    video = {"id": "abc", "title": "Song (Official Video)", "channel": "Band",
+             "duration": 200, "thumbnails": [{"url": "small"}, {"url": "big"}]}  # fmt: skip
+    fake = FakeExtract(
+        {
+            "soundcloud": [{"url": "https://soundcloud.com/locked"}],
+            "youtube": [
+                video,
+                {**video, "id": "live", "live_status": "is_live"},
+                {**video, "id": "long", "duration": 3600},
+            ],
+        },
+        {},
+    )
+    monkeypatch.setattr(api, "_extract", fake)
+    [found] = await Songs().search("song")
+    assert found.title == "Song (Official Video)" and found.source == "YouTube"
+    assert found.page == "https://www.youtube.com/watch?v=abc"
+    assert found.thumbnail == "big" and found.artist == "Band"
 
 
 async def test_nothing_playable_anywhere_says_so(monkeypatch):
-    monkeypatch.setattr(api, "_extract", soundcloud({}))
-    with pytest.raises(LookupFailed, match="SoundCloud has nothing playable") as e:
-        await Songs().find("shake it off")
-    assert e.value.blocked
+    monkeypatch.setattr(api, "_extract", FakeExtract({}, {}))
+    with pytest.raises(LookupFailed, match="Nothing playable matches"):
+        await Songs().search("zzz")
+
+
+async def test_links_are_looked_up_as_they_are(monkeypatch):
+    video = {"id": "x", "title": "Song", "webpage_url": "https://youtu.be/x",
+             "duration": 213, "uploader": "Rick"}  # fmt: skip
+    fake = FakeExtract(
+        {},
+        {
+            "https://soundcloud.com/darude/sandstorm": SANDSTORM,
+            "https://soundcloud.com/a/preview": {**SANDSTORM, "format_id": "preview"},
+            "https://youtu.be/x": video,
+            "https://youtube.com/playlist?list=p": {"entries": [video]},
+        },
+    )
+    monkeypatch.setattr(api, "_extract", fake)
+    songs = Songs()
+    track = await songs.link("https://soundcloud.com/darude/sandstorm")
+    assert track.source == "SoundCloud" and track.title == "Sandstorm (Radio Edit)"
+    with pytest.raises(LookupFailed, match="30-second preview"):
+        await songs.link("https://soundcloud.com/a/preview")
+    track = await songs.link("https://youtu.be/x")
+    assert track.source == "YouTube" and track.artist == "Rick"
+    first = await songs.link("https://youtube.com/playlist?list=p")
+    assert first.title == "Song"  # a playlist plays its first video
+    with pytest.raises(LookupFailed, match="refusing the bot"):
+        await songs.link("https://youtu.be/blocked")
+
+
+@pytest.mark.parametrize(
+    "error, says",
+    [
+        ("Sign in to confirm you're not a bot", "refusing the bot"),
+        ("HTTP Error 429: Too Many Requests", "refusing the bot"),
+        ("Private video", "private or unavailable"),
+        ("Sign in to confirm your age", "age-restricted"),
+        ("This video is DRM protected", "locked on YouTube"),
+        ("something odd", "Couldn't get that song"),
+    ],
+)
+async def test_lookup_errors_say_what_to_do(monkeypatch, error, says):
+    def fail(query, extra):
+        raise RuntimeError(error)
+
+    monkeypatch.setattr(api, "_extract", fail)
+    with pytest.raises(LookupFailed, match=says):
+        await Songs().link("https://youtu.be/x")

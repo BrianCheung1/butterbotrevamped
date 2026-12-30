@@ -22,7 +22,8 @@ def test_what_can_be_searched():
     assert rules.search_refusal("https://youtu.be/dQw4w9WgXcQ") is None
     assert rules.search_refusal("https://music.youtube.com/watch?v=x") is None
     assert "Spotify" in rules.search_refusal("https://open.spotify.com/track/abc")
-    assert "Only YouTube" in rules.search_refusal("https://soundcloud.com/a/b")
+    assert rules.search_refusal("https://soundcloud.com/a/b") is None
+    assert "Only SoundCloud and YouTube" in rules.search_refusal("https://x.com/a")
     assert rules.search_refusal("  ")
 
 

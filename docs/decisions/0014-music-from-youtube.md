@@ -58,3 +58,22 @@ confirm you're not a bot": it blocks the Oracle server's address on and off.
   "from SoundCloud" and links there. Its catalogue is thinner: big labels' songs are
   often only a re-upload, a remix or nothing. A pasted YouTube link can't fall back, so
   the player is asked to type the song's name.
+
+## Update (2026-12-30): davey stays below 0.2
+
+With davey 0.2.x the bot sent audio (about 60 packets a second) that nobody heard: davey
+0.2 moved key setup into `prepare_transition`, which discord.py 2.7.1 never calls
+(discord.py issue #10557; the fix is PR #10548). `davey==0.1.7` is pinned, as discord.py's
+maintainers advise, until a discord.py release includes that PR. 0.1.7 misses 0.2.2's
+fixes for crashes on malformed MLS messages from the voice server.
+
+## Update (2026-12-30): SoundCloud first, picked from a list
+
+YouTube refused nearly every song in testing, while its search results still came
+through. The owner chose SoundCloud first and YouTube second, with the exact name of
+what plays: `/play <name>` shows a private list (`SongPicker`) of up to 5 SoundCloud
+results checked playable, or YouTube's when SoundCloud has none (those may still be
+refused when they start). A pick queues exactly that song; there's no matching one
+site's title on the other. Links (SoundCloud or YouTube) skip the list. Lavalink was
+asked about again: it needs 300-500 MB that a 1 GB server can't spare, and its YouTube
+source is blocked the same way.
