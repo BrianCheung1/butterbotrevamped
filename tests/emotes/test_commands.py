@@ -20,7 +20,6 @@ from tests.fakes import (
     FakeChannel,
     FakeInteraction,
     FakeMessage,
-    fill,
     http_error,
     layout_text,
     pick,
@@ -155,14 +154,10 @@ class Posted:
 
 
 async def submit(cog, server, emote="<:pog:123>", name=None) -> FakeInteraction:
-    """/emote copy, then the form filled in and sent."""
+    """/emote copy with an emoji or link."""
     REQUESTER.dms.clear()
-    await cog.steal_emote.callback(cog, opened := interaction(REQUESTER, server))
-    form = opened.modals[0]
-    fill(form, "source", emote or "")
-    fill(form, "name", name or "")
-    form.upload._values = []
-    await form.on_submit(i := interaction(REQUESTER, server))
+    i = interaction(REQUESTER, server)
+    await cog.steal_emote.callback(cog, i, emoji=emote, name=name)
     return i
 
 
@@ -221,6 +216,22 @@ async def test_a_request_whose_image_is_gone_says_so(cog):
     posted = await request(cog, server)
     await press(posted.view, "Approve", i := posted.click(MOD, server, image=None))
     assert "image is gone" in layout_text(redrawn(i)) and server.emojis == []
+
+
+async def test_a_dropped_connection_still_answers_the_request(cog):
+    """The request is taken before the image is read: any failure must end
+    with an answer on the card and a DM, not live buttons nobody can use."""
+    server = Server()
+    posted = await request(cog, server)
+    i = posted.click(MOD, server)
+
+    async def read():
+        raise aiohttp.ClientConnectionError("reset")
+
+    i.message.attachments = [SimpleNamespace(read=read)]
+    await press(posted.view, "Approve", i)
+    assert "Couldn't reach Discord" in layout_text(redrawn(i))
+    assert REQUESTER.dms[-1].title.endswith("Emoji not added")
 
 
 async def test_denying_tells_the_requester(cog):
@@ -477,42 +488,36 @@ async def test_done_closes_the_panel_with_what_was_deleted(cog):
     assert "Deleted 1 emoji" in layout_text(view) and "`:pog:`" in layout_text(view)
 
 
-async def test_no_options_opens_a_form_that_requests_the_same_way(cog):
-    from types import SimpleNamespace
-
-    from tests.fakes import fill
-    from tests.fakes import labels as form_labels
-
-    server = Server()
-    await cog.steal_emote.callback(cog, opened := interaction(REQUESTER, server))
-    form = opened.modals[0]
-    assert list(form_labels(form)) == [
-        "Emoji or image link",
-        "Or upload an image",
-        "Name",
-    ]
-    form.upload._values = [
-        SimpleNamespace(filename="party.png", url="https://cdn.example/party.png")
-    ]
-    fill(form, "source", "")
-    fill(form, "name", "")
-    await form.on_submit(sent := interaction(REQUESTER, server))
-    view = sent.followups[0]["view"]
-    assert "`:party:`" in layout_text(view)
+async def test_an_uploaded_image_is_requested(cog):
+    upload = SimpleNamespace(filename="party.png", url="https://cdn.example/party.png")
+    i = interaction(REQUESTER, Server())
+    await cog.steal_emote.callback(cog, i, image=upload)
+    assert "`:party:`" in layout_text(i.followups[0]["view"])
 
 
-async def test_an_empty_form_is_refused_privately(cog):
-    from tests.fakes import fill
+async def test_nothing_given_is_refused_privately(cog):
+    i = interaction(REQUESTER, Server())
+    await cog.steal_emote.callback(cog, i, emoji="  ", name="x")
+    [refusal] = i.sent
+    assert refusal["ephemeral"] and "Copy emoji" in refusal["embed"].description
+    assert not i.modals and not i.followups
 
-    server = Server()
-    await cog.steal_emote.callback(cog, opened := interaction(REQUESTER, server))
-    form = opened.modals[0]
-    form.upload._values = []
-    fill(form, "source", "")
-    fill(form, "name", "")
-    await form.on_submit(sent := interaction(REQUESTER, server))
-    [reply] = sent.sent or sent.followups
-    assert reply["ephemeral"] and "Give a custom emoji" in reply["embed"].description
+
+async def test_an_emoji_and_an_image_together_are_refused(cog):
+    upload = SimpleNamespace(filename="party.png", url="https://cdn.example/party.png")
+    i = interaction(REQUESTER, Server())
+    await cog.steal_emote.callback(cog, i, emoji="<:pog:123>", image=upload)
+    [refusal] = i.sent
+    assert refusal["ephemeral"] and "not both" in refusal["embed"].description
+
+
+async def test_a_typed_name_is_refused(cog):
+    i = interaction(REQUESTER, Server())
+    await cog.steal_emote.callback(cog, i, emoji="pog")
+    [refusal] = i.sent or i.followups
+    assert (
+        refusal["ephemeral"] and "Give a custom emoji" in refusal["embed"].description
+    )
 
 
 async def test_a_file_discord_cant_read_still_ends_the_request(cog):
@@ -544,3 +549,19 @@ async def test_a_request_that_cant_be_saved_takes_its_card_down(cog, monkeypatch
     i = await submit(cog, Server())
     assert "Couldn't save your request" in i.followups[-1]["embed"].description
     assert len(deleted) == 1  # the request card
+
+
+async def test_a_pasted_emoji_is_renamed(cog):
+    i = interaction(REQUESTER, Server())
+    await cog.steal_emote.callback(cog, i, emoji="<:pog:123>", name="party")
+    assert "`:party:`" in layout_text(i.followups[0]["view"])
+
+
+async def test_a_capitalised_link_is_read(cog, monkeypatch):
+    async def download(url):
+        return b"GIF89a"
+
+    monkeypatch.setattr(cog, "_download", download)
+    i = interaction(REQUESTER, Server())
+    await cog.steal_emote.callback(cog, i, emoji="HTTPS://example.com/pog.png")
+    assert "`:pog:`" in layout_text(i.followups[0]["view"])  # posted

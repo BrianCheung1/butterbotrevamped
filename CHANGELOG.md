@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.103.0 - 2026-12-30
+
+`/emote copy` takes the emoji right in the command.
+
+### Changed
+
+- 😀 **`/emote copy` has `emoji`, `image` and `name` options, and no form.** Pick a custom
+  emoji from the emoji button (or paste one or an image link) in `emoji`, or upload a file
+  in `image`, and it goes straight to the moderators. No Nitro? Right-click a message
+  with the emoji → Apps → **Copy emoji**.
+
 ## 1.102.0 - 2026-12-30
 
 Emoji requests keep waiting through bot updates.

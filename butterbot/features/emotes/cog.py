@@ -22,7 +22,6 @@ from butterbot.features.emotes.views import (
     APPROVE,
     ASK_KEY,
     REQUEST_TIMEOUT,
-    CopyForm,
     DeleteEmojiView,
     EmojiChoice,
     added_card,
@@ -80,8 +79,32 @@ class Emotes(commands.Cog):
         name="copy",
         description="Ask to add an emoji: paste one or a link, or upload an image.",
     )
-    async def steal_emote(self, interaction: discord.Interaction) -> None:
-        await interaction.response.send_modal(CopyForm(self._request))
+    @app_commands.describe(
+        emoji="A custom emoji (pick it from the emoji button) or an image link",
+        image="Or upload an image: .png, .jpg, .gif or .webp, under 256 KB",
+        name="Its name here: letters, numbers and _ (empty keeps its own)",
+    )
+    async def steal_emote(
+        self,
+        interaction: discord.Interaction,
+        emoji: str | None = None,
+        image: discord.Attachment | None = None,
+        name: str | None = None,
+    ) -> None:
+        """Straight to the moderators, with an emoji, a link or an upload."""
+        emoji = (emoji or "").strip() or None
+        if emoji and image:
+            await refuse(interaction, "Give an emoji or link, or an image, not both.")
+            return
+        if not emoji and not image:
+            await refuse(
+                interaction,
+                "Give `emoji` (a custom emoji or an image link) or upload an "
+                "`image`. No Nitro? Right-click a message with the emoji → Apps "
+                "→ **Copy emoji**.",
+            )
+            return
+        await self._request(interaction, emoji, name, image)
 
     async def copy_emoji_menu(
         self, interaction: discord.Interaction, message: discord.Message
@@ -185,13 +208,16 @@ class Emotes(commands.Cog):
             )
         # Every failure lands here: the request is already taken, so it must
         # end with an answer on the card and a DM, never stay half done.
-        except (IndexError, ValueError, discord.HTTPException) as e:
+        except Exception as e:
             if isinstance(e, discord.HTTPException):
                 reason = f"Discord said: {e.text or e}"
             elif isinstance(e, IndexError):
                 reason = "The request's image is gone."
-            else:  # discord.py can't tell what the file is: not a real image
+            elif isinstance(e, ValueError):  # discord.py can't tell what it is
                 reason = "That file isn't an image Discord can use."
+            else:  # a dropped connection, a timeout
+                reason = "Couldn't reach Discord. Ask again with `/emote copy`."
+                logger.exception(f"[EMOTE] :{name}: not added")
             logger.info(f"[EMOTE] :{name}: not added: {e}")
             await self._tell(asker, embeds.failure(
                 "Emoji not added",
@@ -220,6 +246,8 @@ class Emotes(commands.Cog):
                 )
             except LOOKUP_ERRORS as e:  # deleted, or the bot can't see it now
                 logger.info(f"Emoji request {message_id} can't be closed: {e}")
+            except Exception:  # taken already: still tell them, then go on
+                logger.exception(f"Emoji request {message_id} can't be closed")
             await self._tell_expired(saved)
 
     @expire_requests.before_loop
