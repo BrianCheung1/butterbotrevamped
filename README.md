@@ -19,6 +19,7 @@ It runs on discord.py slash commands with a single SQLite database.
 | 🕵️ Steal | `/steal` (rob a player, or see the odds and who you can rob) |
 | 📊 Stats | `/stats`, `/leaderboard` |
 | 🎯 Valorant | `/valorant stats`, `/valorant mmr`, `/valorant leaderboard` |
+| 🎲 Bets | `/bet valorant` (mods open a pool bet on a saved player's next game; anyone bets Win or Lose from the card; it settles itself from the game) |
 | 🔗 Riot account | `/link` (Valorant and TFT then show yours by default) |
 | 🧩 TFT | `/tft stats` (placements, your comps and units, the best comp, and every game's board), `/tft leaderboard` |
 | 🎵 Music | `/play` (a song name to pick from SoundCloud's results, or YouTube's when SoundCloud has none; or a SoundCloud or YouTube link), `/music` (the player panel: pause, skip, stop, volume, queue) |
@@ -56,6 +57,7 @@ Two leaderboard clean-up commands live there too and mods can use them:
 | 10:00 UTC (and on first start) | TFT unit, item and trait names from Community Dragon | — |
 | Daily (and on startup) | Forget saved messages older than 30 days | — |
 | Hourly | DM reminders before a `/daily` streak runs out | DMs |
+| Every 2 minutes | Settle bets: a closed bet's card loses its stake buttons, then it's paid out from the player's next game (or given back after 3 hours without one) | The bet's card |
 | Hourly | Close emoji requests nobody answered within a day | The request, and a DM to whoever asked |
 | Every 5 minutes | Heartbeat, so time the bot is offline doesn't count against streaks or draws | — |
 | Every 15 seconds | The song timer on each music player that's playing | Its player panel |
@@ -184,6 +186,7 @@ Features that need nothing shared (movies, valorant, tft, player) build their ow
 | `channels` | `rules`, `repository`, `service`, `examples`, `cog` | `/settings notifications`: which channel gets each kind of post, with a permission check and an example of each. `ChannelService.broadcast` posts to every server that set one. |
 | `economy` | `rules`, `repository`, `service`, `titles`, `hints`, `errors`, `views`, `cog` | Wallet, bank panel and upgrades, daily streaks, `/give`, titles and interest. Every money change goes through `EconomyRepository.debit_wallet` / `credit_wallet` with a reason from `ledger.py`, and is written to the money ledger (kept 90 days); a snapshot of the totals is saved each night. `hints.py` turns refusals into "what to do next" replies. |
 | `gambling` | `rules`, `blackjack`, `repository`, `service`, `views`, `cog` | Roll, slots, blackjack (standard casino rules) and game records. Bets are held in `open_bets` and refunded if the bot stops mid-game. |
+| `bets` | `rules`, `repository`, `service`, `views`, `cog` | Pool bets on a saved Valorant player's next game (decision 0017): stakes in `bet_stakes`, a job every 2 minutes reads the game through `bot.valorant.game_after` and pays out once. |
 | `heist` | `rules`, `repository`, `service`, `errors`, `views`, `cog` | A 60-second window to join, then everyone rolls. |
 | `lottery` | `rules`, `repository`, `service`, `views`, `cog` | Tickets, the growing jackpot, the nightly draw and a live public panel. |
 | `work` | `catalog`, `rules`, `shop`, `repository`, `service`, `errors`, `views`, `cog` | Mining and fishing, levels, the shop and equipping. `catalog.py` holds the items, prices and loot tables; `shop.py` is the `/shop` screen (kept out of `views.py` for size). |

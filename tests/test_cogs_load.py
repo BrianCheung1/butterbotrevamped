@@ -13,6 +13,7 @@ from main import MyBot
 GLOBAL_COMMANDS = {
     "balance",
     "bank",
+    "bet valorant",
     "blackjack",
     "daily",
     "emote delete",

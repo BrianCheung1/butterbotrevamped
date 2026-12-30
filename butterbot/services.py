@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from butterbot.core.database import DatabaseManager
 from butterbot.core.uptime import Uptime
 from butterbot.features.admin.repository import CommandUsageRepository
+from butterbot.features.bets.repository import BetRepository
+from butterbot.features.bets.service import BetService
 from butterbot.features.channels.repository import GuildSettingsRepository
 from butterbot.features.channels.service import ChannelService
 from butterbot.features.economy.repository import EconomyRepository
@@ -45,6 +47,7 @@ class Services:
     channels: ChannelService
     message_logs: MessageLogRepository
     command_usage: CommandUsageRepository
+    bets: BetService
     riot_links: LinkService  # /link; Valorant and TFT register themselves on it
 
 
@@ -71,5 +74,6 @@ def build_services(
         channels=ChannelService(GuildSettingsRepository(db)),
         message_logs=MessageLogRepository(db),
         command_usage=CommandUsageRepository(db),
+        bets=BetService(BetRepository(db, economy)),
         riot_links=LinkService(LinkRepository(db)),
     )

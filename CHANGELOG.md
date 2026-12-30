@@ -13,6 +13,20 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.108.0 - 2026-12-30
+
+Bet on your friends' Valorant games.
+
+### New
+
+- 🎲 **`/bet valorant`**: a mod opens a bet on a saved player's next Competitive game,
+  and for a few minutes anyone can bet on **Win** or **Lose** from the card. When the
+  game ends, the losing side's money goes to the winners, shared by how much each bet.
+  It settles itself from the game; stakes placed after the game started go back, and so
+  does everything after a remake, a draw, or no game within 3 hours. Mods can give every
+  stake back or settle it by hand. If you've linked your Riot account, you can only bet
+  on yourself to win.
+
 ## 1.107.0 - 2026-12-30
 
 Money commands point you to the next way to earn.

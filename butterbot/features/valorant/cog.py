@@ -146,6 +146,7 @@ class Valorant(commands.Cog):
         self.service = ValorantService(
             self.api, self.repo, GameRepository(bot.database)
         )
+        bot.valorant = self.service  # for other features: bets read games here
 
     async def cog_load(self) -> None:
         lasting(self.bot, views.BOARD_KEY, self._board_page)

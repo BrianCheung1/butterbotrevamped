@@ -1,0 +1,198 @@
+"""Bets and their stakes. A stake leaves the wallet in the transaction that
+saves it, and every payout and refund of a bet goes in the one transaction
+that closes it, so a bet is paid once."""
+
+from dataclasses import dataclass
+from datetime import datetime
+
+from butterbot.core.clock import from_db_time, to_db_time
+from butterbot.core.database import DatabaseManager
+from butterbot.features.bets import rules
+from butterbot.features.bets.rules import Stake, Status
+from butterbot.features.economy.errors import EconomyError
+from butterbot.features.economy.ledger import Reason
+from butterbot.features.economy.repository import EconomyRepository
+
+
+class BetClosed(EconomyError):
+    def __init__(self) -> None:
+        super().__init__("This bet isn't taking stakes any more.")
+
+
+class OtherSide(EconomyError):
+    def __init__(self, side: str) -> None:
+        super().__init__(
+            f"You've already bet on **{rules.SIDES[side]}**. "
+            "You can add to that side, not switch."
+        )
+
+
+@dataclass(frozen=True)
+class Bet:
+    id: int
+    guild_id: int
+    channel_id: int
+    message_id: int | None
+    created_by: int
+    puuid: str
+    player: str
+    region: str
+    opened_at: datetime
+    closes_at: datetime
+    status: str
+    winner: str | None
+    match_id: str | None
+    game_started_at: datetime | None
+    note: str | None
+    settled_at: datetime | None
+
+    def taking(self, now: datetime) -> bool:
+        return self.status == Status.OPEN and now < self.closes_at
+
+    @property
+    def label(self) -> str:
+        return f"Valorant bet #{self.id}"
+
+
+COLUMNS = (
+    "id, guild_id, channel_id, message_id, created_by, puuid, player, region, "
+    "opened_at, closes_at, status, winner, match_id, game_started_at, note, "
+    "settled_at"
+)
+TIMES = {8, 9, 13, 15}  # columns written with to_db_time
+
+
+def _bet(row) -> Bet:
+    return Bet(*(from_db_time(v) if i in TIMES else v for i, v in enumerate(row)))
+
+
+class BetRepository:
+    def __init__(self, db: DatabaseManager, economy: EconomyRepository) -> None:
+        self.db = db
+        self.economy = economy
+
+    @property
+    def _conn(self):
+        return self.db.connection
+
+    async def _one(self, sql: str, params: tuple = ()):
+        async with self._conn.execute(sql, params) as cursor:
+            return await cursor.fetchone()
+
+    async def _all(self, sql: str, params: tuple = ()):
+        async with self._conn.execute(sql, params) as cursor:
+            return await cursor.fetchall()
+
+    async def open(
+        self,
+        guild_id: int,
+        channel_id: int,
+        created_by: int,
+        puuid: str,
+        player: str,
+        region: str,
+        opened_at: datetime,
+        closes_at: datetime,
+    ) -> Bet:
+        async with self.db.transaction():
+            row = await self._one(
+                "INSERT INTO bets (guild_id, channel_id, created_by, puuid, player, "
+                "region, opened_at, closes_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                f"RETURNING {COLUMNS}",
+                (guild_id, channel_id, created_by, puuid, player, region,
+                 to_db_time(opened_at), to_db_time(closes_at)),
+            )  # fmt: skip
+        return _bet(row)
+
+    async def set_message(self, bet_id: int, channel_id: int, message_id: int) -> None:
+        async with self.db.transaction():
+            await self._conn.execute(
+                "UPDATE bets SET channel_id = ?, message_id = ? WHERE id = ?",
+                (channel_id, message_id, bet_id),
+            )
+
+    async def get(self, bet_id: int) -> Bet | None:
+        row = await self._one(f"SELECT {COLUMNS} FROM bets WHERE id = ?", (bet_id,))
+        return _bet(row) if row else None
+
+    async def waiting(self) -> list[Bet]:
+        """Every bet not settled yet, oldest first."""
+        rows = await self._all(
+            f"SELECT {COLUMNS} FROM bets WHERE status = ? ORDER BY id", (Status.OPEN,)
+        )
+        return [_bet(r) for r in rows]
+
+    async def open_in(self, guild_id: int) -> list[Bet]:
+        rows = await self._all(
+            f"SELECT {COLUMNS} FROM bets WHERE status = ? AND guild_id = ? ORDER BY id",
+            (Status.OPEN, guild_id),
+        )
+        return [_bet(r) for r in rows]
+
+    async def stakes(self, bet_id: int) -> list[Stake]:
+        rows = await self._all(
+            "SELECT user_id, side, amount, placed_at FROM bet_stakes "
+            "WHERE bet_id = ? ORDER BY id",
+            (bet_id,),
+        )
+        return [Stake(u, side, a, from_db_time(at)) for u, side, a, at in rows]
+
+    async def place(
+        self, bet_id: int, user_id: int, side: str, amount: int, now: datetime
+    ) -> int:
+        """Take a stake from the wallet; returns the wallet after. Refused
+        once the bet stops taking stakes, or on the other side of theirs."""
+        await self.economy._ensure(user_id)
+        async with self.db.transaction():
+            bet = await self.get(bet_id)
+            if bet is None or not bet.taking(now):
+                raise BetClosed()
+            row = await self._one(
+                "SELECT side FROM bet_stakes WHERE bet_id = ? AND user_id = ? LIMIT 1",
+                (bet_id, user_id),
+            )
+            if row and row[0] != side:
+                raise OtherSide(row[0])
+            wallet = await self.economy.debit_wallet(
+                user_id, amount, Reason.BET, note=bet.label
+            )
+            await self._conn.execute(
+                "INSERT INTO bet_stakes (bet_id, user_id, side, amount, placed_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (bet_id, user_id, side, amount, to_db_time(now)),
+            )
+        return wallet
+
+    async def close(
+        self,
+        bet_id: int,
+        result: rules.Result,
+        now: datetime,
+        match_id: str | None = None,
+        started: datetime | None = None,
+        note: str | None = None,
+    ) -> bool:
+        """Pay a bet out (or give it back) once: False when it was already
+        closed, by the job or a mod at the same moment."""
+        status = Status.SETTLED if result.payouts else Status.REFUNDED
+        async with self.db.transaction():
+            row = await self._one(
+                "UPDATE bets SET status = ?, winner = ?, match_id = ?, "
+                "game_started_at = ?, note = ?, settled_at = ? "
+                "WHERE id = ? AND status = ? RETURNING id",
+                (status, result.winner, match_id,
+                 to_db_time(started) if started else None, note or result.why,
+                 to_db_time(now), bet_id, Status.OPEN),
+            )  # fmt: skip
+            if row is None:
+                return False
+            label = f"Valorant bet #{bet_id}"
+            for user, amount in result.payouts.items():
+                await self.economy.credit_wallet(
+                    user, amount, Reason.PAYOUT, note=label
+                )
+            for user, amount in result.refunds.items():
+                await self.economy.credit_wallet(
+                    user, amount, Reason.REFUND, note=label
+                )
+        return True

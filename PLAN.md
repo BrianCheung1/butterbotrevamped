@@ -9,9 +9,9 @@ Check a slice against the code before starting it; this file can go stale.
 - [ ] **Movie votes and Top rated:** "I want to watch" votes on a To watch movie (a
   `movie_votes` table, decision 0012), the most wanted first, and a Top rated tab of
   watched movies by the server's average.
-- [ ] **Friends' predictions:** start a prediction on a linked player's game, others pick
-  Win or Loss (maybe with coins), settled when the game is saved, with a best-predictors
-  board. Needs a decision: a predictions table; shares "a game ended" with the alerts.
+- [ ] **Bets, next slices** (decision 0017; Win/Lose shipped in 1.108.0): kills and
+  deaths over/under with a line suggested from recent games, then a best-bettors board
+  and each player's betting record. Shares "a game ended" with the alerts below.
 - [ ] **Mid-game odds:** a team's chance from the round score (9-6 on attack), from the
   saved games' round logs. The only prediction that measured as reliable (see Done).
 - [ ] **Valorant game-ended alerts:** post a short summary when a linked player finishes a
