@@ -66,7 +66,7 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
 
         overview = text(overview_items(groups, "1.17.0")).split("\n")
         at = overview.index(next(x for x in overview if x.startswith("**🏠 Server**")))
-        assert overview[at] == "**🏠 Server** — Movies, emotes, mods and settings"
+        assert overview[at] == "**🏠 Server** — Music, movies, mods and settings"
         sections_lines = [x for x in overview if " — " in x and x.startswith("**")]
         assert len(sections_lines) == 5 and all(len(x) <= 50 for x in sections_lines)
         assert "-# Butterbot v1.17.0 • " in overview[-1]

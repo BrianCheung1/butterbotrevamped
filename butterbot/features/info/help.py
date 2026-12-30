@@ -22,6 +22,7 @@ CATEGORIES = {
     "stats": ("📊", "Stats", "Your profile, stats and the leaderboards"),
     "patchnotes": ("🛠️", "Patch notes", "What changed in each update"),
     "movies": ("🎬", "Movies", "The server's movie list"),
+    "music": ("🎵", "Music", "Play songs from YouTube in a voice channel"),
     "valorant": ("🎯", "Valorant", "Ranks, matches and leaderboards"),
     "tft": ("♟️", "TFT", "Ranks, games and leaderboards"),
     "riot": ("🔗", "Riot account", "Link yours: Valorant and TFT show it by default"),
@@ -41,8 +42,8 @@ SECTIONS = {
     "stats": ("🏆", "Stats", "Profile, stats and leaderboards", ("stats",)),
     "gaming": ("🎮", "Gaming", "Valorant and TFT ranks and games", ("valorant", "tft", "riot")),
     "server": (
-        "🏠", "Server", "Movies, emotes, mods and settings",
-        ("movies", "emotes", "moderation", "channels"),
+        "🏠", "Server", "Music, movies, mods and settings",
+        ("music", "movies", "emotes", "moderation", "channels"),
     ),
     "bot": ("🧰", "Bot", "Help, ping, invite and patch notes", ("info", "patchnotes")),
 }  # fmt: skip

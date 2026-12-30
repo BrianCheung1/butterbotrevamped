@@ -10,7 +10,7 @@ APP_DIR="$HOME/butterbotrevamped"
 
 echo "==> System packages (git, Python 3.13)"
 sudo apt-get update -y
-sudo apt-get install -y git software-properties-common
+sudo apt-get install -y git software-properties-common ffmpeg  # ffmpeg: music (decision 0014)
 if ! command -v python3.13 >/dev/null; then
     sudo add-apt-repository -y ppa:deadsnakes/ppa
     sudo apt-get update -y

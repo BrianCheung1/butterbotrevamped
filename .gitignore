@@ -196,3 +196,6 @@ backups.log
 *.db.gz
 *.db-wal
 *.db-shm
+
+# YouTube cookies for music are a login: keep them outside the repo, and never commit one
+*cookies*.txt
