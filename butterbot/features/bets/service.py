@@ -98,56 +98,48 @@ class BetService:
             raise OwnGame()
         wallet = await self.repo.economy.wallet(user_id)
         amount = economy_rules.parse_amount(text, wallet)
-        return await self.repo.place(bet_id, user_id, side, amount, self.clock())
+        return await self.repo.place(bet_id, user_id, side, amount, self.clock)
 
     async def give_back_forgotten(self) -> list[Closed]:
-        """Give back every bet no mod settled within GIVE_BACK_AFTER of
+        """Give back every bet nobody settled within GIVE_BACK_AFTER of
         betting closing."""
         closed = []
         for bet in await self.repo.waiting():
-            now = self.clock()
-            if now - bet.closes_at < rules.GIVE_BACK_AFTER:
+            if self.clock() - bet.closes_at < rules.GIVE_BACK_AFTER:
                 continue
-            result = rules.pool(await self.repo.stakes(bet.id), None)
-            why = Result(None, {}, result.refunds, "No one posted a result in time")
-            if done := await self._close(bet, why, now):
+            why = "No one posted a result in time"
+            if done := await self._close(bet.id, None, why=why):
                 closed.append(done)
         return closed
 
     async def cancel(self, bet_id: int, by_name: str) -> Closed | None:
-        bet = await self.repo.get(bet_id)
-        if bet is None:
-            return None
-        result = rules.pool(await self.repo.stakes(bet_id), None)
-        return await self._close(
-            bet, result, self.clock(), note=f"Cancelled by {by_name}"
-        )
+        """Every stake back (a remake, a dodge); None if already closed."""
+        return await self._close(bet_id, None, note=f"Cancelled by {by_name}")
 
     def can_settle(self, bet: Bet) -> bool:
-        """A result once betting has closed (a mod can close it early)."""
+        """A result once betting has closed (on time, or closed early)."""
         return bet.status == rules.Status.OPEN and not bet.taking(self.clock())
 
     async def close_betting(self, bet_id: int) -> Bet | None:
-        """A mod closing betting early (the game started)."""
+        """Stop taking stakes now (the answer is about to be known)."""
         if not await self.repo.close_betting(bet_id, self.clock()):
             return None
         return await self.repo.get(bet_id)
 
     async def settle(self, bet_id: int, winner: str, by_name: str) -> Closed | None:
-        """The right answer: its stakes share the pot."""
-        bet = await self.repo.get(bet_id)
-        if bet is None or winner not in bet.sides or not self.can_settle(bet):
-            return None
-        result = rules.pool(await self.repo.stakes(bet_id), winner)
+        """The right answer: its stakes share the pot. None while betting is
+        open, or once it's closed."""
         return await self._close(
-            bet, result, self.clock(), note=f"Settled by {by_name}"
+            bet_id, winner, note=f"Settled by {by_name}", once_closed=True
         )
 
     async def _close(
-        self, bet: Bet, result: Result, now: datetime, note: str | None = None
+        self,
+        bet_id: int,
+        winner: str | None,
+        note: str | None = None,
+        why: str | None = None,
+        once_closed: bool = False,
     ) -> Closed | None:
-        if not result.payouts and result.why:  # given back: the reason first
-            note = f"{result.why} • {note}" if note else result.why
-        if not await self.repo.close(bet.id, result, now, note):
-            return None
-        return Closed(await self.repo.get(bet.id), result)
+        done = await self.repo.close(bet_id, winner, self.clock, note, why, once_closed)
+        return Closed(*done) if done else None

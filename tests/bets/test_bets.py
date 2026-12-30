@@ -101,6 +101,8 @@ async def open_question(cog, bot, question, answers, by=OPENER, minutes=None):
 
 async def stake(cog, bot, card, user, label, amount):
     await press(card, label, click := interaction(bot, user))
+    if not click.modals:  # refused at the click, before the form
+        return click
     [form] = click.modals
     fill(form, "amount", amount)
     await form.on_submit(submitted := interaction(bot, user))

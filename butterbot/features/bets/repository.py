@@ -3,7 +3,8 @@ saves it, and every payout and refund of a bet goes in the one transaction
 that closes it, so a bet is paid once."""
 
 import json
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from butterbot.core.clock import from_db_time, to_db_time
@@ -148,23 +149,31 @@ class BetRepository:
         return [Stake(u, side, a, from_db_time(at)) for u, side, a, at in rows]
 
     async def place(
-        self, bet_id: int, user_id: int, side: str, amount: int, now: datetime
+        self,
+        bet_id: int,
+        user_id: int,
+        side: str,
+        amount: int,
+        clock: Callable[[], datetime],
     ) -> int:
         """Take a stake from the wallet; returns the wallet after. Refused
-        once the bet stops taking stakes, or on the other side of theirs."""
+        once the bet stops taking stakes (checked inside the transaction,
+        so a stake can't slip in after it closed), or on the other side of
+        theirs."""
         await self.economy._ensure(user_id)
         async with self.db.transaction():
+            now = clock()
             bet = await self.get(bet_id)
             if bet is None or not bet.taking(now):
                 raise BetClosed()
+            if side not in bet.sides:
+                raise BetClosed()  # an old button for an answer it doesn't have
             row = await self._one(
                 "SELECT side FROM bet_stakes WHERE bet_id = ? AND user_id = ? LIMIT 1",
                 (bet_id, user_id),
             )
             if row and row[0] != side:
                 raise OtherSide(bet.sides.get(row[0], row[0]))
-            if side not in bet.sides:
-                raise BetClosed()  # an old button for an answer it doesn't have
             wallet = await self.economy.debit_wallet(
                 user_id, amount, Reason.BET, note=bet.label
             )
@@ -186,27 +195,45 @@ class BetRepository:
         return row is not None
 
     async def close(
-        self, bet_id: int, result: rules.Result, now: datetime, note: str | None = None
-    ) -> bool:
-        """Pay a bet out (or give it back) once: False when it was already
-        closed, by another mod or the job at the same moment."""
-        status = Status.SETTLED if result.payouts else Status.REFUNDED
+        self,
+        bet_id: int,
+        winner: str | None,
+        clock: Callable[[], datetime],
+        note: str | None = None,
+        why: str | None = None,
+        once_closed: bool = False,
+    ) -> tuple[Bet, rules.Result] | None:
+        """Pay a bet out to `winner`'s stakes (or give every stake back, with
+        no winner) once, in one transaction with reading its stakes, so a
+        stake placed a moment earlier is in it. None when it can't: already
+        closed (another click, the job), not a known answer, or still taking
+        stakes with `once_closed`. `why` replaces the reason it was given back."""
         async with self.db.transaction():
-            row = await self._one(
+            now = clock()
+            bet = await self.get(bet_id)
+            if bet is None or bet.status != Status.OPEN:
+                return None
+            if once_closed and bet.taking(now):
+                return None
+            if winner is not None and winner not in bet.sides:
+                return None
+            result = rules.pool(await self.stakes(bet_id), winner)
+            if why:
+                result = replace(result, why=why)
+            if not result.payouts and result.why:  # given back: the reason first
+                note = f"{result.why} • {note}" if note else result.why
+            status = Status.SETTLED if result.payouts else Status.REFUNDED
+            await self._conn.execute(
                 "UPDATE bets SET status = ?, winner = ?, note = ?, settled_at = ? "
-                "WHERE id = ? AND status = ? RETURNING id",
-                (status, result.winner, note or result.why, to_db_time(now),
-                 bet_id, Status.OPEN),
-            )  # fmt: skip
-            if row is None:
-                return False
-            label = Bet.label_for(bet_id)
+                "WHERE id = ?",
+                (status, result.winner, note, to_db_time(now), bet_id),
+            )
             for user, amount in result.payouts.items():
                 await self.economy.credit_wallet(
-                    user, amount, Reason.PAYOUT, note=label
+                    user, amount, Reason.PAYOUT, note=bet.label
                 )
             for user, amount in result.refunds.items():
                 await self.economy.credit_wallet(
-                    user, amount, Reason.REFUND, note=label
+                    user, amount, Reason.REFUND, note=bet.label
                 )
-        return True
+        return await self.get(bet_id), result

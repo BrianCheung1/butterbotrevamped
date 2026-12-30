@@ -526,7 +526,7 @@ CREATE TABLE IF NOT EXISTS bets (
     opened_at TEXT NOT NULL,
     closes_at TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'open', -- open, settled, refunded
-    winner TEXT, -- the side that won: win or lose
+    winner TEXT, -- the right answer's key: win / lose, or 0-4 for a question bet
     note TEXT, -- why it was refunded, or who settled it by hand
     settled_at TEXT
 );

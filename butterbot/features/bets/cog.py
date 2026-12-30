@@ -17,7 +17,7 @@ from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.bets import rules, views
 from butterbot.features.bets.repository import Bet, BetClosed
 from butterbot.features.bets.rules import Status
-from butterbot.features.bets.service import BetService, Closed
+from butterbot.features.bets.service import BetService, Closed, OwnBet, OwnGame
 from butterbot.features.economy import hints
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.hints import EconomyRefusals
@@ -177,10 +177,16 @@ class Bets(EconomyRefusals, commands.Cog):
                 message = await interaction.followup.send(view=view, wait=True)
             else:
                 await interaction.response.send_message(view=view)
-                message = await interaction.original_response()
+                message = None
         except discord.HTTPException:
             await self.service.cancel(bet.id, "the bot")  # no card: no bet
             raise
+        if message is None:  # posted: only its id is missing
+            try:
+                message = await interaction.original_response()
+            except discord.HTTPException as e:  # it still takes stakes from clicks
+                logger.warning(f"[BET] #{bet.id}: couldn't read its card's id: {e}")
+                return
         await self.service.repo.set_message(bet.id, interaction.channel.id, message.id)
         logger.info(f"[BET] #{bet.id} opened by {interaction.user.id}: {bet.sides}")
 
@@ -204,6 +210,10 @@ class Bets(EconomyRefusals, commands.Cog):
             await refuse(interaction, BetClosed().message)
             await self._redraw(bet)
             return
+        refusal = await self._cant_stake(interaction.user.id, bet, side)
+        if refusal:  # before the form: no amount typed for nothing
+            await refuse(interaction, refusal)
+            return
         wallet = await self.bot.economy.repo.wallet(interaction.user.id)
 
         async def stake(submitted: discord.Interaction, text: str) -> None:
@@ -225,10 +235,10 @@ class Bets(EconomyRefusals, commands.Cog):
             await refuse(interaction, IN_BLACKJACK)
             return
         bet = await self.service.repo.get(bet_id)
-        link = await self.bot.riot_links.get(user_id)
-        own = bool(link and bet and bet.puuid and link.valorant_puuid == bet.puuid)
         try:
-            wallet = await self.service.place(bet_id, user_id, side, text, own)
+            wallet = await self.service.place(
+                bet_id, user_id, side, text, await self._is_player(user_id, bet)
+            )
         except EconomyError as e:
             await refuse(
                 interaction, await hints.explain(self.bot.economy.repo, user_id, e)
@@ -237,14 +247,17 @@ class Bets(EconomyRefusals, commands.Cog):
         async with self._lock(bet_id):  # card edits land in order, fresh
             bet = await self.service.repo.get(bet_id)
             stakes = await self.service.repo.stakes(bet_id)
-            try:
-                await interaction.response.edit_message(
-                    view=views.post(bet, stakes, self.service.clock()),
-                    allowed_mentions=NO_PINGS,
-                )
-            except discord.HTTPException as e:  # the stake itself went through
-                logger.warning(f"Couldn't redraw bet #{bet_id} after a stake: {e}")
+            if bet.status != Status.OPEN:  # settled meanwhile: its card is drawn
                 await interaction.response.defer()
+            else:
+                try:
+                    await interaction.response.edit_message(
+                        view=views.post(bet, stakes, self.service.clock()),
+                        allowed_mentions=NO_PINGS,
+                    )
+                except discord.HTTPException as e:  # the stake itself went through
+                    logger.warning(f"Couldn't redraw bet #{bet_id} after a stake: {e}")
+                    await interaction.response.defer()
         amount = sum(s.amount for s in stakes if s.user_id == user_id)
         logger.info(f"[BET] #{bet_id}: {user_id} on {side}, total {amount}")
         if not bet.taking(self.service.clock()):
@@ -255,6 +268,21 @@ class Bets(EconomyRefusals, commands.Cog):
             ),
             ephemeral=True,
         )
+
+    async def _is_player(self, user_id: int, bet: Bet | None) -> bool:
+        """They linked the Riot account a Valorant bet is on."""
+        if bet is None or not bet.puuid:
+            return False
+        link = await self.bot.riot_links.get(user_id)
+        return bool(link and link.valorant_puuid == bet.puuid)
+
+    async def _cant_stake(self, user_id: int, bet: Bet, side: str) -> str | None:
+        """Why they can't bet on this side, or None (place checks again)."""
+        if bet.created_by == user_id:
+            return OwnBet().message
+        if side != rules.GOOD_SIDE and await self._is_player(user_id, bet):
+            return OwnGame().message
+        return None
 
     async def _mod_tools(self, interaction: discord.Interaction, bet: Bet) -> None:
         opener = interaction.user.id == bet.created_by
@@ -275,7 +303,7 @@ class Bets(EconomyRefusals, commands.Cog):
 
         async def cancel(click: discord.Interaction) -> None:
             closed = await self.service.cancel(bet.id, name)
-            await self._after_mod(click, tools, closed)
+            await self._after_mod(click, tools, closed, "This bet is already closed.")
 
         async def close_betting(click: discord.Interaction) -> None:
             closed = await self.service.close_betting(bet.id)
@@ -290,7 +318,10 @@ class Bets(EconomyRefusals, commands.Cog):
 
         async def settle(click: discord.Interaction, winner: str) -> None:
             closed = await self.service.settle(bet.id, winner, name)
-            await self._after_mod(click, tools, closed)
+            await self._after_mod(
+                click, tools, closed,
+                "Betting is still open, or the bet is already closed.",
+            )  # fmt: skip
 
         tools = views.ModTools(
             interaction.user.id, bet,
@@ -304,9 +335,11 @@ class Bets(EconomyRefusals, commands.Cog):
     async def _has_stake(self, bet_id: int, user_id: int) -> bool:
         return any(s.user_id == user_id for s in await self.service.repo.stakes(bet_id))
 
-    async def _after_mod(self, click, tools: views.ModTools, closed: Closed | None):
+    async def _after_mod(
+        self, click, tools: views.ModTools, closed: Closed | None, failed: str
+    ):
         if closed is None:
-            tools.notice = Notice.info("This bet is already closed, or still open.")
+            tools.notice = Notice.info(failed)
             tools.bet = await self.service.repo.get(tools.bet.id) or tools.bet
         else:
             tools.notice = views.closed_notice(closed)

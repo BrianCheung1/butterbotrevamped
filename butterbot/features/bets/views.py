@@ -15,6 +15,7 @@ from butterbot.core.replies import refuse
 from butterbot.features.bets import rules
 from butterbot.features.bets.repository import Bet
 from butterbot.features.bets.rules import Result, Stake, Status
+from butterbot.features.economy.views import FORM_TIMEOUT
 
 Handler = Callable[[discord.Interaction, int, str], Awaitable[None]]
 GONE = "Bets aren't running right now. Try again in a minute."
@@ -186,7 +187,7 @@ class BetForm(discord.ui.Modal):
     def __init__(
         self, on_submit: Callable[[discord.Interaction, str, str], Awaitable[None]]
     ) -> None:
-        super().__init__(title="Open a bet", timeout=600)
+        super().__init__(title="Open a bet", timeout=FORM_TIMEOUT)
         self.done = on_submit
         self.question = discord.ui.TextInput(
             placeholder="Who tops the scoreboard tonight?",
@@ -197,11 +198,18 @@ class BetForm(discord.ui.Modal):
             placeholder="Atomic\nJett\nSage",
             max_length=rules.MAX_ANSWERS * (rules.ANSWER_LEN + 1),
         )
-        self.add_item(discord.ui.Label(text="Question", component=self.question))
+        self.add_item(
+            discord.ui.Label(
+                text="Question",
+                description=f"Up to {rules.QUESTION_LEN} characters",
+                component=self.question,
+            )
+        )
         self.add_item(
             discord.ui.Label(
                 text="Answers",
-                description=f"{rules.MIN_ANSWERS} to {rules.MAX_ANSWERS}, one per line",
+                description=f"{rules.MIN_ANSWERS} to {rules.MAX_ANSWERS}, one per line, "
+                f"up to {rules.ANSWER_LEN} characters each",
                 component=self.answers,
             )
         )

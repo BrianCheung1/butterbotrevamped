@@ -202,6 +202,8 @@ class Valorant(commands.Cog):
         forget(views.BOARD_KEY)
         lasting_screens.forget(views.LIST_KEY)
         self.bot.riot_links.forget("valorant")
+        if getattr(self.bot, "valorant", None) is self.service:
+            self.bot.valorant = None  # bets say Valorant isn't running
         for task in self._loading:
             task.cancel()
         if self._counting:

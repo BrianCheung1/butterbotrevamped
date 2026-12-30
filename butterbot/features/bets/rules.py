@@ -82,16 +82,14 @@ def pool(stakes: list[Stake], winner: str | None) -> Result:
     """Share the pot among the stakes on `winner`; with no winner (it was
     given back), or no one on the winner or the other answers, every stake
     goes back."""
+    if not stakes:
+        return Result(winner, {}, {}, "No one bet")
     if winner is None:
         return Result(None, {}, _by_user(stakes))
     won = [s for s in stakes if s.side == winner]
     lost = [s for s in stakes if s.side != winner]
     if not won or not lost:
-        why = (
-            ("No one bet on that answer" if not won else "No one bet against it")
-            if stakes
-            else None
-        )
+        why = "No one bet on that answer" if not won else "No one bet against it"
         return Result(winner, {}, _by_user(stakes), why)
     stakes_won, pot = _by_user(won), sum(s.amount for s in stakes)
     total = sum(stakes_won.values())
