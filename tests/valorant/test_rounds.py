@@ -670,7 +670,7 @@ def test_pi_players_carry_every_score_line():
     # the marks, then first bloods, first deaths and the game's rounds, then
     # the placings (no scores here: nothing to rank)
     assert me == ("me", "me", "na1", False, False, True, True, False, 3, 5, 20,
-                  False, False, False)  # fmt: skip
+                  False, False, False, 0, 0, 0)  # fmt: skip
 
 
 def test_placings_by_combat_score():
@@ -787,26 +787,27 @@ async def test_the_pi_board_is_counted_again_only_after_a_change(
 
 def test_share_counts_add_up_openers_and_placings():
     marks = (False,) * 5
-    me = ("me", "me", "na1", *marks, 3, 1, 20, True, False, False)
-    renamed = ("me", "new", "na1", *marks, 1, 4, 25, False, True, True)
-    other = ("x", "x", "na1", *marks, 9, 9, 20, True, False, False)
+    me = ("me", "me", "na1", *marks, 3, 1, 20, True, False, False, 10, 30, 5)
+    renamed = ("me", "new", "na1", *marks, 1, 4, 25, False, True, True, 2, 20, 3)
+    other = ("x", "x", "na1", *marks, 9, 9, 20, True, False, False, 50, 1, 0)
     old = ("me", "me", "na1", *marks, 1, 1, 20)  # an older shape: not counted
     games = [("t1", (me, other)), ("t2", (renamed,)), ("t3", (old,))]
     counted = rounds.share_counts(games, {("me", "na1")})
     assert counted == {
-        ("me", "na1"): rounds.Shares(
-            games=2, rounds=45, fb=4, fd=5, mvp=1, bottom=1, last=1
-        )
-    }
+        ("me", "na1"): rounds.Shares(games=2, rounds=45, fb=4, fd=5, mvp=1,
+                                     bottom=1, last=1, head=12, body=50, leg=8)
+    }  # fmt: skip
+    assert counted[("me", "na1")].shots == 70
 
 
 def test_share_boards_rank_by_share_with_enough_games():
     from butterbot.features.valorant import service as svc
 
     def game(fb_a, fb_b, fb_c):
-        return ("t", (("a", "a", "na1", *[False] * 5, fb_a, 0, 20, False, False, False),
-                      ("b", "b", "na1", *[False] * 5, fb_b, 0, 20, False, False, False),
-                      ("c", "c", "na1", *[False] * 5, fb_c, 0, 20, True, False, False)))  # fmt: skip
+        none, mvp = (False, False, False), (True, False, False)
+        return ("t", (("a", "a", "na1", *[False] * 5, fb_a, 0, 20, *none, 5, 10, 5),
+                      ("b", "b", "na1", *[False] * 5, fb_b, 0, 20, *none, 2, 16, 2),
+                      ("c", "c", "na1", *[False] * 5, fb_c, 0, 20, *mvp, 8, 10, 2)))  # fmt: skip
 
     def board_for(games, mark):
         shares = rounds.share_counts(games, {(n, "na1") for n in "abc"})
