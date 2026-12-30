@@ -13,14 +13,20 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
-## 1.95.1 - 2026-12-30
+## 1.96.0 - 2026-12-30
 
-Music can be heard, and finds more songs on SoundCloud.
+Pick your song from a list, and music can be heard now.
+
+### Changed
+
+- 🎵 `/play` a song name shows you a list of results to pick from, with their exact
+  names, uploaders and lengths. Each pick is queued, and you can pick more than one.
+  Results come from SoundCloud, or YouTube when SoundCloud has nothing playable.
+- 🎵 `/play` takes SoundCloud links too. Links skip the list and are queued at once.
+- 🎵 The music starts at 50% volume.
 
 ### Fixed
 
-- 🎵 When YouTube won't answer the bot, `/play` now tries SoundCloud's top 5 results
-  instead of only the first, so a song whose top result is locked still plays.
 - 🎵 Songs can be heard now: the bot's voice was sent encrypted in a way Discord's apps
   couldn't play.
 

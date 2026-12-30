@@ -21,7 +21,7 @@ It runs on discord.py slash commands with a single SQLite database.
 | 🎯 Valorant | `/valorant stats`, `/valorant mmr`, `/valorant leaderboard` |
 | 🔗 Riot account | `/link` (Valorant and TFT then show yours by default) |
 | 🧩 TFT | `/tft stats` (placements, your comps and units, the best comp, and every game's board), `/tft leaderboard` |
-| 🎵 Music | `/play` (a song name or YouTube link, in your voice channel; SoundCloud when YouTube refuses the bot), `/music` (the player panel: pause, skip, stop, volume, queue) |
+| 🎵 Music | `/play` (a song name to pick from SoundCloud's results, or YouTube's when SoundCloud has none; or a SoundCloud or YouTube link), `/music` (the player panel: pause, skip, stop, volume, queue) |
 | 🎬 Movies | `/movie board` (mods post the server's board: anyone adds and rates movies 1-10, whoever added one or a mod marks it watched, Add a movie, Pick for tonight, Full list) |
 | 😀 Emotes | `/emote copy` (moderators approve), `/emote delete` (Manage Emojis) |
 | 🔇 Moderation | `/mute`, `/unmute` (mods; only shown to members with Timeout Members) |
@@ -191,7 +191,7 @@ Features that need nothing shared (movies, valorant, tft, player) build their ow
 | `valorant` | `rules` (`ranks`, `mmr`, `matches`, `games`), `rounds` (π, 4/20s, goose eggs, openers), `api`, `repository`, `service`, `views`, `breakdowns`, `icons`, `chart`, `emojis/`, `cog` | HenrikDev lookups with a rate limiter, every stored match, stats by period, rank refresh and leaderboard. |
 | `tft` | `rules`, `api`, `names`, `repository`, `service`, `views`, `breakdowns`, `icons`, `emojis/`, `cog` | Riot TFT lookups, saved games, comps and units, the 6-hour rank refresh and leaderboard; unit, item and trait names from Community Dragon. |
 | `riot` | `rules`, `repository`, `service`, `accounts`, `views`, `cog` | `/link`: a Riot account per Discord user, which Valorant and TFT show when the name is left out (decision 0010). |
-| `music` | `rules`, `api`, `player`, `views`, `cog` | `/play` and `/music`: YouTube songs through yt-dlp and ffmpeg (decision 0014), one `Player` per server with its queue and voice connection, and the public player panel. |
+| `music` | `rules`, `api`, `player`, `views`, `cog` | `/play` and `/music`: songs from SoundCloud (YouTube second, as it blocks the server) through yt-dlp and ffmpeg (decision 0014), a private `SongPicker` of search results, one `Player` per server with its queue and voice connection, and the public player panel. |
 | `movies` | `api`, `repository`, `views`, `cog` | `/movie board`: each server's watch list with ratings 1-10 and watched dates, private movie cards, OMDb search (titles or IMDb links) and Pick for tonight (decision 0012). |
 | `patchnotes` | `rules`, `repository`, `service`, `views`, `cog` | Announces each new `CHANGELOG.md` version once, from `main`, and pages through them in `/patchnotes`. |
 | `player` | `rules`, `repository`, `service`, `views`, `cog` | `/player`: the owner's view of one player (record, money ledger, stats) and fixes that are logged and can be undone. |

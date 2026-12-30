@@ -1,5 +1,6 @@
-"""/play and /music: songs from YouTube (or SoundCloud when YouTube refuses) in
-a voice channel, with a public player panel (decision 0014)."""
+"""/play and /music: songs from SoundCloud (or YouTube) in a voice channel,
+picked from a private list of results, with a public player panel (decision
+0014)."""
 
 import asyncio
 from dataclasses import replace
@@ -14,10 +15,17 @@ from butterbot.core.logger import setup_logger
 from butterbot.core.notice import Notice
 from butterbot.core.replies import refuse
 from butterbot.core.scheduling import keep_running, start_jobs
+from butterbot.core.views import PANELS
 from butterbot.features.music import rules
 from butterbot.features.music.api import LookupFailed, Songs
 from butterbot.features.music.player import Player, ffmpeg_source, place
-from butterbot.features.music.views import AddSongModal, Controls, MusicPanel
+from butterbot.features.music.rules import Track
+from butterbot.features.music.views import (
+    AddSongModal,
+    Controls,
+    MusicPanel,
+    SongPicker,
+)
 
 logger = setup_logger("Music")
 
@@ -49,7 +57,9 @@ class Music(commands.Cog):
 
     @app_commands.command(name="play", description="Play a song in your voice channel.")
     @app_commands.guild_only()
-    @app_commands.describe(song="A song name (and artist), or a YouTube link")
+    @app_commands.describe(
+        song="A song name (and artist) to pick from, or a SoundCloud or YouTube link"
+    )
     async def play(
         self,
         interaction: discord.Interaction,
@@ -64,20 +74,57 @@ class Music(commands.Cog):
         if player is None:
             await refuse(interaction, "Nothing is playing. Start with `/play`.")
             return
-        await self._post_panel(interaction, player)
+        await self._post_panel(interaction.guild_id, player, interaction=interaction)
 
     # ---------------- Queueing ----------------
 
     async def _queue(
         self, interaction: discord.Interaction, query: str, *, from_form: bool
     ) -> None:
+        """/play or the Add song form: a link is queued at once; a name shows
+        its results to pick from (SongPicker)."""
         if refusal := rules.search_refusal(query):
             await refuse(interaction, refusal)
             return
+        if await self._joinable(interaction) is None:
+            return
+        link = bool(rules.URL.match(query))
+        # Finding songs takes a few seconds: answer Discord first. A /play
+        # link's reply is the public panel; anything else stays private.
+        await interaction.response.defer(ephemeral=from_form or not link, thinking=True)
+        try:
+            found = (
+                [await self.songs.link(query)]
+                if link
+                else await self.songs.search(query)
+            )
+        except LookupFailed as e:
+            await refuse(interaction, str(e))
+            return
+        if link:
+            notice = await self._add(interaction, found[0], from_form=from_form)
+            if notice is not None and from_form:
+                await interaction.followup.send(
+                    embed=embeds.info(str(notice)), ephemeral=True
+                )
+            return
+
+        async def pick(click: discord.Interaction, track: Track) -> Notice | None:
+            if await self._joinable(click) is None:
+                return None
+            await click.response.defer()
+            return await self._add(click, track, from_form=from_form, picked=True)
+
+        picker = SongPicker(interaction.user.id, query, found, pick)
+        await picker.open(interaction, ephemeral=True)
+
+    async def _joinable(self, interaction: discord.Interaction):
+        """The voice channel this person is in, if their songs can play there;
+        else None, and they're told why."""
         channel = getattr(getattr(interaction.user, "voice", None), "channel", None)
         if channel is None:
             await refuse(interaction, "Join a voice channel first, then try again.")
-            return
+            return None
         player = self.players.get(interaction.guild_id)
         if player is not None and player.voice.channel != channel:
             await refuse(
@@ -85,37 +132,44 @@ class Music(commands.Cog):
                 f"The music is playing in {player.voice.channel.mention}. "
                 "Join it to add songs.",
             )
-            return
+            return None
         if player is None and (refusal := _cant_join(channel)):
             await refuse(interaction, refusal)
-            return
+            return None
+        return channel
 
-        # Finding the song takes a second or two: answer Discord first.
-        await interaction.response.defer(ephemeral=from_form, thinking=True)
-        try:
-            found = await self.songs.find(query)
-        except LookupFailed as e:
-            await refuse(interaction, str(e))
-            return
-        user = interaction.user
+    async def _add(
+        self,
+        interaction: discord.Interaction,
+        found: Track,
+        *,
+        from_form: bool,
+        picked: bool = False,
+    ) -> Notice | None:
+        """Queue a song for whoever clicked or typed (joining their voice
+        channel if the music isn't on), then show it on the server's panel:
+        a new one at the bottom for /play, the same one for the Add song form.
+        Returns what happened, or None after telling them why not."""
+        user, guild_id = interaction.user, interaction.guild_id
+        channel = user.voice.channel
         track = replace(found, by_id=user.id, by_name=user.display_name)
-        async with self._starting.setdefault(interaction.guild_id, asyncio.Lock()):
+        async with self._starting.setdefault(guild_id, asyncio.Lock()):
             # Someone else's /play may have started the music meanwhile.
-            player = self.players.get(interaction.guild_id)
+            player = self.players.get(guild_id)
             if player is not None and player.voice.channel != channel:
                 await refuse(
                     interaction,
                     f"The music is playing in {player.voice.channel.mention}. "
                     "Join it to add songs.",
                 )
-                return
+                return None
             queued = player.queue if player else []
             if refusal := rules.add_refusal(track, queued, user.id):
                 await refuse(interaction, refusal)
-                return
+                return None
             if player is None:
                 try:
-                    player = await self._start(interaction.guild_id, channel)
+                    player = await self._start(guild_id, channel)
                 except (TimeoutError, discord.ClientException) as e:
                     logger.warning(f"Music: couldn't join {channel}: {e}")
                     await refuse(
@@ -123,7 +177,7 @@ class Music(commands.Cog):
                         f"Couldn't join {channel.mention}. Check the bot can "
                         "**Connect** and **Speak** there, then try again.",
                     )
-                    return
+                    return None
 
         title = f"**{track.title}** ({rules.clock(track.seconds)})"
         if track.source != "YouTube":
@@ -135,14 +189,17 @@ class Music(commands.Cog):
             player.notice = Notice.info(
                 f"➕ {user.display_name} added {title}: #{added} in the queue"
             )
-        # else: YouTube gave no audio for it, and the panel already says so
+        # else: it couldn't be played, and the panel already says so
+        notice = player.notice
         if from_form:
-            await interaction.followup.send(
-                embed=embeds.info(str(player.notice)), ephemeral=True
-            )
-            await self._changed(interaction.guild_id)
+            await self._changed(guild_id)
+        elif picked:
+            await self._post_panel(guild_id, player, channel=interaction.channel)
         else:
-            await self._post_panel(interaction, player)
+            await self._post_panel(
+                interaction.guild_id, player, interaction=interaction
+            )
+        return notice
 
     async def _start(self, guild_id: int, channel) -> Player:
         voice = await self.connect(channel)
@@ -156,19 +213,34 @@ class Music(commands.Cog):
         return player
 
     async def _post_panel(
-        self, interaction: discord.Interaction, player: Player
+        self,
+        guild_id: int,
+        player: Player,
+        *,
+        interaction: discord.Interaction | None = None,
+        channel=None,
     ) -> None:
         """Post the player as the newest message, removing the old panel: one
-        panel per server, always the latest."""
-        guild_id = interaction.guild_id
+        panel per server, always the latest. As the reply to `interaction`, or
+        in `channel` (a pick from a private picker can't reply publicly)."""
         panel = MusicPanel(player, self._controls(), player.voice.channel.mention)
-        await panel.open(interaction)
+        if interaction is not None:
+            await panel.open(interaction)
+            channel = interaction.channel
+        else:
+            panel.redraw()
+            try:
+                panel.message = await channel.send(view=panel)
+            except discord.HTTPException as e:  # can't post here: the music plays on
+                logger.warning(f"Music: couldn't post the panel in {channel}: {e}")
+                panel.stop()
+                return
+            PANELS.track(panel)
         # Swapped only now: a /play posting at the same moment then finds this
         # panel (or its own) and removes it, so one panel stays live.
         old = self.panels.get(guild_id)
         # The interaction's own token stops working after 15 minutes: edit
         # through the channel instead, like the lottery panel.
-        channel = interaction.channel
         if panel.message is not None and hasattr(channel, "get_partial_message"):
             panel.message = channel.get_partial_message(panel.message.id)
         self.panels[guild_id] = panel

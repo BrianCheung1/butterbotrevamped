@@ -1,4 +1,4 @@
-"""The music player panel and the Add song form."""
+"""The music player panel, the song picker and the Add song form."""
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -9,6 +9,7 @@ import discord
 from butterbot.core import layout
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Color, clip, plural, relative
+from butterbot.core.notice import Notice
 from butterbot.core.views import UNTIL_RESTART
 from butterbot.features.music import rules
 from butterbot.features.music.player import Player
@@ -134,6 +135,74 @@ def up_next(queue: list[rules.Track]) -> str:
     return f"**Up next ({len(queue)} • {rules.clock(total)})**\n" + "\n".join(lines)
 
 
+PICK_TIMEOUT = 600  # seconds: a private message can be edited for 15 minutes
+Pick = Callable[[discord.Interaction, rules.Track], Awaitable[Notice | None]]
+
+
+class SongPicker(layout.OwnedLayout):
+    """A search's results, for the person who searched: each pick queues
+    that exact song, and more can be picked. Private; their next search
+    replaces it."""
+
+    private_kind = "music-picker"
+
+    def __init__(
+        self, owner_id: int, query: str, tracks: list[rules.Track], pick: Pick
+    ) -> None:
+        super().__init__(owner_id, timeout=PICK_TIMEOUT)
+        self.query, self.tracks, self.pick = query, tracks, pick
+        self.notice: Notice | None = None  # what the last pick did
+
+    def draw(self) -> None:
+        source = self.tracks[0].source
+        items = [layout.heading(f"🔎 {clip(self.query, 80)}")]
+        if self.notice:
+            items.append(layout.small(str(self.notice)))
+        items.append(layout.text(picker_lines(self.tracks)))
+        items.append(layout.small(picker_footer(source)))
+        menu = discord.ui.Select(
+            placeholder="Pick a song to queue",
+            options=[
+                discord.SelectOption(
+                    label=clip(f"{i}. {t.title}", 100),
+                    value=str(i - 1),
+                    description=clip(_by(t), 100),
+                )
+                for i, t in enumerate(self.tracks, 1)
+            ],
+        )
+        menu.callback = self._picked
+        items.append(layout.row(menu))
+        self.add_item(layout.card(*items))
+
+    async def _picked(self, interaction: discord.Interaction) -> None:
+        track = self.tracks[int(interaction.data["values"][0])]
+        notice = await self.pick(interaction, track)
+        if notice is not None:
+            self.notice = notice
+            await self.show(interaction)
+
+
+def picker_lines(tracks: list[rules.Track]) -> str:
+    return "\n".join(
+        f"`{i}.` **{clip(t.title, 90)}**\n-# {_by(t)}" for i, t in enumerate(tracks, 1)
+    )
+
+
+def picker_footer(source: str) -> str:
+    if source == "SoundCloud":
+        return "From SoundCloud • pick one to queue it"
+    return (
+        "SoundCloud has nothing playable, so these are from YouTube. YouTube "
+        "often refuses the bot, so one may not play."
+    )
+
+
+def _by(track: rules.Track) -> str:
+    parts = [track.artist] if track.artist else []
+    return " • ".join([*parts, rules.clock(track.seconds)])
+
+
 class AddSongModal(discord.ui.Modal):
     """The panel's Add song: what /play takes."""
 
@@ -141,13 +210,13 @@ class AddSongModal(discord.ui.Modal):
         super().__init__(title="Add a song", timeout=FORM_TIMEOUT)
         self.add = add
         self.query = discord.ui.TextInput(
-            placeholder="never gonna give you up", min_length=1, max_length=200
+            placeholder="darude sandstorm", min_length=1, max_length=200
         )
         self.add_item(
             discord.ui.Label(
-                text="Song name or YouTube link",
-                description="The first YouTube result plays (SoundCloud's when "
-                "YouTube refuses), after the songs already queued",
+                text="Song name, or a SoundCloud or YouTube link",
+                description="A name shows SoundCloud's results to pick from; a "
+                "link is queued after the songs waiting",
                 component=self.query,
             )
         )
