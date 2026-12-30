@@ -82,12 +82,16 @@ against it, on a phone-width window as well as desktop.
 
 | Use | For | Where |
 | --- | --- | --- |
-| Buttons | an action, or switching between up to 5 views (tabs, This act / All time); a board with more tabs puts the rest on a second row, grouped (`/valorant leaderboard`: score lines, then Openers and MVPs) | tabs and Refresh under the card; a switch that changes the card's content inside it |
+| Buttons | an action, or switching between up to 5 views (tabs, This act / All time) | tabs and Refresh under the card; a switch that changes the card's content inside it |
 | Dropdown | picking one thing from a longer list (agents, acts, players, matches) | inside the card, under what it changes |
 | Multi-select dropdown | ticking several things in a message (the remove checklists) | inside the card, with a Remove button |
 | Radio buttons, checkboxes, text boxes | settings and amounts | forms (modals) only; Discord doesn't allow them in messages |
 | Right-click menu | an action on a member or message (View profile, Give money) | Apps menu |
 | Link button (`layout.button(label, url=...)`) | opening a page: Tracker.gg, IMDb, the invite, a message to jump to | beside Refresh under the card, or beside its line (`layout.section`) |
+
+At most 2 rows of buttons under a card. Past 5 views, pick them in a dropdown inside the
+card (`/valorant leaderboard`'s "Pick a board", `/leaderboard`); keep buttons for actions
+(Refresh, links) and two-way switches (This act / All time, pages).
 
 - The open tab stays blue and can't be pressed; the others are grey (`tab_button`).
 - A link the player is meant to open is a link button, not a `[link](url)` in the text:

@@ -314,9 +314,9 @@ async def test_leaderboard_rows_are_short_and_the_footer_says_when():
     text = layout_text(screen)
     assert "❔ `1  Gold 3  40` bob#na1" in text
     assert "1 player • Ranks updated <t:" in text and "Page" not in text
-    labels = [c.item.label for c in screen.walk_children() if hasattr(c, "item")]
-    assert labels == ["Ranks", "π Games pied", "🌿 4/20s", "🥚 Goose eggs", "Openers",
-                      "MVPs"]  # fmt: skip
+    [menu] = [c.item for c in screen.walk_children() if hasattr(c, "item")]
+    assert menu.placeholder == "Pick a board"  # the boards are in one menu
+    assert menu.options[0].value == "ranks.a.0" and menu.options[0].default
 
     async def stats(interaction):
         pass
@@ -436,3 +436,7 @@ def test_a_lookup_shows_openers_and_placings_as_shares():
     assert "🩸 First bloods • **14.1%** (#2) this act • **14.1%** (#2) all time" in text
     assert "First deaths" not in text  # not on that board (too few games)
     assert "⭐ Match MVP • **25.0%** (#1) all time" in text
+    low = {**mvp, "shots": 100, "games": 0}
+    board.others["hs_low"] = ([low], [])
+    card.redraw()
+    assert "Lowest headshot" not in layout_text(card)  # its highest twin says it

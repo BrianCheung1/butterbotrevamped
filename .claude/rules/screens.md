@@ -15,7 +15,9 @@ paths:
   `layout.LastingLayout` (buttons that work after a restart); never `LayoutView`
   directly. A command's screen that must work after a restart or crash is drawn from
   its state by `core.lasting` instead (decision 0015, `docs/screens.md`). Build items directly with `layout.card`/`top`/`section`/`row`, never an embed
-  turned into a card; tabs are `layout.Page`s drawn with `layout.page_items`. Redraw from
+  turned into a card; tabs are `layout.Page`s drawn with `layout.page_items`. At most 2
+  rows of buttons under a card: past 5 views, pick them in a dropdown inside it
+  (`docs/ui-style.md`, Controls; not checked by a test, as rows depend on the data). Redraw from
   background work with `update()`. Every panel is `Owned` so it greys out when the bot
   stops. How to build one (sending, redrawing, Refresh cooldowns, timeouts, tests) is in
   `docs/screens.md`; read it before writing or changing a screen.

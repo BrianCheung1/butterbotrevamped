@@ -13,6 +13,22 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.106.0 - 2026-12-30
+
+Headshot and body shot boards, and one menu to pick a Valorant board.
+
+### New
+
+- 🧠 **Headshot % and body shot % boards on `/valorant leaderboard`**, highest and
+  lowest: a player's hits that landed on the head (or body) out of all their hits, for
+  players with 20+ saved games, this act or all time. A player's lookup shows theirs.
+
+### Changed
+
+- 📋 **Pick a board from one menu** on `/valorant leaderboard` instead of rows of tabs:
+  ranks, games pied, 4/20s, goose eggs, openers, MVPs and the shot boards are all in it.
+  Older leaderboard posts still open the board they were on.
+
 ## 1.105.0 - 2026-12-30
 
 Match MVPs and bottom frags on the Valorant leaderboard.

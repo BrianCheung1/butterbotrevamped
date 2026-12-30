@@ -102,6 +102,19 @@ async def click(screen, label):
     return redrawn(pressed)
 
 
+def board_option(screen, key: str):
+    """The leaderboard's board menu option for this board."""
+    menu = next(c.item for c in screen.walk_children() if isinstance(c, lasting.Choose))
+    return next(o for o in menu.options if o.value.split(".")[0] == key)
+
+
+async def show_board(screen, key: str, pressed=None):
+    """Pick a board in the leaderboard's menu: the screen it drew."""
+    pressed = pressed or FakeInteraction()
+    await pick(screen, board_option(screen, key).value, pressed)
+    return redrawn(pressed)
+
+
 # ---------------- Errors ----------------
 
 
@@ -397,13 +410,13 @@ async def test_the_leaderboards_games_pied_tab(cog):
     lasting.register(cog.bot, views.LIST_KEY, cog._list_page)
     await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
     screen = i.followups[0]["view"]
-    await press(screen, "π Games pied", pressed := FakeInteraction())
-    text = layout_text(screen := redrawn(pressed))
+    screen = await show_board(screen, "pi", pressed := FakeInteraction())
+    text = layout_text(screen)
     assert "`1     3      -` amy#EU2\n❔ `2     1      -` BoB#NA1" in text
     assert "2 players • 40/52 games read" in text
     assert pressed.response.is_done()  # deferred while it reads the saved games
-    screen = await click(screen, "Ranks")
-    assert cog.service.pi_reads == 1  # the Ranks tab doesn't need saved games
+    screen = await show_board(screen, "ranks")
+    assert cog.service.pi_reads == 1  # the Ranks board doesn't need saved games
 
 
 async def test_finding_one_player_on_the_leaderboard(cog):
@@ -509,7 +522,7 @@ async def test_games_pied_switches_between_this_act_and_all_time(cog):
     lasting.register(cog.bot, views.LIST_KEY, cog._list_page)
     await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
     screen = i.followups[0]["view"]
-    screen = await click(screen, "π Games pied")
+    screen = await show_board(screen, "pi")
     text = layout_text(screen)  # opens on this act
     assert "`1     1      -` BoB#NA1" in text and "amy" not in text
     assert "1 player • V26 Act 6 • 9 games read" in text
@@ -537,14 +550,23 @@ async def test_4_20s_and_goose_eggs_have_their_own_tabs(cog):
     lasting.register(cog.bot, views.LIST_KEY, cog._list_page)
     await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
     screen = i.followups[0]["view"]
-    labels = [c.item.label for c in screen.walk_children() if hasattr(c, "item")]
-    assert labels == ["Ranks", "π Games pied", "🌿 4/20s", "🥚 Goose eggs", "Openers",
-                      "MVPs"]  # fmt: skip
-    screen = await click(screen, "🌿 4/20s")
+    menu = next(c.item for c in screen.walk_children() if isinstance(c, lasting.Choose))
+    assert [o.label for o in menu.options] == [
+        # emojis aren't loaded in tests, so each score line's stand-in leads its label
+        "Ranks", *(f"{line.fallback} {line.label}" for line in views.SCORE_LINES),
+        "Most first bloods",
+        "Most first deaths", "Most often match MVP", "Most often bottom frag",
+        "Most often last in the lobby", "Highest headshot %", "Lowest headshot %",
+        "Highest body shot %", "Lowest body shot %",
+    ]  # fmt: skip
+    assert [o.label for o in menu.options if o.default] == ["Ranks"]
+    buttons = [c for c in screen.walk_children() if isinstance(c, lasting.Press)]
+    assert buttons == []  # one board on the first page: nothing else to press
+    screen = await show_board(screen, "blaze")
     text = layout_text(screen)
     assert "Most 4/20s" in text and "Exact" in text and "amy#EU2" in text
     assert "4/20: your score hit 4 kills, 20 deaths" in text
-    screen = await click(screen, "🥚 Goose eggs")
+    screen = await show_board(screen, "zero")
     text = layout_text(screen)
     assert "Most goose eggs" in text and "BoB#NA1" in text
     assert "Exact" not in text  # a 0-kill game can only end on it
@@ -565,11 +587,11 @@ async def test_the_openers_tab_ranks_first_bloods_and_deaths_by_share(cog):
     lasting.register(cog.bot, views.LIST_KEY, cog._list_page)
     await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
     screen = i.followups[0]["view"]
-    screen = await click(screen, "Openers")
+    screen = await show_board(screen, "fb")
     text = layout_text(screen)
     assert "Most first bloods" in text and "412/2,950" in text and "14.0%" in text
     assert "amy#EU2" in text and "% of rounds, so more games" in text
-    screen = await click(screen, "First deaths")
+    screen = await show_board(screen, "fd")
     text = layout_text(screen)
     assert "Most first deaths" in text and "300/1,000" in text and "30.0%" in text
     assert "BoB#NA1" in text
@@ -590,18 +612,46 @@ async def test_the_mvps_tab_ranks_mvps_and_bottom_frags_by_share_of_games(cog):
     cog.service.pi_board = pi_board
     lasting.register(cog.bot, views.LIST_KEY, cog._list_page)
     await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
-    screen = await click(i.followups[0]["view"], "Openers")
-    screen = await click(screen, "MVPs")  # opens on its own first board
+    screen = await show_board(i.followups[0]["view"], "mvp")
     text = layout_text(screen)
     assert "Most often match MVP" in text and "30/120" in text and "25.0%" in text
     assert "amy#EU2" in text and "% of games, so more games" in text
-    screen = await click(screen, "Bottom frag")
+    screen = await show_board(screen, "bottom")
     text = layout_text(screen)
     assert "Most often bottom frag" in text and "40/100" in text
     assert "lowest combat score on their team" in text
-    screen = await click(screen, "Last in lobby")
+    screen = await show_board(screen, "last")
     assert "Most often last in the lobby" in layout_text(screen)
-    assert views.BoardState.read("mvp.a.fb.0").share == "mvp"  # not one of its boards
+    # Buttons from before the menu ("tab.span.board.page") still open their board
+    assert views.BoardState.read("mvp.a.bottom.0") == views.BoardState("bottom")
+    assert views.BoardState.read("openers.t.fd.2") == views.BoardState("fd", True, 2)
+    assert views.BoardState.read("blaze.t.fb.1") == views.BoardState("blaze", True, 1)
+    assert views.BoardState.read("nope.a.0") == views.BoardState()
+
+
+async def test_shot_boards_rank_headshots_and_body_shots_both_ways(cog):
+    from butterbot.features.valorant.service import PiBoard
+
+    cog.service = Service()
+    high = [{**BOARD[1], "count": 300, "shots": 1000, "rate": 0.3, "place": 1},
+            {**BOARD[0], "count": 100, "shots": 1000, "rate": 0.1, "place": 2}]  # fmt: skip
+
+    async def pi_board():
+        return PiBoard(
+            [], 40, 40, others={"hs": (high, []), "hs_low": (high[::-1], [])}
+        )
+
+    cog.service.pi_board = pi_board
+    lasting.register(cog.bot, views.LIST_KEY, cog._list_page)
+    await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
+    screen = await show_board(i.followups[0]["view"], "hs")
+    text = layout_text(screen)
+    assert "Highest headshot %" in text and "Head/shots" in text
+    assert "300/1,000" in text and "30.0%" in text and "% of shots" in text
+    assert text.index("amy#EU2") < text.index("BoB#NA1")
+    screen = await show_board(screen, "hs_low")
+    text = layout_text(screen)
+    assert "Lowest headshot %" in text and text.index("BoB#NA1") < text.index("amy")
 
 
 # ---------------- Linked accounts (/link) ----------------

@@ -295,10 +295,11 @@ class PiCounts:
 # puuid, name, tag (lower-case), then its marks: pied, ended on π, hit 4/20,
 # ended on 4/20, a goose egg; then first bloods, first deaths and the game's
 # rounds (for the Openers boards); then match MVP, bottom frag of their team
-# and last in the lobby (the MVP boards)
+# and last in the lobby (the MVP boards); then head, body and leg shots
 PiPlayer = tuple[
-    str, str, str, bool, bool, bool, bool, bool, int, int, int, bool, bool, bool
-]
+    str, str, str, bool, bool, bool, bool, bool, int, int, int, bool, bool, bool,
+    int, int, int,
+]  # fmt: skip
 PiGame = tuple[str, tuple[PiPlayer, ...]]  # start time (API format), pi_players
 # Each score line's place in a PiPlayer: (hit it, ended on it); None when
 # only the end counts
@@ -311,14 +312,16 @@ OPENERS = {"fb": 8, "fd": 9}  # first bloods and first deaths in a PiPlayer
 ROUNDS_AT = 10  # the game's rounds in a PiPlayer
 # Match MVP, bottom frag (their team's lowest score) and last in the lobby
 PLACINGS = {"mvp": 11, "bottom": 12, "last": 13}
+SHOTS = {"head": 14, "body": 15, "leg": 16}  # shots that hit, by where
 
 
 def pi_players(game: dict, log: list[dict]) -> tuple[PiPlayer, ...]:
     """Everyone in a saved game and its score lines (see MARKS): whether they
     hit 3/14 and 4/20 (see hit_score), whether the game ended on each, and
     whether it was a goose egg, then their first bloods and first deaths and
-    the game's rounds, then their placings (see placings). Worked out once
-    per game, as the game never changes once saved."""
+    the game's rounds, then their placings (see placings), then their head,
+    body and leg shots. Worked out once per game, as the game never changes
+    once saved."""
     players = game["players"]
     team = [(p.get("team") or "").lower() for p in players]
     fb, fd = game.get("fb") or {}, game.get("fd") or {}
@@ -329,7 +332,7 @@ def pi_players(game: dict, log: list[dict]) -> tuple[PiPlayer, ...]:
          hit_score(log, team, i, PI_SCORE), ended_on(p, PI_SCORE),
          hit_score(log, team, i, BLAZE_SCORE), ended_on(p, BLAZE_SCORE),
          goose_egg(p), fb.get(p["puuid"], 0), fd.get(p["puuid"], 0), played,
-         *placed[i])
+         *placed[i], p.get("head") or 0, p.get("body") or 0, p.get("leg") or 0)
         for i, p in enumerate(players)
     )  # fmt: skip
 
@@ -391,6 +394,21 @@ def pi_counts(
     return PiCounts(counts, counted, set(puuids), last, first, exact)
 
 
+# The boards ranked by share: (what's counted, what it's a share of, lowest
+# first). Openers of rounds, placings of games, where shots hit of shots.
+SHARE_BOARDS: dict[str, tuple[str, str, bool]] = {
+    "fb": ("fb", "rounds", False),
+    "fd": ("fd", "rounds", False),
+    "mvp": ("mvp", "games", False),
+    "bottom": ("bottom", "games", False),
+    "last": ("last", "games", False),
+    "hs": ("head", "shots", False),
+    "hs_low": ("head", "shots", True),
+    "body": ("body", "shots", False),
+    "body_low": ("body", "shots", True),
+}
+
+
 @dataclass
 class Shares:
     """One tracked player's openers and placings across saved games, for the
@@ -403,14 +421,21 @@ class Shares:
     mvp: int = 0  # games they were match MVP
     bottom: int = 0  # games they were their team's bottom frag
     last: int = 0  # games they were last in the lobby
+    head: int = 0  # shots that hit, by where (for headshot and body shot %)
+    body: int = 0
+    leg: int = 0
+
+    @property
+    def shots(self) -> int:
+        return self.head + self.body + self.leg
 
 
 def share_counts(
     games: list[PiGame], tracked: set[tuple[str, str]]
 ) -> dict[tuple[str, str], Shares]:
-    """First bloods, first deaths, placings, games and rounds for each
-    tracked (name, tag), lower-case, matched by puuid like pi_counts (games
-    from before a rename count)."""
+    """First bloods, first deaths, placings, shots, games and rounds for
+    each tracked (name, tag), lower-case, matched by puuid like pi_counts
+    (games from before a rename count)."""
     games = list(games)
     puuids = {
         puuid: (name, tag)
@@ -421,11 +446,11 @@ def share_counts(
     out: dict[tuple[str, str], Shares] = {}
     for _, game in games:
         for p in game:
-            if p[0] in puuids and len(p) > PLACINGS["last"]:
+            if p[0] in puuids and len(p) > SHOTS["leg"]:
                 o = out.setdefault(puuids[p[0]], Shares())
                 o.games += 1
                 o.rounds += p[ROUNDS_AT]
-                for mark, at in (*OPENERS.items(), *PLACINGS.items()):
+                for mark, at in (*OPENERS.items(), *PLACINGS.items(), *SHOTS.items()):
                     setattr(o, mark, getattr(o, mark) + p[at])
     return out
 
