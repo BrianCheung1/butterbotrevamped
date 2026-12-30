@@ -86,7 +86,7 @@ async def test_find_reads_a_search_or_a_video(monkeypatch):
             no_page,
         ]
     )
-    monkeypatch.setattr(api, "_extract", lambda query, flat=False: next(answers))
+    monkeypatch.setattr(api, "_extract", lambda query, extra: next(answers))
     youtube = Songs()
     assert (await youtube.find("song")).seconds == 213
     found = await youtube.find("https://youtu.be/x")
@@ -109,7 +109,7 @@ async def test_find_reads_a_search_or_a_video(monkeypatch):
     ],
 )
 async def test_youtube_errors_say_what_to_do(monkeypatch, error, says):
-    def fail(query, flat=False):
+    def fail(query, extra):
         raise RuntimeError(error)
 
     monkeypatch.setattr(api, "_extract", fail)
@@ -182,9 +182,11 @@ def soundcloud(answers: dict):
     """An _extract where YouTube refuses the bot and SoundCloud answers from
     `answers` (by URL; a missing one is locked)."""
 
-    def extract(query, flat=False):
+    def extract(query, extra):
         if query.startswith("scsearch"):
-            return {"entries": [{"url": url} for url in answers]}
+            # yt-dlp lists only `playlistend` results: all of them must be asked for
+            shown = {**api.OPTIONS, **extra}["playlistend"]
+            return {"entries": [{"url": url} for url in list(answers)[:shown]]}
         if answers.get(query):
             return answers[query]
         if "soundcloud" in query:

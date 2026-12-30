@@ -18,6 +18,9 @@ logger = setup_logger("Music")
 
 LOOKUPS = 2  # yt-dlp lookups running at once
 SOUNDCLOUD_TRIES = 5  # SoundCloud results tried, past locked tracks and previews
+# SoundCloud's results as a list of links, all SOUNDCLOUD_TRIES of them (OPTIONS
+# keeps one, so a playlist link plays only its first video).
+LISTING = {"extract_flat": True, "playlistend": SOUNDCLOUD_TRIES}
 OPTIONS = {
     "format": "bestaudio/best",
     "noplaylist": True,  # a link with &list= plays just that video
@@ -104,7 +107,7 @@ class Songs:
         hour-long mixes are over the limit."""
         try:
             listing = await self._extract(
-                f"scsearch{SOUNDCLOUD_TRIES}:{query}", "SoundCloud", flat=True
+                f"scsearch{SOUNDCLOUD_TRIES}:{query}", "SoundCloud", LISTING
             )
         except LookupFailed:
             return None
@@ -121,10 +124,12 @@ class Songs:
             return _track(info, "SoundCloud", link)
         return None
 
-    async def _extract(self, query: str, source: str, *, flat: bool = False) -> dict:
+    async def _extract(
+        self, query: str, source: str, extra: dict | None = None
+    ) -> dict:
         async with self._turns:
             try:
-                return await asyncio.to_thread(_extract, query, flat)
+                return await asyncio.to_thread(_extract, query, extra or {})
             except Exception as e:  # yt-dlp raises its own DownloadError and more
                 logger.warning(f"{source} lookup failed for {query[:80]!r}: {e}")
                 raise _why(str(e), source) from e
@@ -142,10 +147,10 @@ def _track(info: dict, source: str, fallback_page: str) -> Track:
     )
 
 
-def _extract(query: str, flat: bool = False) -> dict:
+def _extract(query: str, extra: dict) -> dict:
     import yt_dlp  # imported on first use: it's big, and only music needs it
 
-    with yt_dlp.YoutubeDL({**options(), "extract_flat": flat}) as ydl:
+    with yt_dlp.YoutubeDL({**options(), **extra}) as ydl:
         return ydl.extract_info(query, download=False)
 
 
