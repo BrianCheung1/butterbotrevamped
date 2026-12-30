@@ -7,6 +7,7 @@ import pytest
 
 from butterbot.core import changelog, lasting
 from butterbot.core.changelog import ChangelogError, Release
+from butterbot.features.channels.service import BroadcastStats
 from butterbot.features.patchnotes import rules
 from butterbot.features.patchnotes.cog import PatchNotes
 from butterbot.features.patchnotes.repository import PatchNoteRepository
@@ -168,13 +169,16 @@ class Posts:
     def __init__(self) -> None:
         self.titles: list[str] = []
         self.down = False
+        self.refused = False  # every post refused (a 429), nothing raised
 
     async def broadcast(self, bot, key, embed):
         assert key == "patchnotes_channel_id"
         if self.down:
             raise RuntimeError("Discord is down")
+        if self.refused:
+            return BroadcastStats(failed=1)
         self.titles.append(layout_text(embed).split("\n")[0])
-        return type("Stats", (), {"sent": 1})()
+        return BroadcastStats(sent=1)
 
 
 async def test_startup_posts_each_new_release_once(db, monkeypatch):
@@ -197,6 +201,32 @@ async def test_a_failed_post_is_tried_again_at_the_next_start(db, monkeypatch):
     posts.down = False
     await PatchNotes(bot).announce()
     assert posts.titles == ["## 🛠️ Butterbot v2.1.0", "## 🛠️ Butterbot v2.2.0"]
+
+
+async def test_a_release_every_server_refused_is_tried_again(db, monkeypatch):
+    """Rate limited everywhere: nothing raises, but nothing was posted."""
+    bot = FakeBot(db)
+    await announce(service(db, [release("2.0.0")]))
+    bot.patchnotes = service(db, [release("2.2.0"), release("2.1.0"), release("2.0.0")])
+    monkeypatch.setattr(bot.channels, "broadcast", (posts := Posts()).broadcast)
+    posts.refused = True
+    await PatchNotes(bot).announce()
+    posts.refused = False
+    await PatchNotes(bot).announce()
+    assert posts.titles == ["## 🛠️ Butterbot v2.1.0", "## 🛠️ Butterbot v2.2.0"]
+
+
+async def test_no_channel_set_anywhere_still_counts_as_announced(db, monkeypatch):
+    """No server picked a channel: nothing failed, so it isn't tried again."""
+    bot = FakeBot(db)
+    bot.patchnotes = service(db, [release("2.0.0")])
+
+    async def nowhere(bot, key, card):
+        return BroadcastStats(no_channel=3)
+
+    monkeypatch.setattr(bot.channels, "broadcast", nowhere)
+    await PatchNotes(bot).announce()
+    assert await bot.patchnotes.to_announce() == []
 
 
 # ---------------- /patchnotes ----------------
