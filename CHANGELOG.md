@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.99.0 - 2026-12-30
+
+Take your rating off a movie.
+
+### New
+
+- 🎬 **Edit rating** on a movie's card has a **None: remove my rating** choice, which takes
+  your score and comment off. To remove only your comment, empty the comment box.
+
 ## 1.98.0 - 2026-12-30
 
 Edit your movie note, one way to rate, and a way back to the list from a search.
