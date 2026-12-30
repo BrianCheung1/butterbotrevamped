@@ -23,8 +23,8 @@ Bet on your friends' Valorant games.
   and for a few minutes anyone can bet on **Win** or **Lose** from the card. When the
   game ends, the losing side's money goes to the winners, shared by how much each bet.
   It settles itself from the game; stakes placed after the game started go back, and so
-  does everything after a remake, a draw, or no game within 3 hours. Mods can give every
-  stake back or settle it by hand. If you've linked your Riot account, you can only bet
+  does everything after a remake, a draw, or no game within 3 hours. Mods without money on it can give
+  every stake back, or settle it by hand once the game should be over. If you've linked your Riot account, you can only bet
   on yourself to win.
 
 ## 1.107.0 - 2026-12-30

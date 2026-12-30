@@ -39,7 +39,7 @@ Pool payout, any saved player, a new `bets` feature (owner, 2026-12-30).
 The pool keeps the economy's money where it was. A game is found from the player's
 Riot match list (about 4 requests every 2 minutes per waiting bet, against 45 a
 minute): the first game that started after the bet opened, or up to 5 minutes before
-(a mod opens it in agent select). Its start time gives back any stake placed after
+(a mod opens it in agent select). A mod with money on a bet can't cancel or settle it, and settling by hand unlocks 45 minutes after betting closes, once the game should be over. Its start time gives back any stake placed after
 the game began, so the score can't be bet on. A remake, a draw or no game within 3
 hours gives everything back; mods can cancel or settle by hand. The player can't be
 told apart unless they linked their Riot account with `/link`; then they may only bet

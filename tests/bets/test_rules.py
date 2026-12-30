@@ -22,11 +22,6 @@ def test_the_window_stays_between_its_limits():
     assert rules.window(1) == rules.WINDOW_MIN and rules.window(60) == rules.WINDOW_MAX
 
 
-def test_a_game_from_just_before_the_bet_still_counts():
-    assert rules.counts(T0 - 4 * MIN, T0)
-    assert not rules.counts(T0 - 6 * MIN, T0)
-
-
 def test_outcome_reads_their_teams_rounds():
     assert rules.outcome(game(13, 8), "p1") == (WIN, None)
     assert rules.outcome(game(9, 13), "p1") == (LOSE, None)

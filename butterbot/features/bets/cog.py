@@ -18,6 +18,8 @@ from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.hints import EconomyRefusals
 from butterbot.features.economy.rules import IN_BLACKJACK
 from butterbot.features.economy.views import AmountModal
+from butterbot.features.valorant.api import ValorantError
+from butterbot.features.valorant.rules import DEFAULT_REGION
 
 logger = setup_logger("Bets")
 
@@ -26,8 +28,13 @@ NOT_SAVED = (
     "Pick a player from the list: bets are on players saved to the Valorant "
     "leaderboard. Look them up with `/valorant mmr` first to add them."
 )
-SERVER_ONLY = "Bets run in a server channel, where the bot can post the result."
+SERVER_ONLY = (
+    "Bets run in a server the bot is in, so it can post the result. "
+    "Add it with `/invite`."
+)
 MODS_ONLY = "Only mods can use a bet's tools."
+NO_ACCOUNT = "Couldn't look up that player's account right now. Try again in a minute."
+YOUR_STAKE = "You have money on this bet, so another mod has to cancel or settle it."
 
 
 class Bets(EconomyRefusals, commands.Cog):
@@ -68,12 +75,10 @@ class Bets(EconomyRefusals, commands.Cog):
                 return []
             typed = current.lower()
             found = []
-            for p in await valorant.repo.all():
-                shown = f"{p.get('shown_name') or p['name']}#{p.get('shown_tag') or p['tag']}"
+            for p in await valorant.repo.all():  # names as Riot writes them
+                shown = f"{p['name']}#{p['tag']}"
                 if typed in shown.lower():
-                    found.append(
-                        app_commands.Choice(name=shown, value=f"{p['name']}#{p['tag']}")
-                    )
+                    found.append(app_commands.Choice(name=shown, value=shown))
             return sorted(found, key=lambda c: c.name.lower())[:25]
         except Exception as e:  # autocomplete must never raise
             logger.warning(f"Bet player autocomplete failed: {e}")
@@ -100,7 +105,9 @@ class Bets(EconomyRefusals, commands.Cog):
         if valorant is None:
             await refuse(interaction, NO_VALORANT)
             return
-        if interaction.guild is None or interaction.channel is None:
+        # The card is edited for hours: the bot itself must be in the server
+        # (not only installed by someone).
+        if not interaction.is_guild_integration() or interaction.channel is None:
             await refuse(interaction, SERVER_ONLY)
             return
         name, _, tag = player.lower().partition("#")
@@ -108,7 +115,7 @@ class Bets(EconomyRefusals, commands.Cog):
             (
                 p
                 for p in await valorant.repo.all()
-                if (p["name"], p["tag"]) == (name, tag)
+                if (p["name"].lower(), p["tag"].lower()) == (name, tag)
             ),
             None,
         )
@@ -116,14 +123,15 @@ class Bets(EconomyRefusals, commands.Cog):
             await refuse(interaction, NOT_SAVED)
             return
         await interaction.response.defer()
-        region, puuid = await valorant.locate(saved["name"], saved["tag"])
+        try:
+            region, puuid = await valorant.locate(saved["name"], saved["tag"])
+        except ValorantError:  # the lookup is busy or down: the saved account
+            region, puuid = DEFAULT_REGION, None
         puuid = puuid or saved.get("puuid")
         if not puuid:
-            await refuse(
-                interaction, "Couldn't find that player's account. Try again later."
-            )
+            await refuse(interaction, NO_ACCOUNT)
             return
-        shown = f"{saved.get('shown_name') or saved['name']}#{saved.get('shown_tag') or saved['tag']}"
+        shown = f"{saved['name']}#{saved['tag']}"
         bet = await self.service.open(
             interaction.guild.id, interaction.channel.id, interaction.user.id,
             puuid, shown, region, minutes,
@@ -195,6 +203,8 @@ class Bets(EconomyRefusals, commands.Cog):
         except discord.HTTPException as e:  # the stake itself went through
             logger.warning(f"Couldn't redraw bet #{bet_id} after a stake: {e}")
             await interaction.response.defer()
+        if not bet.taking(self.service.clock()):
+            self._drawn_closed.discard(bet_id)  # closed meanwhile: the job redraws it
         await interaction.followup.send(
             embed=embeds.success(
                 "Bet placed", description=views.placed_line(side, amount, wallet)
@@ -205,6 +215,10 @@ class Bets(EconomyRefusals, commands.Cog):
     async def _mod_tools(self, interaction: discord.Interaction, bet: Bet) -> None:
         if not is_owner_or_mod_check(interaction):
             await refuse(interaction, MODS_ONLY)
+            return
+        stakes = await self.service.repo.stakes(bet.id)
+        if any(s.user_id == interaction.user.id for s in stakes):
+            await refuse(interaction, YOUR_STAKE)  # no settling a bet you're on
             return
         name = interaction.user.display_name
 
@@ -218,18 +232,19 @@ class Bets(EconomyRefusals, commands.Cog):
                 click, tools, closed, f"✅ Settled: **{rules.SIDES[winner]}**."
             )
 
-        now = self.service.clock()
         tools = views.ModTools(
-            interaction.user.id, bet, cancel, settle, closed=not bet.taking(now)
-        )
+            interaction.user.id, bet, cancel, settle,
+            lambda: self.service.can_settle_by_hand(bet),
+        )  # fmt: skip
         await tools.open(interaction, ephemeral=True)
 
     async def _after_mod(
         self, click, tools: views.ModTools, closed: Closed | None, done: str
     ):
-        tools.notice = done if closed else "This bet was already closed."
+        tools.notice = done if closed else "This bet is already closed."
         await tools.show(click)
         if closed:
+            self._drawn_closed.discard(closed.bet.id)
             logger.info(f"[BET] #{closed.bet.id} closed by a mod: {closed.bet.status}")
             await self._redraw(closed.bet, closed.result)
 
@@ -245,10 +260,10 @@ class Bets(EconomyRefusals, commands.Cog):
             if not bet.taking(now) and bet.id not in self._drawn_closed:
                 self._drawn_closed.add(bet.id)  # the stake buttons go
                 await self._redraw(bet)
-        if valorant is None:
-            return
 
         async def find_game(bet: Bet) -> dict | None:
+            if valorant is None:  # not set up: stakes go back after the wait
+                return None
             try:
                 return await valorant.game_after(
                     bet.puuid, bet.region, bet.opened_at - rules.EARLY_START
@@ -273,13 +288,13 @@ class Bets(EconomyRefusals, commands.Cog):
         if bet.message_id is None:
             return
         try:
-            channel = await lookup.find_channel(self.bot, bet.channel_id)
+            channel = await lookup.find_postable(self.bot, bet.channel_id)
             stakes = await self.service.repo.stakes(bet.id)
             await channel.get_partial_message(bet.message_id).edit(
                 view=views.post(bet, stakes, self.service.clock(), result),
                 allowed_mentions=NO_PINGS,
             )
-        except discord.HTTPException as e:
+        except lookup.LOOKUP_ERRORS as e:
             logger.warning(f"Couldn't redraw bet #{bet.id}'s card: {e}")
 
 

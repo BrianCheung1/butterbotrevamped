@@ -100,9 +100,12 @@ class BetService:
             result = rules.pool(stakes, winner, started)
             if why:
                 result = Result(None, {}, result.refunds, why)
+            elif not result.payouts and not result.why:
+                late = "Every stake came after the game started"
+                result = Result(winner, {}, result.refunds, late)
             done = await self._close(
                 bet, result, now, game["id"], started,
-                note=why or rules.score(game, bet.puuid),
+                note=None if why else rules.score(game, bet.puuid),
             )  # fmt: skip
             if done:
                 closed.append(done)
@@ -118,14 +121,19 @@ class BetService:
             note=f"Cancelled by {by_name}",
         )  # fmt: skip
 
+    def can_settle_by_hand(self, bet: Bet) -> bool:
+        """Only once the game should be over and the job hasn't read it: a
+        mod can't pay out a game still being played."""
+        return bet.closes_at + rules.HAND_SETTLE_AFTER <= self.clock()
+
     async def settle_by_hand(
         self, bet_id: int, winner: str, by_name: str
     ) -> Closed | None:
         """A mod's result, for when the game can't be read. Every stake
         counts: there's no game start to check them against."""
         bet = await self.repo.get(bet_id)
-        if bet is None or bet.taking(self.clock()):
-            return None  # still taking stakes: the result can't be known yet
+        if bet is None or not self.can_settle_by_hand(bet):
+            return None  # the game may still be on: the result isn't known yet
         result = rules.pool(await self.repo.stakes(bet_id), winner, None)
         return await self._close(
             bet, result, self.clock(), note=f"Settled by {by_name}"
@@ -140,6 +148,8 @@ class BetService:
         started: datetime | None = None,
         note: str | None = None,
     ) -> Closed | None:
+        if not result.payouts and result.why:  # given back: the reason first
+            note = f"{result.why} • {note}" if note else result.why
         if not await self.repo.close(bet.id, result, now, match_id, started, note):
             return None
         return Closed(await self.repo.get(bet.id), result)

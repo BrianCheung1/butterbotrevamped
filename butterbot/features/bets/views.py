@@ -7,7 +7,7 @@ from datetime import datetime
 
 import discord
 
-from butterbot.core import embeds, layout
+from butterbot.core import activity, embeds, layout
 from butterbot.core.embeds import Color, Icon, money
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.replies import refuse
@@ -39,6 +39,9 @@ class BetButton(
         return cls(int(match["id"]), match["action"], item)
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        activity.start(
+            activity.from_interaction(interaction, f"A click on bet #{self.bet_id}")
+        )
         if BetButton.handler is None:
             await refuse(interaction, GONE)
             return
@@ -158,10 +161,11 @@ class ModTools(OwnedLayout):
         bet: Bet,
         cancel: Callable[[discord.Interaction], Awaitable[None]],
         settle: Callable[[discord.Interaction, str], Awaitable[None]],
-        closed: bool,
+        can_settle: Callable[[], bool],
     ) -> None:
         super().__init__(owner_id, timeout=300)
-        self.bet, self.cancel, self.settle, self.closed = bet, cancel, settle, closed
+        self.bet, self.cancel, self.settle = bet, cancel, settle
+        self.can_settle = can_settle
         self.notice: str | None = None
 
     def draw(self) -> None:
@@ -169,10 +173,12 @@ class ModTools(OwnedLayout):
         if self.notice:
             lines += f"\n{self.notice}"
         done = self.notice is not None
+        ready = self.can_settle()
+        unlocks = embeds.relative(self.bet.closes_at + rules.HAND_SETTLE_AFTER)
         hint = (
             "Settle by hand only if the game can't be read: it pays out now."
-            if self.closed
-            else "Settling unlocks once betting closes."
+            if ready
+            else f"Settling by hand unlocks {unlocks}, once the game should be over."
         )
         self.add_item(layout.card(layout.text(lines), layout.small(hint)))
 
@@ -182,7 +188,7 @@ class ModTools(OwnedLayout):
         async def lost(interaction: discord.Interaction) -> None:
             await self.settle(interaction, rules.LOSE)
 
-        can_settle = self.closed and not done
+        can_settle = ready and not done
         self.add_item(
             layout.row(
                 layout.button("Give every stake back", None if done else self.cancel,

@@ -17,6 +17,9 @@ WINDOW_MIN, WINDOW_MAX = 2, 10
 # A game that started this long before the bet opened still counts: a mod
 # opens it in agent select, and Riot's start time can be a little earlier.
 EARLY_START = timedelta(minutes=5)
+# A mod settles by hand only this long after betting closed, once the game
+# should be over: never while it's still being played.
+HAND_SETTLE_AFTER = timedelta(minutes=45)
 WAIT_LIMIT = timedelta(hours=3)  # no game this long after closing: all given back
 CHECK_EVERY = 2  # minutes between looks at the players' match lists
 OPEN_LIMIT = 5  # open bets in one server at a time
@@ -54,11 +57,6 @@ class Result:
 
 def window(minutes: int | None) -> int:
     return min(max(minutes or WINDOW, WINDOW_MIN), WINDOW_MAX)
-
-
-def counts(game_start: datetime, opened_at: datetime) -> bool:
-    """Whether a game that started then can settle a bet opened then."""
-    return game_start >= opened_at - EARLY_START
 
 
 def outcome(game: dict, puuid: str) -> tuple[str | None, str | None]:

@@ -51,7 +51,12 @@ class Bet:
 
     @property
     def label(self) -> str:
-        return f"Valorant bet #{self.id}"
+        return self.label_for(self.id)
+
+    @staticmethod
+    def label_for(bet_id: int) -> str:
+        """The money ledger's note for a bet's stakes and payouts."""
+        return f"Valorant bet #{bet_id}"
 
 
 COLUMNS = (
@@ -186,7 +191,7 @@ class BetRepository:
             )  # fmt: skip
             if row is None:
                 return False
-            label = f"Valorant bet #{bet_id}"
+            label = Bet.label_for(bet_id)
             for user, amount in result.payouts.items():
                 await self.economy.credit_wallet(
                     user, amount, Reason.PAYOUT, note=label

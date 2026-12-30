@@ -26,8 +26,8 @@ from tests.fakes import (
 T0 = datetime(2026, 12, 30, 20, 0, tzinfo=UTC)
 MIN = timedelta(minutes=1)
 MOD, A, B, C = FakeUser(1, "Mod"), FakeUser(2, "A"), FakeUser(3, "B"), FakeUser(4, "C")
-PLAYER = {"name": "jett", "tag": "na1", "shown_name": "Jett", "shown_tag": "NA1",
-          "puuid": "p1"}  # fmt: skip
+# The shape PlayerRepository.all() gives: name and tag as Riot writes them.
+PLAYER = {"name": "Jett", "tag": "NA1", "puuid": "p1"}
 
 
 class Clock:
@@ -61,7 +61,9 @@ async def bot(db):
         game_after=game_after,
     )
     bot.channel = FakeChannel(7)
-    bot.channel.guild = SimpleNamespace(id=5, get_member=lambda user_id: None)
+    bot.channel.guild = SimpleNamespace(
+        id=5, name="Server", get_member=lambda user_id: None
+    )
     bot.get_channel = lambda channel_id: bot.channel
     bot.bets.clock = Clock()
     return bot
@@ -223,7 +225,7 @@ async def test_mod_tools_cancel_or_settle_by_hand(cog, bot):
     labels = {c.label: c.disabled for c in items(tools) if hasattr(c, "label")}
     assert labels["They won"] and not labels["Give every stake back"]  # still open
 
-    bot.bets.clock.now = T0 + 6 * MIN
+    bot.bets.clock.now = T0 + 6 * MIN + rules.HAND_SETTLE_AFTER
     await press(card, "Mod tools", click := interaction(bot, MOD))
     tools = click.sent[0]["view"]
     await press(tools, "They lost", interaction(bot, MOD))
@@ -238,6 +240,8 @@ async def test_a_bet_is_paid_once(cog, bot):
     await stake(cog, bot, card, A, "Bet Win", "1000")
     await stake(cog, bot, card, B, "Bet Lose", "1000")
     bot.bets.clock.now = T0 + 6 * MIN
+    assert await bot.bets.settle_by_hand(1, WIN, "Mod") is None  # game may be on
+    bot.bets.clock.now += rules.HAND_SETTLE_AFTER
     assert await bot.bets.settle_by_hand(1, WIN, "Mod")
     assert await bot.bets.settle_by_hand(1, LOSE, "Mod") is None
     assert await bot.bets.cancel(1, "Mod") is None
@@ -254,3 +258,47 @@ async def test_a_server_can_have_only_a_few_bets_waiting(cog, bot):
 
 async def open_bet_raw(bot):
     return await bot.bets.open(5, 7, MOD.id, "p1", "Jett#NA1", "na")
+
+
+async def test_a_mod_with_money_on_it_cant_touch_it(cog, bot):
+    _, card = await open_bet(cog, bot)
+    owner_mod = FakeUser(1, "Mod")
+    await bot.economy.repo.set_wallet(owner_mod.id, 5_000)
+    await stake(cog, bot, card, owner_mod, "Bet Win", "100")
+    await press(card, "Mod tools", click := interaction(bot, owner_mod))
+    assert click.sent[0]["ephemeral"] and "money on this bet" in (
+        click.sent[0]["embed"].description
+    )
+
+
+async def test_a_one_sided_bet_says_why_it_was_given_back(cog, bot):
+    _, card = await open_bet(cog, bot)
+    await stake(cog, bot, card, A, "Bet Win", "1000")
+    bot.bets.clock.now = T0 + 6 * MIN
+    bot.found_game = game(13, 7)
+    await cog.settle_bets.coro(cog)
+    bet = await bot.bets.repo.get(1)
+    assert bet.status == Status.REFUNDED and bet.winner == WIN
+    assert bet.note == "No one was on the other side • 13-7 on Ascent"
+    assert await bot.wallet(A.id) == 10_000
+
+
+async def test_a_busy_account_lookup_uses_the_saved_account(cog, bot):
+    from butterbot.features.valorant.api import ApiUnavailable
+
+    async def down(name, tag, region=None):
+        raise ApiUnavailable("status 503")
+
+    bot.valorant.locate = down
+    bet, _ = await open_bet(cog, bot)
+    assert bet.puuid == "p1"
+
+
+async def test_bets_are_given_back_when_valorant_goes_away(cog, bot):
+    _, card = await open_bet(cog, bot)
+    await stake(cog, bot, card, A, "Bet Win", "1000")
+    bot.valorant = None
+    bot.bets.clock.now = T0 + 6 * MIN + rules.WAIT_LIMIT
+    await cog.settle_bets.coro(cog)
+    assert await bot.wallet(A.id) == 10_000
+    await assert_books_balance(bot, A.id)
