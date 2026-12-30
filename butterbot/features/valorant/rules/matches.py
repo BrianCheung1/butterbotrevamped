@@ -348,11 +348,17 @@ class MatchDetail:
     tiers: dict[str, int | None] = field(default_factory=dict)
     parties: dict[str, str | None] = field(default_factory=dict)
     names: dict[str, str] = field(default_factory=dict)  # "name#tag"
+    # Combat scores (empty for details saved without them: ACS then ranks)
+    scores: dict[str, int] = field(default_factory=dict)
 
     def placement(self, puuid: str) -> int | None:
-        """1-10 by ACS across both teams."""
-        order = sorted(self.acs, key=self.acs.get, reverse=True)
-        return order.index(puuid) + 1 if puuid in order else None
+        """1-10 by combat score across both teams, as the scoreboard sorts.
+        Equal scores share a place (two at the top are both #1, the next is
+        #3), like the leaderboard's Match MVP (rounds.placings)."""
+        by = self.scores or self.acs
+        if puuid not in by:
+            return None
+        return 1 + sum(score > by[puuid] for score in by.values())
 
 
 def match_detail(details: dict) -> MatchDetail:
@@ -386,4 +392,5 @@ def match_detail(details: dict) -> MatchDetail:
         {p["puuid"]: p.get("currenttier") for p in players},
         {p["puuid"]: p.get("party_id") for p in players},
         {p["puuid"]: f"{p.get('name', '?')}#{p.get('tag', '')}" for p in players},
+        {p["puuid"]: (p.get("stats") or {}).get("score", 0) or 0 for p in players},
     )

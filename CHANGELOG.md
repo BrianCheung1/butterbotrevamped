@@ -26,6 +26,12 @@ Match MVPs and bottom frags on the Valorant leaderboard.
 - 🔎 **A player's lookup** (`/valorant leaderboard name tag`) shows their MVP, bottom
   frag and last in lobby shares and places too.
 
+### Changed
+
+- 🤝 **Equal scores share a place in `/valorant stats`**: two players on the top score
+  are both MVP (the next one is #3), the same as the new board. Places go by combat
+  score, as the in-game scoreboard sorts.
+
 ## 1.104.0 - 2026-12-30
 
 Explore someone else's stats without running the command yourself.

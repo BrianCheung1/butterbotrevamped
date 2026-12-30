@@ -227,3 +227,16 @@ def test_match_detail_acs_first_bloods_and_placement():
     assert d.first_bloods == {"me": 1} and d.first_deaths == {"them": 1}
     assert d.placement("me") == 2
     assert d.placement("nobody") is None
+
+
+def test_equal_scores_share_a_place():
+    """Like the leaderboard's Match MVP: two on the top score are both #1
+    (MVP), the next is #3. Raw scores, so ACS that rounds the same doesn't
+    tie; details saved without scores rank by ACS."""
+    from butterbot.features.valorant.rules import MatchDetail
+
+    d = MatchDetail({"a": 250, "b": 250, "c": 250, "d": 100}, {}, {},
+                    scores={"a": 5000, "b": 5000, "c": 4990, "d": 2000})  # fmt: skip
+    assert [d.placement(p) for p in "abcd"] == [1, 1, 3, 4]
+    old = MatchDetail({"a": 250, "b": 250, "d": 100}, {}, {})
+    assert [old.placement(p) for p in "abd"] == [1, 1, 3]

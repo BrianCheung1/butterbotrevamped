@@ -337,8 +337,8 @@ def pi_players(game: dict, log: list[dict]) -> tuple[PiPlayer, ...]:
 def placings(players: list[dict], team: list[str]) -> list[tuple[bool, bool, bool]]:
     """Each player's (match MVP, bottom frag, last in the lobby) by combat
     score, as the scoreboard sorts: the top score of the lobby, the lowest of
-    their team, the lowest of the lobby. Equal scores share it (9 of 11,761
-    saved games had a shared top score; /valorant stats' "MVP" picks one).
+    their team, the lowest of the lobby. Equal scores share it, as they
+    share a place in /valorant stats (MatchDetail.placement).
     None of them when every score is the same (nothing to rank), and no
     bottom frag on a team whose scores are all the same or with no team."""
     scores = [p.get("score") or 0 for p in players]
