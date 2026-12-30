@@ -1,7 +1,7 @@
 """Pool bets (decision 0017). No Discord or database code.
 
-Anyone opens a bet: their own question with 2-5 answers, or Win / Lose on a
-saved Valorant player's next game. For a few minutes people stake on an
+Anyone opens a bet: their own question with 2-5 answers (Yes / No unless
+they write others). For a few minutes people stake on an
 answer; then whoever opened it (or a mod) posts the right one, and the bet
 pays out as a pool: the other answers' money is shared by the winners, in
 proportion to their stakes, so the bot never makes or keeps money.
@@ -21,13 +21,27 @@ PER_PERSON = 2  # bets one person has waiting at a time
 MIN_ANSWERS, MAX_ANSWERS = 2, 5  # five fit in one row of buttons
 QUESTION_LEN, ANSWER_LEN = 200, 60
 
-WIN, LOSE = "win", "lose"
-WIN_LOSE = {WIN: "Win", LOSE: "Lose"}  # a Valorant player's next game
-GOOD_SIDE = WIN  # the only side the player themselves may take
+DEFAULT_ANSWERS = "Yes\nNo"  # the form starts with these
+# Answers whose button is green or red; any other is blue.
+GOOD = {"yes", "win", "over", "true"}
+BAD = {"no", "lose", "under", "false"}
 
 
-class BadAnswers(ValueError):
-    """Answers that can't make a bet; the message says what to fix."""
+class BadForm(ValueError):
+    """A form that can't open a bet; the message says what to fix."""
+
+
+def parse_minutes(text: str) -> int:
+    """The form's minutes; empty: WINDOW."""
+    text = text.strip().lower().removesuffix("m").removesuffix("min").strip()
+    if not text:
+        return WINDOW
+    if not text.isdigit() or not WINDOW_MIN <= int(text) <= WINDOW_MAX:
+        raise BadForm(
+            f"Betting stays open {WINDOW_MIN} to {WINDOW_MAX} minutes: "
+            f"write a number like {WINDOW}."
+        )
+    return int(text)
 
 
 def parse_answers(text: str) -> dict[str, str]:
@@ -39,11 +53,11 @@ def parse_answers(text: str) -> dict[str, str]:
         if answer and answer.lower() not in (a.lower() for a in answers):
             answers.append(answer)
     if not MIN_ANSWERS <= len(answers) <= MAX_ANSWERS:
-        raise BadAnswers(
+        raise BadForm(
             f"Write {MIN_ANSWERS} to {MAX_ANSWERS} different answers, one per line."
         )
     if long := next((a for a in answers if len(a) > ANSWER_LEN), None):
-        raise BadAnswers(
+        raise BadForm(
             f"Keep each answer to {ANSWER_LEN} characters: `{long[:20]}...` is longer."
         )
     return {str(i): answer for i, answer in enumerate(answers)}

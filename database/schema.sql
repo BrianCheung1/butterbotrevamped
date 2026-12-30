@@ -509,8 +509,7 @@ CREATE TABLE IF NOT EXISTS emote_requests (
     expires_at TEXT NOT NULL
 );
 
--- Pool bets (decision 0017): someone's own question and answers, or Win/Lose
--- on a saved Valorant player's next game. A stake leaves the wallet when
+-- Pool bets (decision 0017): someone's own question and 2-5 answers. A stake leaves the wallet when
 -- placed (Reason.BET) and comes back as winnings or a refund when the bet is
 -- settled. Times are clock.to_db_time.
 CREATE TABLE IF NOT EXISTS bets (
@@ -519,14 +518,12 @@ CREATE TABLE IF NOT EXISTS bets (
     channel_id INTEGER NOT NULL,
     message_id INTEGER,
     created_by INTEGER NOT NULL,
-    puuid TEXT NOT NULL, -- a Valorant bet's player; '' for a question bet
-    player TEXT NOT NULL, -- name#tag as Riot writes it; '' for a question bet
-    question TEXT, -- a question bet's question (a Valorant bet's is built)
-    answers TEXT, -- JSON {key: answer}; empty: Win / Lose
+    question TEXT, -- always set (added as a column to the first test table)
+    answers TEXT, -- JSON {key: answer}, keys "0" to "4"
     opened_at TEXT NOT NULL,
     closes_at TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'open', -- open, settled, refunded
-    winner TEXT, -- the right answer's key: win / lose, or 0-4 for a question bet
+    winner TEXT, -- the right answer's key
     note TEXT, -- why it was refunded, or who settled it by hand
     settled_at TEXT
 );

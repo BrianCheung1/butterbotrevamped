@@ -35,16 +35,14 @@ class Bet:
     channel_id: int
     message_id: int | None
     created_by: int
-    puuid: str
-    player: str
     opened_at: datetime
     closes_at: datetime
     status: str
     winner: str | None
     note: str | None
     settled_at: datetime | None
-    question: str | None
-    answers: str | None  # JSON {key: answer}; None: Win / Lose
+    question: str
+    answers: str  # JSON {key: answer}
 
     def taking(self, now: datetime) -> bool:
         return self.status == Status.OPEN and now < self.closes_at
@@ -52,7 +50,7 @@ class Bet:
     @property
     def sides(self) -> dict[str, str]:
         """{key: answer}, in order."""
-        return json.loads(self.answers) if self.answers else dict(rules.WIN_LOSE)
+        return json.loads(self.answers or "{}")
 
     @property
     def label(self) -> str:
@@ -65,10 +63,10 @@ class Bet:
 
 
 COLUMNS = (
-    "id, guild_id, channel_id, message_id, created_by, puuid, player, "
+    "id, guild_id, channel_id, message_id, created_by, "
     "opened_at, closes_at, status, winner, note, settled_at, question, answers"
 )
-TIMES = {7, 8, 12}  # columns written with to_db_time
+TIMES = {5, 6, 10}  # columns written with to_db_time
 
 
 def _bet(row) -> Bet:
@@ -97,21 +95,18 @@ class BetRepository:
         guild_id: int,
         channel_id: int,
         created_by: int,
-        puuid: str,
-        player: str,
         opened_at: datetime,
         closes_at: datetime,
-        question: str | None = None,
-        answers: dict[str, str] | None = None,
+        question: str,
+        answers: dict[str, str],
     ) -> Bet:
         async with self.db.transaction():
             row = await self._one(
-                "INSERT INTO bets (guild_id, channel_id, created_by, puuid, player, "
+                "INSERT INTO bets (guild_id, channel_id, created_by, "
                 "opened_at, closes_at, question, answers) "
-                f"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING {COLUMNS}",
-                (guild_id, channel_id, created_by, puuid, player,
-                 to_db_time(opened_at), to_db_time(closes_at), question,
-                 json.dumps(answers) if answers else None),
+                f"VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING {COLUMNS}",
+                (guild_id, channel_id, created_by, to_db_time(opened_at),
+                 to_db_time(closes_at), question, json.dumps(answers)),
             )  # fmt: skip
         return _bet(row)
 

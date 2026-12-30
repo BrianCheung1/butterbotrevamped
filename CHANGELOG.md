@@ -15,18 +15,17 @@ the rebuilt bot.
 
 ## 1.108.0 - 2026-12-30
 
-Bets: on any question, or a friend's next Valorant game.
+Bets: ask anything, let the server bet on it.
 
 ### New
 
-- 🎯 **`/bet`**: open a bet on your own question with 2-5 answers ("Who tops the
-  scoreboard?"), or pick a saved Valorant player for Win / Lose on their next game. For a
-  few minutes anyone can bet on an answer from the card. Then whoever opened it (or a
-  mod) posts the right answer, and the other answers' money goes to the winners, shared
-  by how much each bet. The opener can close betting early, or give every stake back.
-  You can't bet on a bet you opened, and someone with money on a bet can't settle it. A
-  bet nobody settles within 6 hours is given back. If you've linked your Riot account,
-  you can only bet on yourself to win.
+- 🎯 **`/bet`**: a form asks for your question, its choices (Yes / No to start; write
+  Win / Lose, names, up to 5) and how many minutes betting stays open (5 if empty).
+  Anyone bets on a choice from the card. Then you (or a mod) open Bet tools to end
+  betting early, post the right answer, or cancel the bet and give every stake back.
+  The other choices' money goes to the winners, shared by how much each bet. You can't
+  bet on a bet you opened, and someone with money on a bet can't settle it. A bet
+  nobody settles within 6 hours is given back.
 
 ## 1.107.0 - 2026-12-30
 

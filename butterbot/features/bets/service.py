@@ -29,11 +29,6 @@ class TooManyOfYours(EconomyError):
         )
 
 
-class OwnGame(EconomyError):
-    def __init__(self) -> None:
-        super().__init__("It's your game: you can only bet on yourself to **Win**.")
-
-
 class OwnBet(EconomyError):
     def __init__(self) -> None:
         super().__init__(
@@ -63,19 +58,15 @@ class BetService:
         guild_id: int,
         channel_id: int,
         by: int,
-        puuid: str = "",
-        player: str = "",
+        question: str,
+        answers: dict[str, str],
         minutes: int | None = None,
-        question: str | None = None,
-        answers: dict[str, str] | None = None,
     ) -> Bet:
-        """A Valorant bet (puuid and player) or a question bet (question and
-        answers)."""
         await self.check_can_open(guild_id, by)
         now = self.clock()
         closes = now + timedelta(minutes=rules.window(minutes))
         return await self.repo.open(
-            guild_id, channel_id, by, puuid, player, now, closes, question, answers
+            guild_id, channel_id, by, now, closes, question, answers
         )
 
     async def check_can_open(self, guild_id: int, by: int) -> None:
@@ -86,16 +77,12 @@ class BetService:
         if sum(b.created_by == by for b in waiting) >= rules.PER_PERSON:
             raise TooManyOfYours()
 
-    async def place(
-        self, bet_id: int, user_id: int, side: str, text: str, own: bool = False
-    ) -> int:
+    async def place(self, bet_id: int, user_id: int, side: str, text: str) -> int:
         """Stake a typed amount (5k, 50%, all) from the wallet; returns the
-        wallet after. `own`: they're the player, so only the good side."""
+        wallet after."""
         bet = await self.repo.get(bet_id)
         if bet is not None and bet.created_by == user_id:
             raise OwnBet()
-        if own and side != rules.GOOD_SIDE:
-            raise OwnGame()
         wallet = await self.repo.economy.wallet(user_id)
         amount = economy_rules.parse_amount(text, wallet)
         return await self.repo.place(bet_id, user_id, side, amount, self.clock)

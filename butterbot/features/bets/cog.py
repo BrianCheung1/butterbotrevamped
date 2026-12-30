@@ -1,6 +1,5 @@
-"""/bet: anyone opens a pool bet, their own question and answers or Win / Lose
-on a saved Valorant player's next game; anyone bets from the card; whoever
-opened it (or a mod) posts the result."""
+"""/bet: anyone opens a pool bet from a form (question, choices, minutes);
+anyone bets from the card; whoever opened it (or a mod) posts the result."""
 
 import asyncio
 
@@ -17,21 +16,15 @@ from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.bets import rules, views
 from butterbot.features.bets.repository import Bet, BetClosed
 from butterbot.features.bets.rules import Status
-from butterbot.features.bets.service import BetService, Closed, OwnBet, OwnGame
+from butterbot.features.bets.service import BetService, Closed, OwnBet
 from butterbot.features.economy import hints
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.hints import EconomyRefusals
 from butterbot.features.economy.rules import IN_BLACKJACK
 from butterbot.features.economy.views import AmountModal
-from butterbot.features.valorant.api import ValorantError
 
 logger = setup_logger("Bets")
 
-NO_VALORANT = "The Valorant feature isn't running right now, so bets can't open."
-NOT_SAVED = (
-    "Pick a player from the list: bets are on players saved to the Valorant "
-    "leaderboard. Look them up with `/valorant mmr` first to add them."
-)
 SERVER_ONLY = (
     "Bets run in a server the bot is in, so it can post the result. "
     "Add it with `/invite`."
@@ -56,117 +49,41 @@ class Bets(EconomyRefusals, commands.Cog):
         views.BetButton.handler = None
         self.settle_bets.cancel()
 
-    @property
-    def valorant(self):
-        """The Valorant feature's service (set by its cog): its saved players."""
-        return getattr(self.bot, "valorant", None)
-
     # ---------------- Opening ----------------
 
-    async def player_autocomplete(
-        self, interaction: discord.Interaction, current: str
-    ) -> list[app_commands.Choice[str]]:
-        try:
-            valorant = getattr(self.bot, "valorant", None)
-            if valorant is None:
-                return []
-            typed = current.lower()
-            found = []
-            for p in await valorant.repo.all():  # names as Riot writes them
-                shown = f"{p['name']}#{p['tag']}"
-                if typed in shown.lower():
-                    found.append(app_commands.Choice(name=shown, value=shown))
-            return sorted(found, key=lambda c: c.name.lower())[:25]
-        except Exception as e:  # autocomplete must never raise
-            logger.warning(f"Bet player autocomplete failed: {e}")
-            return []
-
     @app_commands.command(
-        name="bet",
-        description="Open a pool bet: your own question, or a Valorant player's next game.",
+        name="bet", description="Open a pool bet: your question and its choices."
     )
-    @app_commands.describe(
-        player="A saved Valorant player for a Win / Lose bet; leave empty to write "
-        "your own question and answers",
-        minutes=f"How long betting stays open ({rules.WINDOW_MIN}-{rules.WINDOW_MAX}, "
-        f"{rules.WINDOW} if empty)",
-    )
-    @app_commands.autocomplete(player=player_autocomplete)
     @app_commands.guild_only()
-    async def bet(
-        self,
-        interaction: discord.Interaction,
-        player: str | None = None,
-        minutes: app_commands.Range[int, rules.WINDOW_MIN, rules.WINDOW_MAX]
-        | None = None,
-    ) -> None:
+    async def bet(self, interaction: discord.Interaction) -> None:
         # The card is edited for hours: the bot itself must be in the server
         # (not only installed by someone).
         if not interaction.is_guild_integration() or interaction.channel is None:
             await refuse(interaction, SERVER_ONLY)
             return
         await self.service.check_can_open(interaction.guild.id, interaction.user.id)
-        if player is None:
-            await interaction.response.send_modal(
-                views.BetForm(lambda i, q, a: self._open_question(i, q, a, minutes))
-            )
-            return
-        await self._open_valorant(interaction, player, minutes)
+        await interaction.response.send_modal(views.BetForm(self._open))
 
-    async def _open_question(
-        self, interaction: discord.Interaction, question: str, text: str, minutes
+    async def _open(
+        self, interaction: discord.Interaction, question: str, text: str, minutes: str
     ) -> None:
         if not question:
             await refuse(interaction, "Write the question the bet is about.")
             return
         try:
             answers = rules.parse_answers(text)
-        except rules.BadAnswers as e:
+            window = rules.parse_minutes(minutes)
+        except rules.BadForm as e:
             await refuse(interaction, str(e))
             return
         try:
             bet = await self.service.open(
                 interaction.guild.id, interaction.channel.id, interaction.user.id,
-                minutes=minutes, question=question, answers=answers,
+                question, answers, window,
             )  # fmt: skip
         except EconomyError as e:  # the limits, reached while the form was open
             await refuse(interaction, e.message)
             return
-        await self._post(interaction, bet)
-
-    async def _open_valorant(
-        self, interaction: discord.Interaction, player: str, minutes
-    ) -> None:
-        valorant = self.valorant
-        if valorant is None:
-            await refuse(interaction, NO_VALORANT)
-            return
-        name, _, tag = player.lower().partition("#")
-        saved = next(
-            (
-                p
-                for p in await valorant.repo.all()
-                if (p["name"].lower(), p["tag"].lower()) == (name, tag)
-            ),
-            None,
-        )
-        if saved is None:
-            await refuse(interaction, NOT_SAVED)
-            return
-        await interaction.response.defer()
-        # Their account tells the player apart (a /link), so they can only
-        # bet on themselves to win. Unknown: no one is held to that.
-        puuid = saved.get("puuid")
-        if not puuid and valorant.api.configured:
-            try:
-                _, puuid = await valorant.locate(saved["name"], saved["tag"])
-            except ValorantError as e:
-                logger.info(f"[BET] no account for {saved['name']}: {e}")
-        shown = f"{saved['name']}#{saved['tag']}"
-        bet = await self.service.open(
-            interaction.guild.id, interaction.channel.id, interaction.user.id,
-            puuid or "", shown, minutes,
-        )  # fmt: skip
         await self._post(interaction, bet)
 
     async def _post(self, interaction: discord.Interaction, bet: Bet) -> None:
@@ -210,9 +127,8 @@ class Bets(EconomyRefusals, commands.Cog):
             await refuse(interaction, BetClosed().message)
             await self._redraw(bet)
             return
-        refusal = await self._cant_stake(interaction.user.id, bet, side)
-        if refusal:  # before the form: no amount typed for nothing
-            await refuse(interaction, refusal)
+        if bet.created_by == interaction.user.id:  # before the form, too
+            await refuse(interaction, OwnBet().message)
             return
         wallet = await self.bot.economy.repo.wallet(interaction.user.id)
 
@@ -234,11 +150,8 @@ class Bets(EconomyRefusals, commands.Cog):
         if user_id in self.bot.active_blackjack_players:
             await refuse(interaction, IN_BLACKJACK)
             return
-        bet = await self.service.repo.get(bet_id)
         try:
-            wallet = await self.service.place(
-                bet_id, user_id, side, text, await self._is_player(user_id, bet)
-            )
+            wallet = await self.service.place(bet_id, user_id, side, text)
         except EconomyError as e:
             await refuse(
                 interaction, await hints.explain(self.bot.economy.repo, user_id, e)
@@ -269,21 +182,6 @@ class Bets(EconomyRefusals, commands.Cog):
             ephemeral=True,
         )
 
-    async def _is_player(self, user_id: int, bet: Bet | None) -> bool:
-        """They linked the Riot account a Valorant bet is on."""
-        if bet is None or not bet.puuid:
-            return False
-        link = await self.bot.riot_links.get(user_id)
-        return bool(link and link.valorant_puuid == bet.puuid)
-
-    async def _cant_stake(self, user_id: int, bet: Bet, side: str) -> str | None:
-        """Why they can't bet on this side, or None (place checks again)."""
-        if bet.created_by == user_id:
-            return OwnBet().message
-        if side != rules.GOOD_SIDE and await self._is_player(user_id, bet):
-            return OwnGame().message
-        return None
-
     async def _mod_tools(self, interaction: discord.Interaction, bet: Bet) -> None:
         opener = interaction.user.id == bet.created_by
         if not opener and not is_owner_or_mod_check(interaction):
@@ -303,13 +201,13 @@ class Bets(EconomyRefusals, commands.Cog):
 
         async def cancel(click: discord.Interaction) -> None:
             closed = await self.service.cancel(bet.id, name)
-            await self._after_mod(click, tools, closed, "This bet is already closed.")
+            await self._after_mod(click, tools, closed, "This bet is already over.")
 
         async def close_betting(click: discord.Interaction) -> None:
             closed = await self.service.close_betting(bet.id)
             tools.bet = closed or await self.service.repo.get(bet.id) or tools.bet
             tools.notice = Notice.info(
-                "🔒 Betting closed." if closed else "Betting had already closed."
+                "🔒 Betting ended." if closed else "Betting had already ended."
             )
             await tools.show(click)  # answer first: the card edit can be slow
             if closed is not None:
@@ -320,7 +218,7 @@ class Bets(EconomyRefusals, commands.Cog):
             closed = await self.service.settle(bet.id, winner, name)
             await self._after_mod(
                 click, tools, closed,
-                "Betting is still open, or the bet is already closed.",
+                "Betting is still open, or the bet is already over.",
             )  # fmt: skip
 
         tools = views.ModTools(

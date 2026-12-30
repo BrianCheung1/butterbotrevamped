@@ -58,11 +58,6 @@ def _button(
     )
 
 
-ICONS = {rules.WIN: Icon.WIN, rules.LOSE: Icon.LOSS}  # Win / Lose bets
-STYLES = {
-    rules.WIN: discord.ButtonStyle.success,
-    rules.LOSE: discord.ButtonStyle.danger,
-}
 TOOLS = "Bet tools"
 
 
@@ -71,16 +66,20 @@ def escaped(text: str) -> str:
 
 
 def question(bet: Bet) -> str:
-    if bet.question:
-        return f"**{escaped(bet.question)}**"
-    return f"Will **{bet.player}** win their next game?"
+    return f"**{escaped(bet.question)}**" if bet.question else ""
 
 
 def answer(bet: Bet, side: str) -> str:
-    """One answer as the card shows it: Win / Lose with their icons."""
-    label = escaped(bet.sides.get(side, side))
-    icon = ICONS.get(side) if not bet.answers else None
-    return f"{icon} {label}" if icon else label
+    return escaped(bet.sides.get(side, side))
+
+
+def style(label: str) -> discord.ButtonStyle:
+    """Yes / Win green, No / Lose red, any other answer blue."""
+    if label.lower() in rules.GOOD:
+        return discord.ButtonStyle.success
+    if label.lower() in rules.BAD:
+        return discord.ButtonStyle.danger
+    return discord.ButtonStyle.primary
 
 
 def _sides(bet: Bet, stakes: list[Stake]) -> str:
@@ -114,7 +113,7 @@ def _ended(bet: Bet, result: Result | None, stakes: list[Stake]) -> str:
 def card(
     bet: Bet, stakes: list[Stake], now: datetime, result: Result | None = None
 ) -> discord.ui.Container:
-    head = f"## {Icon.DICE} Bet #{bet.id}\n{question(bet)}\n-# Opened by <@{bet.created_by}>"
+    head = f"## {Icon.DICE} Bet #{bet.id}\n{question(bet) or '-'}\n-# Opened by <@{bet.created_by}>"
     if bet.status != Status.OPEN:
         status, color = (
             _ended(bet, result, stakes),
@@ -129,7 +128,7 @@ def card(
     return layout.card(
         layout.text(head),
         layout.divider(),
-        layout.text(_sides(bet, stakes)),
+        layout.text(_sides(bet, stakes) or "No choices"),  # an old test bet
         layout.text(status),
         layout.small(
             "Pool bet: the other answers' money goes to the winners • "
@@ -151,10 +150,8 @@ def post(
     if bet.taking(now):
         rows.append(
             layout.row(*(
-                _button(bet.id, f"{STAKE}_{side}", embeds.clip(label, 80),
-                        None if bet.answers else ICONS.get(side),
-                        discord.ButtonStyle.primary if bet.answers
-                        else STYLES.get(side, discord.ButtonStyle.primary))
+                _button(bet.id, f"{STAKE}_{side}", embeds.clip(label, 80), None,
+                        style(label))
                 for side, label in bet.sides.items()
             ))
         )  # fmt: skip
@@ -182,21 +179,25 @@ def stake_description(bet: Bet, side: str, wallet: int) -> str:
 
 
 class BetForm(discord.ui.Modal):
-    """/bet without a player: the question and its answers."""
+    """/bet: the question, its answers and how long betting stays open."""
 
     def __init__(
-        self, on_submit: Callable[[discord.Interaction, str, str], Awaitable[None]]
+        self,
+        on_submit: Callable[[discord.Interaction, str, str, str], Awaitable[None]],
     ) -> None:
         super().__init__(title="Open a bet", timeout=FORM_TIMEOUT)
         self.done = on_submit
         self.question = discord.ui.TextInput(
-            placeholder="Who tops the scoreboard tonight?",
-            max_length=rules.QUESTION_LEN,
+            placeholder="Will we win the next game?", max_length=rules.QUESTION_LEN
         )
         self.answers = discord.ui.TextInput(
             style=discord.TextStyle.paragraph,
-            placeholder="Atomic\nJett\nSage",
+            default=rules.DEFAULT_ANSWERS,
+            placeholder="Yes\nNo",
             max_length=rules.MAX_ANSWERS * (rules.ANSWER_LEN + 1),
+        )
+        self.minutes = discord.ui.TextInput(
+            required=False, placeholder=str(rules.WINDOW), max_length=6
         )
         self.add_item(
             discord.ui.Label(
@@ -207,15 +208,28 @@ class BetForm(discord.ui.Modal):
         )
         self.add_item(
             discord.ui.Label(
-                text="Answers",
-                description=f"{rules.MIN_ANSWERS} to {rules.MAX_ANSWERS}, one per line, "
-                f"up to {rules.ANSWER_LEN} characters each",
+                text="Choices",
+                description=f"{rules.MIN_ANSWERS} to {rules.MAX_ANSWERS}, one per line: "
+                "Yes / No, Win / Lose, names...",
                 component=self.answers,
+            )
+        )
+        self.add_item(
+            discord.ui.Label(
+                text="Minutes to bet",
+                description=f"{rules.WINDOW_MIN} to {rules.WINDOW_MAX}; "
+                f"{rules.WINDOW} if empty",
+                component=self.minutes,
             )
         )
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
-        await self.done(interaction, self.question.value.strip(), self.answers.value)
+        await self.done(
+            interaction,
+            self.question.value.strip(),
+            self.answers.value,
+            self.minutes.value or "",
+        )
 
 
 def closed_notice(closed) -> Notice:
@@ -228,8 +242,9 @@ def closed_notice(closed) -> Notice:
 
 
 class ModTools(OwnedLayout):
-    """The private tools of a bet's opener (or a mod): close betting early,
-    post the right answer once betting has closed, or give every stake back."""
+    """The private tools of a bet's opener (or a mod): end betting early,
+    post the right answer once betting has ended, or cancel the bet (every
+    stake back)."""
 
     def __init__(
         self,
@@ -254,7 +269,8 @@ class ModTools(OwnedLayout):
         hint = (
             "Press the right answer: it pays out right away."
             if ready
-            else "Close betting before the answer can be known, then post it."
+            else "End betting before the answer can be known, then post it. "
+            "Cancel gives every stake back."
         )
         self.add_item(layout.card(layout.text(lines), layout.small(hint)))
         live = not self.done
@@ -265,20 +281,21 @@ class ModTools(OwnedLayout):
 
             return picked
 
-        self.add_item(
-            layout.row(*(
-                layout.button(embeds.clip(label, 80),
-                              pick(side) if ready and live else None,
-                              emoji=Icon.SUCCESS, style=discord.ButtonStyle.success)
-                for side, label in self.bet.sides.items()
-            ))
-        )  # fmt: skip
+        if self.bet.sides:  # a test bet from before answers were saved has none
+            self.add_item(
+                layout.row(*(
+                    layout.button(embeds.clip(label, 80),
+                                  pick(side) if ready and live else None,
+                                  emoji=Icon.SUCCESS, style=discord.ButtonStyle.success)
+                    for side, label in self.bet.sides.items()
+                ))
+            )  # fmt: skip
         self.add_item(
             layout.row(
-                layout.button("Close betting",
+                layout.button("End betting now",
                               self.close_betting if live and not ready else None,
                               emoji="🔒"),
-                layout.button("Give every stake back", self.cancel if live else None,
+                layout.button("Cancel bet", self.cancel if live else None,
                               emoji="↩️"),
             )
         )  # fmt: skip

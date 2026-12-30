@@ -1,7 +1,11 @@
 from datetime import UTC, datetime
 
+import pytest
+
 from butterbot.features.bets import rules
-from butterbot.features.bets.rules import LOSE, WIN, Stake
+from butterbot.features.bets.rules import Stake
+
+WIN, LOSE = "0", "1"
 
 T0 = datetime(2026, 12, 30, 20, 0, tzinfo=UTC)
 
@@ -34,7 +38,10 @@ def test_no_winner_or_no_one_on_the_other_side_gives_everything_back():
 
 def test_totals_count_money_and_people_per_side():
     stakes = [stake(1, WIN, 100), stake(1, WIN, 50), stake(2, LOSE, 10)]
-    assert rules.totals(stakes, rules.WIN_LOSE) == {WIN: (150, 1), LOSE: (10, 1)}
+    assert rules.totals(stakes, {WIN: "Win", LOSE: "Lose"}) == {
+        WIN: (150, 1),
+        LOSE: (10, 1),
+    }
 
 
 def test_answers_are_one_per_line_without_repeats():
@@ -44,6 +51,14 @@ def test_answers_are_one_per_line_without_repeats():
     for bad in ("Only one", "a\nb\nc\nd\ne\nf", "a\n" + "x" * 61):
         try:
             rules.parse_answers(bad)
-        except rules.BadAnswers:
+        except rules.BadForm:
             continue
         raise AssertionError(f"{bad!r} was accepted")
+
+
+def test_minutes_from_the_form():
+    assert rules.parse_minutes("") == rules.WINDOW
+    assert rules.parse_minutes(" 10 min") == 10 and rules.parse_minutes("2m") == 2
+    for bad in ("1", "61", "ten", "-5"):
+        with pytest.raises(rules.BadForm):
+            rules.parse_minutes(bad)

@@ -10,9 +10,10 @@ import aiosqlite
 # Columns no feature reads any more: games and settings (Steam, OSRS) that
 # were removed, and heist betrayals.
 UNUSED_COLUMNS = {
-    # The first try at bets read results from the game (tested on the server
-    # only, never released); mods post them now (decision 0017).
-    "bets": ["region", "match_id", "game_started_at"],
+    # Early tries at bets (tested on the server only, never released) read
+    # results from a Valorant game, then had Win / Lose on a player
+    # (decision 0017); every bet is a question and its answers now.
+    "bets": ["region", "match_id", "game_started_at", "puuid", "player"],
     "user_game_stats": [
         "wordles_won", "wordles_lost", "wordles_played",
         "roulettes_won", "roulettes_lost", "roulettes_played",

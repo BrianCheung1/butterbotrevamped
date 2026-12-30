@@ -16,7 +16,7 @@ CATEGORIES = {
     "work": ("⛏️", "Work & shop", "Mining, fishing, tools and bank upgrades"),
     "steal": ("🕵️", "Steal", "Rob other players"),
     "heist": ("🦹", "Heist", "Team up to rob the bank"),
-    "bets": ("🎯", "Bets", "Pool bets on any question, or a player's next game"),
+    "bets": ("🎯", "Bets", "Pool bets on any question"),
     "lottery": ("🎟️", "Lottery", "A nightly jackpot that grows until someone hits"),
     "stats": ("📊", "Stats", "Your profile, stats and the leaderboards"),
     "patchnotes": ("🛠️", "Patch notes", "What changed in each update"),

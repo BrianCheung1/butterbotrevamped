@@ -146,7 +146,6 @@ class Valorant(commands.Cog):
         self.service = ValorantService(
             self.api, self.repo, GameRepository(bot.database)
         )
-        bot.valorant = self.service  # for other features: bets list its saved players
 
     async def cog_load(self) -> None:
         lasting(self.bot, views.BOARD_KEY, self._board_page)
@@ -202,8 +201,6 @@ class Valorant(commands.Cog):
         forget(views.BOARD_KEY)
         lasting_screens.forget(views.LIST_KEY)
         self.bot.riot_links.forget("valorant")
-        if getattr(self.bot, "valorant", None) is self.service:
-            self.bot.valorant = None  # bets say Valorant isn't running
         for task in self._loading:
             task.cancel()
         if self._counting:
