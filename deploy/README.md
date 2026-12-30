@@ -84,7 +84,7 @@ Two kinds of backup run every night:
   `~/butterbotrevamped/backups/`. Good for undoing a bad update; lost with
   the server.
 - **In Discord**: the bot posts a checked, gzipped copy (`butterbot-<date>.db.gz`)
-  to the 🗄️ **Backups** channel. Connect it in `/notifications` (only the bot
+  to the 🗄️ **Backups** channel. Connect it in `/settings notifications` (only the bot
   owner sees the option) in a channel only you can see: it holds every
   player's game data. The bot needs **Attach Files** there. Run `/backup` in
   the development server to post one straight away.

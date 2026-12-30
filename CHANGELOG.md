@@ -13,6 +13,18 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.100.0 - 2026-12-30
+
+`/movies` and `/settings notifications`: two commands renamed.
+
+### Changed
+
+- 🎬 **`/movie board` is now `/movies`.** Boards already posted keep working.
+- ⚙️ **`/notifications` is now `/settings notifications`** (mods). If your server changed who
+  sees either command in Server Settings > Integrations, set it again on `/settings` and `/movies`.
+- 😀 `/emote delete` closes after 5 minutes, like `/shop`: run it again for a fresh list.
+- 🎵 The music player no longer greys out while paused when lots of other screens are open.
+
 ## 1.99.0 - 2026-12-30
 
 Take your rating off a movie.

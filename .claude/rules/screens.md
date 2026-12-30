@@ -20,6 +20,9 @@ paths:
   `docs/screens.md`; read it before writing or changing a screen.
   A private panel replaces its owner's last one of the same kind (decision 0013): give
   panels that should replace each other one `private_kind`.
+  `limited = False` keeps a no-timer panel out of `PANEL_LIMIT`: only for one there's at
+  most one of per server that ends on its own (the music player); each needs a reason in
+  `UNLIMITED` in `tests/test_architecture.py`.
 - How a screen should look (lines, sections, which control to use, pictures) is in
   `docs/ui-style.md`: check a new or changed screen against it.
 - Forms (modals): each input goes in a `discord.ui.Label` whose description says what the

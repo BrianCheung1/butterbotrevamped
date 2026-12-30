@@ -17,10 +17,11 @@ from butterbot.core import embeds, git, layout, scheduling
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import Icon, money_short, plural
 from butterbot.core.layout import OwnedLayout
-from butterbot.core.views import UNTIL_RESTART, tab_button
+from butterbot.core.views import tab_button
 from butterbot.features.admin.repository import DataStats, UsageTotals
 
 PROCESS_STARTED = time.monotonic()
+STATS_TIMEOUT = 900  # seconds: its numbers go stale on a panel left open
 
 
 def format_uptime(elapsed: timedelta) -> str:
@@ -443,7 +444,8 @@ TABS = {
 class BotStatsView(OwnedLayout):
     """The five tabs (V2): the open tab's page in a card, tabs and Refresh
     under it. The pages are built when the command runs and again on Refresh
-    (uptime, memory and jobs go stale on a panel that stays open)."""
+    (uptime, memory and jobs go stale on a panel that stays open), and it
+    greys out after STATS_TIMEOUT so an old one isn't read as current."""
 
     def __init__(
         self,
@@ -453,7 +455,7 @@ class BotStatsView(OwnedLayout):
         bot=None,
     ) -> None:
         super().__init__(
-            owner_id, hint="Run `/bot-stats` to open your own.", timeout=UNTIL_RESTART
+            owner_id, hint="Run `/bot-stats` to open your own.", timeout=STATS_TIMEOUT
         )
         self.pages = pages
         self.build = build

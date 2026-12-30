@@ -465,6 +465,29 @@ def test_lasting_layouts_are_few():
     assert found == set(LASTING)
 
 
+# Panels left out of PANEL_LIMIT (`limited = False`), and why: one per server
+# at most, and it ends on its own, so they can't pile up.
+UNLIMITED = {
+    "MusicPanel": "the server's player: greys out when the music stops",
+}
+
+
+def test_unlimited_panels_are_few():
+    found = {
+        node.name
+        for _, tree in _files()
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef)
+        and any(
+            isinstance(s, ast.Assign)
+            and any(getattr(t, "id", None) == "limited" for t in s.targets)
+            and getattr(s.value, "value", True) is False
+            for s in node.body
+        )
+    }
+    assert found == set(UNLIMITED)
+
+
 # Views that aren't Owned panels, and why (decision 0006: Owned panels grey out
 # when the bot stops; these don't).
 NOT_OWNED = {}

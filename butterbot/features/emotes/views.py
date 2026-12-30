@@ -11,11 +11,11 @@ from butterbot.core.embeds import Color, Icon
 from butterbot.core.notice import Notice
 from butterbot.core.pagination import page_buttons, page_count
 from butterbot.core.replies import refuse
-from butterbot.core.views import UNTIL_RESTART
 from butterbot.features.emotes.rules import Source
 
 REQUEST_TIMEOUT = 86400  # a day for a moderator to answer
 FORM_TIMEOUT = 600  # a closed form never answers: let discord.py forget it
+DELETE_TIMEOUT = 300  # /emote delete works from the list it opened with
 
 
 class CopyForm(discord.ui.Modal):
@@ -318,13 +318,14 @@ def deleted_names(deleted: list[str]) -> str:
 
 class DeleteEmojiView(layout.OwnedLayout):
     """Pick an emoji (the list and the menu show each one's image), see it,
-    confirm, then come back to the list to delete another."""
+    confirm, then come back to the list to delete another. On a timer, like
+    /shop: it deletes from a list read when it opened."""
 
     def __init__(self, owner_id: int, emojis: list[discord.Emoji]) -> None:
         super().__init__(
             owner_id,
             hint="Run `/emote delete` to open your own.",
-            timeout=UNTIL_RESTART,
+            timeout=DELETE_TIMEOUT,
         )
         self.emojis = sorted(emojis, key=lambda e: e.name.lower())
         self.page = 0

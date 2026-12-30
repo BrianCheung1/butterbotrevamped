@@ -212,6 +212,26 @@ async def test_timed_panels_dont_count_toward_the_limit():
     assert not timed.is_finished()  # it greys out on its own timer
 
 
+async def test_an_unlimited_panel_is_never_pushed_out_but_greys_out_on_stop():
+    """The music player (limited = False): opening others can't grey it out."""
+    from butterbot.core.views import PANELS
+
+    class Unlimited(Lasting):
+        limited = False
+
+    PANELS.limit = 1
+    player = Unlimited()
+    await player.open(FakeInteraction())
+    others = [Lasting(), Lasting()]
+    for view in others:
+        await view.open(FakeInteraction())
+    await asyncio.gather(*PANELS._closing)
+    assert not player.is_finished()
+    assert others[0].is_finished() and not others[1].is_finished()
+    await PANELS.close_all()
+    assert player.is_finished() and disabled(player)
+
+
 async def test_every_open_panel_greys_out_when_the_bot_stops():
     from butterbot.core.views import PANELS
 
