@@ -105,6 +105,7 @@ def game_detail(game: dict) -> MatchDetail:
         {p["puuid"]: p.get("tier") for p in players},
         {p["puuid"]: p.get("party") for p in players},
         {p["puuid"]: f"{p.get('name') or '?'}#{p.get('tag') or ''}" for p in players},
+        {p["puuid"]: p["score"] for p in players},
     )
 
 
@@ -150,6 +151,7 @@ def record_for(game: dict, puuid: str, log: list[dict] | None = None) -> dict | 
             "tiers": detail.tiers,
             "parties": detail.parties,
             "names": detail.names,
+            "scores": detail.scores,
         },
     }
 
@@ -166,6 +168,7 @@ def record_detail(record: dict) -> MatchDetail | None:
         dict(detail.get("tiers") or {}),
         dict(detail.get("parties") or {}),
         dict(detail.get("names") or {}),
+        dict(detail.get("scores") or {}),
     )
 
 

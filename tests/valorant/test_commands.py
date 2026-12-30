@@ -538,7 +538,8 @@ async def test_4_20s_and_goose_eggs_have_their_own_tabs(cog):
     await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
     screen = i.followups[0]["view"]
     labels = [c.item.label for c in screen.walk_children() if hasattr(c, "item")]
-    assert labels == ["Ranks", "π Games pied", "🌿 4/20s", "🥚 Goose eggs", "Openers"]
+    assert labels == ["Ranks", "π Games pied", "🌿 4/20s", "🥚 Goose eggs", "Openers",
+                      "MVPs"]  # fmt: skip
     screen = await click(screen, "🌿 4/20s")
     text = layout_text(screen)
     assert "Most 4/20s" in text and "Exact" in text and "amy#EU2" in text
@@ -572,6 +573,35 @@ async def test_the_openers_tab_ranks_first_bloods_and_deaths_by_share(cog):
     text = layout_text(screen)
     assert "Most first deaths" in text and "300/1,000" in text and "30.0%" in text
     assert "BoB#NA1" in text
+
+
+async def test_the_mvps_tab_ranks_mvps_and_bottom_frags_by_share_of_games(cog):
+    from butterbot.features.valorant.service import PiBoard
+
+    cog.service = Service()
+    mvp = [{**BOARD[1], "count": 30, "games": 120, "rate": 0.25, "place": 1}]
+    bottom = [{**BOARD[0], "count": 40, "games": 100, "rate": 0.4, "place": 1}]
+    last = [{**BOARD[0], "count": 15, "games": 100, "rate": 0.15, "place": 1}]
+
+    async def pi_board():
+        return PiBoard([], 40, 40, others={"mvp": (mvp, []), "bottom": (bottom, []),
+                                          "last": (last, [])})  # fmt: skip
+
+    cog.service.pi_board = pi_board
+    lasting.register(cog.bot, views.LIST_KEY, cog._list_page)
+    await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
+    screen = await click(i.followups[0]["view"], "Openers")
+    screen = await click(screen, "MVPs")  # opens on its own first board
+    text = layout_text(screen)
+    assert "Most often match MVP" in text and "30/120" in text and "25.0%" in text
+    assert "amy#EU2" in text and "% of games, so more games" in text
+    screen = await click(screen, "Bottom frag")
+    text = layout_text(screen)
+    assert "Most often bottom frag" in text and "40/100" in text
+    assert "lowest combat score on their team" in text
+    screen = await click(screen, "Last in lobby")
+    assert "Most often last in the lobby" in layout_text(screen)
+    assert views.BoardState.read("mvp.a.fb.0").share == "mvp"  # not one of its boards
 
 
 # ---------------- Linked accounts (/link) ----------------
