@@ -19,8 +19,9 @@ COLUMNS = (
     "(SELECT avg(score) FROM movie_ratings r WHERE r.guild_id = m.guild_id "
     "AND r.imdb_id = m.imdb_id), "
     "(SELECT count(*) FROM movie_ratings r WHERE r.guild_id = m.guild_id "
-    "AND r.imdb_id = m.imdb_id)"
+    "AND r.imdb_id = m.imdb_id), m.added_note"
 )
+COMMENT_LIMIT = 120  # characters in a comment or note: 15 fit on a card
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,7 @@ class SavedMovie:
     watched_by_name: str | None = None
     average: float | None = None  # the server's mean rating
     ratings: int = 0
+    added_note: str | None = None  # what the adder wrote about it
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,7 @@ class Rating:
     user_id: int
     user_name: str
     score: int
+    comment: str | None = None
 
 
 def _movie(row) -> SavedMovie:
@@ -56,7 +59,7 @@ def _movie(row) -> SavedMovie:
     return SavedMovie(
         title, imdb_id, row[2] or "", int(row[3]), row[4], row[5], details,
         parse_stored_time(watched) if watched else None,
-        row[15], row[16], row[17], row[18],
+        row[15], row[16], row[17], row[18], row[19],
     )  # fmt: skip
 
 
@@ -76,17 +79,23 @@ class MovieRepository:
         return self.db.connection
 
     async def add(
-        self, guild_id: int, movie: Movie, added_by_id: int, added_by_name: str
+        self,
+        guild_id: int,
+        movie: Movie,
+        added_by_id: int,
+        added_by_name: str,
+        note: str | None = None,
     ) -> bool:
-        """Save a movie with its details. False if the server already has it."""
+        """Save a movie with its details and the adder's note. False if the
+        server already has it."""
         async with self.db.transaction():
             cursor = await self._conn.execute(
                 "INSERT INTO movies (guild_id, title, imdb_id, imdb_link, "
-                f"added_by_id, added_by_name, {', '.join(DETAILS)}) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                f"added_by_id, added_by_name, added_note, {', '.join(DETAILS)}) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(guild_id, imdb_id) DO NOTHING",
                 (guild_id, movie.title, movie.imdb_id, movie.link, added_by_id,
-                 added_by_name, *_details(movie)),
+                 added_by_name, note, *_details(movie)),
             )  # fmt: skip
         return cursor.rowcount > 0
 
@@ -176,10 +185,34 @@ class MovieRepository:
             )  # fmt: skip
         return cursor.rowcount > 0
 
+    async def review(
+        self,
+        guild_id: int,
+        imdb_id: str,
+        user_id: int,
+        user_name: str,
+        score: int,
+        comment: str | None,
+    ) -> bool:
+        """Save this person's score and comment (None clears it). False if
+        the movie is gone. `rate` changes the score and keeps the comment."""
+        async with self.db.transaction():
+            cursor = await self._conn.execute(
+                "INSERT INTO movie_ratings (guild_id, imdb_id, user_id, user_name, "
+                "score, comment, rated_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS "
+                "(SELECT 1 FROM movies WHERE guild_id = ? AND imdb_id = ?) "
+                "ON CONFLICT(guild_id, imdb_id, user_id) DO UPDATE SET "
+                "score = excluded.score, comment = excluded.comment, "
+                "user_name = excluded.user_name, rated_at = excluded.rated_at",
+                (guild_id, imdb_id, user_id, user_name, score, comment,
+                 to_db_time(utcnow()), guild_id, imdb_id),
+            )  # fmt: skip
+        return cursor.rowcount > 0
+
     async def ratings(self, guild_id: int, imdb_id: str) -> list[Rating]:
-        """Everyone's score for a movie, highest first."""
+        """Everyone's score and comment for a movie, highest first."""
         async with self._conn.execute(
-            "SELECT user_id, user_name, score FROM movie_ratings "
+            "SELECT user_id, user_name, score, comment FROM movie_ratings "
             "WHERE guild_id = ? AND imdb_id = ? "
             "ORDER BY score DESC, user_name COLLATE NOCASE",
             (guild_id, imdb_id),

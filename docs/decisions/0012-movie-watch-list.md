@@ -38,3 +38,10 @@ by a mod) that anyone can use:
 Movies saved before this have no details: their card loads them from OMDb once and
 saves them. Votes ("I want to watch") and a Top rated tab come next, as a `movie_votes`
 table.
+
+**Comments (2026-12-30, 1.97.0).** The adder can leave an optional note when saving
+(`movies.added_note`) and anyone can add an optional comment with their score
+(`movie_ratings.comment`), up to 120 characters each. Columns on the existing tables, not a
+new table: one note per movie and one comment per rating, so they live and go with the
+row they describe. The card shows each quoted, escaped (no formatting or pings), and
+shows fewer ratings when long comments would overfill it.
