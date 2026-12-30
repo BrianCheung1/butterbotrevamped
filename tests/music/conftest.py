@@ -55,7 +55,7 @@ class FakeVoice:
         self.disconnected = True
 
 
-class FakeYouTube:
+class FakeSongs:
     """Every search finds a 3-minute song named after it; `long`, `live` and
     `broken` titles test the limits and a song YouTube won't give."""
 
@@ -66,6 +66,11 @@ class FakeYouTube:
         if query == "nothing":
             raise LookupFailed("Nothing on YouTube matches **nothing**.")
         seconds = {"long": 20 * 60, "live": 0}.get(query, 180)
+        if query.startswith("soundcloud "):  # YouTube refused this search
+            return Track(
+                query, "https://soundcloud.com/a/b", 180, artist="Uploader",
+                source="SoundCloud",
+            )  # fmt: skip
         return Track(
             query, f"https://youtu.be/{query}", seconds, artist="Artist",
             live=query == "live",
@@ -101,7 +106,7 @@ def cog(db, server):
     bot = FakeBot(db)
     bot.user = server.guild.me
     music = Music(bot)
-    music.youtube = FakeYouTube()
+    music.songs = FakeSongs()
 
     async def connect(channel):
         music.connected = FakeVoice(channel)

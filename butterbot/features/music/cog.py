@@ -1,5 +1,5 @@
-"""/play and /music: songs from YouTube in a voice channel, with a public player
-panel (decision 0014)."""
+"""/play and /music: songs from YouTube (or SoundCloud when YouTube refuses) in
+a voice channel, with a public player panel (decision 0014)."""
 
 import asyncio
 from dataclasses import replace
@@ -15,7 +15,7 @@ from butterbot.core.notice import Notice
 from butterbot.core.replies import refuse
 from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.music import rules
-from butterbot.features.music.api import LookupFailed, YouTube
+from butterbot.features.music.api import LookupFailed, Songs
 from butterbot.features.music.player import Player, ffmpeg_source, place
 from butterbot.features.music.views import AddSongModal, Controls, MusicPanel
 
@@ -27,7 +27,7 @@ TICK_SECONDS = 15  # how often a playing song's timer redraws
 class Music(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
-        self.youtube = YouTube()
+        self.songs = Songs()
         self.players: dict[int, Player] = {}  # by server, while in a voice channel
         self.panels: dict[int, MusicPanel] = {}  # each server's newest panel
         self._idle: dict[int, asyncio.Task] = {}  # leaving after quiet minutes
@@ -93,7 +93,7 @@ class Music(commands.Cog):
         # Finding the song takes a second or two: answer Discord first.
         await interaction.response.defer(ephemeral=from_form, thinking=True)
         try:
-            found = await self.youtube.find(query)
+            found = await self.songs.find(query)
         except LookupFailed as e:
             await refuse(interaction, str(e))
             return
@@ -126,6 +126,8 @@ class Music(commands.Cog):
                     return
 
         title = f"**{track.title}** ({rules.clock(track.seconds)})"
+        if track.source != "YouTube":
+            title += f" from {track.source}"
         added = await player.add(track)
         if player.current is track:
             player.notice = Notice.info(f"▶️ {user.display_name} started {title}")
@@ -146,7 +148,7 @@ class Music(commands.Cog):
         voice = await self.connect(channel)
         player = Player(
             voice,
-            self.youtube,
+            self.songs,
             lambda: self._changed(guild_id),
             make_source=self.make_source,
         )

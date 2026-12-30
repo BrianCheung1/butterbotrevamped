@@ -21,7 +21,8 @@ Music! Play songs from YouTube in a voice channel.
 
 - 🎵 `/play` a song name or a YouTube link in your voice channel. A player panel shows
   the song playing with its timer, who queued it, the volume and what's up next, with
-  Pause, Skip, Stop, volume and Add song buttons.
+  Pause, Skip, Stop, volume and Add song buttons. When YouTube won't answer the bot,
+  a song name is looked up on SoundCloud instead, and the player says so.
 - 🎵 Anyone in the voice channel can add songs, pause and change the volume. Whoever
   queued a song (or a mod) can skip it, and mods can stop the music. Up to 50 songs
   queued, 10 each, songs up to 15 minutes. The bot leaves after 3 quiet minutes.

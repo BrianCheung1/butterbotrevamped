@@ -26,11 +26,12 @@ class Track:
     """One song: what was found for a search or link, and who queued it."""
 
     title: str
-    page: str  # the YouTube page, for the link button and the fresh stream link
+    page: str  # the song's page, for the link button and the fresh stream link
     seconds: int
     artist: str | None = None
     thumbnail: str | None = None
     live: bool = False
+    source: str = "YouTube"  # or "SoundCloud", when YouTube refused the search
     by_id: int = 0
     by_name: str = ""
 

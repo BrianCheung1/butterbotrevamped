@@ -9,7 +9,7 @@ import pytest
 
 from butterbot.core.notice import Notice
 from butterbot.features.music import api
-from butterbot.features.music.api import LookupFailed, YouTube
+from butterbot.features.music.api import LookupFailed, Songs
 from butterbot.features.music.player import Player, place
 from butterbot.features.music.rules import Track
 from butterbot.features.music.views import Controls, MusicPanel
@@ -20,7 +20,7 @@ def song(title: str) -> Track:
     return Track(title, f"https://youtu.be/{title}", 180, by_id=1)
 
 
-class SlowYouTube:
+class SlowSongs:
     """Each stream link waits until `release` is set."""
 
     def __init__(self) -> None:
@@ -36,7 +36,7 @@ async def changed() -> None:
 
 
 async def test_a_song_added_while_the_next_loads_waits_its_turn():
-    youtube = SlowYouTube()
+    youtube = SlowSongs()
     voice = FakeVoice(None)
     player = Player(voice, youtube, changed, make_source=lambda url, v: url)
     first = asyncio.create_task(player.add(song("a")))
@@ -80,13 +80,14 @@ async def test_find_reads_a_search_or_a_video(monkeypatch):
         [
             {"entries": [video]},
             video,
-            {"entries": []},
+            {"entries": []},  # nothing on YouTube...
+            {"entries": []},  # ...or SoundCloud
             {**video, "is_live": True},
             no_page,
         ]
     )
-    monkeypatch.setattr(api, "_extract", lambda query: next(answers))
-    youtube = YouTube()
+    monkeypatch.setattr(api, "_extract", lambda query, flat=False: next(answers))
+    youtube = Songs()
     assert (await youtube.find("song")).seconds == 213
     found = await youtube.find("https://youtu.be/x")
     assert found.artist == "Rick" and found.page == "https://youtu.be/x"
@@ -100,24 +101,24 @@ async def test_find_reads_a_search_or_a_video(monkeypatch):
 @pytest.mark.parametrize(
     "error, says",
     [
-        ("Sign in to confirm you're not a bot", "refusing the bot's requests"),
-        ("HTTP Error 429: Too Many Requests", "refusing the bot's requests"),
+        ("Sign in to confirm you're not a bot", "refusing the bot's links"),
+        ("HTTP Error 429: Too Many Requests", "refusing the bot's links"),
         ("Private video", "private or unavailable"),
         ("Sign in to confirm your age", "age-restricted"),
         ("something odd", "Couldn't get that song"),
     ],
 )
 async def test_youtube_errors_say_what_to_do(monkeypatch, error, says):
-    def fail(query):
+    def fail(query, flat=False):
         raise RuntimeError(error)
 
     monkeypatch.setattr(api, "_extract", fail)
     with pytest.raises(LookupFailed, match=says):
-        await YouTube().find("song")
+        await Songs().find("https://youtu.be/x")  # a link: no SoundCloud try
 
 
 async def test_stopping_while_a_song_loads_plays_nothing():
-    youtube = SlowYouTube()
+    youtube = SlowSongs()
     voice = FakeVoice(None)
     player = Player(voice, youtube, changed, make_source=lambda url, v: url)
     loading = asyncio.create_task(player.add(song("a")))
@@ -152,7 +153,7 @@ def test_the_same_song_twice_has_two_places():
 
 
 async def test_the_loading_panel_has_no_empty_text():
-    youtube = SlowYouTube()
+    youtube = SlowSongs()
     player = Player(FakeVoice(None), youtube, changed, make_source=lambda u, v: u)
     loading = asyncio.create_task(player.add(song("a")))
     await settle()
@@ -175,3 +176,45 @@ def test_cookies_are_used_only_when_the_file_is_there(monkeypatch, tmp_path):
     cookies.write_text("# Netscape HTTP Cookie File\n")
     monkeypatch.setenv("YOUTUBE_COOKIES", str(cookies))
     assert api.options()["cookiefile"] == str(cookies)
+
+
+def soundcloud(answers: dict):
+    """An _extract where YouTube refuses the bot and SoundCloud answers from
+    `answers` (by URL; a missing one is locked)."""
+
+    def extract(query, flat=False):
+        if query.startswith("scsearch"):
+            return {"entries": [{"url": url} for url in answers]}
+        if answers.get(query):
+            return answers[query]
+        if "soundcloud" in query:
+            raise RuntimeError("This video is DRM protected")
+        raise RuntimeError("Sign in to confirm you're not a bot")
+
+    return extract
+
+
+async def test_a_search_youtube_refuses_plays_from_soundcloud(monkeypatch):
+    track = {"title": "Sandstorm", "duration": 227.1, "uploader": "Darude",
+             "format_id": "hls_aac_160k"}  # fmt: skip
+    monkeypatch.setattr(
+        api,
+        "_extract",
+        soundcloud({
+            "https://soundcloud.com/locked": None,  # DRM: raises below
+            "https://soundcloud.com/preview": {**track, "format_id": "http_mp3_preview"},
+            "https://soundcloud.com/mix": {**track, "duration": 7200},
+            "https://soundcloud.com/darude/sandstorm": track,
+        }),
+    )  # fmt: skip
+    found = await Songs().find("darude sandstorm")
+    assert found.source == "SoundCloud" and found.seconds == 227
+    assert found.page == "https://soundcloud.com/darude/sandstorm"
+    assert found.artist == "Darude"
+
+
+async def test_nothing_playable_anywhere_says_so(monkeypatch):
+    monkeypatch.setattr(api, "_extract", soundcloud({}))
+    with pytest.raises(LookupFailed, match="SoundCloud has nothing playable") as e:
+        await Songs().find("shake it off")
+    assert e.value.blocked

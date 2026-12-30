@@ -15,7 +15,7 @@ import discord
 from butterbot.core.logger import setup_logger
 from butterbot.core.notice import Notice
 from butterbot.features.music import rules
-from butterbot.features.music.api import LookupFailed, YouTube
+from butterbot.features.music.api import LookupFailed, Songs
 from butterbot.features.music.rules import Track
 
 logger = setup_logger("Music")
@@ -40,14 +40,14 @@ class Player:
     def __init__(
         self,
         voice: discord.VoiceClient,
-        youtube: YouTube,
+        songs: Songs,
         on_change: Callable[[], Awaitable[None]],
         *,
         make_source=ffmpeg_source,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.voice = voice
-        self.youtube = youtube
+        self.songs = songs
         self.on_change = on_change
         self.make_source = make_source
         self.clock = clock
@@ -141,7 +141,7 @@ class Player:
     # ---- playing ----
 
     async def _advance(self) -> None:
-        """Play the next queued song (skipping any YouTube won't give), or
+        """Play the next queued song (skipping any it can't get), or
         nothing when the queue is empty."""
         async with self._advancing:
             while not self.stopped:
@@ -155,7 +155,7 @@ class Player:
                     break
                 track = self.queue.pop(0)
                 try:
-                    url = await self.youtube.stream(track)
+                    url = await self.songs.stream(track)
                     if self.stopped:  # stopped while the link loaded
                         break
                     source = self.make_source(url, self.volume)

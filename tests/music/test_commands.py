@@ -137,7 +137,7 @@ async def test_only_mods_stop_and_it_leaves_voice(cog, server):
 
 
 async def test_a_song_youtube_wont_give_is_skipped(cog, server):
-    cog.youtube.broken.add("broken")
+    cog.songs.broken.add("broken")
     user = member(server, 1)
     await play(cog, server, user, "first")
     await play(cog, server, user, "broken")
@@ -214,3 +214,15 @@ async def test_the_timer_redraws_a_playing_song(cog, server):
     await cog.tick.coro(cog)
     assert len(view.message.edits) == before + 1
     assert music_cog.TICK_SECONDS == 15
+
+
+async def test_a_song_from_soundcloud_says_so(cog, server):
+    i = await play(cog, server, member(server, 1), "soundcloud sandstorm")
+    [sent] = i.followups
+    text = layout_text(sent["view"])
+    assert "started **soundcloud sandstorm** (3:00) from SoundCloud" in text
+    assert "Uploader • from SoundCloud" in text
+    links = [b for b in sent["view"].walk_children() if getattr(b, "url", None)]
+    assert [(b.label, b.url) for b in links] == [
+        ("SoundCloud", "https://soundcloud.com/a/b")
+    ]

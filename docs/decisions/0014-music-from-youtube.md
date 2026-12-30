@@ -40,11 +40,21 @@ peaked at about 60 MB.
 Revisit if YouTube blocks the server for good (then C, or a home-network proxy), or if
 several servers playing at once is too much for the CPU.
 
-## Update (2026-12-29): cookies from a spare account
+## Update (2026-12-29): SoundCloud when YouTube refuses
 
 On the first server test YouTube played one song, then refused the next with "Sign in to
-confirm you're not a bot". The owner chose cookies from a spare YouTube account over a
-proxy through a home connection or Watch Together: `YOUTUBE_COOKIES` in `.env` names a
-cookies file kept outside the repo (`*cookies*.txt` is in `.gitignore` too). It goes
-further against YouTube's terms, and YouTube can ban that account; if it does, export
-cookies from another one.
+confirm you're not a bot": it blocks the Oracle server's address on and off.
+
+- **PO tokens** (the bgutil add-on, run on Deno) were tried on the server and didn't help:
+  YouTube refused before a token was used. Its docs say a token doesn't get past a block
+  on the server's address.
+- **Cookies** from a spare YouTube account would sign the bot in. The code is there
+  (`YOUTUBE_COOKIES` in `.env` names a cookies file kept outside the repo; `*cookies*.txt`
+  is in `.gitignore` too), but the owner chose not to set one up for now: it goes further
+  against YouTube's terms and YouTube can ban that account.
+- **Chosen for now: SoundCloud.** A search YouTube refuses is looked up on SoundCloud
+  (yt-dlp reads it too, no key). Its top 5 results are tried, past tracks locked by
+  their label (DRM), 30-second previews and anything over 15 minutes; the panel says
+  "from SoundCloud" and links there. Its catalogue is thinner: big labels' songs are
+  often only a re-upload, a remix or nothing. A pasted YouTube link can't fall back, so
+  the player is asked to type the song's name.

@@ -84,12 +84,12 @@ class MusicPanel(layout.OwnedLayout):
         return layout.row(*buttons)
 
     def _more(self) -> discord.ui.ActionRow:
-        """Add song, and the YouTube link for the song playing."""
+        """Add song, and a link to the song playing (YouTube or SoundCloud)."""
         live = not self.player.stopped
         items = [layout.button("➕ Add song", self.controls.add if live else None)]
         current = self.player.current
         if live and current is not None and current.page.startswith("http"):
-            items.append(layout.button("YouTube", url=current.page))
+            items.append(layout.button(current.source, url=current.page))
         return layout.row(*items)
 
 
@@ -102,8 +102,11 @@ IDLE = (
 def now_playing(player: Player) -> str:
     track = player.current
     lines = [f"**{clip(track.title, 120)}**"]
-    if track.artist:
-        lines.append(clip(track.artist, 80))
+    by = [clip(track.artist, 80)] if track.artist else []
+    if track.source != "YouTube":  # YouTube refused the search: say what played
+        by.append(f"from {track.source}")
+    if by:
+        lines.append(" • ".join(by))
     lines.append(rules.bar(player.elapsed(), track.seconds))
     if player.paused:
         timer = "⏸️ Paused"
@@ -140,8 +143,8 @@ class AddSongModal(discord.ui.Modal):
         self.add_item(
             discord.ui.Label(
                 text="Song name or YouTube link",
-                description="The first YouTube result plays, after the songs "
-                "already queued",
+                description="The first YouTube result plays (SoundCloud's when "
+                "YouTube refuses), after the songs already queued",
                 component=self.query,
             )
         )

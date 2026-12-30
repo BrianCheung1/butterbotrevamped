@@ -21,7 +21,7 @@ It runs on discord.py slash commands with a single SQLite database.
 | 🎯 Valorant | `/valorant stats`, `/valorant mmr`, `/valorant leaderboard` |
 | 🔗 Riot account | `/link` (Valorant and TFT then show yours by default) |
 | 🧩 TFT | `/tft stats` (placements, your comps and units, the best comp, and every game's board), `/tft leaderboard` |
-| 🎵 Music | `/play` (a song name or YouTube link, in your voice channel), `/music` (the player panel: pause, skip, stop, volume, queue) |
+| 🎵 Music | `/play` (a song name or YouTube link, in your voice channel; SoundCloud when YouTube refuses the bot), `/music` (the player panel: pause, skip, stop, volume, queue) |
 | 🎬 Movies | `/movie board` (mods post the server's board: anyone adds and rates movies 1-10, whoever added one or a mod marks it watched, Add a movie, Pick for tonight, Full list) |
 | 😀 Emotes | `/emote copy` (moderators approve), `/emote delete` (Manage Emojis) |
 | 🔇 Moderation | `/mute`, `/unmute` (mods; only shown to members with Timeout Members) |
