@@ -82,7 +82,7 @@ against it, on a phone-width window as well as desktop.
 
 | Use | For | Where |
 | --- | --- | --- |
-| Buttons | an action, or switching between up to 5 views (tabs, This act / All time) | tabs and Refresh under the card; a switch that changes the card's content inside it |
+| Buttons | an action, or switching between up to 5 views (tabs, This act / All time); a board with more tabs puts the rest on a second row, grouped (`/valorant leaderboard`: score lines, then Openers and MVPs) | tabs and Refresh under the card; a switch that changes the card's content inside it |
 | Dropdown | picking one thing from a longer list (agents, acts, players, matches) | inside the card, under what it changes |
 | Multi-select dropdown | ticking several things in a message (the remove checklists) | inside the card, with a Remove button |
 | Radio buttons, checkboxes, text boxes | settings and amounts | forms (modals) only; Discord doesn't allow them in messages |

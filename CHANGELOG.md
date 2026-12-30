@@ -13,6 +13,19 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.105.0 - 2026-12-30
+
+Match MVPs and bottom frags on the Valorant leaderboard.
+
+### New
+
+- ⭐ **An MVPs tab on `/valorant leaderboard`** with three boards: **Match MVP** (the top
+  combat score of all 10 players), **Bottom frag** (the lowest on their team) and **Last
+  in lobby** (the lowest of all 10). Each is ranked by the share of a player's games, for
+  players with 20+ saved games, this act or all time.
+- 🔎 **A player's lookup** (`/valorant leaderboard name tag`) shows their MVP, bottom
+  frag and last in lobby shares and places too.
+
 ## 1.104.0 - 2026-12-30
 
 Explore someone else's stats without running the command yourself.

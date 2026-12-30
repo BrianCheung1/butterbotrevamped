@@ -667,8 +667,36 @@ def test_pi_players_carry_every_score_line():
     game = {"players": [{**named[0], "kills": 4, "deaths": 20}, *named[1:]],
             "fb": {"me": 3}, "fd": {"me": 5, "x": 1}, "rounds": {"red": 7, "blue": 13}}  # fmt: skip
     me = rounds.pi_players(game, blaze_log([shot(2, 0)]))[0]
-    # the marks, then first bloods, first deaths and the game's rounds
-    assert me == ("me", "me", "na1", False, False, True, True, False, 3, 5, 20)
+    # the marks, then first bloods, first deaths and the game's rounds, then
+    # the placings (no scores here: nothing to rank)
+    assert me == ("me", "me", "na1", False, False, True, True, False, 3, 5, 20,
+                  False, False, False)  # fmt: skip
+
+
+def test_placings_by_combat_score():
+    players = [{"score": s} for s in (300, 100, 250, 200, 50, 90)]
+    team = ["red", "red", "red", "blue", "blue", "blue"]
+    assert rounds.placings(players, team) == [
+        (True, False, False),  # the lobby's top score: match MVP
+        (False, True, False),  # red's lowest: bottom frag
+        (False, False, False),
+        (False, False, False),
+        (False, True, True),  # blue's lowest and the lobby's: both
+        (False, False, False),
+    ]
+    tied = [{"score": 300}, {"score": 300}, {"score": 10}, {"score": 10}]
+    both = rounds.placings(tied, ["red", "blue", "red", "blue"])
+    assert both == [(True, False, False)] * 2 + [(False, True, True)] * 2  # shared
+    same = rounds.placings([{"score": 0}] * 4, ["red", "red", "blue", "blue"])
+    assert same == [(False, False, False)] * 4  # nothing to rank
+    alone = rounds.placings([{"score": 5}, {"score": 1}], ["red", "blue"])
+    assert alone == [(True, False, False), (False, False, True)]  # no team of one
+    level = [{"score": s} for s in (300, 100, 0, 0)]  # blue all 0 (a remake)
+    assert [
+        b for _, b, _ in rounds.placings(level, ["red", "red", "blue", "blue"])
+    ] == [False, True, False, False]  # nobody on an all-equal team is its bottom frag
+    teamless = rounds.placings([{"score": 5}, {"score": 1}], ["", ""])
+    assert [b for _, b, _ in teamless] == [False, False]
 
 
 def test_pi_counts_count_any_score_line():
@@ -757,32 +785,48 @@ async def test_the_pi_board_is_counted_again_only_after_a_change(
     assert len(counts) == 3
 
 
-def test_opener_counts_add_up_games_rounds_first_bloods_and_deaths():
-    me = ("me", "me", "na1", False, False, False, False, False, 3, 1, 20)
-    renamed = ("me", "new", "na1", False, False, False, False, False, 1, 4, 25)
-    other = ("x", "x", "na1", False, False, False, False, False, 9, 9, 20)
-    old = ("me", "me", "na1", False, False, False, False, False)  # an old shape
+def test_share_counts_add_up_openers_and_placings():
+    marks = (False,) * 5
+    me = ("me", "me", "na1", *marks, 3, 1, 20, True, False, False)
+    renamed = ("me", "new", "na1", *marks, 1, 4, 25, False, True, True)
+    other = ("x", "x", "na1", *marks, 9, 9, 20, True, False, False)
+    old = ("me", "me", "na1", *marks, 1, 1, 20)  # an older shape: not counted
     games = [("t1", (me, other)), ("t2", (renamed,)), ("t3", (old,))]
-    counted = rounds.opener_counts(games, {("me", "na1")})
-    assert counted == {("me", "na1"): rounds.Openers(games=2, rounds=45, fb=4, fd=5)}
+    counted = rounds.share_counts(games, {("me", "na1")})
+    assert counted == {
+        ("me", "na1"): rounds.Shares(
+            games=2, rounds=45, fb=4, fd=5, mvp=1, bottom=1, last=1
+        )
+    }
 
 
-def test_opener_boards_rank_by_share_of_rounds_with_enough_games():
+def test_share_boards_rank_by_share_with_enough_games():
     from butterbot.features.valorant import service as svc
 
     def game(fb_a, fb_b, fb_c):
-        return ("t", (("a", "a", "na1", *[False] * 5, fb_a, 0, 20),
-                      ("b", "b", "na1", *[False] * 5, fb_b, 0, 20),
-                      ("c", "c", "na1", *[False] * 5, fb_c, 0, 20)))  # fmt: skip
+        return ("t", (("a", "a", "na1", *[False] * 5, fb_a, 0, 20, False, False, False),
+                      ("b", "b", "na1", *[False] * 5, fb_b, 0, 20, False, False, False),
+                      ("c", "c", "na1", *[False] * 5, fb_c, 0, 20, True, False, False)))  # fmt: skip
 
-    games = [game(2, 4, 4)] * svc.MIN_OPENER_GAMES + [game(0, 0, 4)]
+    def board_for(games, mark):
+        shares = rounds.share_counts(games, {(n, "na1") for n in "abc"})
+        return svc._share_board(players, shares, mark)
+
+    games = [game(2, 4, 4)] * svc.MIN_SHARE_GAMES + [game(0, 0, 4)]
     players = [{"name": n, "tag": "NA1", "rank": "Gold 1"} for n in "abc"]
-    board = svc._opener_board(players, games, "fb")
+    board = board_for(games, "fb")
     assert [(p["name"], p["count"], p["rounds"], p["place"]) for p in board] == [
         ("c", 84, 420, 1),
         ("b", 80, 420, 2),
         ("a", 40, 420, 3),
     ]  # by share, not count: more games don't mean a higher place
     assert board[0]["rate"] == 84 / 420
-    few = svc._opener_board(players, games[: svc.MIN_OPENER_GAMES - 1], "fb")
+    few = board_for(games[: svc.MIN_SHARE_GAMES - 1], "fb")
     assert few == []  # not enough games yet
+    mvp = board_for(games, "mvp")  # a share of games, not rounds
+    assert [(p["name"], p["count"], p["games"], p["rate"]) for p in mvp][0] == (
+        "c",
+        21,
+        21,
+        1.0,
+    )

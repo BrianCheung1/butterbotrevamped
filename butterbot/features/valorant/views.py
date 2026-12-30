@@ -29,7 +29,7 @@ from butterbot.core.replies import refuse
 from butterbot.core.views import COPY_TIMEOUT, UNTIL_RESTART, tab_button
 from butterbot.features.valorant import breakdowns, chart, icons, rules
 from butterbot.features.valorant.service import (
-    MIN_OPENER_GAMES,
+    MIN_SHARE_GAMES,
     MMRReport,
     PiBoard,
     StatsReport,
@@ -174,22 +174,40 @@ LINES = {line.mark: line for line in SCORE_LINES}
 
 
 @dataclass(frozen=True)
-class OpenerLine:
-    """An Openers board (rounds.OPENERS): first bloods or first deaths."""
+class ShareLine:
+    """A board ranked by share: an Openers board (rounds.OPENERS, of rounds)
+    or an MVP board (rounds.PLACINGS, of games)."""
 
-    mark: str  # "fb" or "fd"
+    mark: str  # "fb", "fd", "mvp", "bottom" or "last"
     label: str  # its switch and the player's line: "First bloods"
     emoji: str
     column: str  # the count's column: "FB"
     meaning: str  # the small line under the board
+    heading: str  # "Most first bloods"
+    per: str = "rounds"  # what it's a share of: "rounds" or "games"
 
 
 OPENERS_TAB = "openers"
+MVP_TAB = "mvp"
 OPENER_LINES = [
-    OpenerLine("fb", "First bloods", "🩸", "FB", "First blood: the round's first kill"),
-    OpenerLine("fd", "First deaths", "💀", "FD", "First death: the round's first to die"),
+    ShareLine("fb", "First bloods", "🩸", "FB", "First blood: the round's first kill",
+              "Most first bloods"),
+    ShareLine("fd", "First deaths", "💀", "FD", "First death: the round's first to die",
+              "Most first deaths"),
 ]  # fmt: skip
-OPENER = {line.mark: line for line in OPENER_LINES}
+MVP_LINES = [
+    ShareLine("mvp", "Match MVP", "⭐", "MVP",
+              "Match MVP: the top combat score of all 10 players",
+              "Most often match MVP", "games"),
+    ShareLine("bottom", "Bottom frag", "📉", "Bottom",
+              "Bottom frag: the lowest combat score on their team",
+              "Most often bottom frag", "games"),
+    ShareLine("last", "Last in lobby", "🪦", "Last",
+              "Last in lobby: the lowest combat score of all 10 players",
+              "Most often last in the lobby", "games"),
+]  # fmt: skip
+SHARE_TABS = {OPENERS_TAB: OPENER_LINES, MVP_TAB: MVP_LINES}  # tab: its boards
+SHARE = {line.mark: line for lines in SHARE_TABS.values() for line in lines}
 
 
 def pi_mark() -> str:
@@ -1407,19 +1425,19 @@ def pi_lines(
     )
 
 
-def opener_lines(players: list[dict], start: int, line: OpenerLine, act: bool) -> str:
-    """An Openers board: place, the count out of the player's rounds and its
-    share, like the score lines' rows (rank icon, a lined-up box, the name)."""
+def share_lines(players: list[dict], start: int, line: ShareLine, act: bool) -> str:
+    """An Openers or MVP board: place, the count out of the player's rounds
+    or games and its share, like the score lines' rows (rank icon, a
+    lined-up box, the name)."""
     if not players:
         return (
-            f"Nobody has {MIN_OPENER_GAMES} games saved {'this act ' if act else ''}"
-            "yet."
+            f"Nobody has {MIN_SHARE_GAMES} games saved {'this act ' if act else ''}yet."
         )
-    rows = [["#", f"{line.column}/rounds", "%"]]
+    rows = [["#", f"{line.column}/{line.per}", "%"]]
     after = ["Player"]
     for i, p in enumerate(players, start=start + 1):
         rows.append(
-            [str(p.get("place", i)), f"{p['count']:,}/{p['rounds']:,}",
+            [str(p.get("place", i)), f"{p['count']:,}/{p[line.per]:,}",
              f"{100 * p['rate']:.1f}%"]
         )  # fmt: skip
         after.append(embeds.player_name(player(p["name"], p["tag"])))
@@ -1449,36 +1467,36 @@ RANKS_TAB = "ranks"
 @dataclass(frozen=True)
 class BoardState:
     """What /valorant leaderboard shows, as its buttons carry it: the tab
-    (Ranks, a score line or Openers), this act or all time, first bloods or
-    first deaths, and the page. `str()` is the state a button draws."""
+    (Ranks, a score line, Openers or MVPs), this act or all time, which of
+    the tab's boards (SHARE_TABS: first bloods, match MVP, ...), and the page.
+    `str()` is the state a button draws."""
 
     tab: str = RANKS_TAB
     all_time: bool = False
-    opener: str = "fb"
+    share: str = "fb"
     page: int = 0
 
     def __str__(self) -> str:
         span = "t" if self.all_time else "a"
-        return f"{self.tab}.{span}.{self.opener}.{self.page}"
+        return f"{self.tab}.{span}.{self.share}.{self.page}"
 
     @classmethod
     def read(cls, state: str) -> "BoardState":
         """The state a button names; the Ranks tab for anything it can't read
-        (a button from an older version)."""
-        tab, span, opener, page = (state.split(".") + ["", "", "", ""])[:4]
-        if tab not in LINES and tab != OPENERS_TAB:
+        (a button from an older version), and the tab's first board for a
+        board it doesn't have."""
+        tab, span, share, page = (state.split(".") + ["", "", "", ""])[:4]
+        if tab not in LINES and tab not in SHARE_TABS:
             tab = RANKS_TAB
-        return cls(
-            tab,
-            span == "t",
-            opener if opener in OPENER else "fb",
-            layout.page_number(page),
-        )
+        boards = SHARE_TABS.get(tab, OPENER_LINES)
+        if share not in {line.mark for line in boards}:
+            share = boards[0].mark
+        return cls(tab, span == "t", share, layout.page_number(page))
 
     @property
     def counted(self) -> bool:
-        """Read from saved games (a score line or Openers), not the ranks."""
-        return self.tab in LINES or self.tab == OPENERS_TAB
+        """Read from saved games (a score line, Openers or MVPs), not the ranks."""
+        return self.tab in LINES or self.tab in SHARE_TABS
 
     def to(self, **changes) -> str:
         return str(replace(self, **changes))
@@ -1488,13 +1506,13 @@ def leaderboard_post(
     players: list[dict], pied: PiBoard | None, state: BoardState, owner: int
 ) -> layout.Post:
     """/valorant leaderboard in pages of 10, for the person who asked: the
-    Ranks tab, and a tab for each score line (SCORE_LINES) and Openers, read
-    from saved games, this act or all time. Lasting: every click draws it
-    again from the board as it is then, also after a restart. `pied` is
-    needed for a counted tab."""
+    Ranks tab, and a tab for each score line (SCORE_LINES), Openers and MVPs
+    (SHARE_TABS), read from saved games, this act or all time. Lasting: every
+    click draws it again from the board as it is then, also after a restart.
+    `pied` is needed for a counted tab."""
     act = state.counted and not state.all_time and bool(pied.act)
-    if state.tab == OPENERS_TAB:
-        rows = pied.ranked(state.opener, act)
+    if state.tab in SHARE_TABS:
+        rows = pied.ranked(state.share, act)
     elif state.counted:
         rows = pied.ranked(state.tab, act)
     else:
@@ -1521,23 +1539,23 @@ def leaderboard_post(
         )  # fmt: skip
 
     count = embeds.plural(len(rows), "player")
-    if state.tab == OPENERS_TAB:
-        line = OPENER[state.opener]
-        openers = layout.row(
+    if state.tab in SHARE_TABS:
+        line = SHARE[state.share]
+        boards = layout.row(
             *(
-                lasting.tab(LIST_KEY, owner, f"o{o.mark}", state.to(opener=o.mark, page=0),
-                            o.label, o.emoji, state.opener == o.mark)
-                for o in OPENER_LINES
+                lasting.tab(LIST_KEY, owner, f"o{o.mark}", state.to(share=o.mark, page=0),
+                            o.label, o.emoji, state.share == o.mark)
+                for o in SHARE_TABS[state.tab]
             )
         )  # fmt: skip
         items = [
-            layout.heading(f"{line.emoji} Most {line.label.lower()}"),
-            openers,
+            layout.heading(f"{line.emoji} {line.heading}"),
+            boards,
             *([spans()] if pied.act else []),
-            layout.text(opener_lines(shown, start, line, act)),
+            layout.text(share_lines(shown, start, line, act)),
             layout.small(
-                f"{line.meaning} • % of rounds, so more games don't mean a "
-                f"higher place • {MIN_OPENER_GAMES}+ games"
+                f"{line.meaning} • % of {line.per}, so more games don't mean a "
+                f"higher place • {MIN_SHARE_GAMES}+ games"
             ),
             *([] if act else [layout.small(pi_all_time_note(pied))]),
             footer(count, pi_act_read(pied) if act else pi_read(pied)),
@@ -1560,17 +1578,26 @@ def leaderboard_post(
     def tab(label: str, emoji: str | None, name: str) -> lasting.Press:
         if not emoji and name in LINES:
             label = f"{LINES[name].fallback} {label}"  # no emoji yet: in the label
-        return lasting.tab(LIST_KEY, owner, f"t{name}", state.to(tab=name, page=0),
-                           label, emoji, state.tab == name)  # fmt: skip
+        opens = state.to(tab=name, page=0)
+        if name in SHARE_TABS and name != state.tab:  # its first board
+            opens = state.to(tab=name, page=0, share=SHARE_TABS[name][0].mark)
+        return lasting.tab(LIST_KEY, owner, f"t{name}", opens, label, emoji,
+                           state.tab == name)  # fmt: skip
 
-    tabs = layout.row(
-        tab("Ranks", Icon.WIN, RANKS_TAB),
-        *(tab(line.label, line.icon() or None, line.mark) for line in SCORE_LINES),
-        tab("Openers", OPENER["fb"].emoji, OPENERS_TAB),
-    )
+    # A row holds 5 buttons: the score lines on the first, the shares below.
+    tabs = [
+        layout.row(
+            tab("Ranks", Icon.WIN, RANKS_TAB),
+            *(tab(line.label, line.icon() or None, line.mark) for line in SCORE_LINES),
+        ),
+        layout.row(
+            tab("Openers", OPENER_LINES[0].emoji, OPENERS_TAB),
+            tab("MVPs", MVP_LINES[0].emoji, MVP_TAB),
+        ),
+    ]
     nav = lasting.pages(LIST_KEY, owner, page, pages, lambda p: state.to(page=p))
     return layout.Post(
-        layout.card(*items), tabs, *([layout.row(*nav)] if pages > 1 else [])
+        layout.card(*items), *tabs, *([layout.row(*nav)] if pages > 1 else [])
     )
 
 
@@ -1603,13 +1630,13 @@ def _pied_line(entry: dict, board: PiBoard | None) -> str:
         if line.ended and any(r.get("exact") for _, r in spans):
             exact = [f"**{r.get('exact', 0)}** {span}" for span, r in spans]
             lines.append(embeds.fact(f"{EXACT} Ended {line.ended}", " • ".join(exact)))
-    for line in OPENER_LINES:  # "🩸 First bloods • 14.2% this act (#3) • ..."
+    for line in SHARE.values():  # "🩸 First bloods • 14.2% this act (#3) • ..."
         spans = [("this act", row(board.ranked(line.mark, True)))] if board.act else []
         spans.append(("all time", row(board.ranked(line.mark, False))))
         shares = [
             f"**{100 * r['rate']:.1f}%** (#{r['place']}) {span}"
             for span, r in spans
-            if r.get("rounds")
+            if r.get(line.per)
         ]
         if shares:
             lines.append(embeds.fact(f"{line.emoji} {line.label}", " • ".join(shares)))

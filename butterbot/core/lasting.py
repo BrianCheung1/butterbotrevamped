@@ -14,7 +14,7 @@ out and old posts keep working.
   answered the click itself (a refusal, after the click was deferred).
 - It builds its controls with `button(...)`, `tab(...)`, `pages(...)` and
   `menu(...)`. The state of a control is what that click draws, e.g.
-  "pi.a.fb.2" for a tab, the time span, the opener and a page.
+  "pi.a.fb.2" for a tab, the time span, the tab's board and a page.
 - Every control on one message needs its own custom_id, so each has a short
   `slot` too (two controls can open the same state: a greyed tab and a
   greyed Previous both draw the page that's open).

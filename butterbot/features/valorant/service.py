@@ -178,7 +178,8 @@ class PiBoard:
     since: str | None = None  # the oldest game counted (API time)
     # The other score lines (rounds.MARKS: "blaze", "zero"): their rows all
     # time and this act, like rows and act_rows; also the Openers boards
-    # ("fb", "fd": rows with "count", "rounds" and "rate")
+    # ("fb", "fd": rows with "count", "rounds" and "rate") and the MVP boards
+    # ("mvp", "bottom", "last": rows with "count", "games" and "rate")
     others: dict[str, tuple[list[dict], list[dict]]] = field(default_factory=dict)
 
     def ranked(self, mark: str, this_act: bool) -> list[dict]:
@@ -1196,9 +1197,10 @@ class ValorantService:
 
 # kept Games pied games: 2 added "ended on it" to each player, 3 the 4/20
 # and 0-kill marks, 4 goose eggs need 10 deaths, 5 first bloods, first deaths
-# and rounds (the Openers boards)
-PIED_FORMAT = 5
-MIN_OPENER_GAMES = 20  # games before a player ranks on the Openers boards
+# and rounds (the Openers boards), 6 match MVP, bottom frag and last in the
+# lobby (the MVP boards)
+PIED_FORMAT = 6
+MIN_SHARE_GAMES = 20  # games before a player ranks on the Openers and MVP boards
 
 
 READ_CHUNK = 100  # saved games read at a time (each is ~20 KB of JSON)
@@ -1240,7 +1242,7 @@ def _board_key(player: dict) -> tuple[str, str]:
     return (player["name"].lower(), player["tag"].lower())
 
 
-COUNTED = ("count", "exact", "place", "rounds", "rate")  # a board row's numbers
+COUNTED = ("count", "exact", "place", "rounds", "games", "rate")  # a row's numbers
 
 
 def _fresh(rows: list[dict], players: dict[tuple[str, str], dict]) -> list[dict]:
@@ -1267,25 +1269,31 @@ def _pi_boards(players: list[dict], games: list, act: str | None) -> tuple:
         for mark in rounds.MARKS
         if mark != "pi"
     }
-    for mark in rounds.OPENERS:
+    every_shares = rounds.share_counts(every, {_board_key(p) for p in players})
+    act_shares = rounds.share_counts(this_act, {_board_key(p) for p in players})
+    for mark in (*rounds.OPENERS, *rounds.PLACINGS):
         others[mark] = (
-            _opener_board(players, every, mark),
-            _opener_board(players, this_act, mark),
+            _share_board(players, every_shares, mark),
+            _share_board(players, act_shares, mark),
         )
     return board, counted, act_board, act_counted, others
 
 
-def _opener_board(players: list[dict], games: list, mark: str) -> list[dict]:
-    """First bloods ("fb") or first deaths ("fd") as a share of rounds, most
-    first, for players with MIN_OPENER_GAMES games: a count would only show
-    who plays the most."""
+def _share_board(
+    players: list[dict], shares: dict[tuple[str, str], rounds.Shares], mark: str
+) -> list[dict]:
+    """An Openers board ("fb", "fd": a share of rounds) or an MVP board
+    ("mvp", "bottom", "last": a share of games), most first, for players
+    with MIN_SHARE_GAMES games: a count would only show who plays the most."""
     tracked = {_board_key(p): p for p in players}
+    per = "rounds" if mark in rounds.OPENERS else "games"
     board = []
-    for key, o in rounds.opener_counts(games, set(tracked)).items():
-        if o.games >= MIN_OPENER_GAMES and o.rounds:
+    for key, o in shares.items():
+        out_of = getattr(o, per)
+        if o.games >= MIN_SHARE_GAMES and out_of:
             count = getattr(o, mark)
             board.append({**tracked[key], "count": count, "exact": 0,
-                          "rounds": o.rounds, "rate": count / o.rounds})  # fmt: skip
+                          per: out_of, "rate": count / out_of})  # fmt: skip
     board.sort(key=lambda p: (-p["rate"], -p["count"], p["name"].lower()))
     # Places as shown (to 0.1%): equal shares share a place
     return placed(board, lambda p: round(1000 * p["rate"]))

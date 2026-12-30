@@ -315,7 +315,8 @@ async def test_leaderboard_rows_are_short_and_the_footer_says_when():
     assert "❔ `1  Gold 3  40` bob#na1" in text
     assert "1 player • Ranks updated <t:" in text and "Page" not in text
     labels = [c.item.label for c in screen.walk_children() if hasattr(c, "item")]
-    assert labels == ["Ranks", "π Games pied", "🌿 4/20s", "🥚 Goose eggs", "Openers"]
+    assert labels == ["Ranks", "π Games pied", "🌿 4/20s", "🥚 Goose eggs", "Openers",
+                      "MVPs"]  # fmt: skip
 
     async def stats(interaction):
         pass
@@ -418,16 +419,20 @@ async def test_4_20s_and_goose_eggs_show_only_when_the_player_has_one():
     assert "4/20s" not in text  # none of those
 
 
-def test_a_lookup_shows_first_bloods_and_deaths_as_shares():
+def test_a_lookup_shows_openers_and_placings_as_shares():
     async def stats(interaction):
         pass
 
     entry = {"name": "me", "tag": "NA1", "rank": "Gold 3", "elo": 40, "place": 1}
     fb = {"name": "me", "tag": "NA1", "count": 41, "rounds": 290, "rate": 41 / 290,
           "exact": 0, "place": 2}  # fmt: skip
-    board = PiBoard([], 4, 4, "e9a3", [], 0, others={"fb": ([fb], [fb])})
+    mvp = {"name": "me", "tag": "NA1", "count": 25, "games": 100, "rate": 0.25,
+           "exact": 0, "place": 1}  # fmt: skip
+    board = PiBoard([], 4, 4, "e9a3", [], 0,
+                    others={"fb": ([fb], [fb]), "mvp": ([mvp], [])})  # fmt: skip
     card = views.PlacementCard(entry, 1, board, stats)
     card.redraw()
     text = layout_text(card)
     assert "🩸 First bloods • **14.1%** (#2) this act • **14.1%** (#2) all time" in text
     assert "First deaths" not in text  # not on that board (too few games)
+    assert "⭐ Match MVP • **25.0%** (#1) all time" in text
