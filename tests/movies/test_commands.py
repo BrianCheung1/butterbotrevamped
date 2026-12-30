@@ -592,18 +592,24 @@ async def test_movie_list_goes_from_a_search_to_the_list(cog, channel):
     assert "Movie 00" in layout_text(i.edits[0]["view"])
 
 
-async def test_remove_rating_takes_off_your_score_and_comment(cog, channel):
+async def test_none_removes_your_rating_and_comment(cog, channel):
     await save(cog, 1)
     board, message_id = await post_board(cog)
     view = await card(cog, who=member(8, "Dallas"), board=board)
-    assert "Remove rating" not in labels(view)  # nothing to remove
+    await press(view, "Rate & comment", i := member(8, "Dallas"))
+    [form] = i.modals
+    assert "0" not in [o.value for o in form.score.options]  # nothing to remove
     await rate(view, "7", member(8, "Dallas"))
     await cog.repo.review(1, "tt0", 7, "Ripley", 5, "Fine")
-    await press(view, "Remove rating", member(8, "Dallas"))
+    await press(view, "Edit rating", i := member(8, "Dallas"))
+    [form] = i.modals
+    choose(form, "score", "0")
+    await form.on_submit(member(8, "Dallas"))
     text = layout_text(view)
     assert "Your rating was removed." in text and "Dallas" not in text
-    assert "Rate & comment" in labels(view) and "Remove rating" not in labels(view)
+    assert "Rate & comment" in labels(view)
     [left] = await cog.repo.ratings(1, "tt0")
     assert left.user_name == "Ripley"  # only theirs went
-    board_text = layout_text(board_edits(channel, message_id)[-1]["view"])
-    assert "⭐ 5.0 (1 rating)" in board_text
+    assert "⭐ 5.0 (1 rating)" in layout_text(
+        board_edits(channel, message_id)[-1]["view"]
+    )
