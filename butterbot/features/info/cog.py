@@ -6,7 +6,7 @@ from discord.ext import commands, tasks
 
 from butterbot.core import activity, embeds, lasting, layout
 from butterbot.core.scheduling import keep_running, start_jobs
-from butterbot.features.info.help import HELP_HINT, HELP_KEY, command_groups, help_post
+from butterbot.features.info.help import HELP_KEY, command_groups, help_post
 from butterbot.features.info.rules import status_lines
 
 STATUS_EVERY = 3  # minutes each status line shows
@@ -18,7 +18,7 @@ class Info(commands.Cog):
         self.turn = 0  # which status line shows next
 
     async def cog_load(self) -> None:
-        lasting.register(self.bot, HELP_KEY, self._help_page, HELP_HINT)
+        lasting.register(self.bot, HELP_KEY, self._help_page)
         start_jobs(self.bot, self.rotate_status)
 
     def cog_unload(self) -> None:

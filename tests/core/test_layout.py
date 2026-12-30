@@ -55,6 +55,53 @@ async def test_only_the_owner_can_use_it():
     assert i.sent[0]["ephemeral"]
 
 
+class Shared(Demo):
+    """A screen others can copy, like a player's stats."""
+
+    async def open_copy(self, interaction, pressed) -> bool:
+        if self.body == "boom":
+            raise RuntimeError("drawing failed")
+        copy = Shared(f"for {interaction.user.id}")
+        copy.owner_id = interaction.user.id
+        await copy.open(interaction, ephemeral=True)
+        return True
+
+
+async def test_someone_else_gets_a_copy_when_the_screen_offers_one():
+    view = Shared()
+    view.redraw()
+    other = FakeInteraction(FakeUser(2))
+    assert not await view.interaction_check(other)  # the owner's isn't run
+    [copy] = other.sent
+    assert copy["ephemeral"] and layout_text(copy["view"]).startswith("## Demo\nfor 2")
+
+
+async def test_a_copy_that_fails_says_so():
+    from butterbot.core.views import COPY_FAILED
+
+    view = Shared("boom")
+    view.redraw()
+    other = FakeInteraction(FakeUser(2))
+    assert not await view.interaction_check(other)
+    [refusal] = other.followups or other.sent
+    assert refusal["ephemeral"] and refusal["embed"].description == COPY_FAILED
+
+
+async def test_private_panels_are_forgotten_once_too_old_to_delete():
+    from datetime import timedelta
+    from unittest.mock import patch
+
+    from butterbot.core.clock import utcnow
+    from butterbot.core.views import PRIVATE, TOKEN_LIFE
+    from tests.fakes import FakeMessage
+
+    await PRIVATE.keep(2, "demo", Demo(), FakeMessage(1))
+    later = utcnow() + TOKEN_LIFE + timedelta(seconds=1)
+    with patch("butterbot.core.views.utcnow", lambda: later):
+        await PRIVATE.keep(3, "demo", Demo(), FakeMessage(2))
+    assert list(PRIVATE._latest) == [(3, "demo")]  # what the first held is let go
+
+
 async def test_a_screen_switched_in_by_a_click_greys_out_on_timeout():
     view = Demo()
     await view.show(click := FakeInteraction())  # e.g. an embed panel's button

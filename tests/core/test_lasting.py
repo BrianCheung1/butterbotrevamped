@@ -7,7 +7,15 @@ import discord
 import pytest
 
 from butterbot.core import lasting, layout
-from tests.fakes import FakeInteraction, FakeUser, layout_text, pick, press, redrawn
+from tests.fakes import (
+    FakeInteraction,
+    FakeMessage,
+    FakeUser,
+    layout_text,
+    pick,
+    press,
+    redrawn,
+)
 
 BOT = SimpleNamespace(add_dynamic_items=lambda *_: None)
 
@@ -23,7 +31,7 @@ def demo():
             raise RuntimeError("the database is gone")
         return screen(owner, state)
 
-    lasting.register(BOT, "demo", render, "Run `/demo` yourself.")
+    lasting.register(BOT, "demo", render)
     yield drawn
     lasting.forget("demo")
 
@@ -49,14 +57,33 @@ async def test_a_click_draws_its_state_onto_the_message(demo):
     assert layout_text(redrawn(i)).startswith("showing b")
 
 
-async def test_only_the_owner_can_press_it(demo):
+async def test_someone_else_gets_their_own_private_copy(demo):
+    """The owner's post stays as it is; the clicker gets the page they
+    pressed for, privately, with buttons that are theirs."""
     await press(screen(7, "a"), "Next", i := FakeInteraction(FakeUser(8)))
-    [refusal] = i.sent
-    assert refusal["ephemeral"]
-    assert refusal["embed"].description == (
-        "These buttons aren't yours. Run `/demo` yourself."
-    )
-    assert demo == [] and not i.original_edits
+    assert i.defer_options == {"ephemeral": True, "thinking": True}
+    assert demo == [(8, "page1")] and not i.original_edits
+    [copy] = i.followups
+    assert copy["ephemeral"] and layout_text(copy["view"]).startswith("showing page1")
+    await press(copy["view"], "Next", mine := FakeInteraction(FakeUser(8)))
+    assert demo[-1] == (8, "page1") and redrawn(mine)  # theirs now: drawn in place
+
+
+async def test_a_second_copy_replaces_the_first(demo, monkeypatch):
+    deleted = []
+
+    async def delete(self):
+        deleted.append(self.id)
+
+    monkeypatch.setattr(FakeMessage, "delete", delete)
+    await press(screen(7, "a"), "Next", first := FakeInteraction(FakeUser(8)))
+    await press(screen(7, "a"), "Next", FakeInteraction(FakeUser(8)))
+    assert len(deleted) == 1 and len(first.followups) == 1
+
+
+async def test_a_copy_that_fails_to_draw_says_so(demo):
+    await pick(screen(7, "a"), "boom", i := FakeInteraction(FakeUser(8)))
+    assert lasting.BROKEN in i.followups[-1]["embed"].description
 
 
 async def test_owner_0_means_anyone(demo):
@@ -138,7 +165,7 @@ async def test_clicks_on_one_message_draw_in_the_order_they_came():
         order.append(state)
         return screen(owner, state)
 
-    lasting.register(BOT, "order", render, "")
+    lasting.register(BOT, "order", render)
     try:
         message = FakeMessage(9)
         slow, quick = FakeInteraction(), FakeInteraction()

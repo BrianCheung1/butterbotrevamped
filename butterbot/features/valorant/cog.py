@@ -30,6 +30,7 @@ from butterbot.core.scheduling import (
     note,
     start_jobs,
 )
+from butterbot.core.views import UNTIL_RESTART
 from butterbot.features.channels import rules as channel_rules
 from butterbot.features.riot.accounts import following, with_account
 from butterbot.features.riot.rules import Found, Link
@@ -148,9 +149,7 @@ class Valorant(commands.Cog):
 
     async def cog_load(self) -> None:
         lasting(self.bot, views.BOARD_KEY, self._board_page)
-        lasting_screens.register(
-            self.bot, views.LIST_KEY, self._list_page, views.LIST_HINT
-        )
+        lasting_screens.register(self.bot, views.LIST_KEY, self._list_page)
         self.bot.riot_links.register("valorant", Game(self._find, self._open_linked))
         if not self.api.configured:
             logger.warning("VAL_KEY is not set; Valorant commands will say so.")
@@ -392,7 +391,8 @@ class Valorant(commands.Cog):
             view.owner_id, report.name, report.tag, report.region, report.period,
             utcnow(),
         )  # fmt: skip
-        await self.loading.add(entry)
+        if view.timeout is UNTIL_RESTART:  # not a private copy (10 minutes)
+            await self.loading.add(entry)  # carried on after a restart
         self._track(self._run_loading(view, entry, FINISH_FOR))
 
     def _count_later(self) -> None:
@@ -420,6 +420,8 @@ class Valorant(commands.Cog):
             logger.exception(f"[VALORANT] loading {entry.name}#{entry.tag} failed")
         finally:
             self._count_screens(-1)
+            if getattr(view, "loading", False):  # stopped early: others may copy it
+                view.update_report(view.report, loading=False)
         await self.loading.remove(entry.message_id)
 
     def _stats_view(self, report, owner_id, loading: bool) -> views.StatsScreen:

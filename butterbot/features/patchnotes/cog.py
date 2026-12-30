@@ -16,7 +16,6 @@ from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
 from butterbot.features.patchnotes.service import PatchNoteService
 from butterbot.features.patchnotes.views import (
-    NOTES_HINT,
     NOTES_KEY,
     list_state,
     notes_post,
@@ -36,7 +35,7 @@ class PatchNotes(commands.Cog):
         self._tasks: set[asyncio.Task] = set()
 
     async def cog_load(self) -> None:
-        lasting.register(self.bot, NOTES_KEY, self._notes_page, NOTES_HINT)
+        lasting.register(self.bot, NOTES_KEY, self._notes_page)
 
     async def cog_unload(self) -> None:
         lasting.forget(NOTES_KEY)

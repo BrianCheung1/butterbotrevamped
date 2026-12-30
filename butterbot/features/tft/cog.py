@@ -79,9 +79,7 @@ class Tft(commands.Cog):
 
     async def cog_load(self) -> None:
         lasting(self.bot, views.BOARD_KEY, self._board_page)
-        lasting_screens.register(
-            self.bot, views.LIST_KEY, self._list_page, views.LIST_HINT
-        )
+        lasting_screens.register(self.bot, views.LIST_KEY, self._list_page)
         self.bot.riot_links.register("tft", Game(self._find, self._open_linked))
         if not self.api.configured:
             logger.warning("RIOT_KEY is not set; TFT commands will say so.")

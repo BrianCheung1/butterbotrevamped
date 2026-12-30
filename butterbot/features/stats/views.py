@@ -326,7 +326,6 @@ def lasting_board(
 
 
 LIST_KEY = "server_list"  # /leaderboard's lasting screen (decision 0015)
-LIST_HINT = "Run `/leaderboard` to get your own."
 
 
 def list_state(kind: str, page: int = 0) -> str:

@@ -157,7 +157,6 @@ def section_items(key: str, groups: dict[str, list]) -> list:
 
 
 HELP_KEY = "help"  # /help's lasting screen (decision 0015)
-HELP_HINT = "Run `/help` to open your own."
 
 
 def help_post(

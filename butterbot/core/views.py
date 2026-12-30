@@ -13,7 +13,7 @@ the user sees), so the timeout can update it.
 
 import asyncio
 import weakref
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import partial
 
 import discord
@@ -34,6 +34,11 @@ PANEL_LIMIT = 50  # panels with no timer kept open at once (all features)
 # until the bot restarts, then greys out. Games, bets, private panels (only
 # editable for 15 minutes) and forms keep a timer instead.
 UNTIL_RESTART = None
+# A private copy of someone else's panel (Owned.open_copy): a private message
+# can only be edited for 15 minutes.
+COPY_TIMEOUT = 600
+UNKNOWN_INTERACTION = 10062  # Discord: a click answered after its 3 s
+COPY_FAILED = "Couldn't open your own copy. Try again, or run the command yourself."
 
 
 class Owned:
@@ -70,8 +75,42 @@ class Owned:
             for item in self.walk_children()
         ):
             return True  # a button for anyone, e.g. How to play
+        item = next(
+            (
+                i
+                for i in self.walk_children()
+                if getattr(i, "custom_id", None) == pressed
+            ),
+            None,
+        )
+        try:
+            if await self.open_copy(interaction, item):
+                return False  # they have their own copy now; this one is unchanged
+        except Exception as e:
+            if isinstance(e, discord.NotFound) and e.code == UNKNOWN_INTERACTION:
+                logger.warning(
+                    f"A click on someone's {type(self).__name__} came too late"
+                )
+                return False  # nothing can reach them now
+            logger.exception(f"Couldn't copy {type(self).__name__}")
+            try:
+                await refuse(interaction, COPY_FAILED)
+            except discord.HTTPException:
+                pass
+            return False
         note = f"These buttons aren't yours. {self.hint}".strip()
         await refuse(interaction, note)
+        return False
+
+    async def open_copy(
+        self, interaction: discord.Interaction, pressed: discord.ui.Item | None
+    ) -> bool:
+        """Someone else pressed `pressed` on this panel. A panel worth sharing
+        (a player's stats) sends them a private copy of itself that they own,
+        opened where they pressed (a tab's `tab_key`, a menu's pick), with
+        timeout=COPY_TIMEOUT, and returns True (also once it answered the
+        click itself, e.g. a refusal). False (the default): they're told the
+        buttons aren't theirs. A failure is logged and they're told so."""
         return False
 
     async def on_timeout(self) -> None:
@@ -243,10 +282,12 @@ def tab_button(
     *,
     row: int | None = None,
     reopen: bool = False,
+    key: str | None = None,
 ) -> discord.ui.Button:
     """One tab of a tabbed panel, in the one style every panel uses: the open
     tab blue and not pressable, the others grey. `reopen` keeps the open tab
-    pressable, e.g. to go back to its list from a page inside it."""
+    pressable, e.g. to go back to its list from a page inside it. `key` names
+    the tab (`button.tab_key`), so a copy for someone else opens on it."""
     button = discord.ui.Button(
         label=label,
         emoji=emoji,
@@ -255,7 +296,56 @@ def tab_button(
         row=row,
     )
     button.callback = callback
+    button.tab_key = key
     return button
+
+
+class PrivatePanels:
+    """Each person's newest private panel of each kind (decision 0013). A
+    private message can't be edited by a later command or click, so opening
+    the same kind again deletes the old one instead: a few clicks leave one
+    panel, not a pile. Deleting works while the old token lasts (15 minutes);
+    past that, or once dismissed, the old one just stays."""
+
+    def __init__(self) -> None:
+        # (owner, kind): (panel, its message, when it was sent)
+        self._latest: dict[tuple[int, str], tuple[object, object, datetime]] = {}
+
+    async def replace(self, panel, message) -> None:
+        """`panel` (an OwnedLayout) was just sent privately on `message`:
+        delete the owner's previous one of its kind."""
+        if panel.owner_id is None:
+            return
+        kind = panel.private_kind or type(panel).__name__
+        await self.keep(panel.owner_id, kind, panel, message)
+
+    async def keep(self, owner_id: int, kind: str, panel, message) -> None:
+        """`panel` (any view) was just sent privately to `owner_id` on
+        `message`: delete their previous one of `kind`."""
+        now = utcnow()
+        # Past its token's life an old one can't be deleted: forget it, so
+        # what the panels hold (a player's whole stats) isn't kept for good.
+        self._latest = {
+            k: v for k, v in self._latest.items() if now - v[2] < TOKEN_LIFE
+        }
+        key = (owner_id, kind)
+        old = self._latest.get(key)
+        self._latest[key] = (panel, message, now)
+        if old is None or old[0] is panel:
+            return
+        old_panel, old_message, _ = old
+        old_panel.stop()  # it won't time out onto a deleted message
+        try:
+            await old_message.delete()
+        except discord.HTTPException:
+            pass  # dismissed, or too old to delete
+
+    def clear(self) -> None:
+        """Forget every panel (tests)."""
+        self._latest.clear()
+
+
+PRIVATE = PrivatePanels()
 
 
 PANELS = OpenPanels()  # this bot's open panels; main.py closes them on stop

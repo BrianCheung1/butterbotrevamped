@@ -13,6 +13,18 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.104.0 - 2026-12-30
+
+Explore someone else's stats without running the command yourself.
+
+### Changed
+
+- 🔍 **Press a button on someone else's `/valorant stats`, `/valorant mmr` or `/tft
+  stats`** and you get your own private copy, opened on the tab, map, agent, comp or
+  period you picked. Their screen stays as it is.
+- 🏆 **The same goes for `/valorant leaderboard`, `/tft leaderboard`, `/leaderboard`,
+  `/help` and `/patchnotes`**: someone else's button opens that page privately for you.
+
 ## 1.103.0 - 2026-12-30
 
 `/emote copy` takes the emoji right in the command.
