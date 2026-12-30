@@ -107,6 +107,7 @@ the database. The live bot runs 24/7 on a server; see [deploy/README.md](deploy/
 | `INVITE_LINK` | `/invite` |
 | `VAL_KEY` | `/valorant` — a [HenrikDev](https://docs.henrikdev.xyz) API key. The bot sends at most 45 requests a minute; set `VAL_RATE_LIMIT` if your key allows a different number. |
 | `RIOT_KEY` | `/tft` — a Riot personal API key from the [Riot Developer Portal](https://developer.riotgames.com/). It allows 20 requests a second and 100 every 2 minutes, and the bot stays under that. |
+| `YOUTUBE_COOKIES` | `/play` — the full path to a cookies file from a spare YouTube account, kept outside the repo folder ([how to export one](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies)). Without it YouTube often refuses servers with "Sign in to confirm you're not a bot". Use a spare account: YouTube can ban it. |
 | `OMDBAPI_KEY` | Add a movie on `/movie board` — an [OMDb](https://www.omdbapi.com/apikey.aspx) key. The free tier allows 1,000 requests a day. |
 
 If an optional key is missing, the bot still starts; that command replies that it isn't set up.

@@ -164,3 +164,14 @@ async def test_the_loading_panel_has_no_empty_text():
     assert texts and all(t.content.strip() for t in texts)
     youtube.release.set()
     await loading
+
+
+def test_cookies_are_used_only_when_the_file_is_there(monkeypatch, tmp_path):
+    monkeypatch.delenv("YOUTUBE_COOKIES", raising=False)
+    assert "cookiefile" not in api.options()
+    monkeypatch.setenv("YOUTUBE_COOKIES", str(tmp_path / "missing.txt"))
+    assert "cookiefile" not in api.options()  # a wrong path doesn't break lookups
+    cookies = tmp_path / "youtube_cookies.txt"
+    cookies.write_text("# Netscape HTTP Cookie File\n")
+    monkeypatch.setenv("YOUTUBE_COOKIES", str(cookies))
+    assert api.options()["cookiefile"] == str(cookies)

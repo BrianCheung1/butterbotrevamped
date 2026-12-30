@@ -39,3 +39,12 @@ peaked at about 60 MB.
 
 Revisit if YouTube blocks the server for good (then C, or a home-network proxy), or if
 several servers playing at once is too much for the CPU.
+
+## Update (2026-12-29): cookies from a spare account
+
+On the first server test YouTube played one song, then refused the next with "Sign in to
+confirm you're not a bot". The owner chose cookies from a spare YouTube account over a
+proxy through a home connection or Watch Together: `YOUTUBE_COOKIES` in `.env` names a
+cookies file kept outside the repo (`*cookies*.txt` is in `.gitignore` too). It goes
+further against YouTube's terms, and YouTube can ban that account; if it does, export
+cookies from another one.

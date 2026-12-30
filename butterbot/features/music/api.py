@@ -6,6 +6,8 @@ server. A song's stream link expires after a few hours, so it's fetched right
 before the song plays (`stream`), never when it's queued."""
 
 import asyncio
+import os
+from pathlib import Path
 
 from butterbot.core.logger import setup_logger
 from butterbot.features.music.rules import Track
@@ -23,6 +25,20 @@ OPTIONS = {
     "default_search": "ytsearch1",  # plain text: the first YouTube result
     "socket_timeout": 15,
 }
+
+
+def options() -> dict:
+    """yt-dlp's options, with the YouTube account's cookies when
+    YOUTUBE_COOKIES names a cookies file (decision 0014): YouTube asks servers
+    like ours to "sign in to confirm you're not a bot", and the cookies sign
+    the bot in. yt-dlp writes refreshed cookies back to the same file."""
+    path = os.getenv("YOUTUBE_COOKIES", "").strip()
+    if not path:
+        return OPTIONS
+    if not Path(path).is_file():
+        logger.warning(f"YOUTUBE_COOKIES is set, but there's no file at {path}")
+        return OPTIONS
+    return {**OPTIONS, "cookiefile": path}
 
 
 class LookupFailed(Exception):
@@ -75,7 +91,7 @@ class YouTube:
 def _extract(query: str) -> dict:
     import yt_dlp  # imported on first use: it's big, and only music needs it
 
-    with yt_dlp.YoutubeDL(OPTIONS) as ydl:
+    with yt_dlp.YoutubeDL(options()) as ydl:
         return ydl.extract_info(query, download=False)
 
 
