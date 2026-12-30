@@ -27,11 +27,23 @@ def test_no_winner_or_no_one_on_the_other_side_gives_everything_back():
     stakes = [stake(1, WIN, 100), stake(1, WIN, 50), stake(2, WIN, 10)]
     result = rules.pool(stakes, LOSE)
     assert result.payouts == {} and result.refunds == {1: 150, 2: 10}
-    assert result.why == "No one was on the other side"
+    assert result.why == "No one bet on that answer"
     assert rules.pool(stakes, None).refunds == {1: 150, 2: 10}
     assert rules.pool([], WIN).refunds == {}
 
 
 def test_totals_count_money_and_people_per_side():
     stakes = [stake(1, WIN, 100), stake(1, WIN, 50), stake(2, LOSE, 10)]
-    assert rules.totals(stakes) == {WIN: (150, 1), LOSE: (10, 1)}
+    assert rules.totals(stakes, rules.WIN_LOSE) == {WIN: (150, 1), LOSE: (10, 1)}
+
+
+def test_answers_are_one_per_line_without_repeats():
+    assert rules.parse_answers(" Atomic \n\nJett\njett\nSage  Main") == {
+        "0": "Atomic", "1": "Jett", "2": "Sage Main",
+    }  # fmt: skip
+    for bad in ("Only one", "a\nb\nc\nd\ne\nf", "a\n" + "x" * 61):
+        try:
+            rules.parse_answers(bad)
+        except rules.BadAnswers:
+            continue
+        raise AssertionError(f"{bad!r} was accepted")

@@ -15,17 +15,18 @@ the rebuilt bot.
 
 ## 1.108.0 - 2026-12-30
 
-Bet on your friends' Valorant games.
+Bets: on any question, or a friend's next Valorant game.
 
 ### New
 
-- 🎲 **`/bet valorant`**: a mod opens a bet on a saved player's next game, and for a few
-  minutes anyone can bet on **Win** or **Lose** from the card. After the game a mod posts
-  the result, and the losing side's money goes to the winners, shared by how much each
-  bet. A mod can close betting early when the game starts, or give every stake back (a
-  remake, a dodge). Mods with money on a bet can't settle it. A bet no mod settles
-  within 6 hours is given back. If you've linked your Riot account, you can only bet on
-  yourself to win.
+- 🎯 **`/bet`**: open a bet on your own question with 2-5 answers ("Who tops the
+  scoreboard?"), or pick a saved Valorant player for Win / Lose on their next game. For a
+  few minutes anyone can bet on an answer from the card. Then whoever opened it (or a
+  mod) posts the right answer, and the other answers' money goes to the winners, shared
+  by how much each bet. The opener can close betting early, or give every stake back.
+  You can't bet on a bet you opened, and someone with money on a bet can't settle it. A
+  bet nobody settles within 6 hours is given back. If you've linked your Riot account,
+  you can only bet on yourself to win.
 
 ## 1.107.0 - 2026-12-30
 

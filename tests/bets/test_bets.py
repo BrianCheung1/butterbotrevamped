@@ -1,5 +1,6 @@
-"""/bet valorant end to end: opening, stakes from the card, a mod's result,
-forgotten bets given back, and the money books after each."""
+"""/bet end to end: a question bet and a Valorant bet, stakes from the card,
+the opener's (or a mod's) result, forgotten bets given back, and the money
+books after each."""
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -26,6 +27,7 @@ from tests.fakes import (
 T0 = datetime(2026, 12, 30, 20, 0, tzinfo=UTC)
 MIN = timedelta(minutes=1)
 MOD, A, B, C = FakeUser(1, "Mod"), FakeUser(2, "A"), FakeUser(3, "B"), FakeUser(4, "C")
+OPENER = FakeUser(5, "Opener")  # not a mod: anyone can open a bet
 # The shape PlayerRepository.all() gives: name and tag as Riot writes them.
 PLAYER = {"name": "Jett", "tag": "NA1", "puuid": "p1"}
 
@@ -41,7 +43,7 @@ class Clock:
 @pytest.fixture
 async def bot(db):
     bot = FakeBot(db)
-    for user in (A, B, C):
+    for user in (MOD, A, B, C, OPENER):
         await bot.economy.repo.set_wallet(user.id, 10_000)
 
     async def locate(name, tag, region=None):
@@ -79,13 +81,22 @@ def interaction(bot, user) -> FakeInteraction:
     return i
 
 
-async def open_bet(cog, bot, minutes=None):
-    await cog.valorant_bet.callback(
-        cog, i := interaction(bot, MOD), "jett#na1", minutes
-    )
+async def open_bet(cog, bot, minutes=None, by=MOD):
+    """A Valorant Win / Lose bet on the saved player."""
+    await cog.bet.callback(cog, i := interaction(bot, by), "jett#na1", minutes)
     card = i.followups[0]["view"]
-    [bet] = await bot.bets.repo.waiting()
+    bet = (await bot.bets.repo.waiting())[-1]
     return bet, card
+
+
+async def open_question(cog, bot, question, answers, by=OPENER, minutes=None):
+    """A question bet, through the form."""
+    await cog.bet.callback(cog, i := interaction(bot, by), None, minutes)
+    [form] = i.modals
+    fill(form, "question", question)
+    fill(form, "answers", answers)
+    await form.on_submit(submitted := interaction(bot, by))
+    return submitted
 
 
 async def stake(cog, bot, card, user, label, amount):
@@ -96,21 +107,100 @@ async def stake(cog, bot, card, user, label, amount):
     return submitted
 
 
-async def mod_tools(cog, bot, card, user=MOD):
-    await press(card, "Mod tools", click := interaction(bot, user))
+async def tools_for(cog, bot, card, user=MOD):
+    await press(card, "Bet tools", click := interaction(bot, user))
     return click.sent[0]["view"]
 
 
-async def test_a_mod_opens_a_card_anyone_can_bet_on(cog, bot):
-    bet, card = await open_bet(cog, bot)
-    assert bet.player == "Jett#NA1" and bet.closes_at == T0 + rules.WINDOW * MIN
-    assert bet.message_id is not None
-    text = layout_text(card)
-    assert "Will **Jett#NA1** win their next game?" in text
-    labels = [getattr(c.item, "label", None) for c in items(card) if hasattr(c, "item")]
-    assert labels == ["Bet Win", "Bet Lose", "Mod tools"]
+def labels(view) -> dict[str, bool]:
+    """Each button's label: whether it's greyed out."""
+    found = {}
+    for c in items(view):
+        button = getattr(c, "item", c)
+        if getattr(button, "label", None):
+            found[button.label] = button.disabled
+    return found
 
-    placed = await stake(cog, bot, card, A, "Bet Win", "1k")
+
+async def shown(bot, bet_id: int = 1) -> str:
+    bet = await bot.bets.repo.get(bet_id)
+    return layout_text(bot.channel.messages[bet.message_id].edits[-1]["view"])
+
+
+# ---------------- Question bets ----------------
+
+
+async def test_anyone_opens_a_bet_with_their_own_answers(cog, bot):
+    opened = await open_question(
+        cog, bot, "Who tops the scoreboard?", "Atomic\n\nJett\nsage\nJETT\n"
+    )
+    card = opened.sent[0]["view"]
+    text = layout_text(card)
+    assert "**Who tops the scoreboard?**" in text and "Opened by <@5>" in text
+    assert list(labels(card)) == ["Atomic", "Jett", "sage", "Bet tools"]
+    bet = (await bot.bets.repo.waiting())[0]
+    assert bet.sides == {"0": "Atomic", "1": "Jett", "2": "sage"}
+    assert bet.message_id is not None
+
+    await stake(cog, bot, card, A, "Jett", "1000")
+    await stake(cog, bot, card, B, "Atomic", "2000")
+    await stake(cog, bot, card, C, "sage", "1000")
+    mine = await stake(cog, bot, card, OPENER, "Jett", "100")
+    assert "can't bet on it" in mine.sent[0]["embed"].description
+
+    tools = await tools_for(cog, bot, card, OPENER)  # the opener settles it
+    assert labels(tools)["Jett"]  # greyed until betting closes
+    await press(tools, "Close betting", interaction(bot, OPENER))
+    await press(tools, "Jett", interaction(bot, OPENER))
+    assert await bot.wallet(A.id) == 9_000 + 4_000
+    assert "✅ **Jett** • Settled by Opener" in await shown(bot)
+    await assert_books_balance(bot, A.id, B.id, C.id, OPENER.id)
+
+
+async def test_a_bet_needs_two_to_five_answers(cog, bot):
+    one = await open_question(cog, bot, "Rain?", "Yes")
+    assert one.sent[0]["ephemeral"] and "2 to 5" in one.sent[0]["embed"].description
+    six = await open_question(cog, bot, "Pick", "\n".join("abcdef"))
+    assert six.sent[0]["ephemeral"]
+    assert await bot.bets.repo.waiting() == []
+
+
+async def test_a_question_is_shown_as_written_not_as_markdown(cog, bot):
+    opened = await open_question(cog, bot, "@everyone **free** money?", "Yes\nNo")
+    text = layout_text(opened.sent[0]["view"])
+    assert "@everyone" not in text and "\\*\\*free\\*\\*" in text
+
+
+async def test_someone_else_cant_use_the_tools(cog, bot):
+    opened = await open_question(cog, bot, "Rain?", "Yes\nNo")
+    card = opened.sent[0]["view"]
+    await press(card, "Bet tools", click := interaction(bot, C))
+    assert "Only whoever opened" in click.sent[0]["embed"].description
+
+
+async def test_one_person_can_only_have_a_few_bets_waiting(cog, bot):
+    for _ in range(rules.PER_PERSON):
+        await open_question(cog, bot, "Rain?", "Yes\nNo")
+    await refused_open(cog, bot, OPENER)
+
+
+async def refused_open(cog, bot, user):
+    from butterbot.features.bets.service import TooManyOfYours
+
+    with pytest.raises(TooManyOfYours):
+        await cog.bet.callback(cog, interaction(bot, user), None, None)
+
+
+# ---------------- Valorant bets ----------------
+
+
+async def test_a_valorant_bet_is_win_or_lose_on_a_saved_player(cog, bot):
+    bet, card = await open_bet(cog, bot, by=OPENER)
+    assert bet.player == "Jett#NA1" and bet.closes_at == T0 + rules.WINDOW * MIN
+    assert "Will **Jett#NA1** win their next game?" in layout_text(card)
+    assert list(labels(card)) == ["Win", "Lose", "Bet tools"]
+
+    placed = await stake(cog, bot, card, A, "Win", "1k")
     assert "$1,000" in layout_text(placed.edits[0]["view"])  # the card, redrawn
     assert placed.followups[0]["ephemeral"]
     assert await bot.wallet(A.id) == 9_000
@@ -118,15 +208,15 @@ async def test_a_mod_opens_a_card_anyone_can_bet_on(cog, bot):
 
 
 async def test_only_saved_players_can_be_bet_on(cog, bot):
-    await cog.valorant_bet.callback(cog, i := interaction(bot, MOD), "nobody#1", None)
+    await cog.bet.callback(cog, i := interaction(bot, MOD), "nobody#1", None)
     assert i.sent[0]["ephemeral"] and await bot.bets.repo.waiting() == []
 
 
 async def test_you_can_add_to_your_side_but_not_switch(cog, bot):
     _, card = await open_bet(cog, bot)
-    await stake(cog, bot, card, A, "Bet Win", "100")
-    await stake(cog, bot, card, A, "Bet Win", "100")
-    switched = await stake(cog, bot, card, A, "Bet Lose", "100")
+    await stake(cog, bot, card, A, "Win", "100")
+    await stake(cog, bot, card, A, "Win", "100")
+    switched = await stake(cog, bot, card, A, "Lose", "100")
     [refusal] = switched.sent
     assert (
         refusal["ephemeral"]
@@ -140,55 +230,52 @@ async def test_the_player_can_only_bet_on_themselves_to_win(cog, bot):
         Link(B.id, "Jett", "NA1", valorant_puuid="p1", valorant_region="na")
     )
     _, card = await open_bet(cog, bot)
-    refused = await stake(cog, bot, card, B, "Bet Lose", "100")
+    refused = await stake(cog, bot, card, B, "Lose", "100")
     assert refused.sent[0]["ephemeral"] and await bot.wallet(B.id) == 10_000
-    await stake(cog, bot, card, B, "Bet Win", "100")
+    await stake(cog, bot, card, B, "Win", "100")
     assert await bot.wallet(B.id) == 9_900
 
 
-async def test_a_mod_closes_betting_then_posts_the_result(cog, bot):
-    _, card = await open_bet(cog, bot)
-    await stake(cog, bot, card, A, "Bet Win", "1000")
-    await stake(cog, bot, card, B, "Bet Lose", "3000")
-    await stake(cog, bot, card, C, "Bet Lose", "1000")
+# ---------------- Results ----------------
 
-    tools = await mod_tools(cog, bot, card)
-    off = {c.label: c.disabled for c in items(tools) if hasattr(c, "label")}
-    assert off["They won"] and off["They lost"] and not off["Close betting"]
+
+async def test_closing_betting_takes_the_answers_off_the_card(cog, bot):
+    _, card = await open_bet(cog, bot)
+    await stake(cog, bot, card, A, "Win", "1000")
+    await stake(cog, bot, card, B, "Lose", "3000")
+    tools = await tools_for(cog, bot, card)
+    off = labels(tools)
+    assert off["Win"] and off["Lose"] and not off["Close betting"]
     await press(tools, "Close betting", interaction(bot, MOD))
     assert "Betting closed" in layout_text(tools)
-    bet = await bot.bets.repo.get(1)
-    assert not bet.taking(bot.bets.clock.now)
-    shown = layout_text(bot.channel.messages[bet.message_id].edits[-1]["view"])
-    assert "a mod posts the result" in shown  # the Bet buttons are gone
-
-    await press(tools, "They won", interaction(bot, MOD))
-    assert "Settled: **Win**" in layout_text(tools)
-    assert await bot.wallet(A.id) == 9_000 + 5_000  # the whole pot
-    assert await bot.wallet(B.id) == 7_000 and await bot.wallet(C.id) == 9_000
+    text = await shown(bot)
+    assert "waiting for the result" in text
+    assert not labels(tools)["Win"]
+    await press(tools, "Lose", interaction(bot, MOD))
+    assert "Settled: **💸 Lose**" in layout_text(tools)
+    assert await bot.wallet(B.id) == 7_000 + 4_000
     bet = await bot.bets.repo.get(1)
     assert bet.status == Status.SETTLED and bet.note == "Settled by Mod"
-    shown = layout_text(bot.channel.messages[bet.message_id].edits[-1]["view"])
-    assert "✅ **Win** • Settled by Mod" in shown and "<@2> $5,000" in shown
-    await assert_books_balance(bot, A.id, B.id, C.id)
+    await assert_books_balance(bot, A.id, B.id)
 
 
 async def test_a_one_sided_bet_says_why_it_was_given_back(cog, bot):
     _, card = await open_bet(cog, bot)
-    await stake(cog, bot, card, A, "Bet Win", "1000")
+    await stake(cog, bot, card, A, "Win", "1000")
     bot.bets.clock.now = T0 + 6 * MIN
-    tools = await mod_tools(cog, bot, card)
-    await press(tools, "They won", interaction(bot, MOD))
+    tools = await tools_for(cog, bot, card)
+    await press(tools, "Win", interaction(bot, MOD))
     bet = await bot.bets.repo.get(1)
     assert bet.status == Status.REFUNDED and bet.winner == WIN
-    assert bet.note == "No one was on the other side • Settled by Mod"
+    assert bet.note == "No one bet against it • Settled by Mod"
+    assert "Every stake was given back: No one bet against it" in layout_text(tools)
     assert await bot.wallet(A.id) == 10_000
     await assert_books_balance(bot, A.id)
 
 
 async def test_a_forgotten_bet_is_given_back(cog, bot):
     _, card = await open_bet(cog, bot)
-    await stake(cog, bot, card, A, "Bet Win", "1000")
+    await stake(cog, bot, card, A, "Win", "1000")
     bot.bets.clock.now = T0 + 6 * MIN
     await cog.settle_bets.coro(cog)
     assert (await bot.bets.repo.get(1)).status == Status.OPEN
@@ -196,7 +283,7 @@ async def test_a_forgotten_bet_is_given_back(cog, bot):
     await cog.settle_bets.coro(cog)
     bet = await bot.bets.repo.get(1)
     assert (
-        bet.status == Status.REFUNDED and bet.note == "No mod posted a result in time"
+        bet.status == Status.REFUNDED and bet.note == "No one posted a result in time"
     )
     assert await bot.wallet(A.id) == 10_000
     await assert_books_balance(bot, A.id)
@@ -205,34 +292,31 @@ async def test_a_forgotten_bet_is_given_back(cog, bot):
 async def test_betting_closes_on_time(cog, bot):
     _, card = await open_bet(cog, bot, minutes=2)
     bot.bets.clock.now = T0 + 3 * MIN
-    await press(card, "Bet Win", click := interaction(bot, A))
+    await press(card, "Win", click := interaction(bot, A))
     assert click.sent[0]["ephemeral"] and click.modals == []
 
 
-async def test_mod_tools_are_for_mods_and_can_give_it_all_back(cog, bot):
-    _, card = await open_bet(cog, bot)
-    await stake(cog, bot, card, A, "Bet Win", "1000")
-    await stake(cog, bot, card, B, "Bet Lose", "1000")
-
-    await press(card, "Mod tools", someone := interaction(bot, C))
-    assert someone.sent[0]["ephemeral"]
-    assert "Only mods" in someone.sent[0]["embed"].description
-
-    tools = await mod_tools(cog, bot, card)
+async def test_a_mod_can_give_it_all_back(cog, bot):
+    opened = await open_question(cog, bot, "Rain?", "Yes\nNo")
+    card = opened.sent[0]["view"]
+    await stake(cog, bot, card, A, "Yes", "1000")
+    await stake(cog, bot, card, B, "No", "1000")
+    tools = await tools_for(cog, bot, card, MOD)
     await press(tools, "Give every stake back", interaction(bot, MOD))
     assert await bot.wallet(A.id) == await bot.wallet(B.id) == 10_000
     bet = await bot.bets.repo.get(1)
     assert bet.status == Status.REFUNDED and bet.note == "Cancelled by Mod"
-    assert all(c.disabled for c in items(tools) if hasattr(c, "label"))
+    assert all(labels(tools).values())
     await assert_books_balance(bot, A.id, B.id)
 
 
 async def test_a_bet_is_paid_once(cog, bot):
     _, card = await open_bet(cog, bot)
-    await stake(cog, bot, card, A, "Bet Win", "1000")
-    await stake(cog, bot, card, B, "Bet Lose", "1000")
+    await stake(cog, bot, card, A, "Win", "1000")
+    await stake(cog, bot, card, B, "Lose", "1000")
     assert await bot.bets.settle(1, WIN, "Mod") is None  # still taking stakes
     bot.bets.clock.now = T0 + 6 * MIN
+    assert await bot.bets.settle(1, "nonsense", "Mod") is None
     assert await bot.bets.settle(1, WIN, "Mod")
     assert await bot.bets.settle(1, LOSE, "Mod") is None
     assert await bot.bets.cancel(1, "Mod") is None
@@ -241,46 +325,25 @@ async def test_a_bet_is_paid_once(cog, bot):
 
 
 async def test_a_server_can_have_only_a_few_bets_waiting(cog, bot):
-    for _ in range(rules.OPEN_LIMIT):
-        await open_bet_raw(bot)
-    with pytest.raises(Exception, match="already has"):
-        await open_bet_raw(bot)
+    from butterbot.features.bets.service import TooManyBets
+
+    for n in range(rules.OPEN_LIMIT):
+        await bot.bets.open(
+            5, 7, 100 + n, question="Rain?", answers={"0": "a", "1": "b"}
+        )
+    with pytest.raises(TooManyBets):
+        await bot.bets.open(
+            5, 7, MOD.id, question="Rain?", answers={"0": "a", "1": "b"}
+        )
 
 
-async def open_bet_raw(bot):
-    return await bot.bets.open(5, 7, MOD.id, "p1", "Jett#NA1")
-
-
-async def test_a_mod_with_money_on_it_cant_touch_it(cog, bot):
-    _, card = await open_bet(cog, bot)
-    owner_mod = FakeUser(1, "Mod")
-    await bot.economy.repo.set_wallet(owner_mod.id, 5_000)
-    await stake(cog, bot, card, owner_mod, "Bet Win", "100")
-    await press(card, "Mod tools", click := interaction(bot, owner_mod))
-    assert click.sent[0]["ephemeral"] and "money on this bet" in (
-        click.sent[0]["embed"].description
-    )
-
-
-async def test_a_mod_who_bets_after_opening_the_tools_cant_settle(cog, bot):
-    _, card = await open_bet(cog, bot)
-    await bot.economy.repo.set_wallet(MOD.id, 5_000)
-    await stake(cog, bot, card, B, "Bet Lose", "1000")
-    tools = await mod_tools(cog, bot, card)  # no stake yet: it opens
-    await stake(cog, bot, card, MOD, "Bet Win", "1000")
+async def test_someone_with_money_on_it_cant_settle_it(cog, bot):
+    _, card = await open_bet(cog, bot, by=OPENER)
+    await stake(cog, bot, card, B, "Lose", "1000")
+    tools = await tools_for(cog, bot, card, MOD)  # no stake yet: it opens
+    await stake(cog, bot, card, MOD, "Win", "1000")
     await press(tools, "Close betting", click := interaction(bot, MOD))
-    assert click.sent[0]["ephemeral"] and "money on this bet" in (
-        click.sent[0]["embed"].description
-    )
+    assert "money on this bet" in click.sent[0]["embed"].description
     assert (await bot.bets.repo.get(1)).taking(bot.bets.clock.now)
-
-
-async def test_the_mod_sees_when_a_result_gave_everything_back(cog, bot):
-    _, card = await open_bet(cog, bot)
-    await stake(cog, bot, card, A, "Bet Win", "1000")
-    tools = await mod_tools(cog, bot, card)
-    await press(tools, "Close betting", interaction(bot, MOD))
-    await press(tools, "They won", interaction(bot, MOD))
-    assert "Every stake was given back: No one was on the other side" in (
-        layout_text(tools)
-    )
+    await press(card, "Bet tools", again := interaction(bot, MOD))
+    assert "money on this bet" in again.sent[0]["embed"].description

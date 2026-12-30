@@ -1,4 +1,4 @@
-# 0017: Pool bets on a Valorant player's next game
+# 0017: Pool bets
 
 ## Context
 
@@ -37,18 +37,27 @@ stake exactly once.
 3. **Reuse `open_bets`**: those are refunded at every startup, which is wrong for a
    bet that waits through a restart.
 
+**What can be bet on, and who opens it**
+
+1. **Win / Lose on a saved Valorant player**, opened by mods.
+2. **Anyone's own question with 2-5 answers**, opened by anyone, with the Valorant bet
+   as a preset of the same `/bet` command (a `player` option). More to bet on; the
+   opener could rig their own bet, so they can't bet on it.
+
 ## Choice
 
 Pool payout, any saved player, a new `bets` feature (owner, 2026-12-30). Results were
 first read from the game (option 1), then the owner chose results by hand (option 2,
-same day), before it shipped.
+same day), before it shipped. Then, also before shipping, the owner chose anyone's
+own questions under one `/bet` command; bets only, no free polls (Discord's polls
+cover those).
 
 ## Why
 
-The pool keeps the economy's money where it was. A mod posts the result, so the bet is
-always about the game everyone meant; a mod closes betting when the game starts, so no
-one bets on the score. A mod with money on a bet can't close, settle or give it back,
-so no one settles their own bet. A bet no mod settles within 6 hours is given back, so
+The pool keeps the economy's money where it was. Whoever opened the bet (or a mod)
+posts the result and closes betting before the answer can be known. The opener can't
+bet on it, and no one with money on a bet can close, settle or give it back. Each
+person has at most 2 bets waiting and a server 10, so it can't be flooded. A bet no mod settles within 6 hours is given back, so
 money can't stay stuck. The player can't be told apart unless they linked their Riot
 account with `/link`; then they may only bet on themselves to win, so no one profits
 from throwing. Revisit reading results from the game if mods forget to settle.

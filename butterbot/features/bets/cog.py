@@ -1,5 +1,6 @@
-"""/bet valorant: a mod opens a pool bet on a saved Valorant player's next
-game; anyone bets from the card; after the game a mod posts the result."""
+"""/bet: anyone opens a pool bet, their own question and answers or Win / Lose
+on a saved Valorant player's next game; anyone bets from the card; whoever
+opened it (or a mod) posts the result."""
 
 import asyncio
 
@@ -35,17 +36,11 @@ SERVER_ONLY = (
     "Bets run in a server the bot is in, so it can post the result. "
     "Add it with `/invite`."
 )
-MODS_ONLY = "Only mods can use a bet's tools."
-YOUR_STAKE = "You have money on this bet, so another mod has to cancel or settle it."
+TOOLS_FOR = "Only whoever opened this bet, or a mod, can use its tools."
+YOUR_STAKE = "You have money on this bet, so someone else has to settle it."
 
 
 class Bets(EconomyRefusals, commands.Cog):
-    group = app_commands.Group(
-        name="bet",
-        description="Pool bets on a player's next game",
-        guild_only=True,
-    )
-
     def __init__(self, bot) -> None:
         self.bot = bot
         self.service: BetService = bot.bets
@@ -86,31 +81,65 @@ class Bets(EconomyRefusals, commands.Cog):
             logger.warning(f"Bet player autocomplete failed: {e}")
             return []
 
-    @group.command(
-        name="valorant", description="Open a bet on a player's next Valorant game."
+    @app_commands.command(
+        name="bet",
+        description="Open a pool bet: your own question, or a Valorant player's next game.",
     )
     @app_commands.describe(
-        player="A saved player (from the Valorant leaderboard)",
+        player="A saved Valorant player for a Win / Lose bet; leave empty to write "
+        "your own question and answers",
         minutes=f"How long betting stays open ({rules.WINDOW_MIN}-{rules.WINDOW_MAX}, "
         f"{rules.WINDOW} if empty)",
     )
     @app_commands.autocomplete(player=player_autocomplete)
-    @app_commands.check(is_owner_or_mod_check)
-    async def valorant_bet(
+    @app_commands.guild_only()
+    async def bet(
         self,
         interaction: discord.Interaction,
-        player: str,
+        player: str | None = None,
         minutes: app_commands.Range[int, rules.WINDOW_MIN, rules.WINDOW_MAX]
         | None = None,
     ) -> None:
-        valorant = self.valorant
-        if valorant is None:
-            await refuse(interaction, NO_VALORANT)
-            return
         # The card is edited for hours: the bot itself must be in the server
         # (not only installed by someone).
         if not interaction.is_guild_integration() or interaction.channel is None:
             await refuse(interaction, SERVER_ONLY)
+            return
+        await self.service.check_can_open(interaction.guild.id, interaction.user.id)
+        if player is None:
+            await interaction.response.send_modal(
+                views.BetForm(lambda i, q, a: self._open_question(i, q, a, minutes))
+            )
+            return
+        await self._open_valorant(interaction, player, minutes)
+
+    async def _open_question(
+        self, interaction: discord.Interaction, question: str, text: str, minutes
+    ) -> None:
+        if not question:
+            await refuse(interaction, "Write the question the bet is about.")
+            return
+        try:
+            answers = rules.parse_answers(text)
+        except rules.BadAnswers as e:
+            await refuse(interaction, str(e))
+            return
+        try:
+            bet = await self.service.open(
+                interaction.guild.id, interaction.channel.id, interaction.user.id,
+                minutes=minutes, question=question, answers=answers,
+            )  # fmt: skip
+        except EconomyError as e:  # the limits, reached while the form was open
+            await refuse(interaction, e.message)
+            return
+        await self._post(interaction, bet)
+
+    async def _open_valorant(
+        self, interaction: discord.Interaction, player: str, minutes
+    ) -> None:
+        valorant = self.valorant
+        if valorant is None:
+            await refuse(interaction, NO_VALORANT)
             return
         name, _, tag = player.lower().partition("#")
         saved = next(
@@ -138,15 +167,22 @@ class Bets(EconomyRefusals, commands.Cog):
             interaction.guild.id, interaction.channel.id, interaction.user.id,
             puuid or "", shown, minutes,
         )  # fmt: skip
+        await self._post(interaction, bet)
+
+    async def _post(self, interaction: discord.Interaction, bet: Bet) -> None:
+        """The new bet's card, as the reply (the command's or the form's)."""
+        view = views.post(bet, [], self.service.clock())
         try:
-            message = await interaction.followup.send(
-                view=views.post(bet, [], self.service.clock()), wait=True
-            )
+            if interaction.response.is_done():
+                message = await interaction.followup.send(view=view, wait=True)
+            else:
+                await interaction.response.send_message(view=view)
+                message = await interaction.original_response()
         except discord.HTTPException:
             await self.service.cancel(bet.id, "the bot")  # no card: no bet
             raise
         await self.service.repo.set_message(bet.id, interaction.channel.id, message.id)
-        logger.info(f"[BET] #{bet.id} opened on {shown} by {interaction.user.id}")
+        logger.info(f"[BET] #{bet.id} opened by {interaction.user.id}: {bet.sides}")
 
     # ---------------- The card's buttons ----------------
 
@@ -161,7 +197,7 @@ class Bets(EconomyRefusals, commands.Cog):
             await self._mod_tools(interaction, bet)
             return
         side = action.removeprefix(f"{views.STAKE}_")
-        if side not in rules.SIDES:
+        if side not in bet.sides:
             await refuse(interaction, "That button doesn't do anything any more.")
             return
         if not bet.taking(self.service.clock()):
@@ -175,8 +211,8 @@ class Bets(EconomyRefusals, commands.Cog):
 
         await interaction.response.send_modal(
             AmountModal(
-                f"Bet on {rules.SIDES[side]}",
-                views.stake_description(side, wallet),
+                views.stake_title(bet, side),
+                views.stake_description(bet, side, wallet),
                 stake,
             )
         )
@@ -190,7 +226,7 @@ class Bets(EconomyRefusals, commands.Cog):
             return
         bet = await self.service.repo.get(bet_id)
         link = await self.bot.riot_links.get(user_id)
-        own = bool(link and bet and link.valorant_puuid == bet.puuid)
+        own = bool(link and bet and bet.puuid and link.valorant_puuid == bet.puuid)
         try:
             wallet = await self.service.place(bet_id, user_id, side, text, own)
         except EconomyError as e:
@@ -215,14 +251,15 @@ class Bets(EconomyRefusals, commands.Cog):
             self._drawn_closed.discard(bet_id)  # closed meanwhile: the job redraws it
         await interaction.followup.send(
             embed=embeds.success(
-                "Bet placed", description=views.placed_line(side, amount, wallet)
+                "Bet placed", description=views.placed_line(bet, side, amount, wallet)
             ),
             ephemeral=True,
         )
 
     async def _mod_tools(self, interaction: discord.Interaction, bet: Bet) -> None:
-        if not is_owner_or_mod_check(interaction):
-            await refuse(interaction, MODS_ONLY)
+        opener = interaction.user.id == bet.created_by
+        if not opener and not is_owner_or_mod_check(interaction):
+            await refuse(interaction, TOOLS_FOR)
             return
         if await self._has_stake(bet.id, interaction.user.id):
             await refuse(interaction, YOUR_STAKE)  # no settling a bet you're on

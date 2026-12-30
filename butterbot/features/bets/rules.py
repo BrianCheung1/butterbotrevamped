@@ -1,30 +1,56 @@
-"""Bets on a Valorant player's next game (decision 0017). No Discord or
-database code.
+"""Pool bets (decision 0017). No Discord or database code.
 
-A mod opens a bet on a saved player; for a few minutes anyone bets on a side.
-After the game a mod posts the result, and the bet pays out as a pool: the
-losing side's money is shared by the winners, in proportion to their stakes,
-so the bot never makes or keeps money.
+Anyone opens a bet: their own question with 2-5 answers, or Win / Lose on a
+saved Valorant player's next game. For a few minutes people stake on an
+answer; then whoever opened it (or a mod) posts the right one, and the bet
+pays out as a pool: the other answers' money is shared by the winners, in
+proportion to their stakes, so the bot never makes or keeps money.
 """
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-WINDOW = 5  # minutes a bet takes stakes, unless the mod picks another
-WINDOW_MIN, WINDOW_MAX = 2, 10
+WINDOW = 5  # minutes a bet takes stakes, unless its opener picks another
+WINDOW_MIN, WINDOW_MAX = 2, 60
 # No result from a mod this long after betting closed: every stake goes back,
 # so money can't stay stuck in a forgotten bet.
 GIVE_BACK_AFTER = timedelta(hours=6)
 CHECK_EVERY = 2  # minutes between the job's looks at waiting bets
-OPEN_LIMIT = 5  # open bets in one server at a time
+OPEN_LIMIT = 10  # bets waiting in one server at a time
+PER_PERSON = 2  # bets one person has waiting at a time
+MIN_ANSWERS, MAX_ANSWERS = 2, 5  # five fit in one row of buttons
+QUESTION_LEN, ANSWER_LEN = 200, 60
 
 WIN, LOSE = "win", "lose"
-SIDES = {WIN: "Win", LOSE: "Lose"}
+WIN_LOSE = {WIN: "Win", LOSE: "Lose"}  # a Valorant player's next game
 GOOD_SIDE = WIN  # the only side the player themselves may take
 
 
+class BadAnswers(ValueError):
+    """Answers that can't make a bet; the message says what to fix."""
+
+
+def parse_answers(text: str) -> dict[str, str]:
+    """The form's answers, one per line, as {key: answer}: keys are "0",
+    "1", ... (stakes keep the key). Empty and repeated lines are skipped."""
+    answers: list[str] = []
+    for line in text.splitlines():
+        answer = " ".join(line.split())
+        if answer and answer.lower() not in (a.lower() for a in answers):
+            answers.append(answer)
+    if not MIN_ANSWERS <= len(answers) <= MAX_ANSWERS:
+        raise BadAnswers(
+            f"Write {MIN_ANSWERS} to {MAX_ANSWERS} different answers, one per line."
+        )
+    if long := next((a for a in answers if len(a) > ANSWER_LEN), None):
+        raise BadAnswers(
+            f"Keep each answer to {ANSWER_LEN} characters: `{long[:20]}...` is longer."
+        )
+    return {str(i): answer for i, answer in enumerate(answers)}
+
+
 class Status:
-    OPEN = "open"  # taking stakes, or waiting for a mod's result
+    OPEN = "open"  # taking stakes, or waiting for its result
     SETTLED = "settled"
     REFUNDED = "refunded"
 
@@ -53,14 +79,19 @@ def window(minutes: int | None) -> int:
 
 
 def pool(stakes: list[Stake], winner: str | None) -> Result:
-    """Share the pot among the stakes on `winner`; with no winner (a mod
-    gave it back), or no one on one of the sides, every stake goes back."""
+    """Share the pot among the stakes on `winner`; with no winner (it was
+    given back), or no one on the winner or the other answers, every stake
+    goes back."""
     if winner is None:
         return Result(None, {}, _by_user(stakes))
     won = [s for s in stakes if s.side == winner]
     lost = [s for s in stakes if s.side != winner]
     if not won or not lost:
-        why = "No one was on the other side" if stakes else None
+        why = (
+            ("No one bet on that answer" if not won else "No one bet against it")
+            if stakes
+            else None
+        )
         return Result(winner, {}, _by_user(stakes), why)
     stakes_won, pot = _by_user(won), sum(s.amount for s in stakes)
     total = sum(stakes_won.values())
@@ -80,10 +111,10 @@ def _by_user(stakes: list[Stake]) -> dict[int, int]:
     return out
 
 
-def totals(stakes: list[Stake]) -> dict[str, tuple[int, int]]:
-    """side: (money on it, people on it)."""
+def totals(stakes: list[Stake], sides: dict[str, str]) -> dict[str, tuple[int, int]]:
+    """side: (money on it, people on it), in the bet's order."""
     out = {}
-    for side in SIDES:
+    for side in sides:
         on = [s for s in stakes if s.side == side]
         out[side] = (sum(s.amount for s in on), len({s.user_id for s in on}))
     return out

@@ -2,6 +2,7 @@
 saves it, and every payout and refund of a bet goes in the one transaction
 that closes it, so a bet is paid once."""
 
+import json
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -20,10 +21,9 @@ class BetClosed(EconomyError):
 
 
 class OtherSide(EconomyError):
-    def __init__(self, side: str) -> None:
+    def __init__(self, answer: str) -> None:
         super().__init__(
-            f"You've already bet on **{rules.SIDES[side]}**. "
-            "You can add to that side, not switch."
+            f"You've already bet on **{answer}**. You can add to that, not switch."
         )
 
 
@@ -42,9 +42,16 @@ class Bet:
     winner: str | None
     note: str | None
     settled_at: datetime | None
+    question: str | None
+    answers: str | None  # JSON {key: answer}; None: Win / Lose
 
     def taking(self, now: datetime) -> bool:
         return self.status == Status.OPEN and now < self.closes_at
+
+    @property
+    def sides(self) -> dict[str, str]:
+        """{key: answer}, in order."""
+        return json.loads(self.answers) if self.answers else dict(rules.WIN_LOSE)
 
     @property
     def label(self) -> str:
@@ -53,12 +60,12 @@ class Bet:
     @staticmethod
     def label_for(bet_id: int) -> str:
         """The money ledger's note for a bet's stakes and payouts."""
-        return f"Valorant bet #{bet_id}"
+        return f"Bet #{bet_id}"
 
 
 COLUMNS = (
     "id, guild_id, channel_id, message_id, created_by, puuid, player, "
-    "opened_at, closes_at, status, winner, note, settled_at"
+    "opened_at, closes_at, status, winner, note, settled_at, question, answers"
 )
 TIMES = {7, 8, 12}  # columns written with to_db_time
 
@@ -93,14 +100,17 @@ class BetRepository:
         player: str,
         opened_at: datetime,
         closes_at: datetime,
+        question: str | None = None,
+        answers: dict[str, str] | None = None,
     ) -> Bet:
         async with self.db.transaction():
             row = await self._one(
                 "INSERT INTO bets (guild_id, channel_id, created_by, puuid, player, "
-                "opened_at, closes_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
-                f"RETURNING {COLUMNS}",
+                "opened_at, closes_at, question, answers) "
+                f"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING {COLUMNS}",
                 (guild_id, channel_id, created_by, puuid, player,
-                 to_db_time(opened_at), to_db_time(closes_at)),
+                 to_db_time(opened_at), to_db_time(closes_at), question,
+                 json.dumps(answers) if answers else None),
             )  # fmt: skip
         return _bet(row)
 
@@ -152,7 +162,9 @@ class BetRepository:
                 (bet_id, user_id),
             )
             if row and row[0] != side:
-                raise OtherSide(row[0])
+                raise OtherSide(bet.sides.get(row[0], row[0]))
+            if side not in bet.sides:
+                raise BetClosed()  # an old button for an answer it doesn't have
             wallet = await self.economy.debit_wallet(
                 user_id, amount, Reason.BET, note=bet.label
             )

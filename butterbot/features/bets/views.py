@@ -49,22 +49,44 @@ class BetButton(
         await BetButton.handler(interaction, self.bet_id, self.action)
 
 
-def _button(bet_id: int, action: str, label: str, emoji: str, style) -> BetButton:
+def _button(
+    bet_id: int, action: str, label: str, emoji: str | None, style
+) -> BetButton:
     return BetButton(
         bet_id, action, discord.ui.Button(label=label, emoji=emoji, style=style)
     )
 
 
+ICONS = {rules.WIN: Icon.WIN, rules.LOSE: Icon.LOSS}  # Win / Lose bets
+STYLES = {
+    rules.WIN: discord.ButtonStyle.success,
+    rules.LOSE: discord.ButtonStyle.danger,
+}
+TOOLS = "Bet tools"
+
+
+def escaped(text: str) -> str:
+    return discord.utils.escape_markdown(discord.utils.escape_mentions(text))
+
+
 def question(bet: Bet) -> str:
+    if bet.question:
+        return f"**{escaped(bet.question)}**"
     return f"Will **{bet.player}** win their next game?"
 
 
-def _sides(stakes: list[Stake]) -> str:
+def answer(bet: Bet, side: str) -> str:
+    """One answer as the card shows it: Win / Lose with their icons."""
+    label = escaped(bet.sides.get(side, side))
+    icon = ICONS.get(side) if not bet.answers else None
+    return f"{icon} {label}" if icon else label
+
+
+def _sides(bet: Bet, stakes: list[Stake]) -> str:
     lines = []
-    for side, (amount, people) in rules.totals(stakes).items():
-        icon = Icon.WIN if side == rules.WIN else Icon.LOSS
+    for side, (amount, people) in rules.totals(stakes, bet.sides).items():
         lines.append(
-            f"**{icon} {rules.SIDES[side]}** {embeds.pill(money(amount))} "
+            f"**{answer(bet, side)}** {embeds.pill(money(amount))} "
             f"• {embeds.plural(people, 'person', 'people')}"
         )
     return "\n".join(lines)
@@ -72,10 +94,9 @@ def _sides(stakes: list[Stake]) -> str:
 
 def _ended(bet: Bet, result: Result | None, stakes: list[Stake]) -> str:
     if bet.status == Status.SETTLED:
-        side = rules.SIDES[bet.winner]
-        line = f"{Icon.SUCCESS} **{side}**"
+        line = f"{Icon.SUCCESS} **{answer(bet, bet.winner)}**"
         if bet.note:
-            line += f" • {discord.utils.escape_markdown(bet.note)}"
+            line += f" • {escaped(bet.note)}"
         if result is not None and result.payouts:
             pot = sum(s.amount for s in stakes) - sum(result.refunds.values())
             won = sorted(result.payouts.items(), key=lambda p: -p[1])
@@ -85,14 +106,14 @@ def _ended(bet: Bet, result: Result | None, stakes: list[Stake]) -> str:
             line += f"\n{embeds.plural(len(won), 'winner')} shared {money(pot)}: "
             line += ", ".join(shown)
         return line
-    why = discord.utils.escape_markdown(bet.note) if bet.note else "Cancelled"
+    why = escaped(bet.note) if bet.note else "Cancelled"
     return f"↩️ **Every stake was given back**: {why}."
 
 
 def card(
     bet: Bet, stakes: list[Stake], now: datetime, result: Result | None = None
 ) -> discord.ui.Container:
-    head = f"## {Icon.DICE} Bet #{bet.id}\n{question(bet)}"
+    head = f"## {Icon.DICE} Bet #{bet.id}\n{question(bet)}\n-# Opened by <@{bet.created_by}>"
     if bet.status != Status.OPEN:
         status, color = (
             _ended(bet, result, stakes),
@@ -102,16 +123,16 @@ def card(
         status = f"{Icon.TIME} Betting closes {embeds.relative(bet.closes_at)}"
         color = Color.INFO
     else:
-        status = f"{Icon.TIME} Betting closed • a mod posts the result after the game"
+        status = f"{Icon.TIME} Betting closed • waiting for the result"
         color = Color.WARNING
     return layout.card(
         layout.text(head),
         layout.divider(),
-        layout.text(_sides(stakes)),
+        layout.text(_sides(bet, stakes)),
         layout.text(status),
         layout.small(
-            "Pool bet: the losing side's money goes to the winners • "
-            "A mod posts the result"
+            "Pool bet: the other answers' money goes to the winners • "
+            "Whoever opened it, or a mod, posts the result"
         ),
         color=color,
     )
@@ -120,48 +141,87 @@ def card(
 def post(
     bet: Bet, stakes: list[Stake], now: datetime, result: Result | None = None
 ) -> discord.ui.LayoutView:
-    """The whole card: stake buttons while it takes stakes, a mod button
-    until it's settled, nothing after."""
+    """The whole card: a button for each answer while it takes stakes, Bet
+    tools until it's settled, nothing after."""
     shown = card(bet, stakes, now, result)
     if bet.status != Status.OPEN:
         return layout.Still(shown)
-    buttons = []
+    rows = []
     if bet.taking(now):
-        buttons += [
-            _button(bet.id, f"{STAKE}_{rules.WIN}", "Bet Win", Icon.WIN,
-                    discord.ButtonStyle.success),
-            _button(bet.id, f"{STAKE}_{rules.LOSE}", "Bet Lose", Icon.LOSS,
-                    discord.ButtonStyle.danger),
-        ]  # fmt: skip
-    buttons.append(
-        _button(bet.id, MOD, "Mod tools", "🛠️", discord.ButtonStyle.secondary)
+        rows.append(
+            layout.row(*(
+                _button(bet.id, f"{STAKE}_{side}", embeds.clip(label, 80),
+                        None if bet.answers else ICONS.get(side),
+                        discord.ButtonStyle.primary if bet.answers
+                        else STYLES.get(side, discord.ButtonStyle.primary))
+                for side, label in bet.sides.items()
+            ))
+        )  # fmt: skip
+    rows.append(
+        layout.row(_button(bet.id, MOD, TOOLS, "🛠️", discord.ButtonStyle.secondary))
     )
-    return layout.Post(shown, layout.row(*buttons))
+    return layout.Post(shown, *rows)
 
 
-def placed_line(side: str, amount: int, wallet: int) -> str:
+def placed_line(bet: Bet, side: str, amount: int, wallet: int) -> str:
     return (
-        f"You have **{money(amount)}** on **{rules.SIDES[side]}**. "
+        f"You have **{money(amount)}** on **{answer(bet, side)}**. "
         f"Wallet: {money(wallet)}"
     )
 
 
-def stake_description(side: str, wallet: int) -> str:
-    return f"On {rules.SIDES[side]} • In your wallet: {money(wallet)}"
+def stake_title(bet: Bet, side: str) -> str:
+    return embeds.clip(f"Bet on {bet.sides.get(side, side)}", 45)  # a form's limit
+
+
+def stake_description(bet: Bet, side: str, wallet: int) -> str:
+    return embeds.clip(
+        f"On {bet.sides.get(side, side)} • In your wallet: {money(wallet)}", 100
+    )
+
+
+class BetForm(discord.ui.Modal):
+    """/bet without a player: the question and its answers."""
+
+    def __init__(
+        self, on_submit: Callable[[discord.Interaction, str, str], Awaitable[None]]
+    ) -> None:
+        super().__init__(title="Open a bet", timeout=600)
+        self.done = on_submit
+        self.question = discord.ui.TextInput(
+            placeholder="Who tops the scoreboard tonight?",
+            max_length=rules.QUESTION_LEN,
+        )
+        self.answers = discord.ui.TextInput(
+            style=discord.TextStyle.paragraph,
+            placeholder="Atomic\nJett\nSage",
+            max_length=rules.MAX_ANSWERS * (rules.ANSWER_LEN + 1),
+        )
+        self.add_item(discord.ui.Label(text="Question", component=self.question))
+        self.add_item(
+            discord.ui.Label(
+                text="Answers",
+                description=f"{rules.MIN_ANSWERS} to {rules.MAX_ANSWERS}, one per line",
+                component=self.answers,
+            )
+        )
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await self.done(interaction, self.question.value.strip(), self.answers.value)
 
 
 def closed_notice(closed) -> Notice:
-    """What a mod's result did: paid out, or given back (and why)."""
+    """What a result did: paid out, or given back (and why)."""
     bet = closed.bet
     if bet.status == Status.SETTLED:
-        return Notice.success(f"Settled: **{rules.SIDES[bet.winner]}**.")
-    why = f": {bet.note}" if bet.note else "."
+        return Notice.success(f"Settled: **{answer(bet, bet.winner)}**.")
+    why = f": {escaped(bet.note)}" if bet.note else "."
     return Notice.info(f"↩️ Every stake was given back{why}")
 
 
 class ModTools(OwnedLayout):
-    """A mod's private tools for one bet: close betting early, post the
-    result once betting has closed, or give every stake back."""
+    """The private tools of a bet's opener (or a mod): close betting early,
+    post the right answer once betting has closed, or give every stake back."""
 
     def __init__(
         self,
@@ -184,26 +244,29 @@ class ModTools(OwnedLayout):
             lines += f"\n{self.notice}"
         ready = self.can_settle()
         hint = (
-            "Post the result once their game is over: it pays out right away."
+            "Press the right answer: it pays out right away."
             if ready
-            else "Close betting when their game starts, then post the result after it."
+            else "Close betting before the answer can be known, then post it."
         )
         self.add_item(layout.card(layout.text(lines), layout.small(hint)))
-
-        async def won(interaction: discord.Interaction) -> None:
-            await self.settle(interaction, rules.WIN)
-
-        async def lost(interaction: discord.Interaction) -> None:
-            await self.settle(interaction, rules.LOSE)
-
         live = not self.done
-        can_settle = ready and live
+
+        def pick(side: str):
+            async def picked(interaction: discord.Interaction) -> None:
+                await self.settle(interaction, side)
+
+            return picked
+
+        self.add_item(
+            layout.row(*(
+                layout.button(embeds.clip(label, 80),
+                              pick(side) if ready and live else None,
+                              emoji=Icon.SUCCESS, style=discord.ButtonStyle.success)
+                for side, label in self.bet.sides.items()
+            ))
+        )  # fmt: skip
         self.add_item(
             layout.row(
-                layout.button("They won", won if can_settle else None, emoji=Icon.WIN,
-                              style=discord.ButtonStyle.success),
-                layout.button("They lost", lost if can_settle else None,
-                              emoji=Icon.LOSS, style=discord.ButtonStyle.danger),
                 layout.button("Close betting",
                               self.close_betting if live and not ready else None,
                               emoji="🔒"),

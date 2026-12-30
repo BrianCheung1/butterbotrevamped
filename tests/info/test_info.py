@@ -41,7 +41,6 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
             "unmute",
             "settings notifications",
             "movies",
-            "bet valorant",
         }
         assert tags["emote delete"] == "🔒 Needs Manage Emojis"
         assert tags["emote copy"] is None and tags["daily"] is None
@@ -49,9 +48,9 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
         found = sections(groups)
         assert list(found) == ["economy", "stats", "gaming", "server", "bot"]
         assert found["economy"] == [
-            "economy", "work", "gambling", "heist", "lottery", "steal"
+            "economy", "work", "gambling", "bets", "heist", "lottery", "steal"
         ]  # fmt: skip
-        assert found["gaming"] == ["valorant", "tft", "riot", "bets"]
+        assert found["gaming"] == ["valorant", "tft", "riot"]
         assert sorted(f for fs in found.values() for f in fs) == sorted(groups)
 
         server = text(section_items("server", groups))
