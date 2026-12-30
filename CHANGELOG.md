@@ -19,9 +19,9 @@ Money commands point you to the next way to earn.
 
 ### Changed
 
-- 💡 **`/balance` and `/bank` say where to find money** when your wallet holds less than
-  a day's `/daily`: withdraw from your bank, claim `/daily` if it's ready, or earn with
-  `/mine` or `/fish`.
+- 💡 **`/balance` and `/bank` say where to find money** when you have almost none (under
+  $2,000 in wallet and bank): claim `/daily` if it's ready, or earn with `/mine` or
+  `/fish`.
 - 💡 **`/daily` points to `/mine` and `/fish`** to earn more, also when it's already
   claimed for the day.
 - 💡 **`/mine` and `/fish` remind you when `/daily` is ready** to claim.

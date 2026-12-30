@@ -202,17 +202,25 @@ async def test_an_empty_wallet_points_to_daily_mine_and_fish(cog, bot):
     assert "💡" not in layout_text(other.sent[0]["view"])  # only on your own
 
 
-async def test_the_tip_follows_the_wallet_as_money_moves(cog, bot):
-    await bot.economy.repo.deposit(1, 4_000)
-    await bot.economy.claim_daily(1)
-    await bot.economy.repo.set_wallet(1, 0)  # an empty wallet, money in the bank
+async def test_moving_money_to_the_bank_brings_no_tip(cog, bot):
+    """Wallet and bank count together: Deposit all doesn't make you broke."""
+    await bot.economy.repo.set_wallet(1, 5_000)
     await cog.balance.callback(cog, i := FakeInteraction(ME), None)
     panel = i.sent[0]["view"]
-    text = layout_text(panel)
-    assert "💡 Withdraw from your bank below • Earn more with /mine or /fish" in text
-    assert "/daily is ready" not in text
-    await press(panel, "Withdraw all", FakeInteraction(ME))
+    await press(panel, "Deposit all", FakeInteraction(ME))
     assert "💡" not in layout_text(panel)
+
+
+async def test_the_tip_notices_a_claim_made_while_the_panel_is_open(cog, bot):
+    await bot.economy.repo.set_wallet(1, 100)
+    await cog.balance.callback(cog, i := FakeInteraction(ME), None)
+    panel = i.sent[0]["view"]
+    assert "/daily is ready" in layout_text(panel)
+    await cog.daily.callback(cog, FakeInteraction(ME))
+    await bot.economy.repo.set_wallet(1, 100)
+    await press(panel, "Deposit all", FakeInteraction(ME))
+    text = layout_text(panel)
+    assert "💡 Earn money with /mine or /fish" in text and "/daily is ready" not in text
 
 
 async def test_a_full_wallet_gets_no_tip(cog):

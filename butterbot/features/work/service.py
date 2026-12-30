@@ -1,7 +1,9 @@
 """Work, shop and equip actions. The cog calls these; money moves in the repository."""
 
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 
 from butterbot.core.clock import from_db_time, utcnow
 from butterbot.features.economy import rules as economy_rules
@@ -33,9 +35,15 @@ class Purchase:
 
 
 class WorkService:
-    def __init__(self, repo: WorkRepository, rng: random.Random | None = None) -> None:
+    def __init__(
+        self,
+        repo: WorkRepository,
+        rng: random.Random | None = None,
+        clock: Callable[[], datetime] = utcnow,
+    ) -> None:
         self.repo = repo
         self.rng = rng or random.Random()
+        self.clock = clock
 
     # ---------------- Work ----------------
 
@@ -46,7 +54,7 @@ class WorkService:
             user_id, kind, catch.value, catch.xp, rules.tool_bonus(tool)
         )
         daily = await self.repo.economy.daily_state(user_id)
-        ready = economy_rules.daily_ready(from_db_time(daily.last_claim), utcnow())
+        ready = economy_rules.daily_ready(from_db_time(daily.last_claim), self.clock())
         return WorkResult(kind, catch, record, tool, ready)
 
     # ---------------- Shop ----------------

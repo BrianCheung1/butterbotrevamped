@@ -12,7 +12,7 @@ from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
 from butterbot.core.notice import Notice
 from butterbot.core.views import OwnedView
-from butterbot.features.economy import rules, titles
+from butterbot.features.economy import hints, rules, titles
 from butterbot.features.economy.errors import EconomyError, NothingAvailable
 from butterbot.features.economy.repository import BankAccount, InterestPaid, Moved
 from butterbot.features.economy.rules import IN_BLACKJACK
@@ -134,7 +134,6 @@ def daily_embed(user: discord.abc.User, claim: DailyClaim) -> discord.Embed:
     embeds.add_lines(
         embed, embeds.fact(f"{Icon.TIME} Next claim", embeds.when(claim.next_claim_at))
     )
-    embeds.add_lines(embed, rules.tip(rules.EARN_MORE))
     if claim.streak_reset:
         embed.color = Color.WARNING
         embed.set_footer(text="⚠️ You missed a day, so your streak started over.")
@@ -172,8 +171,7 @@ def already_claimed_embed(
         stamped=False,
     )
     streak_lines(embed, profile.streak, profile.best)
-    embeds.add_balance(embed, wallet=profile.wallet)
-    return embeds.add_lines(embed, rules.tip(f"{rules.EARN_MORE} until then"))
+    return embeds.add_balance(embed, wallet=profile.wallet)
 
 
 def interest_card(paid: InterestPaid) -> layout.Still:
@@ -305,12 +303,12 @@ def bank_card(
         )
     hint = None
     if daily_ready is not None:
-        hint = rules.balance_tip(wallet, bank.balance, daily_ready)
+        hint = rules.balance_tip(wallet + bank.balance, daily_ready)
     return layout.card(
         layout.top(head, user.display_avatar.url, f"{user.display_name}'s avatar"),
         layout.divider(),
         layout.text(lines),
-        *([layout.small(f"💡 {hint}")] if hint else []),
+        *([layout.text(f"💡 {hint}")] if hint else []),
         layout.text(f"**📈 Interest** {interest_line(bank, now or utcnow())}"),
         layout.small(
             "Interest is paid every night • Steals can't touch your bank • "
@@ -459,6 +457,10 @@ class BankPanel(OwnedLayout):
                 logger.info(f"[{action.upper()}] {user_id}: {moved.amount}")
                 self.wallet = moved.wallet
                 self.bank = await self.service.bank(user_id)
+                if self.daily_ready is not None:  # claimed (or a new day) since
+                    self.daily_ready = await hints.daily_ready(
+                        self.service.repo, user_id, self.service.clock()
+                    )
                 self.notice = moved_notice(action, moved, asked, self.bank)
                 self.change = moved.amount if action == "deposit" else -moved.amount
             except NothingAvailable:

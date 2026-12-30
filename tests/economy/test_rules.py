@@ -91,14 +91,9 @@ def test_messages_match_the_old_bot():
 
 
 def test_balance_tip_says_where_money_is():
-    assert r.balance_tip(r.LOW_WALLET, 0, True) is None
-    assert r.balance_tip(0, 0, False) == "Earn money with /mine or /fish"
-    assert (
-        r.balance_tip(0, 0, True) == "/daily is ready • Earn more with /mine or /fish"
-    )
-    assert r.balance_tip(5, 100, False) == (
-        "Withdraw from your bank below • Earn more with /mine or /fish"
-    )
+    assert r.balance_tip(r.LOW_MONEY, True) is None
+    assert r.balance_tip(0, False) == "Earn money with /mine or /fish"
+    assert r.balance_tip(0, True) == "/daily is ready • Earn more with /mine or /fish"
 
 
 def test_daily_is_ready_on_a_new_utc_day():

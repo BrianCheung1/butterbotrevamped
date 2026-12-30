@@ -76,7 +76,7 @@ def streak_status(
 ) -> StreakStatus:
     if last_claim is None:
         return StreakStatus.NEW
-    if last_claim.date() == now.date():
+    if not daily_ready(last_claim, now):
         return StreakStatus.ALREADY_TODAY
     if time_left(last_claim, now, downtimes) <= timedelta():
         return StreakStatus.BROKEN
@@ -99,21 +99,20 @@ def tip(text: str) -> str:
 
 
 EARN_MORE = "Earn more with /mine or /fish"
-LOW_WALLET = DAILY_BASE  # under one daily's pay, /balance says where to find more
+# Wallet and bank together under the first day's /daily: almost no money, so
+# /balance says where to find some. Together, so moving money between them
+# (Deposit all) never brings the tip up.
+LOW_MONEY = DAILY_BASE
 
 
-def balance_tip(wallet: int, bank_balance: int, daily_is_ready: bool) -> str | None:
-    """Where a player low on money finds more, for their own /balance;
-    None when their wallet has enough."""
-    if wallet >= LOW_WALLET:
+def balance_tip(net_worth: int, daily_is_ready: bool) -> str | None:
+    """Where a player with almost no money finds some, for their own
+    /balance; None once they have enough."""
+    if net_worth >= LOW_MONEY:
         return None
-    steps = []
-    if bank_balance > 0:
-        steps.append("Withdraw from your bank below")
     if daily_is_ready:
-        steps.append("/daily is ready")
-    steps.append(EARN_MORE if steps else "Earn money with /mine or /fish")
-    return " • ".join(steps)
+        return f"/daily is ready • {EARN_MORE}"
+    return "Earn money with /mine or /fish"
 
 
 def needs_reminder(

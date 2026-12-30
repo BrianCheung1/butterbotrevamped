@@ -153,6 +153,7 @@ class Economy(EconomyRefusals, commands.Cog):
                 new = await lottery.catch_up_daily_ticket(user_id)
                 status = await lottery.status(user_id)
                 embeds.add_lines(embed, lottery_views.daily_line(status, new=new))
+            embeds.add_lines(embed, rules.tip(f"{rules.EARN_MORE} until then"))
             await interaction.response.send_message(embed=embed, ephemeral=True)
             return False
         logger.info(f"[DAILY] {user_id}: {claim.total}, streak {claim.streak}")
@@ -160,6 +161,7 @@ class Economy(EconomyRefusals, commands.Cog):
         if lottery is not None:
             status = await lottery.daily_ticket(user_id)
             embeds.add_lines(embed, lottery_views.daily_line(status))
+        embeds.add_lines(embed, rules.tip(rules.EARN_MORE))
         await interaction.response.send_message(embed=embed)
         return True
 
@@ -234,7 +236,9 @@ class Economy(EconomyRefusals, commands.Cog):
             bank,
             busy=lambda user_id: user_id in self.bot.active_blackjack_players,
             profile=profile,
-            daily_ready=await hints.daily_ready(self.economy.repo, user.id),
+            daily_ready=await hints.daily_ready(
+                self.economy.repo, user.id, self.economy.clock()
+            ),
         )
         await panel.open(interaction)
 
