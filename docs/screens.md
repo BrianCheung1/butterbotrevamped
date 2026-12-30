@@ -81,6 +81,50 @@ page's name and headline beside the picture, the body, the footnote last. Used b
   `PANEL_LIMIT` of those, the least recently used greys out.
 - Games, bets, forms and private panels keep a timer: a private message can only be
   edited for 15 minutes, so it couldn't grey out later.
+- Greying out on stop only runs on a clean shutdown. After a crash, every panel that
+  isn't lasting still looks usable and answers "This interaction failed".
+
+## Every panel: timers, edits and restarts
+
+Keep this up to date when a panel is added or its timer changes. "Edits itself" means
+the bot redraws it without a click.
+
+**Lasting**: never times out, works after a restart or crash, not in `PANELS`:
+
+| Panel | Edits itself | How it lasts |
+|---|---|---|
+| Lottery public panel | After a ticket is bought, each new day, at startup | `LastingLayout`; where they are kept in `database/cache/lottery_panels.json`; one live per channel, past `LIVE_LIMIT` (50) the oldest freezes with its buttons off |
+| Movie board | After any add, rating, watched or remove | `LastingLayout`; its message is saved in the database, forgotten if deleted |
+| Nightly leaderboards (server, Valorant, TFT) | No: a new post each night | `pagination.lasting`: the custom_id holds board, part and page, a click draws it fresh |
+| Streak reminder DM | Once, when Claim daily takes its button off | `LastingLayout` |
+| `/profile` Stats buttons | No | Dynamic item (`riot/cog.py`) |
+| Link buttons (mod log Jump to message, `/invite`, Tracker.gg) | No | Links: nothing to answer |
+
+**Until restart**: `UNTIL_RESTART`, in `PANELS`, count toward `PANEL_LIMIT` (50):
+
+| Panel | Edits itself |
+|---|---|
+| `/valorant stats` | While its games load, until done or out of time |
+| `/valorant mmr`, leaderboard lookup card | No |
+| `/leaderboard`, `/valorant leaderboard`, `/tft leaderboard` | No |
+| `/stats`, `/tft stats` | No |
+| `/help`, `/patchnotes`, `/bot-stats`, `/emote delete` | No |
+| Music panel | Song timer every 15 s while playing, and on queue changes; greys out when the music stops |
+
+**Timed**: grey out when the time ends (and on a clean stop):
+
+| Timer | Panels | Why |
+|---|---|---|
+| 60 s | `/give` confirm (button taken off) | A quick yes or no |
+| 3 min | Blackjack game, `/shop`, `/equip`, movie picker, Tonight's pick | Prices and balances read when it opened |
+| 5 min | Blackjack result and play again, `/bank`, `/steal`, `/lottery` tickets, remove checklists, Protected players (private), emoji picker | Money moves, or private |
+| 10 min | `/notifications`, `/link`, movie card and search, song picker (all private); every form | A private message can be edited for 15 minutes |
+| 15 min | `/player` (private), `/work` sessions (edited to "session ended") | The session's length |
+| Countdown + 60 s | Heist lobby (redrawn when the countdown ends) | The game's rules |
+| 24 h | Emote approval (mods) | Time for a mod to answer |
+
+**No buttons, never edited**: command replies (one-line facts), error log posts, backups,
+patch notes posts.
 
 ## Tests
 
