@@ -1,8 +1,12 @@
 """Work, shop and equip actions. The cog calls these; money moves in the repository."""
 
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 
+from butterbot.core.clock import from_db_time, utcnow
+from butterbot.features.economy import rules as economy_rules
 from butterbot.features.economy import titles
 from butterbot.features.work import rules
 from butterbot.features.work.errors import LevelTooLow, NotOwned, UnknownItem
@@ -16,6 +20,7 @@ class WorkResult:
     catch: rules.Catch
     record: WorkRecord
     tool: str | None
+    daily_ready: bool = False  # /daily can be claimed: the result says so
 
     @property
     def prev_balance(self) -> int:
@@ -30,9 +35,15 @@ class Purchase:
 
 
 class WorkService:
-    def __init__(self, repo: WorkRepository, rng: random.Random | None = None) -> None:
+    def __init__(
+        self,
+        repo: WorkRepository,
+        rng: random.Random | None = None,
+        clock: Callable[[], datetime] = utcnow,
+    ) -> None:
         self.repo = repo
         self.rng = rng or random.Random()
+        self.clock = clock
 
     # ---------------- Work ----------------
 
@@ -42,7 +53,9 @@ class WorkService:
         record = await self.repo.record_work(
             user_id, kind, catch.value, catch.xp, rules.tool_bonus(tool)
         )
-        return WorkResult(kind, catch, record, tool)
+        daily = await self.repo.economy.daily_state(user_id)
+        ready = economy_rules.daily_ready(from_db_time(daily.last_claim), self.clock())
+        return WorkResult(kind, catch, record, tool, ready)
 
     # ---------------- Shop ----------------
 

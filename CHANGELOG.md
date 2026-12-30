@@ -13,6 +13,19 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.107.0 - 2026-12-30
+
+Money commands point you to the next way to earn.
+
+### Changed
+
+- 💡 **`/balance` and `/bank` say where to find money** when you have almost none (under
+  $2,000 in wallet and bank): claim `/daily` if it's ready, or earn with `/mine` or
+  `/fish`.
+- 💡 **`/daily` points to `/mine` and `/fish`** to earn more, also when it's already
+  claimed for the day.
+- 💡 **`/mine` and `/fish` remind you when `/daily` is ready** to claim.
+
 ## 1.106.0 - 2026-12-30
 
 Headshot and body shot boards, and one menu to pick a Valorant board.

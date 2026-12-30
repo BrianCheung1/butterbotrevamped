@@ -2,7 +2,9 @@
 
 A refusal like "you don't have enough money" ends with one small line that
 fits the player: money in their bank to withdraw, /daily if it's ready (or
-when it will be), else /mine and /fish.
+when it will be), else /mine and /fish. Money screens point the same way:
+/balance when the wallet is low, /daily to /mine and /fish, and /mine and
+/fish to /daily while it's ready.
 """
 
 from datetime import datetime
@@ -27,7 +29,7 @@ def money_hint(bank_balance: int, daily_at: datetime | None, now: datetime) -> s
         daily = "/daily is ready"
     else:
         daily = f"/daily {relative(daily_at)}"
-    return f"-# 💡 {first} • {daily}"
+    return rules.tip(f"{first} • {daily}")
 
 
 async def money_hint_for(
@@ -35,9 +37,16 @@ async def money_hint_for(
 ) -> str:
     now = now or utcnow()
     bank = await economy.bank(user_id)
+    ready = await daily_ready(economy, user_id, now)
+    return money_hint(bank.balance, None if ready else rules.next_reset(now), now)
+
+
+async def daily_ready(
+    economy: EconomyRepository, user_id: int, now: datetime | None = None
+) -> bool:
+    """True when the player can claim /daily now."""
     last = from_db_time((await economy.daily_state(user_id)).last_claim)
-    daily_at = rules.next_reset(now) if last and last.date() == now.date() else None
-    return money_hint(bank.balance, daily_at, now)
+    return rules.daily_ready(last, now or utcnow())
 
 
 async def explain(economy: EconomyRepository, user_id: int, error: EconomyError) -> str:

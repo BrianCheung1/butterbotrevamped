@@ -88,3 +88,16 @@ def test_messages_match_the_old_bot():
     assert errors.InsufficientFunds(1500).message == (
         "You don't have enough money for that: you have $1,500."
     )
+
+
+def test_balance_tip_says_where_money_is():
+    assert r.balance_tip(r.LOW_MONEY, True) is None
+    assert r.balance_tip(0, False) == "Earn money with /mine or /fish"
+    assert r.balance_tip(0, True) == "/daily is ready • Earn more with /mine or /fish"
+
+
+def test_daily_is_ready_on_a_new_utc_day():
+    now = datetime(2026, 5, 2, 0, 1, tzinfo=UTC)
+    assert r.daily_ready(None, now)
+    assert r.daily_ready(datetime(2026, 5, 1, 23, 59, tzinfo=UTC), now)
+    assert not r.daily_ready(datetime(2026, 5, 2, 0, 0, tzinfo=UTC), now)
