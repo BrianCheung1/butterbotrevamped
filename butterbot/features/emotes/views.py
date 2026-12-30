@@ -6,12 +6,11 @@ from datetime import datetime
 
 import discord
 
-from butterbot.core import embeds, layout
+from butterbot.core import embeds, lasting, layout
 from butterbot.core.embeds import Color, Icon
 from butterbot.core.notice import Notice
 from butterbot.core.pagination import page_buttons, page_count
 from butterbot.core.replies import refuse
-from butterbot.features.emotes.rules import Source
 
 REQUEST_TIMEOUT = 86400  # a day for a moderator to answer
 FORM_TIMEOUT = 600  # a closed form never answers: let discord.py forget it
@@ -80,13 +79,6 @@ def slots_left(guild: discord.Guild) -> str:
     return f"Static {limit - static}/{limit} • Animated {limit - animated}/{limit}"
 
 
-async def _dm(user: discord.abc.User, embed: discord.Embed) -> None:
-    try:
-        await user.send(embed=embed)
-    except discord.HTTPException:
-        pass  # DMs closed
-
-
 class EmojiChoice(layout.OwnedLayout):
     """Copy emoji on a message with several custom emojis: pick one to ask
     the moderators for."""
@@ -129,148 +121,87 @@ def _emoji_name(text: str) -> str:
     return text.strip("<>").split(":")[1]
 
 
-class ApprovalView(layout.OwnedLayout):
-    """An emoji request: any moderator with Manage Emojis approves or denies
-    it within a day; the card then shows the answer and the requester gets a
-    DM."""
+ASK_KEY = "emote_ask"  # the request's lasting Approve and Deny (decision 0016)
+APPROVE, DENY = "a", "d"  # what each button draws
 
-    def __init__(
-        self,
-        image: bytes,
-        source: Source,
-        requester: discord.abc.User,
-        expires: datetime,
-    ) -> None:
-        super().__init__(None, timeout=REQUEST_TIMEOUT)
-        self.image, self.source = image, source
-        self.requester, self.expires = requester, expires
-        # (heading, text, colour, footnote) once answered or expired
-        self.result: tuple[str, str, discord.Color, str | None] | None = None
 
-    async def _may_answer(self, interaction: discord.Interaction) -> bool:
-        """Not one owner: anyone with Manage Emojis may answer, once (two
-        moderators clicking together must not add it twice)."""
-        if not interaction.user.guild_permissions.manage_emojis_and_stickers:
-            await refuse(interaction, "You need Manage Emojis to answer this.")
-            return False
-        if self.is_finished():
-            await refuse(interaction, "Another moderator already answered this.")
-            return False
-        return True
-
-    def draw(self) -> None:
-        name = self.source.name
-        if self.result is None:
-            items = [
-                layout.heading(f"{Icon.WARNING} Emoji request"),
-                layout.text(
-                    f"{self.requester.mention} wants to add **`:{name}:`**.\n"
-                    f"{Icon.TIME} Expires {embeds.relative(self.expires)}"
-                ),
-                discord.ui.MediaGallery(discord.MediaGalleryItem(self.source.url)),
-                layout.small("Moderators with Manage Emojis can approve or deny."),
-            ]
-            color = Color.WARNING
-        else:
-            heading, body, color, footnote = self.result
-            items = [layout.heading(heading), layout.text(body)]
-            if footnote:
-                items.append(layout.small(footnote))
-        self.add_item(layout.card(*items, color=color))
-        waiting = self.result is None
-        self.add_item(
-            layout.row(
-                layout.button(
-                    "Approve",
-                    self._approve if waiting else None,
-                    emoji="✅",
-                    style=discord.ButtonStyle.success,
-                ),
-                layout.button(
-                    "Deny",
-                    self._deny if waiting else None,
-                    emoji="❌",
-                    style=discord.ButtonStyle.danger,
-                ),
-            )
-        )
-
-    async def _approve(self, interaction: discord.Interaction) -> None:
-        if not await self._may_answer(interaction):
-            return
-        self.stop()
-        name = self.source.name
-        try:
-            emoji = await interaction.guild.create_custom_emoji(
-                name=name,
-                image=self.image,
-                reason=f"Approved by {interaction.user} for {self.requester}",
-            )
-        except discord.HTTPException as e:
-            self.result = (
-                f"{Icon.FAILURE} Couldn't add the emoji",
-                f"Discord said: {e.text or e}",
-                Color.FAILURE,
-                None,
-            )
-            await self.show(interaction)
-            await _dm(
-                self.requester,
-                embeds.failure(
-                    "Emoji not added",
-                    description=f"`{name}` was approved but Discord couldn't add it.",
-                ),
-            )
-            return
-        self.result = (
-            f"{Icon.SUCCESS} Emoji added",
-            f"{emoji} `:{name}:` requested by {self.requester.mention}, "
-            f"approved by {interaction.user.mention}.",
-            Color.SUCCESS,
-            f"Slots left: {slots_left(interaction.guild)}",
-        )
-        await self.show(interaction)
-        await _dm(
-            self.requester,
-            embeds.success("Emoji added", description=f"{emoji} `:{name}:` was added."),
-        )
-
-    async def _deny(self, interaction: discord.Interaction) -> None:
-        if not await self._may_answer(interaction):
-            return
-        self.stop()
-        self.result = (
-            f"{Icon.FAILURE} Emoji denied",
-            f"`:{self.source.name}:` requested by {self.requester.mention} "
-            f"was denied by {interaction.user.mention}.",
-            Color.FAILURE,
-            None,
-        )
-        await self.show(interaction)
-        await _dm(
-            self.requester,
-            embeds.failure(
-                "Emoji denied",
-                description=f"Your emoji `{self.source.name}` was denied.",
+def request_post(name: str, requester_id: int, expires: datetime, filename: str):
+    """An emoji request: any moderator with Manage Emojis approves or denies it
+    within a day. Lasting: the buttons still work after a restart (the cog
+    keeps the request in emote_requests); the image is the message's own
+    attachment, `filename`."""
+    return layout.Post(
+        layout.card(
+            layout.heading(f"{Icon.WARNING} Emoji request"),
+            layout.text(
+                f"<@{requester_id}> wants to add **`:{name}:`**.\n"
+                f"{Icon.TIME} Expires {embeds.relative(expires)}"
             ),
-        )
-
-    async def on_timeout(self) -> None:
-        self.result = (
-            "⏳ Emoji request expired",
-            f"`:{self.source.name}:` got no answer in time.",
-            Color.NEUTRAL,
-            None,
-        )
-        self.redraw()
-        await self.close()
-        await _dm(
-            self.requester,
-            embeds.warning(
-                "Emoji request expired",
-                description=f"Nobody answered your request for `{self.source.name}`.",
+            discord.ui.MediaGallery(
+                discord.MediaGalleryItem(f"attachment://{filename}")
             ),
-        )
+            layout.small("Moderators with Manage Emojis can approve or deny."),
+            color=Color.WARNING,
+        ),
+        layout.row(
+            lasting.button(
+                ASK_KEY,
+                0,
+                "a",
+                APPROVE,
+                "Approve",
+                emoji="✅",
+                style=discord.ButtonStyle.success,
+            ),
+            lasting.button(
+                ASK_KEY,
+                0,
+                "d",
+                DENY,
+                "Deny",
+                emoji="❌",
+                style=discord.ButtonStyle.danger,
+            ),
+        ),  # fmt: skip
+    )
+
+
+def answer_card(
+    heading: str, body: str, color: discord.Color, footnote: str | None = None
+) -> layout.Still:
+    """The request once answered or expired: nothing left to press."""
+    items = [layout.heading(heading), layout.text(body)]
+    if footnote:
+        items.append(layout.small(footnote))
+    return layout.Still(layout.card(*items, color=color))
+
+
+def added_card(emoji, name: str, requester_id: int, mod, guild) -> layout.Still:
+    return answer_card(
+        f"{Icon.SUCCESS} Emoji added",
+        f"{emoji} `:{name}:` requested by <@{requester_id}>, "
+        f"approved by {mod.mention}.",
+        Color.SUCCESS,
+        f"Slots left: {slots_left(guild)}",
+    )
+
+
+def failed_card(reason: str) -> layout.Still:
+    return answer_card(f"{Icon.FAILURE} Couldn't add the emoji", reason, Color.FAILURE)
+
+
+def denied_card(name: str, requester_id: int, mod) -> layout.Still:
+    return answer_card(
+        f"{Icon.FAILURE} Emoji denied",
+        f"`:{name}:` requested by <@{requester_id}> was denied by {mod.mention}.",
+        Color.FAILURE,
+    )
+
+
+def expired_card(name: str) -> layout.Still:
+    return answer_card(
+        "⏳ Emoji request expired", f"`:{name}:` got no answer in time.", Color.NEUTRAL
+    )
 
 
 # ---------------- /emote delete ----------------

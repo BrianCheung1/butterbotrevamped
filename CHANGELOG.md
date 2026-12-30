@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.102.0 - 2026-12-30
+
+Emoji requests keep waiting through bot updates.
+
+### Fixed
+
+- 😀 **Emoji requests** no longer die when the bot restarts or updates: moderators can
+  still approve or deny them for the whole day, and you still get a DM if nobody answers.
+
 ## 1.101.0 - 2026-12-30
 
 Leaderboards, `/help` and `/patchnotes` keep working after the bot updates.

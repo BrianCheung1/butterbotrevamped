@@ -9,7 +9,9 @@ out and old posts keep working.
 
 - A screen registers its renderer once, in the cog's cog_load:
   `lasting.register(bot, key, render, hint)`, and `forget(key)` in cog_unload.
-  render(interaction, owner, state) returns the new view, a `layout.Post`.
+  render(interaction, owner, state) returns the new view, a `layout.Post`
+  (or a `layout.Still` once nothing is left to press), or None when it
+  answered the click itself (a refusal, after the click was deferred).
 - It builds its controls with `button(...)`, `tab(...)`, `pages(...)` and
   `menu(...)`. The state of a control is what that click draws, e.g.
   "pi.a.fb.2" for a tab, the time span, the opener and a page.
@@ -20,6 +22,7 @@ out and old posts keep working.
 """
 
 import asyncio
+import re
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 
@@ -33,13 +36,16 @@ from butterbot.core.views import tab_style
 
 logger = setup_logger("Lasting")
 
-Render = Callable[[discord.Interaction, int, str], Awaitable[discord.ui.LayoutView]]
+Render = Callable[
+    [discord.Interaction, int, str], Awaitable[discord.ui.LayoutView | None]
+]
 _screens: dict[str, tuple[Render, str]] = {}  # key: (render, hint)
 GONE = "This screen can't be opened any more. Run the command again."
 BROKEN = "Couldn't load that. Try again in a moment, or run the command again."
 ID_LIMIT = 100  # Discord's longest custom_id
 STATE = r"[\w.\-]*"  # what a state may hold: letters, digits, _ . -
 UNKNOWN_INTERACTION = 10062  # Discord: a click answered after its 3 s
+_WORD, _STATE = re.compile(r"\w+"), re.compile(STATE)
 
 
 def register(bot, key: str, render: Render, hint: str) -> None:
@@ -83,16 +89,27 @@ async def redraw(
     async with _one_at_a_time(message.id if message else None):
         try:
             view = await render(interaction, owner, state)
-        except Exception:
+        except Exception as e:
+            if late and isinstance(e, discord.NotFound):
+                return  # a refusal in render: too late to answer at all
             logger.exception(f"Couldn't draw {key} {state!r}")
             if not late:
                 await refuse(interaction, BROKEN)
             return
+        if view is None:  # render answered the click itself
+            return
         # content and embed cleared: a message from before V2 becomes the card.
         if not late:
-            await interaction.edit_original_response(
-                view=view, content=None, embed=None
-            )
+            try:
+                await interaction.edit_original_response(
+                    view=view, content=None, embed=None
+                )
+            except discord.HTTPException as e:  # deleted, or Discord refused it
+                logger.warning(f"Couldn't draw {key} {state!r}: {e}")
+                try:
+                    await refuse(interaction, BROKEN)
+                except discord.HTTPException:
+                    pass
         elif message is not None:
             try:
                 await message.edit(
@@ -126,6 +143,12 @@ async def _one_at_a_time(message_id: int | None):
 
 
 def _custom_id(prefix: str, key: str, owner: int, slot: str, state: str = "") -> str:
+    """The id a control's template reads back; refused when it couldn't be
+    (a button whose id doesn't match would do nothing when pressed)."""
+    if not (_WORD.fullmatch(key) and _WORD.fullmatch(slot) and _STATE.fullmatch(state)):
+        raise ValueError(
+            f"Key, slot or state has a character ids can't hold: {state!r}"
+        )
     custom_id = f"{prefix}:{key}:{owner}:{slot}:{state}"
     if len(custom_id) > ID_LIMIT:
         raise ValueError(f"State too long for a custom_id: {custom_id!r}")
@@ -164,6 +187,10 @@ class Choose(
         for option in select.options:
             if len(option.value) > ID_LIMIT:
                 raise ValueError(f"State too long: {option.value!r}")
+            if not _STATE.fullmatch(option.value):
+                raise ValueError(
+                    f"State has a character ids can't hold: {option.value!r}"
+                )
         super().__init__(select)
         self.key, self.owner = key, owner
 

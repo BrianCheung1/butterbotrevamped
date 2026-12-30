@@ -1,27 +1,40 @@
 """/emote copy and the Copy emoji message menu (both ask moderators first),
-and /emote delete."""
+and /emote delete. A request waits in emote_requests (decision 0016), so
+Approve and Deny work after a restart and an unanswered one still expires."""
 
 from datetime import timedelta
+from io import BytesIO
 
 import aiohttp
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 
+from butterbot.core import embeds, lasting
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
-from butterbot.core.replies import refuse
+from butterbot.core.lookup import LOOKUP_ERRORS, find_channel
+from butterbot.core.replies import NO_PINGS, refuse
+from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.emotes import rules
+from butterbot.features.emotes.repository import EmoteRequestRepository, Request
 from butterbot.features.emotes.views import (
+    APPROVE,
+    ASK_KEY,
     REQUEST_TIMEOUT,
-    ApprovalView,
     CopyForm,
     DeleteEmojiView,
     EmojiChoice,
+    added_card,
     delete_emoji,
+    denied_card,
+    expired_card,
+    failed_card,
+    request_post,
 )
 
 logger = setup_logger("Emotes")
+ANSWERED = "Another moderator already answered this, or it expired."
 USER_AGENT = (
     "Butterbot Discord bot (+https://github.com/BrianCheung1/butterbotrevamped)"
 )
@@ -34,6 +47,7 @@ class Emotes(commands.Cog):
 
     def __init__(self, bot) -> None:
         self.bot = bot
+        self.requests = EmoteRequestRepository(bot.database)
         self.copy_menu = app_commands.ContextMenu(
             name="Copy emoji",
             callback=self.copy_emoji_menu,
@@ -42,9 +56,13 @@ class Emotes(commands.Cog):
 
     async def cog_load(self) -> None:
         self.bot.tree.add_command(self.copy_menu)
+        lasting.register(self.bot, ASK_KEY, self._answer, "")
+        start_jobs(self.bot, self.expire_requests)
 
     async def cog_unload(self) -> None:
         self.bot.tree.remove_command(self.copy_menu.name, type=self.copy_menu.type)
+        lasting.forget(ASK_KEY)
+        self.expire_requests.cancel()
 
     async def _download(self, url: str) -> bytes:
         timeout = aiohttp.ClientTimeout(total=15)
@@ -113,7 +131,114 @@ class Emotes(commands.Cog):
             await refuse(interaction, "Couldn't download or read that image.")
             return
         expires = utcnow() + timedelta(seconds=REQUEST_TIMEOUT)
-        await ApprovalView(image, source, interaction.user, expires).open(interaction)
+        filename = rules.image_filename(image)
+        message = await interaction.followup.send(
+            view=request_post(source.name, interaction.user.id, expires, filename),
+            file=discord.File(BytesIO(image), filename=filename),
+            wait=True,
+        )
+        saved = Request(
+            message.id,
+            interaction.channel_id,
+            interaction.guild.id,
+            interaction.user.id,
+            source.name,
+            expires,
+        )
+        try:
+            await self.requests.add(saved)
+        except Exception:  # a card with no request would answer no one
+            logger.exception(f"Couldn't save emoji request {message.id}")
+            try:
+                await message.delete()
+            except discord.HTTPException:
+                pass
+            await refuse(interaction, "Couldn't save your request. Try again.")
+
+    # ---------------- Answering a request ----------------
+
+    async def _answer(self, interaction: discord.Interaction, owner: int, state: str):
+        """Approve or Deny, by anyone with Manage Emojis, once: the request is
+        taken from emote_requests first, so two moderators can't both answer."""
+        if not interaction.user.guild_permissions.manage_emojis_and_stickers:
+            await refuse(interaction, "You need Manage Emojis to answer this.")
+            return None
+        saved = await self.requests.take(interaction.message.id)
+        if saved is None:
+            await refuse(interaction, ANSWERED)
+            return None
+        name, asker = saved.name, saved.requester_id
+        if saved.expires <= utcnow():  # before the hourly check got to it
+            await self._tell_expired(saved)
+            return expired_card(name)
+        if state != APPROVE:
+            await self._tell(asker, embeds.failure(
+                "Emoji denied", description=f"Your emoji `{name}` was denied."
+            ))  # fmt: skip
+            return denied_card(name, asker, interaction.user)
+        try:
+            image = await interaction.message.attachments[0].read()
+            emoji = await interaction.guild.create_custom_emoji(
+                name=name,
+                image=image,
+                reason=f"Approved by {interaction.user} for user {asker}",
+            )
+        # Every failure lands here: the request is already taken, so it must
+        # end with an answer on the card and a DM, never stay half done.
+        except (IndexError, ValueError, discord.HTTPException) as e:
+            if isinstance(e, discord.HTTPException):
+                reason = f"Discord said: {e.text or e}"
+            elif isinstance(e, IndexError):
+                reason = "The request's image is gone."
+            else:  # discord.py can't tell what the file is: not a real image
+                reason = "That file isn't an image Discord can use."
+            logger.info(f"[EMOTE] :{name}: not added: {e}")
+            await self._tell(asker, embeds.failure(
+                "Emoji not added",
+                description=f"`{name}` was approved but Discord couldn't add it.",
+            ))  # fmt: skip
+            return failed_card(reason)
+        logger.info(f"[EMOTE] {interaction.user.id} added :{name}: for {asker}")
+        await self._tell(asker, embeds.success(
+            "Emoji added", description=f"{emoji} `:{name}:` was added."
+        ))  # fmt: skip
+        return added_card(emoji, name, asker, interaction.user, interaction.guild)
+
+    @tasks.loop(hours=1)
+    @keep_running
+    async def expire_requests(self) -> None:
+        """Closes emoji requests nobody answered within a day and tells whoever
+        asked."""
+        for message_id in await self.requests.expired(utcnow()):
+            saved = await self.requests.take(message_id)
+            if saved is None:
+                continue  # answered meanwhile
+            try:
+                channel = await find_channel(self.bot, saved.channel_id)
+                await channel.get_partial_message(message_id).edit(
+                    view=expired_card(saved.name), allowed_mentions=NO_PINGS
+                )
+            except LOOKUP_ERRORS as e:  # deleted, or the bot can't see it now
+                logger.info(f"Emoji request {message_id} can't be closed: {e}")
+            await self._tell_expired(saved)
+
+    @expire_requests.before_loop
+    async def _before_expiring(self) -> None:
+        await self.bot.wait_until_ready()
+
+    async def _tell_expired(self, saved: Request) -> None:
+        await self._tell(saved.requester_id, embeds.warning(
+            "Emoji request expired",
+            description=f"Nobody answered your request for `{saved.name}`.",
+        ))  # fmt: skip
+
+    async def _tell(self, user_id: int, embed: discord.Embed) -> None:
+        """DM whoever asked; nothing if their DMs are closed or they're gone."""
+        try:
+            user = self.bot.get_user(user_id) or await self.bot.fetch_user(user_id)
+            await user.send(embed=embed)
+        except discord.HTTPException:
+            pass
 
     async def emoji_autocomplete(
         self, interaction: discord.Interaction, current: str
