@@ -38,6 +38,8 @@ async def test_old_columns_are_dropped_and_data_kept(tmp_path):
                 user_id INTEGER PRIMARY KEY, heists_joined INTEGER DEFAULT 0,
                 backstabs INTEGER DEFAULT 0, times_betrayed INTEGER DEFAULT 0);
             CREATE TABLE user_buffs (user_id INTEGER, buff_type TEXT);
+            CREATE TABLE bets (id INTEGER PRIMARY KEY, status TEXT, note TEXT,
+                region TEXT NOT NULL, match_id TEXT, game_started_at TEXT);
             INSERT INTO user_heist_stats (user_id, heists_joined) VALUES (1, 4);
             CREATE TABLE user_work_stats (
                 user_id INTEGER PRIMARY KEY, total_mining INTEGER DEFAULT 0,

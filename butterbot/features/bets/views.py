@@ -10,6 +10,7 @@ import discord
 from butterbot.core import activity, embeds, layout
 from butterbot.core.embeds import Color, Icon, money
 from butterbot.core.layout import OwnedLayout
+from butterbot.core.notice import Notice
 from butterbot.core.replies import refuse
 from butterbot.features.bets import rules
 from butterbot.features.bets.repository import Bet
@@ -149,6 +150,15 @@ def stake_description(side: str, wallet: int) -> str:
     return f"On {rules.SIDES[side]} • In your wallet: {money(wallet)}"
 
 
+def closed_notice(closed) -> Notice:
+    """What a mod's result did: paid out, or given back (and why)."""
+    bet = closed.bet
+    if bet.status == Status.SETTLED:
+        return Notice.success(f"Settled: **{rules.SIDES[bet.winner]}**.")
+    why = f": {bet.note}" if bet.note else "."
+    return Notice.info(f"↩️ Every stake was given back{why}")
+
+
 class ModTools(OwnedLayout):
     """A mod's private tools for one bet: close betting early, post the
     result once betting has closed, or give every stake back."""
@@ -165,7 +175,7 @@ class ModTools(OwnedLayout):
         super().__init__(owner_id, timeout=300)
         self.bet, self.cancel, self.close_betting = bet, cancel, close_betting
         self.settle, self.can_settle = settle, can_settle
-        self.notice: str | None = None
+        self.notice: Notice | None = None
         self.done = False  # settled or given back from here
 
     def draw(self) -> None:

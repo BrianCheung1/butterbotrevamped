@@ -1,5 +1,5 @@
-"""/bet valorant end to end: opening, stakes from the card, settling from the
-game (or by a mod), and the money books after each."""
+"""/bet valorant end to end: opening, stakes from the card, a mod's result,
+forgotten bets given back, and the money books after each."""
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -259,4 +259,28 @@ async def test_a_mod_with_money_on_it_cant_touch_it(cog, bot):
     await press(card, "Mod tools", click := interaction(bot, owner_mod))
     assert click.sent[0]["ephemeral"] and "money on this bet" in (
         click.sent[0]["embed"].description
+    )
+
+
+async def test_a_mod_who_bets_after_opening_the_tools_cant_settle(cog, bot):
+    _, card = await open_bet(cog, bot)
+    await bot.economy.repo.set_wallet(MOD.id, 5_000)
+    await stake(cog, bot, card, B, "Bet Lose", "1000")
+    tools = await mod_tools(cog, bot, card)  # no stake yet: it opens
+    await stake(cog, bot, card, MOD, "Bet Win", "1000")
+    await press(tools, "Close betting", click := interaction(bot, MOD))
+    assert click.sent[0]["ephemeral"] and "money on this bet" in (
+        click.sent[0]["embed"].description
+    )
+    assert (await bot.bets.repo.get(1)).taking(bot.bets.clock.now)
+
+
+async def test_the_mod_sees_when_a_result_gave_everything_back(cog, bot):
+    _, card = await open_bet(cog, bot)
+    await stake(cog, bot, card, A, "Bet Win", "1000")
+    tools = await mod_tools(cog, bot, card)
+    await press(tools, "Close betting", interaction(bot, MOD))
+    await press(tools, "They won", interaction(bot, MOD))
+    assert "Every stake was given back: No one was on the other side" in (
+        layout_text(tools)
     )

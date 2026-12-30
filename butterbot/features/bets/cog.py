@@ -1,6 +1,8 @@
 """/bet valorant: a mod opens a pool bet on a saved Valorant player's next
 game; anyone bets from the card; after the game a mod posts the result."""
 
+import asyncio
+
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
@@ -8,10 +10,12 @@ from discord.ext import commands, tasks
 from butterbot.core import embeds, lookup
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
+from butterbot.core.notice import Notice
 from butterbot.core.replies import NO_PINGS, refuse
 from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.features.bets import rules, views
 from butterbot.features.bets.repository import Bet, BetClosed
+from butterbot.features.bets.rules import Status
 from butterbot.features.bets.service import BetService, Closed
 from butterbot.features.economy import hints
 from butterbot.features.economy.errors import EconomyError
@@ -46,6 +50,7 @@ class Bets(EconomyRefusals, commands.Cog):
         self.bot = bot
         self.service: BetService = bot.bets
         self._drawn_closed: set[int] = set()  # cards redrawn once betting closed
+        self._locks: dict[int, asyncio.Lock] = {}  # one card edit at a time
 
     async def cog_load(self) -> None:
         views.BetButton.handler = self.pressed
@@ -133,9 +138,13 @@ class Bets(EconomyRefusals, commands.Cog):
             interaction.guild.id, interaction.channel.id, interaction.user.id,
             puuid or "", shown, minutes,
         )  # fmt: skip
-        message = await interaction.followup.send(
-            view=views.post(bet, [], self.service.clock()), wait=True
-        )
+        try:
+            message = await interaction.followup.send(
+                view=views.post(bet, [], self.service.clock()), wait=True
+            )
+        except discord.HTTPException:
+            await self.service.cancel(bet.id, "the bot")  # no card: no bet
+            raise
         await self.service.repo.set_message(bet.id, interaction.channel.id, message.id)
         logger.info(f"[BET] #{bet.id} opened on {shown} by {interaction.user.id}")
 
@@ -189,17 +198,19 @@ class Bets(EconomyRefusals, commands.Cog):
                 interaction, await hints.explain(self.bot.economy.repo, user_id, e)
             )
             return
-        stakes = await self.service.repo.stakes(bet_id)
+        async with self._lock(bet_id):  # card edits land in order, fresh
+            bet = await self.service.repo.get(bet_id)
+            stakes = await self.service.repo.stakes(bet_id)
+            try:
+                await interaction.response.edit_message(
+                    view=views.post(bet, stakes, self.service.clock()),
+                    allowed_mentions=NO_PINGS,
+                )
+            except discord.HTTPException as e:  # the stake itself went through
+                logger.warning(f"Couldn't redraw bet #{bet_id} after a stake: {e}")
+                await interaction.response.defer()
         amount = sum(s.amount for s in stakes if s.user_id == user_id)
         logger.info(f"[BET] #{bet_id}: {user_id} on {side}, total {amount}")
-        try:
-            await interaction.response.edit_message(
-                view=views.post(bet, stakes, self.service.clock()),
-                allowed_mentions=NO_PINGS,
-            )
-        except discord.HTTPException as e:  # the stake itself went through
-            logger.warning(f"Couldn't redraw bet #{bet_id} after a stake: {e}")
-            await interaction.response.defer()
         if not bet.taking(self.service.clock()):
             self._drawn_closed.discard(bet_id)  # closed meanwhile: the job redraws it
         await interaction.followup.send(
@@ -213,44 +224,56 @@ class Bets(EconomyRefusals, commands.Cog):
         if not is_owner_or_mod_check(interaction):
             await refuse(interaction, MODS_ONLY)
             return
-        stakes = await self.service.repo.stakes(bet.id)
-        if any(s.user_id == interaction.user.id for s in stakes):
+        if await self._has_stake(bet.id, interaction.user.id):
             await refuse(interaction, YOUR_STAKE)  # no settling a bet you're on
             return
         name = interaction.user.display_name
 
+        async def act(click: discord.Interaction, run) -> None:
+            """Each tool checks again: the mod may have bet since it opened."""
+            if await self._has_stake(bet.id, click.user.id):
+                await refuse(click, YOUR_STAKE)
+                return
+            await run(click)
+
         async def cancel(click: discord.Interaction) -> None:
             closed = await self.service.cancel(bet.id, name)
-            await self._after_mod(click, tools, closed, "↩️ Every stake was given back.")
+            await self._after_mod(click, tools, closed)
 
         async def close_betting(click: discord.Interaction) -> None:
             closed = await self.service.close_betting(bet.id)
-            if closed is not None:
-                tools.bet = closed
-                self._drawn_closed.add(bet.id)
-                await self._redraw(closed)
-            tools.notice = (
+            tools.bet = closed or await self.service.repo.get(bet.id) or tools.bet
+            tools.notice = Notice.info(
                 "🔒 Betting closed." if closed else "Betting had already closed."
             )
-            await tools.show(click)
+            await tools.show(click)  # answer first: the card edit can be slow
+            if closed is not None:
+                self._drawn_closed.add(bet.id)
+                await self._redraw(closed)
 
         async def settle(click: discord.Interaction, winner: str) -> None:
             closed = await self.service.settle(bet.id, winner, name)
-            await self._after_mod(
-                click, tools, closed, f"✅ Settled: **{rules.SIDES[winner]}**."
-            )
+            await self._after_mod(click, tools, closed)
 
         tools = views.ModTools(
-            interaction.user.id, bet, cancel, close_betting, settle,
+            interaction.user.id, bet,
+            lambda click: act(click, cancel),
+            lambda click: act(click, close_betting),
+            lambda click, winner: act(click, lambda c: settle(c, winner)),
             lambda: self.service.can_settle(tools.bet),
         )  # fmt: skip
         await tools.open(interaction, ephemeral=True)
 
-    async def _after_mod(
-        self, click, tools: views.ModTools, closed: Closed | None, done: str
-    ):
-        tools.notice = done if closed else "This bet is already closed."
-        tools.done = True
+    async def _has_stake(self, bet_id: int, user_id: int) -> bool:
+        return any(s.user_id == user_id for s in await self.service.repo.stakes(bet_id))
+
+    async def _after_mod(self, click, tools: views.ModTools, closed: Closed | None):
+        if closed is None:
+            tools.notice = Notice.info("This bet is already closed, or still open.")
+            tools.bet = await self.service.repo.get(tools.bet.id) or tools.bet
+        else:
+            tools.notice = views.closed_notice(closed)
+            tools.done = True
         await tools.show(click)
         if closed:
             self._drawn_closed.discard(closed.bet.id)
@@ -281,15 +304,22 @@ class Bets(EconomyRefusals, commands.Cog):
         """Draw the bet's card again where it was posted."""
         if bet.message_id is None:
             return
-        try:
-            channel = await lookup.find_postable(self.bot, bet.channel_id)
-            stakes = await self.service.repo.stakes(bet.id)
-            await channel.get_partial_message(bet.message_id).edit(
-                view=views.post(bet, stakes, self.service.clock(), result),
-                allowed_mentions=NO_PINGS,
-            )
-        except lookup.LOOKUP_ERRORS as e:
-            logger.warning(f"Couldn't redraw bet #{bet.id}'s card: {e}")
+        async with self._lock(bet.id):
+            bet = await self.service.repo.get(bet.id) or bet  # as it is now
+            try:
+                channel = await lookup.find_postable(self.bot, bet.channel_id)
+                stakes = await self.service.repo.stakes(bet.id)
+                await channel.get_partial_message(bet.message_id).edit(
+                    view=views.post(bet, stakes, self.service.clock(), result),
+                    allowed_mentions=NO_PINGS,
+                )
+            except lookup.LOOKUP_ERRORS as e:
+                logger.warning(f"Couldn't redraw bet #{bet.id}'s card: {e}")
+        if bet.status != Status.OPEN:
+            self._locks.pop(bet.id, None)  # nothing more to draw
+
+    def _lock(self, bet_id: int) -> asyncio.Lock:
+        return self._locks.setdefault(bet_id, asyncio.Lock())
 
 
 async def setup(bot) -> None:
