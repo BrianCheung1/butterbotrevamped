@@ -88,6 +88,34 @@ def next_reset(now: datetime) -> datetime:
     return (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+def daily_ready(last_claim: datetime | None, now: datetime) -> bool:
+    """True when /daily hasn't been claimed yet this UTC day."""
+    return last_claim is None or last_claim.date() != now.date()
+
+
+def tip(text: str) -> str:
+    """One small 💡 line pointing to what to do next."""
+    return f"-# 💡 {text}"
+
+
+EARN_MORE = "Earn more with /mine or /fish"
+LOW_WALLET = DAILY_BASE  # under one daily's pay, /balance says where to find more
+
+
+def balance_tip(wallet: int, bank_balance: int, daily_is_ready: bool) -> str | None:
+    """Where a player low on money finds more, for their own /balance;
+    None when their wallet has enough."""
+    if wallet >= LOW_WALLET:
+        return None
+    steps = []
+    if bank_balance > 0:
+        steps.append("Withdraw from your bank below")
+    if daily_is_ready:
+        steps.append("/daily is ready")
+    steps.append(EARN_MORE if steps else "Earn money with /mine or /fish")
+    return " • ".join(steps)
+
+
 def needs_reminder(
     last_claim: datetime | None,
     now: datetime,

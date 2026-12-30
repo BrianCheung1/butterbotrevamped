@@ -18,7 +18,7 @@ from butterbot.core.logger import setup_logger
 from butterbot.core.replies import NO_PINGS, refuse
 from butterbot.core.scheduling import keep_running, start_jobs
 from butterbot.core.uptime import HEARTBEAT_EVERY
-from butterbot.features.economy import rules, views
+from butterbot.features.economy import hints, rules, views
 from butterbot.features.economy.errors import AlreadyClaimed, EconomyError
 from butterbot.features.economy.hints import EconomyRefusals, refuse_economy_error
 from butterbot.features.economy.rules import IN_BLACKJACK
@@ -234,6 +234,7 @@ class Economy(EconomyRefusals, commands.Cog):
             bank,
             busy=lambda user_id: user_id in self.bot.active_blackjack_players,
             profile=profile,
+            daily_ready=await hints.daily_ready(self.economy.repo, user.id),
         )
         await panel.open(interaction)
 

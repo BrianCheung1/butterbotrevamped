@@ -10,6 +10,7 @@ import discord
 from butterbot.core import embeds, layout
 from butterbot.core.embeds import Color, Icon, money, signed
 from butterbot.core.views import OwnedView
+from butterbot.features.economy import rules as economy_rules
 from butterbot.features.economy.titles import PREFIX as TITLE_PREFIX
 from butterbot.features.work import rules
 from butterbot.features.work.rules import WorkType
@@ -51,7 +52,10 @@ def work_embed(user: discord.abc.User, result: WorkResult) -> discord.Embed:
         f"-# {rec.xp:,} / {rec.next_level_xp:,} XP to level {rec.level + 1}",
     )
     embeds.add_balance(embed, wallet=rec.balance, before=result.prev_balance)
-    return embeds.add_lines(embed, embeds.fact(f"{Icon.TOOL} Tool", tool))
+    embeds.add_lines(embed, embeds.fact(f"{Icon.TOOL} Tool", tool))
+    if result.daily_ready:
+        embeds.add_lines(embed, economy_rules.tip("/daily is ready too"))
+    return embed
 
 
 def level_bonus_pct(level: int) -> int:
