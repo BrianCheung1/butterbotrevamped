@@ -48,4 +48,4 @@ shows fewer ratings when long comments would overfill it.
 
 **One rating control (2026-12-30, 1.98.0).** The card's rating menu went: Rate & comment
 (Edit rating once rated) does both, its score menu already on your current score. Only
-the adder can edit their note (Edit note, Add note when empty): it's in their words. Its score menu's "None" (1.99.0) removes your rating and comment.
+the adder can edit their note (Edit note, Add note when empty): it's in their words. Remove rating (1.99.0) takes your score and comment off.

@@ -19,8 +19,8 @@ Take your rating off a movie.
 
 ### New
 
-- 🎬 **Edit rating** on a movie's card has a **None: remove my rating** choice, which takes
-  your score and comment off. To remove only your comment, empty the comment box.
+- 🎬 **Remove rating** on a movie's card takes your score and comment off. To remove
+  only your comment, press **Edit rating** and empty the comment box.
 
 ## 1.98.0 - 2026-12-30
 
