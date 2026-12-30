@@ -496,3 +496,15 @@ CREATE TABLE IF NOT EXISTS game_records (
     biggest_loss_game TEXT,
     biggest_loss_at TIMESTAMP
 );
+
+-- Emoji requests waiting for a moderator (decision 0016), so Approve and Deny work
+-- after a restart and an unanswered one still expires. The image is the request
+-- message's own attachment; a row goes once the request is answered or expires.
+CREATE TABLE IF NOT EXISTS emote_requests (
+    message_id INTEGER PRIMARY KEY,
+    channel_id INTEGER NOT NULL,
+    guild_id INTEGER NOT NULL,
+    requester_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);

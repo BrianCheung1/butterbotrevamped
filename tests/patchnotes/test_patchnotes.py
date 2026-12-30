@@ -314,3 +314,12 @@ async def test_version_autocomplete_matches_summaries_too(db):
     assert [c.value for c in choices] == ["1.1.0", "1.0.0"]
     choices = await cog.version_autocomplete(FakeInteraction(), "summary of 1.0")
     assert [c.value for c in choices] == ["1.0.0"]
+
+
+async def test_a_click_while_the_changelog_cant_be_read_is_refused(db):
+    cog = make_cog(db, versions(2))
+    _, view = await open_list(cog)
+    cog.service = service(db, [])  # CHANGELOG.md broken after a deploy
+    await pick(view, "r.1.0.0", i := FakeInteraction())
+    assert "can't be read" in i.followups[-1]["embed"].description
+    assert not i.original_edits

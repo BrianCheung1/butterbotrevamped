@@ -1,17 +1,23 @@
 """/emote copy (the request, approve, deny, expiry) and /emote delete, run end
 to end against a fake server."""
 
+from datetime import timedelta
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import aiohttp
 import discord
 import pytest
 
+from butterbot.core import lasting
+from butterbot.core.clock import utcnow
+from butterbot.core.replies import NO_PINGS
 from butterbot.features.emotes import views
 from butterbot.features.emotes.cog import Emotes
 from butterbot.features.emotes.rules import EmoteError
 from tests.fakes import (
     FakeBot,
+    FakeChannel,
     FakeInteraction,
     FakeMessage,
     fill,
@@ -19,6 +25,7 @@ from tests.fakes import (
     layout_text,
     pick,
     press,
+    redrawn,
 )
 
 
@@ -63,6 +70,7 @@ class Emoji(discord.PartialEmoji):
 class Server:
     def __init__(self, *emojis: Emoji) -> None:
         self.id = 1
+        self.name = "Server"
         self.emojis = list(emojis)
         for emoji in emojis:
             emoji.server = self
@@ -89,32 +97,64 @@ def labels(view) -> list[str]:
     return [b.label for b in buttons(view)]
 
 
+def freeze(moment):
+    """The emote cog's clock at `moment`."""
+    return patch("butterbot.features.emotes.cog.utcnow", lambda: moment)
+
+
+def lasting_labels(view) -> list[str]:
+    return [c.item.label for c in view.walk_children() if hasattr(c, "item")]
+
+
 def menu(view) -> discord.ui.Select:
     return next(c for c in view.walk_children() if isinstance(c, discord.ui.Select))
 
 
 REQUESTER = Person(1)
 MOD = Person(2, manage=True)
+CHANNEL = FakeChannel(5)
 
 
 def interaction(user, server: Server) -> FakeInteraction:
-    i = FakeInteraction(user)
+    i = FakeInteraction(user, CHANNEL)
     i.guild = server
     return i
 
 
 @pytest.fixture
 def cog(db, monkeypatch):
-    cog = Emotes(FakeBot(db))
+    bot = FakeBot(db)
+    bot.get_user = {REQUESTER.id: REQUESTER}.get
+    bot.get_channel = {CHANNEL.id: CHANNEL}.get
+    cog = Emotes(bot)
 
     async def download(url):
         return b"GIF89a"
 
     monkeypatch.setattr(cog, "_download", download)
+    lasting.register(bot, views.ASK_KEY, cog._answer, "")  # as cog_load does
     return cog
 
 
-async def request(cog, server, emote="<:pog:123>", name=None):
+class Posted:
+    """A request as it was posted: its card, and its message for clicks."""
+
+    def __init__(self, reply: dict, message_id: int) -> None:
+        self.view, self.file, self.message_id = reply["view"], reply["file"], message_id
+
+    def click(self, user, server, image: bytes | None = b"GIF89a") -> FakeInteraction:
+        """A click on the request's message, which holds its image."""
+        i = interaction(user, server)
+        i.message = FakeMessage(self.message_id)
+
+        async def read():
+            return image
+
+        i.message.attachments = [SimpleNamespace(read=read)] if image else []
+        return i
+
+
+async def submit(cog, server, emote="<:pog:123>", name=None) -> FakeInteraction:
     """/emote copy, then the form filled in and sent."""
     REQUESTER.dms.clear()
     await cog.steal_emote.callback(cog, opened := interaction(REQUESTER, server))
@@ -126,79 +166,115 @@ async def request(cog, server, emote="<:pog:123>", name=None):
     return i
 
 
+async def request(cog, server, emote="<:pog:123>", name=None) -> Posted:
+    """A request posted: the card and its message."""
+    [reply] = (await submit(cog, server, emote, name)).followups
+    return Posted(reply, FakeInteraction.next_message_id)  # the followup's id
+
+
+async def answer(posted: Posted, label: str, user, server) -> FakeInteraction:
+    await press(posted.view, label, i := posted.click(user, server))
+    return i
+
+
 # ---------------- /emote copy ----------------
 
 
 async def test_a_request_waits_for_a_moderator(cog):
-    i = await request(cog, Server())
-    [reply] = i.followups
-    view = reply["view"]
+    posted = await request(cog, Server())
+    view = posted.view
     assert "Emoji request" in layout_text(view) and "`:pog:`" in layout_text(view)
     [gallery] = [
         c for c in view.walk_children() if isinstance(c, discord.ui.MediaGallery)
     ]
-    assert gallery.items[0].media.url == "https://cdn.discordapp.com/emojis/123.png"
-    assert labels(view) == ["Approve", "Deny"]
+    assert gallery.items[0].media.url == "attachment://emoji.gif"
+    assert posted.file.filename == "emoji.gif"  # the image rides on the message
+    assert lasting_labels(view) == ["Approve", "Deny"]
+    [saved] = await cog.requests.expired(utcnow() + timedelta(days=2))
+    assert saved == posted.message_id  # kept for after a restart
 
 
 async def test_approving_adds_the_emoji_and_tells_the_requester(cog):
     server = Server()
-    view = (await request(cog, server, name="party")).followups[0]["view"]
-    await press(view, "Approve", interaction(MOD, server))
+    posted = await request(cog, server, name="party")
+    i = await answer(posted, "Approve", MOD, server)
     assert [e.name for e in server.emojis] == ["party"]
-    assert "Emoji added" in layout_text(view)
-    assert "Slots left: Static 49/50" in layout_text(view)
-    assert all(b.disabled for b in buttons(view))
+    card = redrawn(i)
+    assert "Emoji added" in layout_text(card)
+    assert "Slots left: Static 49/50" in layout_text(card)
+    assert not card.is_dispatchable()  # nothing left to press
     assert REQUESTER.dms[-1].title.endswith("Emoji added")
-    assert view.is_finished()
+    assert await cog.requests.take(posted.message_id) is None  # answered
 
 
 async def test_discord_refusing_the_emoji_is_reported(cog):
     server = Server()
     server.fail = http_error("Maximum number of emojis reached", 400)
-    view = (await request(cog, server)).followups[0]["view"]
-    await press(view, "Approve", interaction(MOD, server))
-    assert "Maximum number of emojis" in layout_text(view)
+    posted = await request(cog, server)
+    i = await answer(posted, "Approve", MOD, server)
+    assert "Maximum number of emojis" in layout_text(redrawn(i))
     assert REQUESTER.dms[-1].title.endswith("Emoji not added")
+
+
+async def test_a_request_whose_image_is_gone_says_so(cog):
+    server = Server()
+    posted = await request(cog, server)
+    await press(posted.view, "Approve", i := posted.click(MOD, server, image=None))
+    assert "image is gone" in layout_text(redrawn(i)) and server.emojis == []
 
 
 async def test_denying_tells_the_requester(cog):
     server = Server()
-    view = (await request(cog, server)).followups[0]["view"]
-    await press(view, "Deny", interaction(MOD, server))
-    assert "Emoji denied" in layout_text(view) and server.emojis == []
+    posted = await request(cog, server)
+    i = await answer(posted, "Deny", MOD, server)
+    assert "Emoji denied" in layout_text(redrawn(i)) and server.emojis == []
     assert REQUESTER.dms[-1].title.endswith("Emoji denied")
 
 
 async def test_only_moderators_can_answer(cog):
     server = Server()
-    view = (await request(cog, server)).followups[0]["view"]
-    await press(view, "Approve", n := interaction(Person(3), server))
-    assert n.sent[0]["ephemeral"] and "Manage Emojis" in n.sent[0]["embed"].description
-    assert server.emojis == [] and not view.is_finished()
+    posted = await request(cog, server)
+    n = await answer(posted, "Approve", Person(3), server)
+    [refusal] = n.followups
+    assert refusal["ephemeral"] and "Manage Emojis" in refusal["embed"].description
+    assert server.emojis == [] and not n.original_edits
+    await answer(posted, "Approve", MOD, server)  # still waiting for a mod
+    assert len(server.emojis) == 1
 
 
 async def test_a_second_moderator_cant_answer_again(cog):
+    """Also after a restart: the request is taken from the table once."""
     server = Server()
-    view = (await request(cog, server)).followups[0]["view"]
-    approve = next(b for b in buttons(view) if b.label == "Approve")
-    first, second = (
-        interaction(MOD, server),
-        interaction(Person(4, manage=True), server),
-    )
-    await approve.callback(first)
-    await approve.callback(second)  # clicked before the first answer redrew
+    posted = await request(cog, server)
+    await answer(posted, "Approve", MOD, server)
+    second = await answer(posted, "Approve", Person(4, manage=True), server)
     assert len(server.emojis) == 1
-    assert "already answered" in second.sent[0]["embed"].description
+    assert "already answered" in second.followups[0]["embed"].description
 
 
 async def test_an_unanswered_request_expires(cog):
-    view = (await request(cog, Server())).followups[0]["view"]
-    view.message = FakeMessage()
-    await view.on_timeout()
-    assert view.message.edits[0]["view"] is view
-    assert "⏳ Emoji request expired" in layout_text(view)
-    assert all(b.disabled for b in buttons(view))
+    posted = await request(cog, Server())
+    await cog.expire_requests.coro(cog)  # nothing due yet
+    assert CHANNEL.messages.get(posted.message_id) is None
+
+    later = utcnow() + timedelta(seconds=views.REQUEST_TIMEOUT + 1)
+    with freeze(later):
+        await cog.expire_requests.coro(cog)
+    [edit] = CHANNEL.messages[posted.message_id].edits
+    assert "⏳ Emoji request expired" in layout_text(edit["view"])
+    assert edit["allowed_mentions"] is NO_PINGS
+    assert REQUESTER.dms[-1].title.endswith("Emoji request expired")
+    assert await cog.requests.expired(later) == []
+
+
+async def test_a_click_on_an_expired_request_closes_it(cog):
+    """Expired before the hourly check: the click closes it."""
+    server = Server()
+    posted = await request(cog, server)
+    later = utcnow() + timedelta(seconds=views.REQUEST_TIMEOUT + 1)
+    with freeze(later):
+        i = await answer(posted, "Approve", MOD, server)
+    assert "expired" in layout_text(redrawn(i)) and server.emojis == []
     assert REQUESTER.dms[-1].title.endswith("Emoji request expired")
 
 
@@ -214,7 +290,7 @@ async def test_a_bad_image_is_refused_privately(cog, monkeypatch, fail, text):
         raise fail
 
     monkeypatch.setattr(cog, "_download", download)
-    [refusal] = (await request(cog, Server())).followups
+    [refusal] = (await submit(cog, Server())).followups
     assert refusal["ephemeral"] and text in refusal["embed"].description
 
 
@@ -437,3 +513,34 @@ async def test_an_empty_form_is_refused_privately(cog):
     await form.on_submit(sent := interaction(REQUESTER, server))
     [reply] = sent.sent or sent.followups
     assert reply["ephemeral"] and "Give a custom emoji" in reply["embed"].description
+
+
+async def test_a_file_discord_cant_read_still_ends_the_request(cog):
+    """The request is taken before the emoji is made: every failure must still
+    answer the card and the requester."""
+    server = Server()
+
+    async def not_an_image(name, image, reason=None):
+        raise ValueError("Unsupported image type given")
+
+    server.create_custom_emoji = not_an_image
+    posted = await request(cog, server)
+    i = await answer(posted, "Approve", MOD, server)
+    assert "isn't an image Discord can use" in layout_text(redrawn(i))
+    assert REQUESTER.dms[-1].title.endswith("Emoji not added")
+
+
+async def test_a_request_that_cant_be_saved_takes_its_card_down(cog, monkeypatch):
+    async def broken(request):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(cog.requests, "add", broken)
+    deleted = []
+
+    async def delete(self):
+        deleted.append(self.id)
+
+    monkeypatch.setattr(FakeMessage, "delete", delete)
+    i = await submit(cog, Server())
+    assert "Couldn't save your request" in i.followups[-1]["embed"].description
+    assert len(deleted) == 1  # the request card

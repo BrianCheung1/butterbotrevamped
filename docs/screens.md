@@ -110,6 +110,7 @@ the bot redraws it without a click.
 | `/profile` Stats buttons | No | Dynamic item (`riot/cog.py`) |
 | `/leaderboard`, `/valorant leaderboard`, `/tft leaderboard` | No: each click draws the board as it is then | `core.lasting` (decision 0015): owner and state in each custom_id |
 | `/help`, `/patchnotes` | No | `core.lasting` |
+| Emote request (mods) | Once answered, or by the hourly expiry check | `core.lasting` buttons; the request is in `emote_requests` (decision 0016), its image on the message |
 | Link buttons (mod log Jump to message, `/invite`, Tracker.gg) | No | Links: nothing to answer |
 
 **Until restart**: `UNTIL_RESTART`, in `PANELS`, count toward `PANEL_LIMIT` (50):
@@ -131,7 +132,6 @@ the bot redraws it without a click.
 | 10 min | `/settings notifications`, `/link`, movie card and search, song picker (all private); every form | A private message can be edited for 15 minutes |
 | 15 min | `/player` (private), `/work` sessions (edited to "session ended"), `/bot-stats` | The session's length; live numbers go stale |
 | Countdown + 60 s | Heist lobby (redrawn when the countdown ends) | The game's rules |
-| 24 h | Emote approval (mods) | Time for a mod to answer |
 
 **No buttons, never edited**: command replies (one-line facts), error log posts, backups,
 patch notes posts.

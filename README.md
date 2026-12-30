@@ -56,6 +56,7 @@ Two leaderboard clean-up commands live there too and mods can use them:
 | 10:00 UTC (and on first start) | TFT unit, item and trait names from Community Dragon | — |
 | Daily (and on startup) | Forget saved messages older than 30 days | — |
 | Hourly | DM reminders before a `/daily` streak runs out | DMs |
+| Hourly | Close emoji requests nobody answered within a day | The request, and a DM to whoever asked |
 | Every 5 minutes | Heartbeat, so time the bot is offline doesn't count against streaks or draws | — |
 | Every 15 seconds | The song timer on each music player that's playing | Its player panel |
 | Every 3 minutes | The next status line under the bot's name: `/help`, server count, tonight's jackpot, version | — |
@@ -195,7 +196,7 @@ Features that need nothing shared (movies, valorant, tft, player) build their ow
 | `movies` | `api`, `repository`, `views`, `cog` | `/movies`: each server's watch list with ratings 1-10 and watched dates, private movie cards, OMDb search (titles or IMDb links) and Pick for tonight (decision 0012). |
 | `patchnotes` | `rules`, `repository`, `service`, `views`, `cog` | Announces each new `CHANGELOG.md` version once, from `main`, and pages through them in `/patchnotes`. |
 | `player` | `rules`, `repository`, `service`, `views`, `cog` | `/player`: the owner's view of one player (record, money ledger, stats) and fixes that are logged and can be undone. |
-| `emotes` | `rules`, `views`, `cog` | Copy an emote from another server after a moderator approves; delete one from a picker. |
+| `emotes` | `rules`, `repository`, `views`, `cog` | Copy an emote from another server after a moderator approves (requests kept in `emote_requests`, decision 0016); delete one from a picker. |
 | `moderation` | `rules`, `cog` | Timeouts, refused for members at or above the moderator's top role. |
 | `logs` | `repository`, `cache`, `views`, `cog` | Logs messages to the log file and member, role and message changes to the mod-log channel. Only messages with attachments or stickers are kept in the database, for 30 days. |
 | `errorlog` | `report`, `cog` | Posts logged errors to the error log, and starts, crashes and reconnects (with what changed since the last start) to the crash log. |

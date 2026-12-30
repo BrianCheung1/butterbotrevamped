@@ -158,3 +158,11 @@ async def test_clicks_on_one_message_draw_in_the_order_they_came():
 def test_a_page_from_a_state():
     assert layout.page_number("3") == 3
     assert layout.page_number("²") == layout.page_number("x") == 0
+
+
+def test_a_state_ids_cant_hold_is_refused():
+    """It would post fine but do nothing when pressed."""
+    with pytest.raises(ValueError):
+        lasting.button("demo", 1, "n", "1.2.0+hotfix", "Next")
+    with pytest.raises(ValueError):
+        lasting.menu("demo", 1, "m", [discord.SelectOption(label="x", value="a:b")])

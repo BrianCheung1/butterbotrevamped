@@ -86,6 +86,16 @@ def emojis_in(text: str, reactions: list[str] = ()) -> list[str]:
     return list(found.values())[:25]
 
 
+def image_filename(data: bytes) -> str:
+    """The request message's attachment name, by what the image is: GIF for
+    an animated emoji, PNG or JPEG for the rest."""
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "emoji.gif"
+    if data[:3] == b"\xff\xd8\xff":
+        return "emoji.jpg"
+    return "emoji.png"
+
+
 def prepare(source: Source, data: bytes) -> bytes:
     """Convert a .webp to PNG (Discord won't take .webp) and check the size."""
     if not source.discord_emoji and source.url.lower().split("?")[0].endswith(".webp"):

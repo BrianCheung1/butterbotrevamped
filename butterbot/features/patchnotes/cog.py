@@ -104,6 +104,9 @@ class PatchNotes(commands.Cog):
     async def _notes_page(self, interaction: discord.Interaction, owner: int, state):
         """A click on /patchnotes, maybe after a restart."""
         releases = await self.service.releases()
+        if not releases:  # CHANGELOG.md can't be read right now
+            await refuse(interaction, "The patch notes can't be read right now.")
+            return None
         return notes_post(releases, owner, state, self.bot.version)
 
     @patchnotes.autocomplete("version")
