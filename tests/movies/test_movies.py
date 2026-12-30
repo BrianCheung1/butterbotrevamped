@@ -235,16 +235,16 @@ async def test_watched_and_its_date(repo):
 
 async def test_ratings_average_change_and_go_with_the_movie(repo):
     await add(repo, 1, "Alien", "tt1")
-    assert await repo.rate(1, "tt1", 7, "bob", 6)
-    assert await repo.rate(1, "tt1", 8, "amy", 9)
-    assert await repo.rate(1, "tt1", 7, "Bob", 8)  # changed, not added
+    assert await repo.review(1, "tt1", 7, "bob", 6, None)
+    assert await repo.review(1, "tt1", 8, "amy", 9, None)
+    assert await repo.review(1, "tt1", 7, "Bob", 8, None)  # changed, not added
     assert [(r.user_name, r.score) for r in await repo.ratings(1, "tt1")] == [
         ("amy", 9), ("Bob", 8),
     ]  # fmt: skip
     saved = await repo.get(1, "tt1")
     assert saved.average == 8.5 and saved.ratings == 2
-    assert not await repo.rate(1, "tt9", 7, "bob", 5)  # no such movie
-    assert not await repo.rate(2, "tt1", 7, "bob", 5)  # another server
+    assert not await repo.review(1, "tt9", 7, "bob", 5, None)  # no such movie
+    assert not await repo.review(2, "tt1", 7, "bob", 5, None)  # another server
     await repo.remove(1, "tt1")
     await add(repo, 1, "Alien", "tt1")
     assert await repo.ratings(1, "tt1") == []  # removed with the movie

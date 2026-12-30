@@ -232,6 +232,16 @@ async def save_picked(picker, who, note=""):
     await form.on_submit(who)
 
 
+async def rate(view, score, who):
+    """Rate through the Rate & comment (or Edit rating) form, no comment."""
+    name = "Edit rating" if "Edit rating" in labels(view) else "Rate & comment"
+    await press(view, name, i := in_server(who.user))
+    [form] = i.modals
+    choose(form, "score", score)
+    fill(form, "comment", "")
+    await form.on_submit(who)
+
+
 def labels(view) -> list[str]:
     return [getattr(c, "label", "") for c in view.walk_children()]
 
@@ -239,7 +249,7 @@ def labels(view) -> list[str]:
 async def test_the_board_shows_what_to_watch_and_what_was_watched(cog, channel):
     await save(cog, 12)
     await cog.repo.set_watched(1, "tt11", datetime(2026, 12, 1, tzinfo=UTC), 7, "R")
-    await cog.repo.rate(1, "tt11", 8, "Dallas", 9)
+    await cog.repo.review(1, "tt11", 8, "Dallas", 9, None)
     board, message_id = await post_board(cog)
     text = layout_text(board)
     assert "## 🎬 Nostromo's movies" in text and "🍿 To watch (11)" in text
@@ -277,17 +287,17 @@ async def test_anyone_can_rate_any_time_and_the_board_updates(cog, channel):
     view = await card(cog, who=member(8, "Dallas"), board=board)
     assert "Watched" not in labels(view)  # Dallas didn't add it
     assert "Remove" not in labels(view)
-    await pick(view, "9", member(8, "Dallas"))
+    await rate(view, "9", member(8, "Dallas"))
     text = layout_text(view)
-    assert "You rated it **9/10**" in text and "Dallas (you)" in text
+    assert "You rated it **9/10**." in text and "Dallas (you)" in text
     [edit] = board_edits(channel, message_id)
     assert "⭐ 9.0 (1 rating)" in layout_text(edit["view"])
-    await cog.repo.rate(1, "tt0", 7, "Ripley", 5)
-    await pick(view, "8", member(8, "Dallas"))  # changes theirs, reads others'
+    await cog.repo.review(1, "tt0", 7, "Ripley", 5, None)
+    await rate(view, "8", member(8, "Dallas"))  # changes theirs, reads others'
     text = layout_text(view)
     assert "⭐ 6.5 from 2 ratings" in text and "`5/10` Ripley" in text
-    menu = next(c for c in view.walk_children() if isinstance(c, discord.ui.Select))
-    assert menu.placeholder == "Your rating: 8/10"
+    assert "Edit rating" in labels(view)
+    assert not any(isinstance(c, discord.ui.Select) for c in view.walk_children())
 
 
 async def test_whoever_added_it_marks_it_watched(cog, channel):
@@ -350,7 +360,7 @@ async def test_remove_asks_twice(cog, channel):
     await save(cog, 2)
     board, message_id = await post_board(cog)
     view = await card(cog, board=board)
-    await cog.repo.rate(1, "tt0", 8, "Dallas", 6)
+    await cog.repo.review(1, "tt0", 8, "Dallas", 6, None)
     await press(view, "Remove", member())
     assert "and its 1 rating off the list for good" in layout_text(view)
     await press(view, "Press again to remove", member())
@@ -495,22 +505,18 @@ async def test_rate_and_comment_form_saves_both_and_prefills(cog, channel):
     text = layout_text(view)
     assert "You rated it **7/10** with your comment." in text
     assert "Dallas (you)\n-# 💬 “Slow start, great ending”" in text
-    assert "Edit comment" in labels(view)
+    assert "Edit rating" in labels(view)
 
-    await pick(view, "9", member(8, "Dallas"))  # the quick menu keeps it
-    [r] = await cog.repo.ratings(1, "tt0")
-    assert (r.score, r.comment) == (9, "Slow start, great ending")
-
-    await press(view, "Edit comment", i := member(8, "Dallas"))
+    await press(view, "Edit rating", i := member(8, "Dallas"))
     [form] = i.modals
     assert form.comment.default == "Slow start, great ending"
-    assert [o.value for o in form.score.options if o.default] == ["9"]
+    assert [o.value for o in form.score.options if o.default] == ["7"]
     choose(form, "score", "9")
     fill(form, "comment", "   ")  # emptied: the comment goes
     await form.on_submit(member(8, "Dallas"))
     [r] = await cog.repo.ratings(1, "tt0")
     assert (r.score, r.comment) == (9, None)
-    assert "Rate & comment" in labels(view)
+    assert "Edit rating" in labels(view)  # still rated
 
 
 async def test_a_review_of_a_removed_movie_is_refused(cog, channel):
@@ -547,3 +553,40 @@ async def test_the_save_form_saves_the_movie_it_was_opened_for(cog, channel):
     await form.on_submit(in_server())
     assert [m.title for m in await cog.repo.for_guild(1)] == ["Alien"]
     assert "Save to server list" in labels(view)  # Aliens isn't saved
+
+
+async def test_the_adder_edits_their_note_others_cannot(cog, channel):
+    await save(cog, 1)  # Ripley added it, with no note
+    assert "Edit note" not in labels(await card(cog, who=member(8, "Dallas")))
+    view = await card(cog)
+    await press(view, "Add note", i := member())
+    [form] = i.modals
+    assert form.note.default is None
+    fill(form, "note", "Watch it with the lights off")
+    await form.on_submit(member())
+    text = layout_text(view)
+    assert "Note saved." in text and "💬 “Watch it with the lights off”" in text
+    await press(view, "Edit note", i := member())
+    [form] = i.modals
+    assert form.note.default == "Watch it with the lights off"
+    fill(form, "note", "")
+    await form.on_submit(member())
+    assert "Note removed." in layout_text(view)
+    assert (await cog.repo.get(1, "tt0")).added_note is None
+
+
+async def test_movie_list_goes_from_a_search_to_the_list(cog, channel):
+    await save(cog, 2)
+    view = (await search(cog)).followups[0]["view"]
+    await press(view, "Movie list", i := member())
+    [edit] = i.edits
+    hub = edit["view"]
+    assert view.is_finished() and hub is not view
+    assert "Movie 00" in layout_text(hub) and "Movie 01" in layout_text(hub)
+    await pick(hub, "tt1", member())  # cards open from it
+    assert layout_text(hub).startswith("## 🎬 Movie 01")
+
+    view = (await search(cog)).followups[0]["view"]
+    await pick(view, "tt1", in_server())  # a search result's card has it too
+    await press(view, "Movie list", i := member())
+    assert "Movie 00" in layout_text(i.edits[0]["view"])

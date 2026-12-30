@@ -13,6 +13,22 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.98.0 - 2026-12-30
+
+Edit your movie note, one way to rate, and a way back to the list from a search.
+
+### New
+
+- 🎬 **Edit note** on a movie's card changes the note you wrote when you added it, or
+  **Add note** if you left it empty. Only whoever added the movie sees it.
+- 🎬 **Movie list** on a movie search goes back to the server's list.
+
+### Changed
+
+- 🎬 A movie's card has one way to rate: **Rate & comment** (**Edit rating** once you
+  have). Its form has your score picked already, so changing just the score is one pick.
+  The rating menu on the card is gone.
+
 ## 1.97.0 - 2026-12-30
 
 Say something about a movie when you add it or rate it.
