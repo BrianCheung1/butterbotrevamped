@@ -78,10 +78,67 @@ class Emotes(commands.Cog):
 
     @group.command(
         name="copy",
-        description="Ask to add an emoji: paste one or a link, or upload an image.",
+        description="Ask to add an emoji: pick or paste one, or leave it empty for a form.",
     )
-    async def steal_emote(self, interaction: discord.Interaction) -> None:
+    @app_commands.describe(
+        emoji="A custom emoji or an image link; type a name to search your other "
+        "servers",
+        name="Its name here: letters, numbers and _ (empty keeps its own)",
+    )
+    async def steal_emote(
+        self,
+        interaction: discord.Interaction,
+        emoji: str | None = None,
+        name: str | None = None,
+    ) -> None:
+        """With an emoji, straight to the moderators; without, the form (for
+        an upload or a link)."""
+        if emoji:
+            if not emoji.lstrip().lower().startswith(("<", "http")):  # a name was typed
+                found = rules.by_name(self._known(interaction), emoji)
+                if found is None:
+                    await refuse(
+                        interaction,
+                        f"No single emoji called `{rules.clean_label(emoji)}` in your "
+                        "other servers that Butterbot is in. Pick one from the suggestions as you "
+                        "type, or paste the emoji or its link.",
+                    )
+                    return
+                emoji = found.code
+            await self._request(interaction, emoji, name, None)
+            return
+        if name:
+            await refuse(
+                interaction,
+                "Pick the emoji in `emoji` too, or leave both empty to open the "
+                "form (to upload an image).",
+            )
+            return
         await interaction.response.send_modal(CopyForm(self._request))
+
+    @steal_emote.autocomplete("emoji")
+    async def copy_autocomplete(
+        self, interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[str]]:
+        """Emojis from the bot's other servers, so copying one needs no Nitro."""
+        return [
+            app_commands.Choice(name=label, value=value)
+            for label, value in rules.suggestions(self._known(interaction), current)
+        ]
+
+    def _known(self, interaction: discord.Interaction) -> list[rules.Known]:
+        """Custom emojis from the bot's other servers that whoever asks is
+        also in: never this one (those are already here), and never a server
+        they aren't in, so its name and emojis stay private."""
+        here = getattr(interaction.guild, "id", None)
+        user_id = interaction.user.id
+        return [
+            rules.Known(e.name, e.id, e.animated, e.guild.name)
+            for e in self.bot.emojis
+            if e.guild_id != here
+            and e.available
+            and e.guild.get_member(user_id) is not None
+        ]
 
     async def copy_emoji_menu(
         self, interaction: discord.Interaction, message: discord.Message
@@ -185,13 +242,16 @@ class Emotes(commands.Cog):
             )
         # Every failure lands here: the request is already taken, so it must
         # end with an answer on the card and a DM, never stay half done.
-        except (IndexError, ValueError, discord.HTTPException) as e:
+        except Exception as e:
             if isinstance(e, discord.HTTPException):
                 reason = f"Discord said: {e.text or e}"
             elif isinstance(e, IndexError):
                 reason = "The request's image is gone."
-            else:  # discord.py can't tell what the file is: not a real image
+            elif isinstance(e, ValueError):  # discord.py can't tell what it is
                 reason = "That file isn't an image Discord can use."
+            else:  # a dropped connection, a timeout
+                reason = "Couldn't reach Discord. Ask again with `/emote copy`."
+                logger.exception(f"[EMOTE] :{name}: not added")
             logger.info(f"[EMOTE] :{name}: not added: {e}")
             await self._tell(asker, embeds.failure(
                 "Emoji not added",
@@ -220,6 +280,8 @@ class Emotes(commands.Cog):
                 )
             except LOOKUP_ERRORS as e:  # deleted, or the bot can't see it now
                 logger.info(f"Emoji request {message_id} can't be closed: {e}")
+            except Exception:  # taken already: still tell them, then go on
+                logger.exception(f"Emoji request {message_id} can't be closed")
             await self._tell_expired(saved)
 
     @expire_requests.before_loop

@@ -124,6 +124,7 @@ def interaction(user, server: Server) -> FakeInteraction:
 @pytest.fixture
 def cog(db, monkeypatch):
     bot = FakeBot(db)
+    bot.emojis = []  # custom emojis in the bot's servers
     bot.get_user = {REQUESTER.id: REQUESTER}.get
     bot.get_channel = {CHANNEL.id: CHANNEL}.get
     cog = Emotes(bot)
@@ -221,6 +222,22 @@ async def test_a_request_whose_image_is_gone_says_so(cog):
     posted = await request(cog, server)
     await press(posted.view, "Approve", i := posted.click(MOD, server, image=None))
     assert "image is gone" in layout_text(redrawn(i)) and server.emojis == []
+
+
+async def test_a_dropped_connection_still_answers_the_request(cog):
+    """The request is taken before the image is read: any failure must end
+    with an answer on the card and a DM, not live buttons nobody can use."""
+    server = Server()
+    posted = await request(cog, server)
+    i = posted.click(MOD, server)
+
+    async def read():
+        raise aiohttp.ClientConnectionError("reset")
+
+    i.message.attachments = [SimpleNamespace(read=read)]
+    await press(posted.view, "Approve", i)
+    assert "Couldn't reach Discord" in layout_text(redrawn(i))
+    assert REQUESTER.dms[-1].title.endswith("Emoji not added")
 
 
 async def test_denying_tells_the_requester(cog):
@@ -544,3 +561,84 @@ async def test_a_request_that_cant_be_saved_takes_its_card_down(cog, monkeypatch
     i = await submit(cog, Server())
     assert "Couldn't save your request" in i.followups[-1]["embed"].description
     assert len(deleted) == 1  # the request card
+
+
+def bot_emojis(cog, *emojis, outside=()) -> None:
+    """Custom emojis in the bot's servers: (name, id, server id). The
+    requester is in every server but those `outside`."""
+
+    def server(g):
+        def get_member(user_id):
+            return None if g in outside else SimpleNamespace(id=user_id)
+
+        return SimpleNamespace(name=f"Server {g}", get_member=get_member)
+
+    cog.bot.emojis = [
+        SimpleNamespace(name=n, id=i, animated=False, guild_id=g, available=True,
+                        guild=server(g))
+        for n, i, g in emojis
+    ]  # fmt: skip
+
+
+async def test_copy_with_an_emoji_skips_the_form(cog):
+    await cog.steal_emote.callback(
+        cog, i := interaction(REQUESTER, Server()), "<:pog:123>", "party"
+    )
+    assert not i.modals
+    assert "`:party:`" in layout_text(i.followups[0]["view"])
+
+
+async def test_a_typed_name_from_another_server_is_copied(cog):
+    bot_emojis(cog, ("wave", 77, 9))
+    await cog.steal_emote.callback(
+        cog, i := interaction(REQUESTER, Server()), "wave", None
+    )
+    assert "`:wave:`" in layout_text(i.followups[0]["view"])
+
+
+async def test_a_typed_name_nobody_has_is_refused(cog):
+    bot_emojis(cog, ("wave", 77, 9), ("wave", 78, 8))
+    for typed in ("nope", "wave"):  # no emoji, or two: which one?
+        i = interaction(REQUESTER, Server())
+        await cog.steal_emote.callback(cog, i, typed, None)
+        [refusal] = i.sent
+        assert refusal["ephemeral"] and "suggestions" in refusal["embed"].description
+
+
+async def test_a_name_without_an_emoji_is_refused(cog):
+    await cog.steal_emote.callback(
+        cog, i := interaction(REQUESTER, Server()), None, "x"
+    )
+    [refusal] = i.sent
+    assert refusal["ephemeral"] and "leave both empty" in refusal["embed"].description
+    assert not i.modals
+
+
+async def test_suggestions_come_from_the_bots_other_servers(cog):
+    bot_emojis(cog, ("pog", 1, 9), ("pogger", 2, 1), ("poggers", 3, 8))
+    here = interaction(REQUESTER, Server())  # server 1
+    choices = await cog.copy_autocomplete(here, "pog")
+    assert [(c.name, c.value) for c in choices] == [
+        ("pog (from Server 9)", "<:pog:1>"),
+        ("poggers (from Server 8)", "<:poggers:3>"),
+    ]  # pogger is already in this server
+
+
+async def test_servers_the_requester_isnt_in_stay_private(cog):
+    bot_emojis(cog, ("pog", 1, 9), ("pogsecret", 2, 7), outside={7})
+    here = interaction(REQUESTER, Server())
+    choices = await cog.copy_autocomplete(here, "pog")
+    assert [c.name for c in choices] == ["pog (from Server 9)"]
+    i = interaction(REQUESTER, Server())
+    await cog.steal_emote.callback(cog, i, "pogsecret", None)
+    assert i.sent[0]["ephemeral"] and not i.followups  # refused, not posted
+
+
+async def test_a_capitalised_link_isnt_read_as_a_name(cog, monkeypatch):
+    async def download(url):
+        return b"GIF89a"
+
+    monkeypatch.setattr(cog, "_download", download)
+    i = interaction(REQUESTER, Server())
+    await cog.steal_emote.callback(cog, i, "HTTPS://example.com/pog.png", "pog")
+    assert "`:pog:`" in layout_text(i.followups[0]["view"])  # posted

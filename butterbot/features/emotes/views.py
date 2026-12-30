@@ -58,7 +58,9 @@ class CopyForm(discord.ui.Modal):
         )
         self.add_item(
             discord.ui.TextDisplay(
-                "-# Tip: right-click a message with the emoji → Apps → **Copy emoji**"
+                "-# Tip: type its name in `/emote copy emoji:` to search your "
+                "other servers, or right-click a message with the emoji → Apps → "
+                "**Copy emoji**"
             )
         )
 

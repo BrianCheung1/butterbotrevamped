@@ -13,6 +13,16 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.103.0 - 2026-12-30
+
+Copy an emoji from your other servers without Nitro.
+
+### New
+
+- 😀 **`/emote copy` has an `emoji` option.** Type a name and it suggests custom emojis
+  from your other servers that Butterbot is also in; pick one (or paste an emoji or link) and it goes
+  straight to the moderators. Leave it empty for the form, to upload an image.
+
 ## 1.102.0 - 2026-12-30
 
 Emoji requests keep waiting through bot updates.
