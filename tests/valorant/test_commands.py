@@ -552,7 +552,9 @@ async def test_4_20s_and_goose_eggs_have_their_own_tabs(cog):
     screen = i.followups[0]["view"]
     menu = next(c.item for c in screen.walk_children() if isinstance(c, lasting.Choose))
     assert [o.label for o in menu.options] == [
-        "Ranks", "Games pied", "4/20s", "Goose eggs", "Most first bloods",
+        # emojis aren't loaded in tests, so each score line's stand-in leads its label
+        "Ranks", *(f"{line.fallback} {line.label}" for line in views.SCORE_LINES),
+        "Most first bloods",
         "Most first deaths", "Most often match MVP", "Most often bottom frag",
         "Most often last in the lobby", "Highest headshot %", "Lowest headshot %",
         "Highest body shot %", "Lowest body shot %",

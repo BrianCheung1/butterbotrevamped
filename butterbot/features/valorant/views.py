@@ -1487,7 +1487,11 @@ def boards() -> list[Board]:
     share boards."""
     return [
         Board(RANKS_TAB, "Ranks", lambda: Icon.WIN, "Current rank and RR"),
-        *(Board(line.mark, line.label, line.emoji, line.meaning.split(" • ")[0])
+        # A score line's own emoji (π) only once loaded: an option's emoji must
+        # be a real one, so until then its stand-in goes in the label.
+        *(Board(line.mark, line.label if line.icon() else
+                f"{line.fallback} {line.label}", line.icon,
+                line.meaning.split(" • ")[0])
           for line in SCORE_LINES),
         *(Board(line.mark, line.heading, lambda line=line: line.emoji, line.meaning)
           for line in SHARE_LINES),
@@ -1578,7 +1582,7 @@ def leaderboard_post(
                 discord.SelectOption(
                     label=b.label,
                     value=state.to(board=b.key, page=0),
-                    emoji=as_emoji(b.emoji()),
+                    emoji=as_emoji(b.emoji()),  # None while it isn't loaded
                     description=clip(b.about, 100),
                     default=b.key == state.board,
                 )
