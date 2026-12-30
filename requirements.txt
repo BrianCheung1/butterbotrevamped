@@ -3,7 +3,7 @@ aiohttp==3.11.18
 aiosqlite==0.21.0
 colorama==0.4.6
 discord.py==2.7.1
-davey==0.2.2  # Discord's end-to-end encrypted voice (DAVE), for music
+davey==0.1.7  # Discord's encrypted voice (DAVE), for music. Not 0.2+: discord.py 2.7.1 never runs its key changes, so nobody hears the bot (discord.py #10557; raise it once #10548 is released)
 PyNaCl==1.5.0  # voice encryption, for music
 pillow==13.0.0
 python-dotenv==1.2.4

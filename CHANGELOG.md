@@ -15,12 +15,14 @@ the rebuilt bot.
 
 ## 1.95.1 - 2026-12-30
 
-Music finds more songs on SoundCloud.
+Music can be heard, and finds more songs on SoundCloud.
 
 ### Fixed
 
 - 🎵 When YouTube won't answer the bot, `/play` now tries SoundCloud's top 5 results
   instead of only the first, so a song whose top result is locked still plays.
+- 🎵 Songs can be heard now: the bot's voice was sent encrypted in a way Discord's apps
+  couldn't play.
 
 ## 1.95.0 - 2026-12-29
 

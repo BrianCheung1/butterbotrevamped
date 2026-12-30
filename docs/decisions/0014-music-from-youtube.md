@@ -58,3 +58,11 @@ confirm you're not a bot": it blocks the Oracle server's address on and off.
   "from SoundCloud" and links there. Its catalogue is thinner: big labels' songs are
   often only a re-upload, a remix or nothing. A pasted YouTube link can't fall back, so
   the player is asked to type the song's name.
+
+## Update (2026-12-30): davey stays below 0.2
+
+With davey 0.2.x the bot sent audio (about 60 packets a second) that nobody heard: davey
+0.2 moved key setup into `prepare_transition`, which discord.py 2.7.1 never calls
+(discord.py issue #10557; the fix is PR #10548). `davey==0.1.7` is pinned, as discord.py's
+maintainers advise, until a discord.py release includes that PR. 0.1.7 misses 0.2.2's
+fixes for crashes on malformed MLS messages from the voice server.
