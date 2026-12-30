@@ -117,7 +117,7 @@ the bot redraws it without a click.
 | `/profile` Stats buttons | No | Dynamic item (`riot/cog.py`) |
 | `/leaderboard`, `/valorant leaderboard`, `/tft leaderboard` | No: each click draws the board as it is then | `core.lasting` (decision 0015): owner and state in each custom_id |
 | `/help`, `/patchnotes` | No | `core.lasting` |
-| Bet card (`/bet valorant`) | After each stake, when betting closes, and when it's settled or given back | Dynamic item `bet:{id}:{action}` (`bets/views.py`); the bet and its stakes are in `bets` / `bet_stakes` (decision 0017). Its Mod tools panel is private, 5 min |
+| Bet card (`/bet valorant`) | After each stake, when betting closes (on time or by a mod), and when a mod settles it or it's given back | Dynamic item `bet:{id}:{action}` (`bets/views.py`); the bet and its stakes are in `bets` / `bet_stakes` (decision 0017). Its Mod tools panel is private, 5 min |
 | Emote request (mods) | Once answered, or by the hourly expiry check | `core.lasting` buttons; the request is in `emote_requests` (decision 0016), its image on the message |
 | Link buttons (mod log Jump to message, `/invite`, Tracker.gg) | No | Links: nothing to answer |
 

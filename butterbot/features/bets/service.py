@@ -1,7 +1,7 @@
-"""Opening, staking on and settling bets. Valorant games come from the
-Valorant feature's `game_after` (bot.valorant), passed in by the cog."""
+"""Opening, staking on and settling bets. A mod posts each result; the job
+only gives back the bets nobody settled."""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -11,9 +11,6 @@ from butterbot.features.bets.repository import Bet, BetRepository
 from butterbot.features.bets.rules import Result
 from butterbot.features.economy import rules as economy_rules
 from butterbot.features.economy.errors import EconomyError
-from butterbot.features.valorant.rules import parse_time
-
-FindGame = Callable[[Bet], Awaitable[dict | None]]
 
 
 class TooManyBets(EconomyError):
@@ -53,7 +50,6 @@ class BetService:
         by: int,
         puuid: str,
         player: str,
-        region: str,
         minutes: int | None = None,
     ) -> Bet:
         if len(await self.repo.open_in(guild_id)) >= rules.OPEN_LIMIT:
@@ -61,7 +57,7 @@ class BetService:
         now = self.clock()
         closes = now + timedelta(minutes=rules.window(minutes))
         return await self.repo.open(
-            guild_id, channel_id, by, puuid, player, region, now, closes
+            guild_id, channel_id, by, puuid, player, now, closes
         )
 
     async def place(
@@ -75,39 +71,17 @@ class BetService:
         amount = economy_rules.parse_amount(text, wallet)
         return await self.repo.place(bet_id, user_id, side, amount, self.clock())
 
-    async def settle_due(self, find_game: FindGame) -> list[Closed]:
-        """Settle every bet whose betting closed and whose game is over;
-        give back the ones with no game after WAIT_LIMIT. A lookup that fails
-        leaves its bet for the next run."""
+    async def give_back_forgotten(self) -> list[Closed]:
+        """Give back every bet no mod settled within GIVE_BACK_AFTER of
+        betting closing."""
         closed = []
         for bet in await self.repo.waiting():
             now = self.clock()
-            if bet.taking(now):
+            if now - bet.closes_at < rules.GIVE_BACK_AFTER:
                 continue
-            game = await find_game(bet)
-            if game is None:
-                if now - bet.closes_at >= rules.WAIT_LIMIT:
-                    stakes = await self.repo.stakes(bet.id)
-                    refunds = rules.pool(stakes, None, None).refunds
-                    result = Result(None, {}, refunds, "No game was played in time")
-                    done = await self._close(bet, result, now)
-                    if done:
-                        closed.append(done)
-                continue
-            winner, why = rules.outcome(game, bet.puuid)
-            started = parse_time(game["started_at"])
-            stakes = await self.repo.stakes(bet.id)
-            result = rules.pool(stakes, winner, started)
-            if why:
-                result = Result(None, {}, result.refunds, why)
-            elif not result.payouts and not result.why:
-                late = "Every stake came after the game started"
-                result = Result(winner, {}, result.refunds, late)
-            done = await self._close(
-                bet, result, now, game["id"], started,
-                note=None if why else rules.score(game, bet.puuid),
-            )  # fmt: skip
-            if done:
+            result = rules.pool(await self.repo.stakes(bet.id), None)
+            why = Result(None, {}, result.refunds, "No mod posted a result in time")
+            if done := await self._close(bet, why, now):
                 closed.append(done)
         return closed
 
@@ -115,41 +89,36 @@ class BetService:
         bet = await self.repo.get(bet_id)
         if bet is None:
             return None
-        result = rules.pool(await self.repo.stakes(bet_id), None, None)
+        result = rules.pool(await self.repo.stakes(bet_id), None)
         return await self._close(
-            bet, Result(None, {}, result.refunds), self.clock(),
-            note=f"Cancelled by {by_name}",
-        )  # fmt: skip
+            bet, result, self.clock(), note=f"Cancelled by {by_name}"
+        )
 
-    def can_settle_by_hand(self, bet: Bet) -> bool:
-        """Only once the game should be over and the job hasn't read it: a
-        mod can't pay out a game still being played."""
-        return bet.closes_at + rules.HAND_SETTLE_AFTER <= self.clock()
+    def can_settle(self, bet: Bet) -> bool:
+        """A result once betting has closed (a mod can close it early)."""
+        return bet.status == rules.Status.OPEN and not bet.taking(self.clock())
 
-    async def settle_by_hand(
-        self, bet_id: int, winner: str, by_name: str
-    ) -> Closed | None:
-        """A mod's result, for when the game can't be read. Every stake
-        counts: there's no game start to check them against."""
+    async def close_betting(self, bet_id: int) -> Bet | None:
+        """A mod closing betting early (the game started)."""
+        if not await self.repo.close_betting(bet_id, self.clock()):
+            return None
+        return await self.repo.get(bet_id)
+
+    async def settle(self, bet_id: int, winner: str, by_name: str) -> Closed | None:
+        """A mod's result: the winners share the pot."""
         bet = await self.repo.get(bet_id)
-        if bet is None or not self.can_settle_by_hand(bet):
-            return None  # the game may still be on: the result isn't known yet
-        result = rules.pool(await self.repo.stakes(bet_id), winner, None)
+        if bet is None or not self.can_settle(bet):
+            return None
+        result = rules.pool(await self.repo.stakes(bet_id), winner)
         return await self._close(
             bet, result, self.clock(), note=f"Settled by {by_name}"
         )
 
     async def _close(
-        self,
-        bet: Bet,
-        result: Result,
-        now: datetime,
-        match_id: str | None = None,
-        started: datetime | None = None,
-        note: str | None = None,
+        self, bet: Bet, result: Result, now: datetime, note: str | None = None
     ) -> Closed | None:
         if not result.payouts and result.why:  # given back: the reason first
             note = f"{result.why} • {note}" if note else result.why
-        if not await self.repo.close(bet.id, result, now, match_id, started, note):
+        if not await self.repo.close(bet.id, result, now, note):
             return None
         return Closed(await self.repo.get(bet.id), result)

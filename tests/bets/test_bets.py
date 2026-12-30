@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from butterbot.features.bets import rules, views
+from butterbot.features.bets import rules
 from butterbot.features.bets.cog import Bets
 from butterbot.features.bets.rules import LOSE, WIN, Status
 from butterbot.features.riot.repository import Link
@@ -47,18 +47,13 @@ async def bot(db):
     async def locate(name, tag, region=None):
         return "na", "p1"
 
-    async def game_after(puuid, region, since):
-        return bot.found_game
-
     async def players():
         return [PLAYER]
 
-    bot.found_game = None  # what game_after finds
     bot.valorant = SimpleNamespace(
         api=SimpleNamespace(configured=True),
         repo=SimpleNamespace(all=players),
         locate=locate,
-        game_after=game_after,
     )
     bot.channel = FakeChannel(7)
     bot.channel.guild = SimpleNamespace(
@@ -101,13 +96,9 @@ async def stake(cog, bot, card, user, label, amount):
     return submitted
 
 
-def game(mine, theirs, start=T0 + MIN):
-    return {
-        "id": "m1", "map": "Ascent",
-        "started_at": start.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
-        "rounds": {"red": mine, "blue": theirs},
-        "players": [{"puuid": "p1", "team": "Red"}],
-    }  # fmt: skip
+async def mod_tools(cog, bot, card, user=MOD):
+    await press(card, "Mod tools", click := interaction(bot, user))
+    return click.sent[0]["view"]
 
 
 async def test_a_mod_opens_a_card_anyone_can_bet_on(cog, bot):
@@ -155,48 +146,58 @@ async def test_the_player_can_only_bet_on_themselves_to_win(cog, bot):
     assert await bot.wallet(B.id) == 9_900
 
 
-async def test_the_game_settles_it_and_late_stakes_go_back(cog, bot):
+async def test_a_mod_closes_betting_then_posts_the_result(cog, bot):
     _, card = await open_bet(cog, bot)
     await stake(cog, bot, card, A, "Bet Win", "1000")
     await stake(cog, bot, card, B, "Bet Lose", "3000")
-    bot.bets.clock.now = T0 + 2 * MIN  # after the game started, still open
-    await stake(cog, bot, card, C, "Bet Lose", "500")
+    await stake(cog, bot, card, C, "Bet Lose", "1000")
 
-    bot.bets.clock.now = T0 + 6 * MIN
-    await cog.settle_bets.coro(cog)  # betting closed, no game yet
-    assert await bot.bets.repo.waiting()
-    bot.found_game = game(13, 7)
-    await cog.settle_bets.coro(cog)
-    assert await bot.bets.repo.waiting() == []
-    assert await bot.wallet(A.id) == 9_000 + 4_000
-    assert await bot.wallet(B.id) == 7_000
-    assert await bot.wallet(C.id) == 10_000  # placed after the start: given back
-    await assert_books_balance(bot, A.id, B.id, C.id)
+    tools = await mod_tools(cog, bot, card)
+    off = {c.label: c.disabled for c in items(tools) if hasattr(c, "label")}
+    assert off["They won"] and off["They lost"] and not off["Close betting"]
+    await press(tools, "Close betting", interaction(bot, MOD))
+    assert "Betting closed" in layout_text(tools)
     bet = await bot.bets.repo.get(1)
+    assert not bet.taking(bot.bets.clock.now)
     shown = layout_text(bot.channel.messages[bet.message_id].edits[-1]["view"])
-    assert "✅ **Win** • 13-7 on Ascent" in shown and "<@2> $4,000" in shown
-    assert "given back" in shown
+    assert "a mod posts the result" in shown  # the Bet buttons are gone
+
+    await press(tools, "They won", interaction(bot, MOD))
+    assert "Settled: **Win**" in layout_text(tools)
+    assert await bot.wallet(A.id) == 9_000 + 5_000  # the whole pot
+    assert await bot.wallet(B.id) == 7_000 and await bot.wallet(C.id) == 9_000
+    bet = await bot.bets.repo.get(1)
+    assert bet.status == Status.SETTLED and bet.note == "Settled by Mod"
+    shown = layout_text(bot.channel.messages[bet.message_id].edits[-1]["view"])
+    assert "✅ **Win** • Settled by Mod" in shown and "<@2> $5,000" in shown
+    await assert_books_balance(bot, A.id, B.id, C.id)
 
 
-async def test_a_remade_game_gives_every_stake_back(cog, bot):
+async def test_a_one_sided_bet_says_why_it_was_given_back(cog, bot):
     _, card = await open_bet(cog, bot)
     await stake(cog, bot, card, A, "Bet Win", "1000")
-    await stake(cog, bot, card, B, "Bet Lose", "1000")
     bot.bets.clock.now = T0 + 6 * MIN
-    bot.found_game = game(1, 0)
+    tools = await mod_tools(cog, bot, card)
+    await press(tools, "They won", interaction(bot, MOD))
+    bet = await bot.bets.repo.get(1)
+    assert bet.status == Status.REFUNDED and bet.winner == WIN
+    assert bet.note == "No one was on the other side • Settled by Mod"
+    assert await bot.wallet(A.id) == 10_000
+    await assert_books_balance(bot, A.id)
+
+
+async def test_a_forgotten_bet_is_given_back(cog, bot):
+    _, card = await open_bet(cog, bot)
+    await stake(cog, bot, card, A, "Bet Win", "1000")
+    bot.bets.clock.now = T0 + 6 * MIN
+    await cog.settle_bets.coro(cog)
+    assert (await bot.bets.repo.get(1)).status == Status.OPEN
+    bot.bets.clock.now = T0 + 5 * MIN + rules.GIVE_BACK_AFTER
     await cog.settle_bets.coro(cog)
     bet = await bot.bets.repo.get(1)
-    assert bet.status == Status.REFUNDED and bet.note == "The game was remade"
-    assert await bot.wallet(A.id) == await bot.wallet(B.id) == 10_000
-    await assert_books_balance(bot, A.id, B.id)
-
-
-async def test_no_game_in_time_gives_every_stake_back(cog, bot):
-    _, card = await open_bet(cog, bot)
-    await stake(cog, bot, card, A, "Bet Win", "1000")
-    bot.bets.clock.now = T0 + 6 * MIN + rules.WAIT_LIMIT
-    await cog.settle_bets.coro(cog)
-    assert (await bot.bets.repo.get(1)).status == Status.REFUNDED
+    assert (
+        bet.status == Status.REFUNDED and bet.note == "No mod posted a result in time"
+    )
     assert await bot.wallet(A.id) == 10_000
     await assert_books_balance(bot, A.id)
 
@@ -208,30 +209,21 @@ async def test_betting_closes_on_time(cog, bot):
     assert click.sent[0]["ephemeral"] and click.modals == []
 
 
-async def test_mod_tools_cancel_or_settle_by_hand(cog, bot):
+async def test_mod_tools_are_for_mods_and_can_give_it_all_back(cog, bot):
     _, card = await open_bet(cog, bot)
     await stake(cog, bot, card, A, "Bet Win", "1000")
     await stake(cog, bot, card, B, "Bet Lose", "1000")
 
     await press(card, "Mod tools", someone := interaction(bot, C))
-    assert (
-        someone.sent[0]["ephemeral"]
-        and "Only mods" in someone.sent[0]["embed"].description
-    )
+    assert someone.sent[0]["ephemeral"]
+    assert "Only mods" in someone.sent[0]["embed"].description
 
-    await press(card, "Mod tools", click := interaction(bot, MOD))
-    tools = click.sent[0]["view"]
-    assert isinstance(tools, views.ModTools)
-    labels = {c.label: c.disabled for c in items(tools) if hasattr(c, "label")}
-    assert labels["They won"] and not labels["Give every stake back"]  # still open
-
-    bot.bets.clock.now = T0 + 6 * MIN + rules.HAND_SETTLE_AFTER
-    await press(card, "Mod tools", click := interaction(bot, MOD))
-    tools = click.sent[0]["view"]
-    await press(tools, "They lost", interaction(bot, MOD))
-    assert "Settled: **Lose**" in layout_text(tools)
-    assert await bot.wallet(B.id) == 11_000 and await bot.wallet(A.id) == 9_000
-    assert (await bot.bets.repo.get(1)).note == "Settled by Mod"
+    tools = await mod_tools(cog, bot, card)
+    await press(tools, "Give every stake back", interaction(bot, MOD))
+    assert await bot.wallet(A.id) == await bot.wallet(B.id) == 10_000
+    bet = await bot.bets.repo.get(1)
+    assert bet.status == Status.REFUNDED and bet.note == "Cancelled by Mod"
+    assert all(c.disabled for c in items(tools) if hasattr(c, "label"))
     await assert_books_balance(bot, A.id, B.id)
 
 
@@ -239,11 +231,10 @@ async def test_a_bet_is_paid_once(cog, bot):
     _, card = await open_bet(cog, bot)
     await stake(cog, bot, card, A, "Bet Win", "1000")
     await stake(cog, bot, card, B, "Bet Lose", "1000")
+    assert await bot.bets.settle(1, WIN, "Mod") is None  # still taking stakes
     bot.bets.clock.now = T0 + 6 * MIN
-    assert await bot.bets.settle_by_hand(1, WIN, "Mod") is None  # game may be on
-    bot.bets.clock.now += rules.HAND_SETTLE_AFTER
-    assert await bot.bets.settle_by_hand(1, WIN, "Mod")
-    assert await bot.bets.settle_by_hand(1, LOSE, "Mod") is None
+    assert await bot.bets.settle(1, WIN, "Mod")
+    assert await bot.bets.settle(1, LOSE, "Mod") is None
     assert await bot.bets.cancel(1, "Mod") is None
     assert await bot.wallet(A.id) == 11_000
     await assert_books_balance(bot, A.id, B.id)
@@ -257,7 +248,7 @@ async def test_a_server_can_have_only_a_few_bets_waiting(cog, bot):
 
 
 async def open_bet_raw(bot):
-    return await bot.bets.open(5, 7, MOD.id, "p1", "Jett#NA1", "na")
+    return await bot.bets.open(5, 7, MOD.id, "p1", "Jett#NA1")
 
 
 async def test_a_mod_with_money_on_it_cant_touch_it(cog, bot):
@@ -269,36 +260,3 @@ async def test_a_mod_with_money_on_it_cant_touch_it(cog, bot):
     assert click.sent[0]["ephemeral"] and "money on this bet" in (
         click.sent[0]["embed"].description
     )
-
-
-async def test_a_one_sided_bet_says_why_it_was_given_back(cog, bot):
-    _, card = await open_bet(cog, bot)
-    await stake(cog, bot, card, A, "Bet Win", "1000")
-    bot.bets.clock.now = T0 + 6 * MIN
-    bot.found_game = game(13, 7)
-    await cog.settle_bets.coro(cog)
-    bet = await bot.bets.repo.get(1)
-    assert bet.status == Status.REFUNDED and bet.winner == WIN
-    assert bet.note == "No one was on the other side • 13-7 on Ascent"
-    assert await bot.wallet(A.id) == 10_000
-
-
-async def test_a_busy_account_lookup_uses_the_saved_account(cog, bot):
-    from butterbot.features.valorant.api import ApiUnavailable
-
-    async def down(name, tag, region=None):
-        raise ApiUnavailable("status 503")
-
-    bot.valorant.locate = down
-    bet, _ = await open_bet(cog, bot)
-    assert bet.puuid == "p1"
-
-
-async def test_bets_are_given_back_when_valorant_goes_away(cog, bot):
-    _, card = await open_bet(cog, bot)
-    await stake(cog, bot, card, A, "Bet Win", "1000")
-    bot.valorant = None
-    bot.bets.clock.now = T0 + 6 * MIN + rules.WAIT_LIMIT
-    await cog.settle_bets.coro(cog)
-    assert await bot.wallet(A.id) == 10_000
-    await assert_books_balance(bot, A.id)

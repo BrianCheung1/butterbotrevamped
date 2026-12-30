@@ -511,7 +511,7 @@ CREATE TABLE IF NOT EXISTS emote_requests (
 
 -- Bets on a Valorant player's next game (decision 0017). A stake leaves the
 -- wallet when placed (Reason.BET) and comes back as winnings or a refund
--- when the bet settles. Times are clock.to_db_time.
+-- when a mod settles the bet. Times are clock.to_db_time.
 CREATE TABLE IF NOT EXISTS bets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     guild_id INTEGER NOT NULL,
@@ -520,13 +520,10 @@ CREATE TABLE IF NOT EXISTS bets (
     created_by INTEGER NOT NULL,
     puuid TEXT NOT NULL,
     player TEXT NOT NULL, -- name#tag as Riot writes it, for the card
-    region TEXT NOT NULL,
     opened_at TEXT NOT NULL,
     closes_at TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'open', -- open, settled, refunded
     winner TEXT, -- the side that won: win or lose
-    match_id TEXT,
-    game_started_at TEXT, -- the game's start: stakes placed after it went back
     note TEXT, -- why it was refunded, or who settled it by hand
     settled_at TEXT
 );

@@ -83,8 +83,6 @@ def _ended(bet: Bet, result: Result | None, stakes: list[Stake]) -> str:
                 shown.append(f"and {len(won) - SHOWN_WINNERS} more")
             line += f"\n{embeds.plural(len(won), 'winner')} shared {money(pot)}: "
             line += ", ".join(shown)
-        if result is not None and result.refunds:
-            line += "\n-# Stakes placed after the game started were given back."
         return line
     why = discord.utils.escape_markdown(bet.note) if bet.note else "Cancelled"
     return f"↩️ **Every stake was given back**: {why}."
@@ -103,7 +101,7 @@ def card(
         status = f"{Icon.TIME} Betting closes {embeds.relative(bet.closes_at)}"
         color = Color.INFO
     else:
-        status = f"{Icon.TIME} Betting closed • waiting for the game to end"
+        status = f"{Icon.TIME} Betting closed • a mod posts the result after the game"
         color = Color.WARNING
     return layout.card(
         layout.text(head),
@@ -111,8 +109,8 @@ def card(
         layout.text(_sides(stakes)),
         layout.text(status),
         layout.small(
-            "Pool bet: the losing side's money goes to the winners • Stakes "
-            "placed after the game started go back • Settles from the game itself"
+            "Pool bet: the losing side's money goes to the winners • "
+            "A mod posts the result"
         ),
         color=color,
     )
@@ -152,33 +150,33 @@ def stake_description(side: str, wallet: int) -> str:
 
 
 class ModTools(OwnedLayout):
-    """A mod's private tools for one bet: give every stake back, or settle it
-    by hand when the game can't be read."""
+    """A mod's private tools for one bet: close betting early, post the
+    result once betting has closed, or give every stake back."""
 
     def __init__(
         self,
         owner_id: int,
         bet: Bet,
         cancel: Callable[[discord.Interaction], Awaitable[None]],
+        close_betting: Callable[[discord.Interaction], Awaitable[None]],
         settle: Callable[[discord.Interaction, str], Awaitable[None]],
         can_settle: Callable[[], bool],
     ) -> None:
         super().__init__(owner_id, timeout=300)
-        self.bet, self.cancel, self.settle = bet, cancel, settle
-        self.can_settle = can_settle
+        self.bet, self.cancel, self.close_betting = bet, cancel, close_betting
+        self.settle, self.can_settle = settle, can_settle
         self.notice: str | None = None
+        self.done = False  # settled or given back from here
 
     def draw(self) -> None:
         lines = f"## 🛠️ Bet #{self.bet.id}\n{question(self.bet)}"
         if self.notice:
             lines += f"\n{self.notice}"
-        done = self.notice is not None
         ready = self.can_settle()
-        unlocks = embeds.relative(self.bet.closes_at + rules.HAND_SETTLE_AFTER)
         hint = (
-            "Settle by hand only if the game can't be read: it pays out now."
+            "Post the result once their game is over: it pays out right away."
             if ready
-            else f"Settling by hand unlocks {unlocks}, once the game should be over."
+            else "Close betting when their game starts, then post the result after it."
         )
         self.add_item(layout.card(layout.text(lines), layout.small(hint)))
 
@@ -188,13 +186,18 @@ class ModTools(OwnedLayout):
         async def lost(interaction: discord.Interaction) -> None:
             await self.settle(interaction, rules.LOSE)
 
-        can_settle = ready and not done
+        live = not self.done
+        can_settle = ready and live
         self.add_item(
             layout.row(
-                layout.button("Give every stake back", None if done else self.cancel,
-                              emoji="↩️", style=discord.ButtonStyle.danger),
-                layout.button("They won", won if can_settle else None, emoji=Icon.WIN),
+                layout.button("They won", won if can_settle else None, emoji=Icon.WIN,
+                              style=discord.ButtonStyle.success),
                 layout.button("They lost", lost if can_settle else None,
-                              emoji=Icon.LOSS),
+                              emoji=Icon.LOSS, style=discord.ButtonStyle.danger),
+                layout.button("Close betting",
+                              self.close_betting if live and not ready else None,
+                              emoji="🔒"),
+                layout.button("Give every stake back", self.cancel if live else None,
+                              emoji="↩️"),
             )
         )  # fmt: skip

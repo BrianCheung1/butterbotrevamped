@@ -328,24 +328,6 @@ class ValorantService:
         found = (account.get("region") or "").lower()
         return region or found or rules.DEFAULT_REGION, account.get("puuid")
 
-    async def game_after(self, puuid: str, region: str, since: datetime) -> dict | None:
-        """The first Competitive game of theirs that started at `since` or
-        later, as a saved game (rules.compact_game), once Riot lists it (so
-        it's over); None until then. About 4 requests, in the background."""
-        entries, _ = rules.history_entries(
-            await self.api.history(puuid, region, 0, LATER)
-        )
-        found = sorted(
-            (rules.parse_time(start), mid)
-            for mid, start in entries
-            if rules.parse_time(start) >= since
-        )
-        if not found:
-            return None
-        mid = found[0][1]
-        game = rules.compact_game(await self.api.game(mid, region, LATER))
-        return game if game is not None and game["id"] == mid else None
-
     async def find_account(
         self, name: str, tag: str, region: str | None = None
     ) -> tuple[str, str, str, str | None]:

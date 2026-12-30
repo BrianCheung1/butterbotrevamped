@@ -19,13 +19,13 @@ Bet on your friends' Valorant games.
 
 ### New
 
-- 🎲 **`/bet valorant`**: a mod opens a bet on a saved player's next Competitive game,
-  and for a few minutes anyone can bet on **Win** or **Lose** from the card. When the
-  game ends, the losing side's money goes to the winners, shared by how much each bet.
-  It settles itself from the game; stakes placed after the game started go back, and so
-  does everything after a remake, a draw, or no game within 3 hours. Mods without money on it can give
-  every stake back, or settle it by hand once the game should be over. If you've linked your Riot account, you can only bet
-  on yourself to win.
+- 🎲 **`/bet valorant`**: a mod opens a bet on a saved player's next game, and for a few
+  minutes anyone can bet on **Win** or **Lose** from the card. After the game a mod posts
+  the result, and the losing side's money goes to the winners, shared by how much each
+  bet. A mod can close betting early when the game starts, or give every stake back (a
+  remake, a dodge). Mods with money on a bet can't settle it. A bet no mod settles
+  within 6 hours is given back. If you've linked your Riot account, you can only bet on
+  yourself to win.
 
 ## 1.107.0 - 2026-12-30
 

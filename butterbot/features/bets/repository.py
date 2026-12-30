@@ -36,13 +36,10 @@ class Bet:
     created_by: int
     puuid: str
     player: str
-    region: str
     opened_at: datetime
     closes_at: datetime
     status: str
     winner: str | None
-    match_id: str | None
-    game_started_at: datetime | None
     note: str | None
     settled_at: datetime | None
 
@@ -60,11 +57,10 @@ class Bet:
 
 
 COLUMNS = (
-    "id, guild_id, channel_id, message_id, created_by, puuid, player, region, "
-    "opened_at, closes_at, status, winner, match_id, game_started_at, note, "
-    "settled_at"
+    "id, guild_id, channel_id, message_id, created_by, puuid, player, "
+    "opened_at, closes_at, status, winner, note, settled_at"
 )
-TIMES = {8, 9, 13, 15}  # columns written with to_db_time
+TIMES = {7, 8, 12}  # columns written with to_db_time
 
 
 def _bet(row) -> Bet:
@@ -95,16 +91,15 @@ class BetRepository:
         created_by: int,
         puuid: str,
         player: str,
-        region: str,
         opened_at: datetime,
         closes_at: datetime,
     ) -> Bet:
         async with self.db.transaction():
             row = await self._one(
                 "INSERT INTO bets (guild_id, channel_id, created_by, puuid, player, "
-                "region, opened_at, closes_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                "opened_at, closes_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
                 f"RETURNING {COLUMNS}",
-                (guild_id, channel_id, created_by, puuid, player, region,
+                (guild_id, channel_id, created_by, puuid, player,
                  to_db_time(opened_at), to_db_time(closes_at)),
             )  # fmt: skip
         return _bet(row)
@@ -168,26 +163,28 @@ class BetRepository:
             )
         return wallet
 
+    async def close_betting(self, bet_id: int, now: datetime) -> bool:
+        """Stop taking stakes now; False when it had already stopped."""
+        async with self.db.transaction():
+            row = await self._one(
+                "UPDATE bets SET closes_at = ? "
+                "WHERE id = ? AND status = ? AND closes_at > ? RETURNING id",
+                (to_db_time(now), bet_id, Status.OPEN, to_db_time(now)),
+            )
+        return row is not None
+
     async def close(
-        self,
-        bet_id: int,
-        result: rules.Result,
-        now: datetime,
-        match_id: str | None = None,
-        started: datetime | None = None,
-        note: str | None = None,
+        self, bet_id: int, result: rules.Result, now: datetime, note: str | None = None
     ) -> bool:
         """Pay a bet out (or give it back) once: False when it was already
-        closed, by the job or a mod at the same moment."""
+        closed, by another mod or the job at the same moment."""
         status = Status.SETTLED if result.payouts else Status.REFUNDED
         async with self.db.transaction():
             row = await self._one(
-                "UPDATE bets SET status = ?, winner = ?, match_id = ?, "
-                "game_started_at = ?, note = ?, settled_at = ? "
+                "UPDATE bets SET status = ?, winner = ?, note = ?, settled_at = ? "
                 "WHERE id = ? AND status = ? RETURNING id",
-                (status, result.winner, match_id,
-                 to_db_time(started) if started else None, note or result.why,
-                 to_db_time(now), bet_id, Status.OPEN),
+                (status, result.winner, note or result.why, to_db_time(now),
+                 bet_id, Status.OPEN),
             )  # fmt: skip
             if row is None:
                 return False

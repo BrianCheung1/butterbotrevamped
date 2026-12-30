@@ -1,5 +1,5 @@
 """/bet valorant: a mod opens a pool bet on a saved Valorant player's next
-Competitive game; anyone bets from the card; a job settles it from the game."""
+game; anyone bets from the card; after the game a mod posts the result."""
 
 import discord
 from discord import app_commands
@@ -19,11 +19,10 @@ from butterbot.features.economy.hints import EconomyRefusals
 from butterbot.features.economy.rules import IN_BLACKJACK
 from butterbot.features.economy.views import AmountModal
 from butterbot.features.valorant.api import ValorantError
-from butterbot.features.valorant.rules import DEFAULT_REGION
 
 logger = setup_logger("Bets")
 
-NO_VALORANT = "Valorant isn't set up on this bot right now, so bets can't open."
+NO_VALORANT = "The Valorant feature isn't running right now, so bets can't open."
 NOT_SAVED = (
     "Pick a player from the list: bets are on players saved to the Valorant "
     "leaderboard. Look them up with `/valorant mmr` first to add them."
@@ -33,7 +32,6 @@ SERVER_ONLY = (
     "Add it with `/invite`."
 )
 MODS_ONLY = "Only mods can use a bet's tools."
-NO_ACCOUNT = "Couldn't look up that player's account right now. Try again in a minute."
 YOUR_STAKE = "You have money on this bet, so another mod has to cancel or settle it."
 
 
@@ -60,9 +58,8 @@ class Bets(EconomyRefusals, commands.Cog):
 
     @property
     def valorant(self):
-        """The Valorant feature's service (set by its cog), or None."""
-        service = getattr(self.bot, "valorant", None)
-        return service if service is not None and service.api.configured else None
+        """The Valorant feature's service (set by its cog): its saved players."""
+        return getattr(self.bot, "valorant", None)
 
     # ---------------- Opening ----------------
 
@@ -123,18 +120,18 @@ class Bets(EconomyRefusals, commands.Cog):
             await refuse(interaction, NOT_SAVED)
             return
         await interaction.response.defer()
-        try:
-            region, puuid = await valorant.locate(saved["name"], saved["tag"])
-        except ValorantError:  # the lookup is busy or down: the saved account
-            region, puuid = DEFAULT_REGION, None
-        puuid = puuid or saved.get("puuid")
-        if not puuid:
-            await refuse(interaction, NO_ACCOUNT)
-            return
+        # Their account tells the player apart (a /link), so they can only
+        # bet on themselves to win. Unknown: no one is held to that.
+        puuid = saved.get("puuid")
+        if not puuid and valorant.api.configured:
+            try:
+                _, puuid = await valorant.locate(saved["name"], saved["tag"])
+            except ValorantError as e:
+                logger.info(f"[BET] no account for {saved['name']}: {e}")
         shown = f"{saved['name']}#{saved['tag']}"
         bet = await self.service.open(
             interaction.guild.id, interaction.channel.id, interaction.user.id,
-            puuid, shown, region, minutes,
+            puuid or "", shown, minutes,
         )  # fmt: skip
         message = await interaction.followup.send(
             view=views.post(bet, [], self.service.clock()), wait=True
@@ -226,15 +223,26 @@ class Bets(EconomyRefusals, commands.Cog):
             closed = await self.service.cancel(bet.id, name)
             await self._after_mod(click, tools, closed, "↩️ Every stake was given back.")
 
+        async def close_betting(click: discord.Interaction) -> None:
+            closed = await self.service.close_betting(bet.id)
+            if closed is not None:
+                tools.bet = closed
+                self._drawn_closed.add(bet.id)
+                await self._redraw(closed)
+            tools.notice = (
+                "🔒 Betting closed." if closed else "Betting had already closed."
+            )
+            await tools.show(click)
+
         async def settle(click: discord.Interaction, winner: str) -> None:
-            closed = await self.service.settle_by_hand(bet.id, winner, name)
+            closed = await self.service.settle(bet.id, winner, name)
             await self._after_mod(
                 click, tools, closed, f"✅ Settled: **{rules.SIDES[winner]}**."
             )
 
         tools = views.ModTools(
-            interaction.user.id, bet, cancel, settle,
-            lambda: self.service.can_settle_by_hand(bet),
+            interaction.user.id, bet, cancel, close_betting, settle,
+            lambda: self.service.can_settle(tools.bet),
         )  # fmt: skip
         await tools.open(interaction, ephemeral=True)
 
@@ -242,40 +250,26 @@ class Bets(EconomyRefusals, commands.Cog):
         self, click, tools: views.ModTools, closed: Closed | None, done: str
     ):
         tools.notice = done if closed else "This bet is already closed."
+        tools.done = True
         await tools.show(click)
         if closed:
             self._drawn_closed.discard(closed.bet.id)
             logger.info(f"[BET] #{closed.bet.id} closed by a mod: {closed.bet.status}")
             await self._redraw(closed.bet, closed.result)
 
-    # ---------------- Settling ----------------
+    # ---------------- Waiting bets ----------------
 
     @tasks.loop(minutes=rules.CHECK_EVERY)
     @keep_running
     async def settle_bets(self) -> None:
-        """Pays out bets on Valorant games once the game is over."""
-        valorant = self.valorant
+        """Takes the Bet buttons off closed bets; gives back bets no mod settled."""
         now = self.service.clock()
         for bet in await self.service.repo.waiting():
             if not bet.taking(now) and bet.id not in self._drawn_closed:
                 self._drawn_closed.add(bet.id)  # the stake buttons go
                 await self._redraw(bet)
-
-        async def find_game(bet: Bet) -> dict | None:
-            if valorant is None:  # not set up: stakes go back after the wait
-                return None
-            try:
-                return await valorant.game_after(
-                    bet.puuid, bet.region, bet.opened_at - rules.EARLY_START
-                )
-            except Exception as e:  # tried again next run
-                logger.warning(f"[BET] couldn't read #{bet.id}'s game: {e}")
-                return None
-
-        for closed in await self.service.settle_due(find_game):
-            logger.info(
-                f"[BET] #{closed.bet.id} {closed.bet.status}: {closed.bet.winner}"
-            )
+        for closed in await self.service.give_back_forgotten():
+            logger.info(f"[BET] #{closed.bet.id} given back: no result")
             self._drawn_closed.discard(closed.bet.id)
             await self._redraw(closed.bet, closed.result)
 
