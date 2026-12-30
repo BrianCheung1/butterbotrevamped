@@ -88,3 +88,9 @@ async def test_delete_button_rechecks_the_permission():
         i.sent[-1]["embed"].description
     )
     assert view.chosen is not None and not view.is_finished()
+
+
+async def test_delete_picker_has_a_timer():
+    """It deletes from the list it opened with, so it doesn't stay open."""
+    view = views.DeleteEmojiView(1, [emoji(1)])
+    assert view.timeout == views.DELETE_TIMEOUT == 300

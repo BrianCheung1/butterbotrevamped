@@ -11,6 +11,7 @@ from butterbot.core.migrations import (
     columns,
     convert_iso_times,
     drop_unused_columns,
+    rename_commands,
     rename_tables,
 )
 
@@ -168,3 +169,31 @@ async def test_saved_message_times_move_to_the_shared_format(tmp_path):
                 ("2026-01-01 12:00:00", "2026-01-02 08:30:00"),
                 ("2026-01-03 09:00:00", None),
             ]
+
+
+async def test_renamed_commands_keep_their_counts(tmp_path):
+    """/movie board -> /movies: old uses join any the new name already has."""
+    async with aiosqlite.connect(tmp_path / "t.db") as db:
+        await db.executescript(SCHEMA.read_text())
+        await db.executemany(
+            "INSERT INTO command_usage VALUES (?, ?, ?, ?)",
+            [
+                ("movie board", 10, 1, "2026-12-29 10:00:00"),
+                ("movies", 2, 0, "2026-12-30 09:00:00"),
+                ("notifications", 4, 0, None),
+                ("daily", 7, 0, "2026-12-30 08:00:00"),
+            ],
+        )
+        assert await rename_commands(db) == [
+            "movie board -> movies",
+            "notifications -> settings notifications",
+        ]
+        rows = await (
+            await db.execute("SELECT * FROM command_usage ORDER BY name")
+        ).fetchall()
+        assert rows == [
+            ("daily", 7, 0, "2026-12-30 08:00:00"),
+            ("movies", 12, 1, "2026-12-30 09:00:00"),
+            ("settings notifications", 4, 0, None),
+        ]
+        assert await rename_commands(db) == []  # nothing left to move

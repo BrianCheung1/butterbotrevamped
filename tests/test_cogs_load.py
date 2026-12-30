@@ -27,10 +27,10 @@ GLOBAL_COMMANDS = {
     "link",
     "lottery",
     "mine",
-    "movie board",
+    "movies",
     "music",
     "mute",
-    "notifications",
+    "settings notifications",
     "patchnotes",
     "ping",
     "play",
@@ -110,6 +110,23 @@ async def test_reload_all_reloads_every_cog(tmp_path):
             for c in bot.tree.walk_commands()
             if not isinstance(c, app_commands.Group)
         } == GLOBAL_COMMANDS
+    finally:
+        for name in list(bot.extensions):
+            await bot.unload_extension(name)
+        await bot.close()
+
+
+async def test_settings_is_hidden_from_members_who_cant_time_out(tmp_path):
+    """Discord sets who sees a command on the group, never a subcommand."""
+    bot = MyBot(db_path=str(tmp_path / "test.db"))
+    try:
+        await bot.setup_hook()
+        settings = bot.tree.get_command("settings")
+        assert settings.guild_only
+        assert settings.default_permissions == discord.Permissions(
+            moderate_members=True
+        )
+        assert bot.tree.get_command("movies").guild_only
     finally:
         for name in list(bot.extensions):
             await bot.unload_extension(name)

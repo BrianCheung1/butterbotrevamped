@@ -34,7 +34,11 @@ class MusicPanel(layout.OwnedLayout):
     """The server's player: the song playing and its timer, who queued it, the
     volume and what's up next. Anyone can press it; the cog checks who may do
     what (in the voice channel, whoever queued it, mods). Public with no timer:
-    it greys out when the music stops or the bot restarts."""
+    it greys out when the music stops or the bot restarts. One per server,
+    so it's left out of PANEL_LIMIT: opening stats screens can't grey out a
+    paused player while the bot is still in voice."""
+
+    limited = False
 
     def __init__(self, player: Player, controls: Controls, where: str) -> None:
         super().__init__(None, timeout=UNTIL_RESTART)

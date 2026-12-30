@@ -1,6 +1,6 @@
-"""The /notifications panel (a V2 screen): an overview with a row and a button
-per notification, and a page for each one to connect it, move it, see an example and (for the mod
-log and leaderboards) choose its events."""
+"""The /settings notifications panel (a V2 screen): an overview with a row
+and a button per notification, and a page for each one to connect it, move
+it, see an example and (for the mod log and leaderboards) choose its events."""
 
 import asyncio
 from dataclasses import dataclass, field
@@ -20,7 +20,7 @@ from butterbot.features.channels.service import ChannelService
 
 logger = setup_logger("Channels")
 
-HINT = "Run `/notifications` to open your own panel."
+HINT = "Run `/settings notifications` to open your own panel."
 TIMEOUT = 600
 POSTABLE = [
     discord.ChannelType.text,
@@ -102,7 +102,7 @@ class Panel:
 
     service: ChannelService
     guild: discord.Guild
-    here: object  # the channel /notifications was run in
+    here: object  # the channel /settings notifications was run in
     settings: dict[str, int | None]
     owner_id: int
     kinds: tuple[ChannelType, ...] = rules.visible_types(owner=False)

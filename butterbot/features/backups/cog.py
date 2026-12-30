@@ -1,6 +1,6 @@
 """Posts a copy of the database to the Backups notification channel every
 night, so the game data survives losing the server. The owner picks the
-channel in /notifications, and can post one now with /backup."""
+channel in /settings notifications, and can post one now with /backup."""
 
 import io
 from datetime import UTC, time
@@ -95,7 +95,7 @@ class Backups(commands.Cog):
             await refuse(
                 interaction,
                 "No backup channel works yet. Connect 🗄️ Backups in "
-                "/notifications (it needs Attach Files there).",
+                "/settings notifications (it needs Attach Files there).",
             )
             return
         embed = embeds.make(

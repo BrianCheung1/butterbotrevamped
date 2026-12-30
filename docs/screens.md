@@ -78,7 +78,8 @@ page's name and headline beside the picture, the body, the footnote last. Used b
 - Every `Owned` panel is in `views.PANELS` (decision 0006): `main.py` greys them all out
   when the bot stops, so never leave a panel outside `Owned`.
 - A public panel you only look through gets `timeout=views.UNTIL_RESTART` (no timer); past
-  `PANEL_LIMIT` of those, the least recently used greys out.
+  `PANEL_LIMIT` of those, the least recently used greys out. A panel there's one of per
+  server that ends on its own (the music player) sets `limited = False` to stay out of it.
 - Games, bets, forms and private panels keep a timer: a private message can only be
   edited for 15 minutes, so it couldn't grey out later.
 - Greying out on stop only runs on a clean shutdown. After a crash, every panel that
@@ -108,8 +109,8 @@ the bot redraws it without a click.
 | `/valorant mmr`, leaderboard lookup card | No |
 | `/leaderboard`, `/valorant leaderboard`, `/tft leaderboard` | No |
 | `/stats`, `/tft stats` | No |
-| `/help`, `/patchnotes`, `/bot-stats`, `/emote delete` | No |
-| Music panel | Song timer every 15 s while playing, and on queue changes; greys out when the music stops |
+| `/help`, `/patchnotes` | No |
+| Music panel | Song timer every 15 s while playing, and on queue changes; greys out when the music stops. One per server, so `limited = False`: never pushed out by the limit |
 
 **Timed**: grey out when the time ends (and on a clean stop):
 
@@ -117,9 +118,9 @@ the bot redraws it without a click.
 |---|---|---|
 | 60 s | `/give` confirm (button taken off) | A quick yes or no |
 | 3 min | Blackjack game, `/shop`, `/equip`, movie picker, Tonight's pick | Prices and balances read when it opened |
-| 5 min | Blackjack result and play again, `/bank`, `/steal`, `/lottery` tickets, remove checklists, Protected players (private), emoji picker | Money moves, or private |
-| 10 min | `/notifications`, `/link`, movie card and search, song picker (all private); every form | A private message can be edited for 15 minutes |
-| 15 min | `/player` (private), `/work` sessions (edited to "session ended") | The session's length |
+| 5 min | Blackjack result and play again, `/bank`, `/steal`, `/lottery` tickets, remove checklists, Protected players (private), emoji picker, `/emote delete` | Money moves, a list read when it opened, or private |
+| 10 min | `/settings notifications`, `/link`, movie card and search, song picker (all private); every form | A private message can be edited for 15 minutes |
+| 15 min | `/player` (private), `/work` sessions (edited to "session ended"), `/bot-stats` | The session's length; live numbers go stale |
 | Countdown + 60 s | Heist lobby (redrawn when the countdown ends) | The game's rules |
 | 24 h | Emote approval (mods) | Time for a mod to answer |
 

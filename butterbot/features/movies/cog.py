@@ -1,4 +1,4 @@
-"""/movie board: each server's movie board, where anyone adds and rates
+"""/movies: each server's movie board, where anyone adds and rates
 movies, and whoever added one (or a mod) marks it watched (decision 0012)."""
 
 from functools import partial
@@ -27,12 +27,6 @@ logger = setup_logger("Movies")
 
 
 class Movies(commands.Cog):
-    group = app_commands.Group(
-        name="movie",
-        description="The server's list of movies to watch",
-        guild_only=True,
-    )
-
     def __init__(self, bot) -> None:
         self.bot = bot
         self.api = OmdbClient()
@@ -92,10 +86,11 @@ class Movies(commands.Cog):
         guild = self.bot.get_guild(guild_id)
         return MovieBoard(self.actions, guild.name if guild else "This server", movies)
 
-    @group.command(
-        name="board",
+    @app_commands.command(
+        name="movies",
         description="Post the server's movie board here (it moves if posted before).",
     )
+    @app_commands.guild_only()
     @app_commands.check(is_owner_or_mod_check)
     async def board(self, interaction: discord.Interaction) -> None:
         guild_id = interaction.guild_id

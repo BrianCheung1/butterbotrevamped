@@ -22,6 +22,7 @@ from butterbot.core.migrations import (
     add_missing_columns,
     convert_iso_times,
     drop_unused_columns,
+    rename_commands,
     rename_tables,
     retype_columns,
 )
@@ -127,6 +128,9 @@ class MyBot(commands.Bot):
             converted = await convert_iso_times(db)
             if converted:
                 self.logger.info(f"Converted {converted} saved times to the DB format.")
+            moved = await rename_commands(db)
+            if moved:
+                self.logger.info(f"Renamed command counts: {', '.join(moved)}")
 
         # Apply performance pragmas before handing the connection to the manager.
         # WAL mode allows concurrent reads during writes and is safer for bots

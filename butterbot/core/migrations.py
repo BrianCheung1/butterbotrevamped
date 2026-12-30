@@ -78,6 +78,12 @@ ISO_TIME_COLUMNS = {
 # Tables renamed. Runs before schema.sql, which would otherwise create the new
 # name empty beside the old one.
 RENAMED_TABLES = {"players": "valorant_players"}
+# Slash commands renamed (old -> new qualified name), so /bot-stats keeps their
+# all-time counts in command_usage instead of starting the new name from 0.
+RENAMED_COMMANDS = {
+    "movie board": "movies",
+    "notifications": "settings notifications",
+}
 
 
 async def columns(conn: aiosqlite.Connection, table: str) -> set[str]:
@@ -168,6 +174,32 @@ async def rename_tables(conn: aiosqlite.Connection) -> list[str]:
         if await columns(conn, old) and not await columns(conn, new):
             await conn.execute(f'ALTER TABLE "{old}" RENAME TO "{new}"')
             renamed.append(f"{old} -> {new}")
+    await conn.commit()
+    return renamed
+
+
+async def rename_commands(conn: aiosqlite.Connection) -> list[str]:
+    """Move RENAMED_COMMANDS' counts onto the new name, adding them to any the
+    new name already has; returns 'old -> new'."""
+    if not await columns(conn, "command_usage"):
+        return []
+    renamed = []
+    for old, new in RENAMED_COMMANDS.items():
+        cursor = await conn.execute(
+            "SELECT uses, errors, last_used FROM command_usage WHERE name = ?", (old,)
+        )
+        if (row := await cursor.fetchone()) is None:
+            continue
+        await conn.execute(
+            "INSERT INTO command_usage (name, uses, errors, last_used) "
+            "VALUES (?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET "
+            "uses = uses + excluded.uses, errors = errors + excluded.errors, "
+            "last_used = CASE WHEN excluded.last_used > coalesce(last_used, '') "
+            "THEN excluded.last_used ELSE last_used END",
+            (new, *row),
+        )
+        await conn.execute("DELETE FROM command_usage WHERE name = ?", (old,))
+        renamed.append(f"{old} -> {new}")
     await conn.commit()
     return renamed
 

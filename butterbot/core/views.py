@@ -44,6 +44,10 @@ class Owned:
     # button under a result ("Protected players", "Equip now"); a panel greys
     # out, so greyed always means "done: run the command again".
     remove_on_timeout = False
+    # False: never greyed out to make room under PANEL_LIMIT. Only for a panel
+    # there's at most one of per server and that ends on its own (the music
+    # player, when the music stops); it still greys out when the bot stops.
+    limited = True
 
     def own(
         self, owner_id: int | None, hint: str, origin: discord.Interaction | None
@@ -174,7 +178,11 @@ class OpenPanels:
                 self._open.pop(key, None)
         # Only panels on a message count toward the limit: one still being
         # built may never be sent, and mustn't push a working one out.
-        lasting = [p for p in self._open.values() if p.timeout is None and _sent(p)]
+        lasting = [
+            p
+            for p in self._open.values()
+            if p.timeout is None and p.limited and _sent(p)
+        ]
         for old in lasting[: max(0, len(lasting) - self.limit)]:
             del self._open[id(old)]
             old.stop()

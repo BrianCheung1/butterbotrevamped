@@ -52,7 +52,7 @@ class ChannelType:
 
     @property
     def description(self) -> str:
-        """What it posts and how to set it up, for the /notifications panel."""
+        """What it posts and how to set it up, for the /settings notifications panel."""
         return f"{self.about} {self.note}".strip()
 
 

@@ -1,7 +1,7 @@
 """Posts errors to the error log channel, and crashes, restarts and connection
 trouble to the crash log channel (or the error log, where no crash log is set).
 
-The owner picks the channels in /notifications (only they see the options).
+The owner picks the channels in /settings notifications (only they see the options).
 A logging handler collects every error the bot logs: failed commands, broken
 buttons, background tasks, Discord connection problems. A loop posts them a
 few seconds later, with repeats collapsed and a cap per batch so a burst

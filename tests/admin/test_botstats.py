@@ -316,3 +316,9 @@ async def test_bot_stats_has_a_tab_for_each_page(db):
     old = view.pages
     await press(view, "Refresh", r := FakeInteraction())
     assert r.deferred and view.pages is not old
+
+
+async def test_bot_stats_greys_out_after_its_timer():
+    """Live numbers: an old panel mustn't be read as current."""
+    view = botstats.BotStatsView(1, {"overview": botstats.overview_items(fake_bot())})
+    assert view.timeout == botstats.STATS_TIMEOUT == 900

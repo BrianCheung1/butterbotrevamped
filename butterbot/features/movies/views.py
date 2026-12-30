@@ -1,4 +1,4 @@
-"""The Add a movie picker (V2), the server's movie board (`/movie board`),
+"""The Add a movie picker (V2), the server's movie board (`/movies`),
 each movie's private card (rate it, mark it watched, remove it), the Full
 list with To watch and Watched tabs, and Pick for tonight (decision 0012)."""
 
@@ -883,7 +883,7 @@ class BoardActions:
 
 
 class MovieBoard(LastingLayout):
-    """The server's movie board (`/movie board`): what's to watch and what was
+    """The server's movie board (`/movies`): what's to watch and what was
     watched lately, for everyone, redrawn whenever anything changes. Every
     control answers only whoever used it, privately (Pick for tonight
     posts its pick). Lasting: it works after a restart. Without movies it's

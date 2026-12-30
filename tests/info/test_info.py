@@ -10,7 +10,7 @@ async def test_help_groups_by_feature(tmp_path):
         names = {k: {c.qualified_name for c in v} for k, v in groups.items()}
         assert {"help", "ping", "invite"} <= names["info"]
         assert "bot-stats" not in names["info"]  # an owner tool, not in /help
-        assert names["channels"] == {"notifications"}
+        assert names["channels"] == {"settings notifications"}
         assert "mute" in names["moderation"]
         assert "emote copy" in names["emotes"]
         assert list(groups)[0] == "economy"
@@ -39,8 +39,8 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
         assert {n for n, t in tags.items() if t == "🛡️ Mods only"} == {
             "mute",
             "unmute",
-            "notifications",
-            "movie board",
+            "settings notifications",
+            "movies",
         }
         assert tags["emote delete"] == "🔒 Needs Manage Emojis"
         assert tags["emote copy"] is None and tags["daily"] is None
