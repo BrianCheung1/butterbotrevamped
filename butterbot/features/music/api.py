@@ -108,16 +108,17 @@ class Songs:
             )
         except LookupFailed:
             return None
-        for entry in [e for e in listing.get("entries") or [] if e]:
+        links = [e.get("url") for e in listing.get("entries") or [] if e]
+        for link in [url for url in links if url]:
             try:
-                info = await self._extract(entry["url"], "SoundCloud")
+                info = await self._extract(link, "SoundCloud")
             except LookupFailed:
                 continue  # locked
             if "preview" in (info.get("format_id") or ""):
                 continue
             if not 0 < (info.get("duration") or 0) <= rules.MAX_SECONDS:
                 continue
-            return _track(info, "SoundCloud", entry["url"])
+            return _track(info, "SoundCloud", link)
         return None
 
     async def _extract(self, query: str, source: str, *, flat: bool = False) -> dict:
