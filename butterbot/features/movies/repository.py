@@ -168,21 +168,13 @@ class MovieRepository:
             )
         return cursor.rowcount > 0
 
-    async def rate(
-        self, guild_id: int, imdb_id: str, user_id: int, user_name: str, score: int
-    ) -> bool:
-        """Save (or change) this person's score. False if the movie is gone."""
+    async def set_note(self, guild_id: int, imdb_id: str, note: str | None) -> bool:
+        """Change the adder's note (None removes it). False if it's gone."""
         async with self.db.transaction():
             cursor = await self._conn.execute(
-                "INSERT INTO movie_ratings (guild_id, imdb_id, user_id, user_name, "
-                "score, rated_at) SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 "
-                "FROM movies WHERE guild_id = ? AND imdb_id = ?) "
-                "ON CONFLICT(guild_id, imdb_id, user_id) DO UPDATE SET "
-                "score = excluded.score, user_name = excluded.user_name, "
-                "rated_at = excluded.rated_at",
-                (guild_id, imdb_id, user_id, user_name, score,
-                 to_db_time(utcnow()), guild_id, imdb_id),
-            )  # fmt: skip
+                "UPDATE movies SET added_note = ? WHERE guild_id = ? AND imdb_id = ?",
+                (note, guild_id, imdb_id),
+            )
         return cursor.rowcount > 0
 
     async def review(
@@ -195,7 +187,7 @@ class MovieRepository:
         comment: str | None,
     ) -> bool:
         """Save this person's score and comment (None clears it). False if
-        the movie is gone. `rate` changes the score and keeps the comment."""
+        the movie is gone."""
         async with self.db.transaction():
             cursor = await self._conn.execute(
                 "INSERT INTO movie_ratings (guild_id, imdb_id, user_id, user_name, "

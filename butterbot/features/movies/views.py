@@ -6,6 +6,7 @@ import random
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, time
+from functools import partial
 
 import discord
 
@@ -105,6 +106,7 @@ class MoviePicker(OwnedLayout):
         find: Callable[[str], Awaitable[list[SearchResult]]],
         details: Callable[[str], Awaitable[Movie]],
         save: Callable[[discord.Interaction, Movie, str | None], Awaitable[bool]],
+        open_list: Callable[[discord.Interaction], Awaitable[None]],
     ) -> None:
         super().__init__(
             owner_id,
@@ -112,6 +114,7 @@ class MoviePicker(OwnedLayout):
             timeout=PICKER_TIMEOUT,
         )
         self.find, self.details, self.save = find, details, save
+        self.open_list = open_list
         self.query, self.results = "", []
         self.movie: Movie | None = None
         self.saved = False
@@ -135,6 +138,7 @@ class MoviePicker(OwnedLayout):
 
     def draw(self) -> None:
         again = layout.button("Search again", self._ask, emoji="🔍")
+        listed = layout.button("Movie list", self._list, emoji="📋")
         if self.movie is None:
             items = results_items(self.query, self.results) if self.results else [
                 layout.heading(f"🎬 Searching for “{clip(self.query, 80)}”")
@@ -155,7 +159,7 @@ class MoviePicker(OwnedLayout):
                 items.append(layout.text(self.status.text))
             color = self.status.color if self.status else Color.INFO
             self.add_item(layout.card(*items, color=color))
-            self.add_item(layout.row(again))
+            self.add_item(layout.row(again, listed))
             return
         movie, status = self.movie, self.status
         color = status.color if status else Color.INFO
@@ -168,10 +172,16 @@ class MoviePicker(OwnedLayout):
         )
         back = layout.button("Back to results", self._back, emoji="🔙")
         link = discord.ui.Button(label="IMDb", url=movie.link)
-        self.add_item(layout.row(save, back, again, link))
+        self.add_item(layout.row(save, back, again, listed, link))
 
     async def _ask(self, interaction: discord.Interaction) -> None:
         await interaction.response.send_modal(AddMovieModal(self._searched))
+
+    async def _list(self, interaction: discord.Interaction) -> None:
+        """Movie list: the server's list (the board's Full list) takes this
+        message's place."""
+        self.stop()
+        await self.open_list(interaction)
 
     async def _searched(self, interaction: discord.Interaction, query: str) -> None:
         """The Search again form was sent: its results replace these."""
@@ -194,10 +204,13 @@ class MoviePicker(OwnedLayout):
         """Save to server list: a form for an optional note first."""
         if self.movie is None:
             return
-        await interaction.response.send_modal(SaveMovieModal(self.movie, self._saved))
+        movie = self.movie
+        await interaction.response.send_modal(
+            NoteModal(f"Save {movie.title}", partial(self._saved, movie))
+        )
 
     async def _saved(
-        self, interaction: discord.Interaction, movie: Movie, note: str | None
+        self, movie: Movie, interaction: discord.Interaction, note: str | None
     ) -> None:
         """The Save form was sent: save the movie it was opened for, even if
         another one is shown now."""
@@ -350,36 +363,41 @@ class WatchedDateModal(discord.ui.Modal):
         await self.hub.change_date(interaction, self.day.value)
 
 
-class SaveMovieModal(discord.ui.Modal):
-    """Save to server list: an optional note on why to watch it."""
+class NoteModal(discord.ui.Modal):
+    """The adder's optional note on why to watch it: asked by Save to server
+    list, changed with Edit note on the movie's card."""
 
     def __init__(
         self,
-        movie: Movie,
-        saved: Callable[[discord.Interaction, Movie, str | None], Awaitable[None]],
+        title: str,
+        sent: Callable[[discord.Interaction, str | None], Awaitable[None]],
+        current: str | None = None,
     ) -> None:
-        super().__init__(title=clip(f"Save {movie.title}", 45), timeout=FORM_TIMEOUT)
-        self.movie, self.saved = movie, saved
+        super().__init__(title=clip(title, 45), timeout=FORM_TIMEOUT)
+        self.sent = sent
         self.note = discord.ui.TextInput(
             placeholder="Best heist movie ever",
             required=False,
             max_length=COMMENT_LIMIT,
+            default=current,
         )
+        empty = "Empty it to remove yours" if current else "Leave empty to skip"
         self.add_item(
             discord.ui.Label(
                 text="Note (optional)",
                 description=f"Why watch it? Up to {COMMENT_LIMIT} characters, "
-                "shown on its card. Leave empty to skip",
+                f"shown on its card. {empty}",
                 component=self.note,
             )
         )
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
-        await self.saved(interaction, self.movie, comment_text(self.note.value))
+        await self.sent(interaction, comment_text(self.note.value))
 
 
 class ReviewModal(discord.ui.Modal):
-    """Rate & comment: a score out of 10 and an optional comment."""
+    """Rate & comment (Edit rating once rated): a score out of 10 and an
+    optional comment."""
 
     def __init__(self, hub: "MovieHub", saved: SavedMovie, mine: Rating | None):
         super().__init__(title=clip(f"Rate {saved.title}", 45), timeout=FORM_TIMEOUT)
@@ -422,6 +440,11 @@ class ReviewModal(discord.ui.Modal):
         await self.hub.review(
             interaction, int(self.score.values[0]), comment_text(self.comment.value)
         )
+
+
+def may_note(user_id: int, saved: SavedMovie) -> bool:
+    """Edit note: only whoever added it (the note is in their words)."""
+    return saved.added_by_id == user_id
 
 
 def may_mark(user_id: int, is_mod: bool, saved: SavedMovie) -> bool:
@@ -544,19 +567,25 @@ class MovieHub(OwnedLayout):
     def _draw_card(self, saved: SavedMovie) -> None:
         status = self.status
         items = saved_items(saved, self.ratings, self.owner_id, status)
-        own = next((r for r in self.ratings if r.user_id == self.owner_id), None)
-        mine = own.score if own else None
-        rate = discord.ui.Select(
-            placeholder=f"Your rating: {mine}/10" if mine else "Rate it out of 10",
-            options=[
-                discord.SelectOption(label=f"{n}/10", value=str(n), default=n == mine)
-                for n in range(10, 0, -1)
-            ],
-        )
-        rate.callback = self._rate
-        items.append(layout.row(rate))  # changes what the card shows: inside it
-        talk = "Edit comment" if own and own.comment else "Rate & comment"
-        items.append(layout.row(layout.button(talk, self._ask_review, emoji="💬")))
+        rated = any(r.user_id == self.owner_id for r in self.ratings)
+        # these change what the card shows: inside it
+        card_buttons = [
+            layout.button(
+                "Edit rating" if rated else "Rate & comment",
+                self._ask_review,
+                emoji="⭐",
+                style=discord.ButtonStyle.primary,
+            )
+        ]
+        if may_note(self.owner_id, saved):
+            card_buttons.append(
+                layout.button(
+                    "Edit note" if saved.added_note else "Add note",
+                    self._ask_note,
+                    emoji="💬",
+                )
+            )
+        items.append(layout.row(*card_buttons))
         watched_ = saved.watched_at is not None
         color = status.color if status else (Color.SUCCESS if watched_ else Color.INFO)
         self.add_item(layout.card(*items, color=color))
@@ -720,15 +749,28 @@ class MovieHub(OwnedLayout):
             return
         await self._done(interaction, Notice.success(f"Watched {embeds.date(day)}."))
 
-    async def _rate(self, interaction: discord.Interaction) -> None:
-        score = int(interaction.data["values"][0])
+    async def _ask_note(self, interaction: discord.Interaction) -> None:
+        saved = self.open_movie
+        if saved is None:
+            return
+        title = f"{'Edit' if saved.added_note else 'Add'} note: {saved.title}"
+        await interaction.response.send_modal(
+            NoteModal(title, self.change_note, saved.added_note)
+        )
+
+    async def change_note(
+        self, interaction: discord.Interaction, note: str | None
+    ) -> None:
+        """The Edit note form was sent."""
         if (saved := await self._current(interaction)) is None:
             return
-        await self.repo.rate(
-            self.guild_id, saved.imdb_id, interaction.user.id,
-            interaction.user.display_name, score,
-        )  # fmt: skip
-        await self._done(interaction, Notice.success(f"You rated it **{score}/10**."))
+        if not may_note(interaction.user.id, saved):
+            await refuse(interaction, f"Only {saved.added_by_name} can edit this note.")
+            return
+        await self.repo.set_note(self.guild_id, saved.imdb_id, note)
+        await self._done(
+            interaction, Notice.success("Note saved." if note else "Note removed.")
+        )
 
     async def _ask_review(self, interaction: discord.Interaction) -> None:
         saved = self.open_movie

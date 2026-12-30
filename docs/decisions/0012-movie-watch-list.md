@@ -45,3 +45,7 @@ table.
 new table: one note per movie and one comment per rating, so they live and go with the
 row they describe. The card shows each quoted, escaped (no formatting or pings), and
 shows fewer ratings when long comments would overfill it.
+
+**One rating control (2026-12-30, 1.98.0).** The card's rating menu went: Rate & comment
+(Edit rating once rated) does both, its score menu already on your current score. Only
+the adder can edit their note (Edit note, Add note when empty): it's in their words.

@@ -77,7 +77,11 @@ class Movies(commands.Cog):
         cards, it replaces the person's last one (layout.PrivatePanels)."""
         await interaction.response.defer(ephemeral=True, thinking=True)
         picker = MoviePicker(
-            interaction.user.id, self.api.find, self.api.details, self._save
+            interaction.user.id,
+            self.api.find,
+            self.api.details,
+            self._save,
+            self._list_here,
         )
         await picker.search(title)
         await picker.open(interaction, ephemeral=True)
@@ -163,6 +167,11 @@ class Movies(commands.Cog):
         hub = self._hub(interaction, movies)
         await hub.load(imdb_id)
         await hub.open(interaction, ephemeral=True)
+
+    async def _list_here(self, interaction: discord.Interaction) -> None:
+        """A search's Movie list: the Full list, on the search's message."""
+        movies = await self.repo.for_guild(interaction.guild_id)
+        await self._hub(interaction, movies).show(interaction)
 
     async def _full(self, interaction: discord.Interaction) -> None:
         movies = await self.repo.for_guild(interaction.guild_id)
