@@ -62,3 +62,9 @@ def test_minutes_from_the_form():
     for bad in ("1", "61", "ten", "-5"):
         with pytest.raises(rules.BadForm):
             rules.parse_minutes(bad)
+
+
+def test_what_each_side_pays():
+    totals = {"0": (1000, 1), "1": (3000, 2), "2": (0, 0)}
+    assert rules.pays(totals) == {"0": 4.0, "1": 1.3, "2": None}  # 1.33 rounds down
+    assert rules.pays({"0": (500, 1), "1": (0, 0)}) == {"0": 1.0, "1": None}

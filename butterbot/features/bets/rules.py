@@ -7,6 +7,7 @@ pays out as a pool: the other answers' money is shared by the winners, in
 proportion to their stakes, so the bot never makes or keeps money.
 """
 
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -121,6 +122,17 @@ def _by_user(stakes: list[Stake]) -> dict[int, int]:
     for s in stakes:
         out[s.user_id] = out.get(s.user_id, 0) + s.amount
     return out
+
+
+def pays(totals: dict[str, tuple[int, int]]) -> dict[str, float | None]:
+    """side: what each coin on it returns if it wins (the whole pot over the
+    money on it: 2.0 doubles it), rounded down to a tenth so the card never
+    promises more; None for a side no one is on yet."""
+    pot = sum(money for money, _ in totals.values())
+    return {
+        side: math.floor(pot / money * 10) / 10 if money else None
+        for side, (money, _) in totals.items()
+    }
 
 
 def totals(stakes: list[Stake], sides: dict[str, str]) -> dict[str, tuple[int, int]]:

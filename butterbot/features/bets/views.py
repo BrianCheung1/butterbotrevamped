@@ -84,11 +84,16 @@ def style(label: str) -> discord.ButtonStyle:
 
 def _sides(bet: Bet, stakes: list[Stake]) -> str:
     lines = []
-    for side, (amount, people) in rules.totals(stakes, bet.sides).items():
-        lines.append(
+    totals = rules.totals(stakes, bet.sides)
+    pays = rules.pays(totals)
+    for side, (amount, people) in totals.items():
+        line = (
             f"**{answer(bet, side)}** {embeds.pill(money(amount))} "
             f"• {embeds.plural(people, 'person', 'people')}"
         )
+        if bet.status == Status.OPEN and pays[side] is not None:
+            line += f" • pays **{pays[side]:g}x**"
+        lines.append(line)
     return "\n".join(lines)
 
 
@@ -131,7 +136,8 @@ def card(
         layout.text(_sides(bet, stakes) or "No choices"),  # an old test bet
         layout.text(status),
         layout.small(
-            "Pool bet: the other answers' money goes to the winners • "
+            "Pool bet: the other answers' money goes to the winners, so what an "
+            "answer pays changes as people bet • "
             "Whoever opened it, or a mod, posts the result"
         ),
         color=color,

@@ -194,10 +194,14 @@ async def test_the_opener_picks_how_long_betting_stays_open(cog, bot):
     assert bet.closes_at == T0 + 30 * MIN
     assert list(labels(card)) == ["Win", "Lose", "Bet tools"]
     placed = await stake(cog, bot, card, A, "Win", "1k")
-    assert "$1,000" in layout_text(placed.edits[0]["view"])  # the card, redrawn
+    redrawn = layout_text(placed.edits[0]["view"])
+    assert "$1,000" in redrawn and "pays **1x**" in redrawn
+    other = await stake(cog, bot, card, B, "Lose", "3000")
+    redrawn = layout_text(other.edits[0]["view"])
+    assert "pays **4x**" in redrawn and "pays **1.3x**" in redrawn
     assert placed.followups[0]["ephemeral"]
     assert await bot.wallet(A.id) == 9_000
-    await assert_books_balance(bot, A.id)
+    await assert_books_balance(bot, A.id, B.id)
 
 
 async def test_minutes_out_of_range_are_refused(cog, bot):

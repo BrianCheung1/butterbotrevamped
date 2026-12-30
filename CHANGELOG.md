@@ -21,7 +21,8 @@ Bets: ask anything, let the server bet on it.
 
 - 🎯 **`/bet`**: a form asks for your question, its choices (Yes / No to start; write
   Win / Lose, names, up to 5) and how many minutes betting stays open (5 if empty).
-  Anyone bets on a choice from the card. Then you (or a mod) open Bet tools to end
+  Anyone bets on a choice from the card, which shows what each choice pays right now
+  ("pays 1.8x"). Then you (or a mod) open Bet tools to end
   betting early, post the right answer, or cancel the bet and give every stake back.
   The other choices' money goes to the winners, shared by how much each bet. You can't
   bet on a bet you opened, and someone with money on a bet can't settle it. A bet
