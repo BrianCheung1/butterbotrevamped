@@ -37,6 +37,7 @@ from butterbot.features.movies.repository import (
 PICKER_TIMEOUT = 180
 PER_PAGE = 10
 SHOWN_RATINGS = 15  # names on a card; the rest are counted
+NO_SCORE = 0  # the rating form's "None": remove my rating
 RATINGS_TEXT = 2600  # characters of ratings and comments a card shows at most
 PRIVATE_TIMEOUT = 600  # a private message can only be edited for 15 minutes
 BOARD_TO_WATCH = 10  # movies on the board; the rest are in the Full list
@@ -413,13 +414,22 @@ class ReviewModal(discord.ui.Modal):
                 for n in range(10, 0, -1)
             ],
         )
+        if mine is not None:
+            self.score.append_option(
+                discord.SelectOption(
+                    label="None: remove my rating",
+                    value=str(NO_SCORE),
+                    description="Takes your score and comment off",
+                    emoji="❌",
+                )
+            )
         self.comment = discord.ui.TextInput(
             placeholder="Great ending, slow start",
             required=False,
             max_length=COMMENT_LIMIT,
             default=mine.comment if mine and mine.comment else None,
         )
-        changing = "Your rating now" if mine else "Pick a score"
+        changing = "Your rating now. None removes it" if mine else "Pick a score"
         self.add_item(
             discord.ui.Label(
                 text="Your rating",
@@ -782,8 +792,15 @@ class MovieHub(OwnedLayout):
     async def review(
         self, interaction: discord.Interaction, score: int, comment: str | None
     ) -> None:
-        """The Rate & comment form was sent."""
+        """The Rate & comment form was sent (NO_SCORE: remove theirs)."""
         if (saved := await self._current(interaction)) is None:
+            return
+        if score == NO_SCORE:
+            removed = await self.repo.unrate(
+                self.guild_id, saved.imdb_id, interaction.user.id
+            )
+            text = "Your rating was removed." if removed else "You hadn't rated it."
+            await self._done(interaction, Notice.success(text))
             return
         await self.repo.review(
             self.guild_id, saved.imdb_id, interaction.user.id,

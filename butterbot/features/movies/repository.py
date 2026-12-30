@@ -201,6 +201,17 @@ class MovieRepository:
             )  # fmt: skip
         return cursor.rowcount > 0
 
+    async def unrate(self, guild_id: int, imdb_id: str, user_id: int) -> bool:
+        """Take this person's score and comment off a movie. False if they
+        had none."""
+        async with self.db.transaction():
+            cursor = await self._conn.execute(
+                "DELETE FROM movie_ratings WHERE guild_id = ? AND imdb_id = ? "
+                "AND user_id = ?",
+                (guild_id, imdb_id, user_id),
+            )
+        return cursor.rowcount > 0
+
     async def ratings(self, guild_id: int, imdb_id: str) -> list[Rating]:
         """Everyone's score and comment for a movie, highest first."""
         async with self._conn.execute(
