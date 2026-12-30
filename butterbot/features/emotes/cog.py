@@ -22,7 +22,6 @@ from butterbot.features.emotes.views import (
     APPROVE,
     ASK_KEY,
     REQUEST_TIMEOUT,
-    CopyForm,
     DeleteEmojiView,
     EmojiChoice,
     added_card,
@@ -78,67 +77,34 @@ class Emotes(commands.Cog):
 
     @group.command(
         name="copy",
-        description="Ask to add an emoji: pick or paste one, or leave it empty for a form.",
+        description="Ask to add an emoji: paste one or a link, or upload an image.",
     )
     @app_commands.describe(
-        emoji="A custom emoji or an image link; type a name to search your other "
-        "servers",
+        emoji="A custom emoji (pick it from the emoji button) or an image link",
+        image="Or upload an image: .png, .jpg, .gif or .webp, under 256 KB",
         name="Its name here: letters, numbers and _ (empty keeps its own)",
     )
     async def steal_emote(
         self,
         interaction: discord.Interaction,
         emoji: str | None = None,
+        image: discord.Attachment | None = None,
         name: str | None = None,
     ) -> None:
-        """With an emoji, straight to the moderators; without, the form (for
-        an upload or a link)."""
-        if emoji:
-            if not emoji.lstrip().lower().startswith(("<", "http")):  # a name was typed
-                found = rules.by_name(self._known(interaction), emoji)
-                if found is None:
-                    await refuse(
-                        interaction,
-                        f"No single emoji called `{rules.clean_label(emoji)}` in your "
-                        "other servers that Butterbot is in. Pick one from the suggestions as you "
-                        "type, or paste the emoji or its link.",
-                    )
-                    return
-                emoji = found.code
-            await self._request(interaction, emoji, name, None)
+        """Straight to the moderators, with an emoji, a link or an upload."""
+        emoji = (emoji or "").strip() or None
+        if emoji and image:
+            await refuse(interaction, "Give an emoji or link, or an image, not both.")
             return
-        if name:
+        if not emoji and not image:
             await refuse(
                 interaction,
-                "Pick the emoji in `emoji` too, or leave both empty to open the "
-                "form (to upload an image).",
+                "Give `emoji` (a custom emoji or an image link) or upload an "
+                "`image`. No Nitro? Right-click a message with the emoji → Apps "
+                "→ **Copy emoji**.",
             )
             return
-        await interaction.response.send_modal(CopyForm(self._request))
-
-    @steal_emote.autocomplete("emoji")
-    async def copy_autocomplete(
-        self, interaction: discord.Interaction, current: str
-    ) -> list[app_commands.Choice[str]]:
-        """Emojis from the bot's other servers, so copying one needs no Nitro."""
-        return [
-            app_commands.Choice(name=label, value=value)
-            for label, value in rules.suggestions(self._known(interaction), current)
-        ]
-
-    def _known(self, interaction: discord.Interaction) -> list[rules.Known]:
-        """Custom emojis from the bot's other servers that whoever asks is
-        also in: never this one (those are already here), and never a server
-        they aren't in, so its name and emojis stay private."""
-        here = getattr(interaction.guild, "id", None)
-        user_id = interaction.user.id
-        return [
-            rules.Known(e.name, e.id, e.animated, e.guild.name)
-            for e in self.bot.emojis
-            if e.guild_id != here
-            and e.available
-            and e.guild.get_member(user_id) is not None
-        ]
+        await self._request(interaction, emoji, name, image)
 
     async def copy_emoji_menu(
         self, interaction: discord.Interaction, message: discord.Message

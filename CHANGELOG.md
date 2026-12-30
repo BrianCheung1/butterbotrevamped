@@ -15,13 +15,14 @@ the rebuilt bot.
 
 ## 1.103.0 - 2026-12-30
 
-Copy an emoji from your other servers without Nitro.
+`/emote copy` takes the emoji right in the command.
 
-### New
+### Changed
 
-- 😀 **`/emote copy` has an `emoji` option.** Type a name and it suggests custom emojis
-  from your other servers that Butterbot is also in; pick one (or paste an emoji or link) and it goes
-  straight to the moderators. Leave it empty for the form, to upload an image.
+- 😀 **`/emote copy` has `emoji`, `image` and `name` options, and no form.** Pick a custom
+  emoji from the emoji button (or paste one or an image link) in `emoji`, or upload a file
+  in `image`, and it goes straight to the moderators. No Nitro? Right-click a message
+  with the emoji → Apps → **Copy emoji**.
 
 ## 1.102.0 - 2026-12-30
 

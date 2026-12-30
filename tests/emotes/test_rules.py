@@ -4,13 +4,10 @@ import pytest
 
 from butterbot.features.emotes.rules import (
     EmoteError,
-    Known,
     Source,
-    by_name,
     clean_name,
     parse,
     prepare,
-    suggestions,
 )
 
 
@@ -58,30 +55,3 @@ def test_clean_name():
 def test_prepare_rejects_big_files():
     with pytest.raises(EmoteError):
         prepare(Source("https://e/a.png", "a", False), b"0" * (256 * 1024 + 1))
-
-
-KNOWN = [
-    Known("pogchamp", 2, False, "Apes"),
-    Known("pog", 1, True, "Apes"),
-    Known("superpog", 3, False, "Cats"),
-    Known("wave", 4, False, "Cats"),
-]
-
-
-def test_suggestions_put_names_starting_with_it_first():
-    assert suggestions(KNOWN, ":POG") == [
-        ("pog (from Apes)", "<a:pog:1>"),
-        ("pogchamp (from Apes)", "<:pogchamp:2>"),
-        ("superpog (from Cats)", "<:superpog:3>"),
-    ]
-    assert len(suggestions(KNOWN, "")) == 4  # nothing typed: everything, by name
-    many = [Known(f"e{i}", i, False, "S") for i in range(40)]
-    assert len(suggestions(many, "e")) == 25  # an autocomplete's limit
-
-
-def test_a_typed_name_is_found_only_when_its_one_emoji():
-    assert by_name(KNOWN, ":Wave:").code == "<:wave:4>"
-    assert by_name(KNOWN, "po") is None  # not a whole name
-    twice = [*KNOWN, Known("wave", 5, False, "Dogs")]
-    assert by_name(twice, "wave") is None  # which one would be a guess
-    assert parse(by_name(KNOWN, "pog").code).url.endswith("/1.gif")  # animated

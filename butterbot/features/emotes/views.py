@@ -13,65 +13,7 @@ from butterbot.core.pagination import page_buttons, page_count
 from butterbot.core.replies import refuse
 
 REQUEST_TIMEOUT = 86400  # a day for a moderator to answer
-FORM_TIMEOUT = 600  # a closed form never answers: let discord.py forget it
 DELETE_TIMEOUT = 300  # /emote delete works from the list it opened with
-
-
-class CopyForm(discord.ui.Modal):
-    """/emote copy: paste an emoji or a link, or upload an image, and
-    optionally name it. `on_submit(interaction, text, name, upload)` asks the
-    moderators."""
-
-    def __init__(self, on_submit) -> None:
-        super().__init__(title="Copy an emoji", timeout=FORM_TIMEOUT)
-        self.submit = on_submit
-        self.source = discord.ui.TextInput(
-            placeholder="Paste an emoji or https://.../image.png",
-            required=False,
-            max_length=400,
-        )
-        self.upload = discord.ui.FileUpload(required=False, max_values=1)
-        self.name = discord.ui.TextInput(
-            placeholder="pog", required=False, min_length=2, max_length=32
-        )
-        self.add_item(
-            discord.ui.Label(
-                text="Emoji or image link",
-                description="No Nitro? Right-click an emoji in chat → Copy Link, "
-                "and paste it here",
-                component=self.source,
-            )
-        )
-        self.add_item(
-            discord.ui.Label(
-                text="Or upload an image",
-                description=".png, .jpg, .gif or .webp, under 256 KB",
-                component=self.upload,
-            )
-        )
-        self.add_item(
-            discord.ui.Label(
-                text="Name",
-                description="Letters, numbers and _; leave empty to keep its own name",
-                component=self.name,
-            )
-        )
-        self.add_item(
-            discord.ui.TextDisplay(
-                "-# Tip: type its name in `/emote copy emoji:` to search your "
-                "other servers, or right-click a message with the emoji → Apps → "
-                "**Copy emoji**"
-            )
-        )
-
-    async def on_submit(self, interaction: discord.Interaction) -> None:
-        upload = self.upload.values[0] if self.upload.values else None
-        await self.submit(
-            interaction,
-            self.source.value.strip() or None,
-            self.name.value.strip() or None,
-            upload,
-        )
 
 
 def slots_left(guild: discord.Guild) -> str:
