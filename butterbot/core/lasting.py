@@ -8,7 +8,7 @@ screen again from those, fresh from the database, so the post never greys
 out and old posts keep working.
 
 - A screen registers its renderer once, in the cog's cog_load:
-  `lasting.register(bot, key, render, hint)`, and `forget(key)` in cog_unload.
+  `lasting.register(bot, key, render)`, and `forget(key)` in cog_unload.
   render(interaction, owner, state) returns the new view, a `layout.Post`
   (or a `layout.Still` once nothing is left to press), or None when it
   answered the click itself (a refusal, after the click was deferred).
@@ -19,6 +19,9 @@ out and old posts keep working.
   `slot` too (two controls can open the same state: a greyed tab and a
   greyed Previous both draw the page that's open).
 - custom_ids are at most 100 characters: keep states short.
+- Someone else pressing an owner's control gets the page that control opens
+  privately, drawn with them as its owner, so they can carry on from there.
+  It replaces their last copy of that screen (views.PRIVATE).
 """
 
 import asyncio
@@ -32,14 +35,14 @@ from butterbot.core import activity
 from butterbot.core.logger import setup_logger
 from butterbot.core.pagination import STEPS
 from butterbot.core.replies import NO_PINGS, refuse
-from butterbot.core.views import tab_style
+from butterbot.core.views import PRIVATE, tab_style
 
 logger = setup_logger("Lasting")
 
 Render = Callable[
     [discord.Interaction, int, str], Awaitable[discord.ui.LayoutView | None]
 ]
-_screens: dict[str, tuple[Render, str]] = {}  # key: (render, hint)
+_screens: dict[str, Render] = {}  # key: render
 GONE = "This screen can't be opened any more. Run the command again."
 BROKEN = "Couldn't load that. Try again in a moment, or run the command again."
 ID_LIMIT = 100  # Discord's longest custom_id
@@ -48,10 +51,9 @@ UNKNOWN_INTERACTION = 10062  # Discord: a click answered after its 3 s
 _WORD, _STATE = re.compile(r"\w+"), re.compile(STATE)
 
 
-def register(bot, key: str, render: Render, hint: str) -> None:
-    """Make screen `key` lasting. `hint` tells someone else pressing an
-    owner's screen what to run instead."""
-    _screens[key] = (render, hint)
+def register(bot, key: str, render: Render) -> None:
+    """Make screen `key` lasting."""
+    _screens[key] = render
     bot.add_dynamic_items(Press, Choose)
 
 
@@ -66,13 +68,12 @@ async def redraw(
     """A click on a lasting screen: check who pressed it, then draw `state`
     onto the message the click came from."""
     activity.start(activity.from_interaction(interaction, f"A click on {key}"))
-    entry = _screens.get(key)
-    if entry is None:
+    render = _screens.get(key)
+    if render is None:
         await refuse(interaction, GONE)
         return
-    render, hint = entry
     if owner and interaction.user.id != owner:
-        await refuse(interaction, f"These buttons aren't yours. {hint}".strip())
+        await _copy(interaction, key, render, state)
         return
     # Answer within Discord's 3 seconds, then draw: the screen reads the database.
     late = False
@@ -117,6 +118,34 @@ async def redraw(
                 )
             except discord.HTTPException as e:
                 logger.warning(f"Couldn't draw a late click on {key}: {e}")
+
+
+async def _copy(
+    interaction: discord.Interaction, key: str, render: Render, state: str
+) -> None:
+    """Someone else's click on an owner's screen: the page it opens, sent to
+    them privately with them as its owner (the owner's post is unchanged)."""
+    user = interaction.user.id
+    try:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+    except discord.NotFound as e:
+        if e.code != UNKNOWN_INTERACTION:
+            raise
+        logger.warning(f"A click on someone's {key} came too late to answer")
+        return  # nothing can reach them now
+    try:
+        view = await render(interaction, user, state)
+        if view is None:  # render answered the click itself
+            return
+        message = await interaction.followup.send(view=view, ephemeral=True, wait=True)
+    except Exception:
+        logger.exception(f"Couldn't copy {key} {state!r}")
+        try:
+            await refuse(interaction, BROKEN)
+        except discord.HTTPException:
+            pass
+        return
+    await PRIVATE.keep(user, f"lasting:{key}", view, message)
 
 
 # Clicks on one message draw one at a time, in the order they came: a slow

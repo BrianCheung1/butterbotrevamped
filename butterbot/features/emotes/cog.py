@@ -55,7 +55,7 @@ class Emotes(commands.Cog):
 
     async def cog_load(self) -> None:
         self.bot.tree.add_command(self.copy_menu)
-        lasting.register(self.bot, ASK_KEY, self._answer, "")
+        lasting.register(self.bot, ASK_KEY, self._answer)
         start_jobs(self.bot, self.expire_requests)
 
     async def cog_unload(self) -> None:

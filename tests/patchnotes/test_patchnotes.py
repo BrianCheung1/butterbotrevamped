@@ -11,7 +11,7 @@ from butterbot.features.patchnotes import rules
 from butterbot.features.patchnotes.cog import PatchNotes
 from butterbot.features.patchnotes.repository import PatchNoteRepository
 from butterbot.features.patchnotes.service import PatchNoteService
-from butterbot.features.patchnotes.views import NOTES_HINT, NOTES_KEY, release_card
+from butterbot.features.patchnotes.views import NOTES_KEY, release_card
 from tests.fakes import FakeBot, FakeInteraction, layout_text, pick, press, redrawn
 
 TEXT = """# Changelog
@@ -211,7 +211,7 @@ def make_cog(db, releases) -> PatchNotes:
     bot = FakeBot(db)
     bot.patchnotes = service(db, releases)
     cog = PatchNotes(bot)
-    lasting.register(bot, NOTES_KEY, cog._notes_page, NOTES_HINT)  # as cog_load
+    lasting.register(bot, NOTES_KEY, cog._notes_page)  # as cog_load
     return cog
 
 

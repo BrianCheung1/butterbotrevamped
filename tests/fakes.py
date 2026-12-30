@@ -104,6 +104,7 @@ class FakeResponse:
         kind = "deferred_message_update" if update else "deferred_channel_message"
         self.type = discord.InteractionResponseType[kind]
         self._i.deferred = True
+        self._i.defer_options = kwargs  # e.g. ephemeral=True, thinking=True
 
     async def send_modal(self, modal) -> None:
         self._done = True
@@ -131,6 +132,7 @@ class FakeInteraction:
         self.original_edits: list[dict] = []  # edit_original_response
         self.modals: list = []
         self.deferred = False
+        self.defer_options: dict = {}
         self.original_deleted = False
         self.message = None  # the message a button is on
         self._original: FakeMessage | None = None
@@ -248,6 +250,19 @@ async def press(view, label: str, interaction: "FakeInteraction") -> None:
     assert button is not None, f"no {label!r} button on the view"
     assert not _control(button).disabled, f"the {label!r} button is disabled"
     await button.callback(interaction)
+
+
+async def press_as(view, label: str, interaction: "FakeInteraction") -> None:
+    """Click the button with this label as Discord dispatches it: the view's
+    owner check first (someone else may get a copy, or a refusal), then the
+    button if the check lets it through."""
+    button = next(
+        (c for c in items(view) if getattr(_control(c), "label", None) == label), None
+    )
+    assert button is not None, f"no {label!r} button on the view"
+    interaction.data["custom_id"] = _control(button).custom_id
+    if await view.interaction_check(interaction):
+        await button.callback(interaction)
 
 
 def redrawn(interaction: "FakeInteraction"):

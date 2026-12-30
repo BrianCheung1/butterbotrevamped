@@ -131,7 +131,7 @@ def cog(db, monkeypatch):
         return b"GIF89a"
 
     monkeypatch.setattr(cog, "_download", download)
-    lasting.register(bot, views.ASK_KEY, cog._answer, "")  # as cog_load does
+    lasting.register(bot, views.ASK_KEY, cog._answer)  # as cog_load does
     return cog
 
 

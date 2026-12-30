@@ -8,7 +8,14 @@ import pytest
 from butterbot.core import embeds, layout
 from butterbot.core.layout import ICON_ROW
 from butterbot.features.valorant import breakdowns, rules, views
-from tests.fakes import items, layout_text, page_parts
+from tests.fakes import (
+    FakeInteraction,
+    FakeUser,
+    items,
+    layout_text,
+    page_parts,
+    press_as,
+)
 from tests.valorant.test_live_sync import FakeApi, load_all, v4
 from tests.valorant.test_rounds import kill, rnd
 
@@ -460,3 +467,41 @@ async def test_no_table_shares_a_row_with_the_picture(games_repo):
         for item in view.walk_children():
             if isinstance(item, discord.ui.Section):
                 assert not layout.is_table(layout_text([item])), tab
+
+
+# ---------------- Someone else's click ----------------
+
+
+async def test_someone_elses_click_opens_their_own_copy_on_that_tab(games_repo):
+    from butterbot.core.views import COPY_TIMEOUT
+
+    view = views.StatsScreen(await report_for(games_repo), owner_id=1)
+    view.redraw()
+    await press_as(view, "Maps", i := FakeInteraction(FakeUser(2)))
+    [copy] = i.sent
+    mine = copy["view"]
+    assert copy["ephemeral"] and mine.owner_id == 2 and mine.timeout == COPY_TIMEOUT
+    assert mine.tab == "maps" and view.tab == "overview"  # the owner's is unchanged
+    assert not i.edits
+    await press_as(mine, "Agents", own := FakeInteraction(FakeUser(2)))
+    assert mine.tab == "agents" and own.edits  # theirs: it just changes
+
+
+async def test_no_copy_while_the_stats_are_loading(games_repo):
+    view = views.StatsScreen(await report_for(games_repo), owner_id=1, loading=True)
+    view.redraw()
+    await press_as(view, "Maps", i := FakeInteraction(FakeUser(2)))
+    [refusal] = i.sent
+    assert refusal["ephemeral"] and "still loading" in refusal["embed"].description
+
+
+async def test_someone_elses_map_pick_opens_that_map_in_their_copy(games_repo):
+    view = views.StatsScreen(await report_for(games_repo), owner_id=1)
+    view.tab = "maps"
+    view.redraw()
+    [menu] = [c for c in controls(view) if isinstance(c, discord.ui.Select)]
+    other = FakeInteraction(FakeUser(2), values=["Bind"])
+    other.data["custom_id"] = menu.custom_id
+    assert not await view.interaction_check(other)
+    mine = other.sent[0]["view"]
+    assert (mine.tab, mine.picked) == ("maps", "Bind") and view.picked is None

@@ -16,10 +16,11 @@ is in [`ui-style.md`](ui-style.md). The short rules are in `CLAUDE.md`.
   (decision 0015: the command leaderboards, `/help`, `/patchnotes`). Nothing is kept in
   memory: each control's custom_id holds the screen's key, its owner (0: anyone) and a
   short state ("pi.t.fb.2"), and a click draws that state again as a `layout.Post`.
-  Register the renderer in `cog_load` (`lasting.register(bot, key, render, hint)`),
+  Register the renderer in `cog_load` (`lasting.register(bot, key, render)`),
   build controls with `lasting.button`/`tab`/`pages`/`menu` (each with its own `slot`),
   and read any state back safely: an old button may name a tab or page that's gone.
-  `layout.owned_list` is `lasting_list` with an owner. Tests follow a click with
+  `layout.owned_list` is `lasting_list` with an owner. Someone else's click gets the
+  page it opens privately, drawn with them as the owner. Tests follow a click with
   `redrawn(interaction)`.
 - **`layout.LastingLayout`**: a public panel whose buttons must work after a restart (the
   lottery panel): fixed `custom_id`s, one copy registered with `bot.add_view` in
@@ -79,6 +80,12 @@ page's name and headline beside the picture, the body, the footnote last. Used b
   0013). The kind is the class name; panels that should replace each other set the
   same `private_kind` (the movie board's cards and search). It only works for 15
   minutes: an older one stays, greyed out by its timeout.
+- A screen worth sharing (a player's stats) overrides `open_copy(interaction, pressed)`:
+  someone else's click then opens their own private copy (same data, nothing looked up
+  again, `timeout=views.COPY_TIMEOUT`) instead of "These buttons aren't yours". It opens
+  where they pressed: tabs pass `key=` to `tab_button`, read back as `pressed.tab_key`.
+  `/valorant stats`, `/valorant mmr` and `/tft stats` do this. Tests click as Discord
+  does, owner check first, with `press_as`.
 
 ## Timeouts and restarts
 

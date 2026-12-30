@@ -104,7 +104,6 @@ async def test_leaderboard_overview_then_a_board_and_back():
     from butterbot.core import lasting
     from butterbot.features.stats.views import (
         BOARD_CHOICES,
-        LIST_HINT,
         LIST_KEY,
         OVERVIEW,
         leaderboard_post,
@@ -125,7 +124,7 @@ async def test_leaderboard_overview_then_a_board_and_back():
         return leaderboard_post(kind, await load_all(load), FakeGuild(), page, owner)
 
     lasting.register(SimpleNamespace(add_dynamic_items=lambda *_: None), LIST_KEY,
-                     render, LIST_HINT)  # fmt: skip
+                     render)  # fmt: skip
     view = leaderboard_post(OVERVIEW, await load_all(load), FakeGuild(), 0, 7)
     [menu] = [c.item for c in items(view) if isinstance(c, lasting.Choose)]
     assert [o.value for o in menu.options] == [

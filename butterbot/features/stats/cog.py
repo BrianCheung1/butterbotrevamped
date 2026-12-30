@@ -20,7 +20,6 @@ from butterbot.features.stats.repository import StatsRepository
 from butterbot.features.stats.views import (
     BOARD_CHOICES,
     BOARD_KEY,
-    LIST_HINT,
     LIST_KEY,
     OVERVIEW,
     Page,
@@ -204,7 +203,7 @@ class Leaderboard(commands.Cog):
 
     async def cog_load(self) -> None:
         lasting(self.bot, BOARD_KEY, self._render)
-        lasting_screens.register(self.bot, LIST_KEY, self._list_page, LIST_HINT)
+        lasting_screens.register(self.bot, LIST_KEY, self._list_page)
         start_jobs(self.bot, self.daily_post)
 
     async def _render(self, interaction: discord.Interaction, kind: str, page: int):

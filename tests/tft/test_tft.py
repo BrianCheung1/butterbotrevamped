@@ -29,6 +29,7 @@ from tests.fakes import (
     layout_text,
     pick,
     press,
+    press_as,
     redrawn,
 )
 
@@ -353,6 +354,20 @@ def screen(report, service, **kw) -> views.TftStatsScreen:
     return view
 
 
+async def test_someone_elses_click_opens_their_own_copy(service):
+    from butterbot.core.views import COPY_TIMEOUT
+
+    report = await service.stats("me", "na1", "na", "ranked")
+    view = views.TftStatsScreen(report, owner_id=1, load_game=service.saved_game)
+    view.redraw()
+    await press_as(view, "Comps", i := FakeInteraction(FakeUser(2)))
+    [copy] = i.sent
+    mine = copy["view"]
+    assert copy["ephemeral"] and (mine.owner_id, mine.timeout) == (2, COPY_TIMEOUT)
+    assert mine.tab == "comps" and view.tab == "overview" and not i.edits
+    assert layout_text(mine).startswith("## ")
+
+
 async def test_matches_open_a_games_board(service):
     report = await service.stats("me", "na1", "na", "ranked")
     view = screen(report, service)
@@ -550,7 +565,7 @@ async def test_the_leaderboard_pages_and_medals(db):
         return views.leaderboard_post(players, owner, layout.page_number(state))
 
     lasting.register(SimpleNamespace(add_dynamic_items=lambda *_: None), views.LIST_KEY,
-                     render, views.LIST_HINT)  # fmt: skip
+                     render)  # fmt: skip
     screen = views.leaderboard_post(players, 7, 0)  # /tft leaderboard, for user 7
     assert "-# Page 1/2 • 12 players • Ranks updated <t:" in layout_text(screen)
     await press(screen, "Next", i := FakeInteraction(FakeUser(7)))
@@ -558,7 +573,9 @@ async def test_the_leaderboard_pages_and_medals(db):
     assert "❔ `11  Gold I  89` P10#NA1" in text and "P0#" not in text
     assert "Page 2/2" in text
     await press(screen, "Previous", other := FakeInteraction(FakeUser(8)))
-    assert not other.original_edits  # someone else's: refused
+    assert not other.original_edits  # the owner's screen stays as it is
+    [copy] = other.followups  # someone else gets their own, privately
+    assert copy["ephemeral"] and "Page 1/2" in layout_text(copy["view"])
 
 
 async def test_a_wrong_region_keeps_the_saved_rank_and_region(db):

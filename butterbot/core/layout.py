@@ -25,7 +25,7 @@ from butterbot.core.embeds import Color, clip, relative
 from butterbot.core.logger import setup_logger
 from butterbot.core.pagination import clamp, lasting_nav, page_buttons, page_count
 from butterbot.core.replies import NO_PINGS, refuse
-from butterbot.core.views import PANELS, UNTIL_RESTART, Owned
+from butterbot.core.views import PANELS, PRIVATE, UNTIL_RESTART, Owned
 
 UNKNOWN_INTERACTION = 10062  # Discord: a click answered after its 3 s
 SLOW_CLICK = 1.5  # seconds: a click this old when answered is logged
@@ -261,41 +261,6 @@ class LastingLayout(Drawn):
 
     def __init__(self) -> None:
         super().__init__(timeout=None)
-
-
-class PrivatePanels:
-    """Each person's newest private panel of each kind (decision 0013). A
-    private message can't be edited by a later command or click, so opening
-    the same kind again deletes the old one instead: a few clicks leave one
-    panel, not a pile. Deleting works while the old token lasts (15 minutes);
-    past that, or once dismissed, the old one just stays."""
-
-    def __init__(self) -> None:
-        self._latest: dict[tuple[int, str], tuple[OwnedLayout, object]] = {}
-
-    async def replace(self, panel: "OwnedLayout", message) -> None:
-        """`panel` was just sent privately on `message`: delete the owner's
-        previous one of its kind."""
-        if panel.owner_id is None:
-            return
-        key = (panel.owner_id, panel.private_kind or type(panel).__name__)
-        old = self._latest.get(key)
-        self._latest[key] = (panel, message)
-        if old is None or old[0] is panel:
-            return
-        old_panel, old_message = old
-        old_panel.stop()  # it won't time out onto a deleted message
-        try:
-            await old_message.delete()
-        except discord.HTTPException:
-            pass  # dismissed, or too old to delete
-
-    def clear(self) -> None:
-        """Forget every panel (tests)."""
-        self._latest.clear()
-
-
-PRIVATE = PrivatePanels()
 
 
 class OwnedLayout(Owned, Drawn):

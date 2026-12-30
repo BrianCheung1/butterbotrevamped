@@ -26,7 +26,7 @@ from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
 from butterbot.core.pagination import clamp, page_buttons, page_count
 from butterbot.core.replies import refuse
-from butterbot.core.views import UNTIL_RESTART, tab_button
+from butterbot.core.views import COPY_TIMEOUT, UNTIL_RESTART, tab_button
 from butterbot.features.valorant import breakdowns, chart, icons, rules
 from butterbot.features.valorant.service import (
     MIN_OPENER_GAMES,
@@ -636,11 +636,12 @@ class StatsScreen(OwnedLayout):
         load_game: Callable[[str], Awaitable[dict | None]] | None = None,
         refresh: Callable[["StatsScreen", discord.Interaction], Awaitable[None]]
         | None = None,
+        timeout: float | None = UNTIL_RESTART,
     ) -> None:
         super().__init__(
             owner_id,
             hint="Run `/valorant stats` to look for yourself.",
-            timeout=UNTIL_RESTART,
+            timeout=timeout,
         )
         self.tab = "overview"
         self.page = 0
@@ -656,6 +657,31 @@ class StatsScreen(OwnedLayout):
     def key(self) -> tuple[str, str, str]:
         """Who this screen shows, for the shared Refresh cooldown."""
         return ("stats", self.report.name.lower(), self.report.tag.lower())
+
+    async def open_copy(self, interaction, pressed) -> bool:
+        """Someone else's click: their own private copy of these stats (the
+        same numbers, nothing looked up again), on the tab they pressed."""
+        if self.loading:  # the copy wouldn't get the rest of the games
+            await refuse(
+                interaction, "These stats are still loading. Try again in a moment."
+            )
+            return True
+        copy = StatsScreen(
+            self.report,
+            interaction.user.id,
+            load_game=self.load_game,
+            refresh=self.refresh,
+            timeout=COPY_TIMEOUT,
+        )
+        copy.tab, copy.page = self.tab, self.page
+        # A game open on Matches has its own cards: the copy shows the list.
+        copy.picked = None if self.tab == "matches" else self.picked
+        if tab := getattr(pressed, "tab_key", None):
+            copy.tab, copy.page, copy.picked = tab, 0, None
+        elif _picked(pressed, interaction) and self.tab in TAB_KEY:
+            copy.picked = _picked(pressed, interaction)  # a map or an agent
+        await copy.open(interaction, ephemeral=True)
+        return True
 
     def update_report(self, report: StatsReport, loading: bool = False) -> None:
         """New numbers (more games loaded, or a Refresh); keeps the tab."""
@@ -787,7 +813,9 @@ class StatsScreen(OwnedLayout):
             await self.show(interaction)
 
         # On a map's or agent's page (or a game's), its tab goes back to the list.
-        return tab_button(label, emoji, self.tab == tab, show, reopen=bool(self.picked))
+        return tab_button(
+            label, emoji, self.tab == tab, show, reopen=bool(self.picked), key=tab
+        )
 
     def _page_matches(self) -> list[dict]:
         """This page's games that have an id (needed to open one)."""
@@ -880,6 +908,12 @@ class StatsScreen(OwnedLayout):
     async def _turn(self, interaction: discord.Interaction, page: int) -> None:
         self.page, self.picked = page, None
         await self.show(interaction)
+
+
+def _picked(pressed, interaction: discord.Interaction) -> str | None:
+    """What someone picked, when the click was a menu's."""
+    values = (interaction.data or {}).get("values")
+    return values[0] if isinstance(pressed, discord.ui.Select) and values else None
 
 
 def scoreboard_cards(
@@ -1179,11 +1213,12 @@ class MMRScreen(OwnedLayout):
         owner_id: int,
         region: str | None,
         refresh: Callable[["MMRScreen", discord.Interaction], Awaitable[None]],
+        timeout: float | None = UNTIL_RESTART,
     ) -> None:
         super().__init__(
             owner_id,
             hint="Run `/valorant mmr` to look someone up.",
-            timeout=UNTIL_RESTART,
+            timeout=timeout,
         )
         self.report, self.region, self.refresh = report, region, refresh
         self.period = report.period
@@ -1197,6 +1232,25 @@ class MMRScreen(OwnedLayout):
     def key(self) -> tuple[str, str, str]:
         """Who this screen shows, for the shared Refresh cooldown."""
         return ("mmr", self.report.name.lower(), self.report.tag.lower())
+
+    async def open_copy(self, interaction, pressed) -> bool:
+        """Someone else's click: their own private copy (the same history,
+        nothing looked up again), on the period they picked."""
+        await interaction.response.defer(ephemeral=True, thinking=True)  # a chart
+        copy = MMRScreen(
+            self.report,
+            interaction.user.id,
+            self.region,
+            self.refresh,
+            timeout=COPY_TIMEOUT,
+        )
+        copy.period, copy.updated = self.period, self.updated
+        copy._summaries, copy._charts = dict(self._summaries), dict(self._charts)
+        if picked := _picked(pressed, interaction):
+            copy.period = picked
+        file = await copy.chart()
+        await copy.open(interaction, ephemeral=True, **({"file": file} if file else {}))
+        return True
 
     def summary(self) -> rules.MMRSummary | None:
         """The period's RR movement, from the history already loaded."""
@@ -1389,7 +1443,6 @@ def pi_read(board: PiBoard) -> str:
 
 
 LIST_KEY = "valorant_list"  # /valorant leaderboard's lasting screen (decision 0015)
-LIST_HINT = "Run `/valorant leaderboard` to get your own."
 RANKS_TAB = "ranks"
 
 

@@ -35,7 +35,6 @@ def release_card(release: Release) -> layout.Still:
 
 
 NOTES_KEY = "patchnotes"  # /patchnotes' lasting screen (decision 0015)
-NOTES_HINT = "Run `/patchnotes` yourself."
 
 
 def list_state(page: int) -> str:

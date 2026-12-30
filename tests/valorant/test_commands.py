@@ -23,6 +23,7 @@ from tests.fakes import (
     FakeBot,
     FakeInteraction,
     FakeMessage,
+    FakeUser,
     items,
     layout_text,
     pick,
@@ -296,6 +297,24 @@ async def test_mmr_is_one_card_with_its_chart(cog):
     assert gallery[0].items[0].media.url == "attachment://rr.png"  # shown once
 
 
+async def test_someone_elses_period_pick_opens_their_own_mmr_screen(cog):
+    from butterbot.core.views import COPY_TIMEOUT
+
+    cog.service = Service(mmr=mmr_report([20, -10, 15]))
+    await cog.mmr.callback(cog, i := FakeInteraction(), "bob", "na1", None, None)
+    screen = i.followups[0]["view"]
+    [menu] = [c for c in items(screen) if isinstance(c, discord.ui.Select)]
+    assert screen.period != "month"
+    other = FakeInteraction(FakeUser(2), values=["month"])
+    other.data["custom_id"] = menu.custom_id
+    assert not await screen.interaction_check(other)  # the owner's isn't changed
+    [copy] = other.followups
+    mine = copy["view"]
+    assert copy["ephemeral"] and ("file" in copy) == mine.chart_shown
+    assert (mine.owner_id, mine.period, mine.timeout) == (2, "month", COPY_TIMEOUT)
+    assert screen.period != "month" and not other.edits
+
+
 async def test_mmr_without_matches_has_no_chart(cog):
     report = mmr_report([])
     report.summary = None
@@ -375,7 +394,7 @@ async def test_the_leaderboard(cog):
 
 async def test_the_leaderboards_games_pied_tab(cog):
     cog.service = Service()
-    lasting.register(cog.bot, views.LIST_KEY, cog._list_page, views.LIST_HINT)
+    lasting.register(cog.bot, views.LIST_KEY, cog._list_page)
     await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
     screen = i.followups[0]["view"]
     await press(screen, "π Games pied", pressed := FakeInteraction())
@@ -487,7 +506,7 @@ async def test_games_pied_switches_between_this_act_and_all_time(cog):
         )  # fmt: skip
 
     cog.service.pi_board = pi_board
-    lasting.register(cog.bot, views.LIST_KEY, cog._list_page, views.LIST_HINT)
+    lasting.register(cog.bot, views.LIST_KEY, cog._list_page)
     await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
     screen = i.followups[0]["view"]
     screen = await click(screen, "π Games pied")
@@ -515,7 +534,7 @@ async def test_4_20s_and_goose_eggs_have_their_own_tabs(cog):
         return PiBoard([], 40, 40, others={"blaze": (blazed, []), "zero": (eggs, eggs)})
 
     cog.service.pi_board = pi_board
-    lasting.register(cog.bot, views.LIST_KEY, cog._list_page, views.LIST_HINT)
+    lasting.register(cog.bot, views.LIST_KEY, cog._list_page)
     await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
     screen = i.followups[0]["view"]
     labels = [c.item.label for c in screen.walk_children() if hasattr(c, "item")]
@@ -542,7 +561,7 @@ async def test_the_openers_tab_ranks_first_bloods_and_deaths_by_share(cog):
         return PiBoard([], 40, 40, others={"fb": (fb, []), "fd": (fd, fd)})
 
     cog.service.pi_board = pi_board
-    lasting.register(cog.bot, views.LIST_KEY, cog._list_page, views.LIST_HINT)
+    lasting.register(cog.bot, views.LIST_KEY, cog._list_page)
     await cog.leaderboard.callback(cog, i := FakeInteraction(), None, None)
     screen = i.followups[0]["view"]
     screen = await click(screen, "Openers")

@@ -616,3 +616,20 @@ def test_message_edits_never_ping():
             if sends and not names & {"content", "allowed_mentions"}:
                 found.append(_where(path, node))
     assert found == []
+
+
+def test_panel_copies_are_private_and_timed():
+    """A screen's open_copy (someone else's click) sends a private copy with
+    timeout=COPY_TIMEOUT: a private message can only be edited for 15
+    minutes, and a copy with no timer would count toward PANEL_LIMIT and
+    push out a public panel."""
+    found = []
+    for path, tree in _files():
+        for node in ast.walk(tree):
+            if isinstance(node, ast.AsyncFunctionDef) and node.name == "open_copy":
+                if path == CORE / "views.py":
+                    continue  # the default: no copy
+                text = ast.unparse(node)
+                if "COPY_TIMEOUT" not in text or "ephemeral=True" not in text:
+                    found.append(_where(path, node))
+    assert found == []

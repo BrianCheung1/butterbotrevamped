@@ -68,7 +68,7 @@ class Movies(commands.Cog):
     async def _search(self, interaction: discord.Interaction, title: str) -> None:
         """The Add a movie form was sent: search OMDb and show the results to
         pick from and save, privately (with Search again). Like the movie
-        cards, it replaces the person's last one (layout.PrivatePanels)."""
+        cards, it replaces the person's last one (views.PrivatePanels)."""
         await interaction.response.defer(ephemeral=True, thinking=True)
         picker = MoviePicker(
             interaction.user.id,

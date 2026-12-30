@@ -13,7 +13,7 @@ from butterbot.core.embeds import Color, full, relative
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.pagination import page_buttons
 from butterbot.core.replies import refuse
-from butterbot.core.views import UNTIL_RESTART, tab_button
+from butterbot.core.views import COPY_TIMEOUT, UNTIL_RESTART, tab_button
 from butterbot.features.tft import breakdowns, icons, rules
 from butterbot.features.tft.breakdowns import (
     SEP,
@@ -189,11 +189,12 @@ class TftStatsScreen(OwnedLayout):
         load_game: Callable[[str], Awaitable[dict | None]] | None = None,
         refresh: Callable[["TftStatsScreen", discord.Interaction], Awaitable[None]]
         | None = None,
+        timeout: float | None = UNTIL_RESTART,
     ) -> None:
         super().__init__(
             owner_id,
             hint="Run `/tft stats` to look for yourself.",
-            timeout=UNTIL_RESTART,
+            timeout=timeout,
         )
         self.load_game = load_game
         self.refresh = refresh
@@ -208,6 +209,27 @@ class TftStatsScreen(OwnedLayout):
         """Who this screen shows, for the shared Refresh cooldown."""
         r = self.report
         return ("tft", r.name.lower(), r.tag.lower(), r.region)
+
+    async def open_copy(self, interaction, pressed) -> bool:
+        """Someone else's click: their own private copy of these stats (the
+        same games, nothing looked up again), on the tab they pressed."""
+        copy = TftStatsScreen(
+            self.report,
+            interaction.user.id,
+            load_game=self.load_game,
+            refresh=self.refresh,
+            timeout=COPY_TIMEOUT,
+        )
+        copy.tab, copy.page = self.tab, self.page
+        # A game's board: the copy opens on that tab's list.
+        if tab := getattr(pressed, "tab_key", None):
+            copy.tab, copy.page = tab, 0
+        elif self.tab == "comps":
+            values = (interaction.data or {}).get("values")
+            comp = isinstance(pressed, discord.ui.Select) and values
+            copy.picked = values[0] if comp else self.picked  # its place in comps
+        await copy.open(interaction, ephemeral=True)
+        return True
 
     def update_report(self, report: TftReport) -> None:
         """New games and rank (a Refresh); keeps the tab, closes a comp or
@@ -298,7 +320,9 @@ class TftStatsScreen(OwnedLayout):
             await self.show(interaction)
 
         # On a game or a comp, its tab button goes back to the list.
-        return tab_button(label, emoji, self.tab == tab, show, reopen=bool(self.picked))
+        return tab_button(
+            label, emoji, self.tab == tab, show, reopen=bool(self.picked), key=tab
+        )
 
     def _page_games(self) -> list[dict]:
         start = self.page * MATCHES_PER_PAGE
@@ -431,7 +455,6 @@ def placement_card(entry: dict, place: int, total: int) -> layout.Still:
 
 
 LIST_KEY = "tft_list"  # /tft leaderboard's lasting pages (decision 0015)
-LIST_HINT = "Run `/tft leaderboard` to get your own."
 
 
 def leaderboard_post(players: list[dict], owner: int, page: int) -> layout.Post:

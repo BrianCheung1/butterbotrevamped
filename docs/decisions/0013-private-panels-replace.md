@@ -19,9 +19,10 @@ older private message, but the bot can delete one while that message's token las
 
 ## Choice
 
-Option 1 (owner, 2026-12-28). `layout.PrivatePanels` (`layout.PRIVATE`) keeps each
-person's newest private panel per kind and deletes the message it sent (never the
-click's "original response", which can be a public message), then stops the old panel.
+Option 1 (owner, 2026-12-28). `PrivatePanels` (`views.PRIVATE`, in `core/views.py`
+since 1.104.0; `layout.PRIVATE` still works) keeps each person's newest private panel
+per kind and deletes the message it sent (never the click's "original response", which
+can be a public message), then stops the old panel.
 Past 15 minutes, or once dismissed, the old one can't be deleted and just stays, greyed
 out by then. Kinds keep different panels apart (`/equip` never closes `/notifications`);
 the movie board's cards and search share `private_kind = "movies"`.

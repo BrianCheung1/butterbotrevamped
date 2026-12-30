@@ -46,8 +46,11 @@ async def test_help_opens_on_the_overview_and_shows_a_category(info):
     assert [o.value for o in menu.options if o.default] == ["server"]
 
     await pick(view, "bot", other := FakeInteraction(FakeUser(999)))
-    assert "aren't yours" in other.sent[0]["embed"].description
-    assert not other.original_edits
+    assert not other.original_edits  # the owner's /help stays as it is
+    [copy] = other.followups  # theirs, privately, on the section they picked
+    assert copy["ephemeral"] and "Everything Butterbot can do" not in layout_text(
+        copy["view"]
+    )
 
 
 async def test_invite_links_to_the_bots_own_id(info):
