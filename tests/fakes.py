@@ -149,6 +149,10 @@ class FakeInteraction:
         FakeInteraction.next_message_id += 1
         return FakeMessage(FakeInteraction.next_message_id)
 
+    def is_guild_integration(self) -> bool:
+        """The bot is in the server (not only installed by the user)."""
+        return self.guild is not None
+
     async def delete_original_response(self) -> None:
         self.original_deleted = True
 

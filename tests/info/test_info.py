@@ -48,7 +48,7 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
         found = sections(groups)
         assert list(found) == ["economy", "stats", "gaming", "server", "bot"]
         assert found["economy"] == [
-            "economy", "work", "gambling", "heist", "lottery", "steal"
+            "economy", "work", "gambling", "bets", "heist", "lottery", "steal"
         ]  # fmt: skip
         assert found["gaming"] == ["valorant", "tft", "riot"]
         assert sorted(f for fs in found.values() for f in fs) == sorted(groups)

@@ -13,6 +13,21 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.108.0 - 2026-12-30
+
+Bets: ask anything, let the server bet on it.
+
+### New
+
+- 🎯 **`/bet`**: a form asks for your question, its choices (Yes / No to start; write
+  Win / Lose, names, up to 5) and how many minutes betting stays open (5 if empty).
+  Anyone bets on a choice from the card, which shows what each choice pays right now
+  ("pays 1.8x"). Then you (or a mod) open Bet tools to end
+  betting early, post the right answer, or cancel the bet and give every stake back.
+  The other choices' money goes to the winners, shared by how much each bet. You can't
+  bet on a bet you opened, and someone with money on a bet can't settle it. A bet
+  nobody settles within 6 hours is given back.
+
 ## 1.107.0 - 2026-12-30
 
 Money commands point you to the next way to earn.

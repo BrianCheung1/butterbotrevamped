@@ -10,6 +10,10 @@ import aiosqlite
 # Columns no feature reads any more: games and settings (Steam, OSRS) that
 # were removed, and heist betrayals.
 UNUSED_COLUMNS = {
+    # Early tries at bets (tested on the server only, never released) read
+    # results from a Valorant game, then had Win / Lose on a player
+    # (decision 0017); every bet is a question and its answers now.
+    "bets": ["region", "match_id", "game_started_at", "puuid", "player"],
     "user_game_stats": [
         "wordles_won", "wordles_lost", "wordles_played",
         "roulettes_won", "roulettes_lost", "roulettes_played",
@@ -31,6 +35,7 @@ UNUSED_COLUMNS = {
 # Columns added after a table was first created. CREATE TABLE IF NOT EXISTS
 # leaves an existing table alone, so these are added here.
 ADDED_COLUMNS = {
+    "bets": {"question": "TEXT", "answers": "TEXT"},
     "users": {"best_daily_streak": "INTEGER NOT NULL DEFAULT 0"},
     "guild_settings": {
         "error_log_channel_id": "INTEGER",

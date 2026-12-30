@@ -16,6 +16,7 @@ CATEGORIES = {
     "work": ("⛏️", "Work & shop", "Mining, fishing, tools and bank upgrades"),
     "steal": ("🕵️", "Steal", "Rob other players"),
     "heist": ("🦹", "Heist", "Team up to rob the bank"),
+    "bets": ("🎯", "Bets", "Pool bets on any question"),
     "lottery": ("🎟️", "Lottery", "A nightly jackpot that grows until someone hits"),
     "stats": ("📊", "Stats", "Your profile, stats and the leaderboards"),
     "patchnotes": ("🛠️", "Patch notes", "What changed in each update"),
@@ -35,7 +36,7 @@ CATEGORIES = {
 SECTIONS = {
     "economy": (
         "💰", "Economy", "Earn, save, bet and steal money",
-        ("economy", "work", "gambling", "heist", "lottery", "steal"),
+        ("economy", "work", "gambling", "bets", "heist", "lottery", "steal"),
     ),
     "stats": ("🏆", "Stats", "Profile, stats and leaderboards", ("stats",)),
     "gaming": ("🎮", "Gaming", "Valorant and TFT ranks and games", ("valorant", "tft", "riot")),

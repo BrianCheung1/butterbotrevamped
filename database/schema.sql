@@ -508,3 +508,33 @@ CREATE TABLE IF NOT EXISTS emote_requests (
     name TEXT NOT NULL,
     expires_at TEXT NOT NULL
 );
+
+-- Pool bets (decision 0017): someone's own question and 2-5 answers. A stake leaves the wallet when
+-- placed (Reason.BET) and comes back as winnings or a refund when the bet is
+-- settled. Times are clock.to_db_time.
+CREATE TABLE IF NOT EXISTS bets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id INTEGER NOT NULL,
+    channel_id INTEGER NOT NULL,
+    message_id INTEGER,
+    created_by INTEGER NOT NULL,
+    question TEXT, -- always set (added as a column to the first test table)
+    answers TEXT, -- JSON {key: answer}, keys "0" to "4"
+    opened_at TEXT NOT NULL,
+    closes_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open', -- open, settled, refunded
+    winner TEXT, -- the right answer's key
+    note TEXT, -- why it was refunded, or who settled it by hand
+    settled_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_bets_status ON bets(status);
+
+CREATE TABLE IF NOT EXISTS bet_stakes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bet_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    side TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    placed_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bet_stakes_bet ON bet_stakes(bet_id);
