@@ -13,6 +13,19 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.109.0 - 2026-12-31
+
+Bets: clearer buttons for whoever runs the bet.
+
+### Changed
+
+- 🎯 A bet card's title says where it's at: **Bet started**, **Betting closed**, **Bet
+  settled** or **Bet cancelled**.
+- Bet tools is now two buttons. **🏁 Pick result** shows a button for each answer: press
+  the right one and the winners are paid (it ends betting too, if it's still open).
+  **⚙️ Manage bet** has End betting now and Cancel bet.
+- Once betting closes, the card says who should press Pick result.
+
 ## 1.108.0 - 2026-12-30
 
 Bets: ask anything, let the server bet on it.

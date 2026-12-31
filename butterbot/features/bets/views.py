@@ -19,7 +19,9 @@ from butterbot.features.economy.views import FORM_TIMEOUT
 
 Handler = Callable[[discord.Interaction, int, str], Awaitable[None]]
 GONE = "Bets aren't running right now. Try again in a minute."
-STAKE, MOD = "stake", "mod"  # what a card button does, before its side
+# What a card button does (a stake's has its side after it). MANAGE is "mod"
+# so cards posted before the split keep working.
+STAKE, MANAGE, RESULT = "stake", "mod", "result"
 SHOWN_WINNERS = 5
 
 
@@ -58,7 +60,7 @@ def _button(
     )
 
 
-TOOLS = "Bet tools"
+MANAGE_LABEL, RESULT_LABEL = "Manage bet", "Pick result"
 
 
 def escaped(text: str) -> str:
@@ -118,18 +120,26 @@ def _ended(bet: Bet, result: Result | None, stakes: list[Stake]) -> str:
 def card(
     bet: Bet, stakes: list[Stake], now: datetime, result: Result | None = None
 ) -> discord.ui.Container:
-    head = f"## {Icon.DICE} Bet #{bet.id}\n{question(bet) or '-'}\n-# Opened by <@{bet.created_by}>"
     if bet.status != Status.OPEN:
-        status, color = (
-            _ended(bet, result, stakes),
-            (Color.SUCCESS if bet.status == Status.SETTLED else Color.NEUTRAL),
-        )
+        settled = bet.status == Status.SETTLED
+        title = "Bet settled" if settled else "Bet cancelled"
+        status = _ended(bet, result, stakes)
+        color = Color.SUCCESS if settled else Color.NEUTRAL
     elif bet.taking(now):
+        title = "Bet started"
         status = f"{Icon.TIME} Betting closes {embeds.relative(bet.closes_at)}"
         color = Color.INFO
     else:
-        status = f"{Icon.TIME} Betting closed • waiting for the result"
+        title = "Betting closed"
+        status = (
+            f"{Icon.TIME} Waiting for <@{bet.created_by}> to press "
+            f"**🏁 {RESULT_LABEL}** and pick the right answer"
+        )
         color = Color.WARNING
+    head = (
+        f"## {Icon.DICE} {title}\n{question(bet) or '-'}\n"
+        f"-# Opened by <@{bet.created_by}>"
+    )
     return layout.card(
         layout.text(head),
         layout.divider(),
@@ -138,7 +148,7 @@ def card(
         layout.small(
             "Pool bet: the other answers' money goes to the winners, so what an "
             "answer pays changes as people bet • "
-            "Whoever opened it, or a mod, posts the result"
+            f"Whoever opened it, or a mod, picks the result with {RESULT_LABEL}"
         ),
         color=color,
     )
@@ -147,8 +157,8 @@ def card(
 def post(
     bet: Bet, stakes: list[Stake], now: datetime, result: Result | None = None
 ) -> discord.ui.LayoutView:
-    """The whole card: a button for each answer while it takes stakes, Bet
-    tools until it's settled, nothing after."""
+    """The whole card: a button for each answer while it takes stakes, then
+    Manage bet and Pick result until it's settled, nothing after."""
     shown = card(bet, stakes, now, result)
     if bet.status != Status.OPEN:
         return layout.Still(shown)
@@ -162,7 +172,10 @@ def post(
             ))
         )  # fmt: skip
     rows.append(
-        layout.row(_button(bet.id, MOD, TOOLS, "🛠️", discord.ButtonStyle.secondary))
+        layout.row(
+            _button(bet.id, RESULT, RESULT_LABEL, "🏁", discord.ButtonStyle.success),
+            _button(bet.id, MANAGE, MANAGE_LABEL, "⚙️", discord.ButtonStyle.secondary),
+        )
     )
     return layout.Post(shown, *rows)
 
@@ -247,39 +260,78 @@ def closed_notice(closed) -> Notice:
     return Notice.info(f"↩️ Every stake was given back{why}")
 
 
-class ModTools(OwnedLayout):
-    """The private tools of a bet's opener (or a mod): end betting early,
-    post the right answer once betting has ended, or cancel the bet (every
-    stake back)."""
+class _BetPanel(OwnedLayout):
+    """A private panel for a bet's opener (or a mod)."""
+
+    def __init__(self, owner_id: int, bet: Bet) -> None:
+        super().__init__(owner_id, timeout=300)
+        self.bet = bet
+        self.notice: Notice | None = None
+        self.done = False  # settled or cancelled from here
+
+    def _head(self, title: str, hint: str) -> discord.ui.Container:
+        lines = f"## {title}\n{question(self.bet)}"
+        if self.notice:
+            lines += f"\n{self.notice}"
+        return layout.card(layout.text(lines), layout.small(hint))
+
+
+class ManageBet(_BetPanel):
+    """Manage bet: end betting early, or cancel the bet (every stake back)."""
 
     def __init__(
         self,
         owner_id: int,
         bet: Bet,
-        cancel: Callable[[discord.Interaction], Awaitable[None]],
         close_betting: Callable[[discord.Interaction], Awaitable[None]],
-        settle: Callable[[discord.Interaction, str], Awaitable[None]],
-        can_settle: Callable[[], bool],
+        cancel: Callable[[discord.Interaction], Awaitable[None]],
+        taking: Callable[[], bool],
     ) -> None:
-        super().__init__(owner_id, timeout=300)
-        self.bet, self.cancel, self.close_betting = bet, cancel, close_betting
-        self.settle, self.can_settle = settle, can_settle
-        self.notice: Notice | None = None
-        self.done = False  # settled or given back from here
+        super().__init__(owner_id, bet)
+        self.close_betting, self.cancel, self.taking = close_betting, cancel, taking
 
     def draw(self) -> None:
-        lines = f"## 🛠️ Bet #{self.bet.id}\n{question(self.bet)}"
-        if self.notice:
-            lines += f"\n{self.notice}"
-        ready = self.can_settle()
-        hint = (
-            "Press the right answer: it pays out right away."
-            if ready
-            else "End betting before the answer can be known, then post it. "
-            "Cancel gives every stake back."
+        self.add_item(
+            self._head(
+                f"⚙️ {MANAGE_LABEL}",
+                "End betting now stops new bets (do it before the answer can be "
+                "known) • Cancel bet gives every stake back",
+            )
         )
-        self.add_item(layout.card(layout.text(lines), layout.small(hint)))
-        live = not self.done
+        live = not self.done and self.bet.status == Status.OPEN
+        self.add_item(
+            layout.row(
+                layout.button("End betting now",
+                              self.close_betting if live and self.taking() else None,
+                              emoji="🔒"),
+                layout.button("Cancel bet", self.cancel if live else None, emoji="↩️",
+                              style=discord.ButtonStyle.danger),
+            )
+        )  # fmt: skip
+
+
+class PickResult(_BetPanel):
+    """Pick result: the right answer pays out (ending betting if it's still
+    open)."""
+
+    def __init__(
+        self,
+        owner_id: int,
+        bet: Bet,
+        settle: Callable[[discord.Interaction, str], Awaitable[None]],
+    ) -> None:
+        super().__init__(owner_id, bet)
+        self.settle = settle
+
+    def draw(self) -> None:
+        self.add_item(
+            self._head(
+                f"🏁 {RESULT_LABEL}",
+                "Press the right answer: betting ends and the winners are paid "
+                "right away. This can't be undone.",
+            )
+        )
+        live = not self.done and self.bet.status == Status.OPEN
 
         def pick(side: str):
             async def picked(interaction: discord.Interaction) -> None:
@@ -290,18 +342,8 @@ class ModTools(OwnedLayout):
         if self.bet.sides:  # a test bet from before answers were saved has none
             self.add_item(
                 layout.row(*(
-                    layout.button(embeds.clip(label, 80),
-                                  pick(side) if ready and live else None,
+                    layout.button(embeds.clip(label, 80), pick(side) if live else None,
                                   emoji=Icon.SUCCESS, style=discord.ButtonStyle.success)
                     for side, label in self.bet.sides.items()
                 ))
             )  # fmt: skip
-        self.add_item(
-            layout.row(
-                layout.button("End betting now",
-                              self.close_betting if live and not ready else None,
-                              emoji="🔒"),
-                layout.button("Cancel bet", self.cancel if live else None,
-                              emoji="↩️"),
-            )
-        )  # fmt: skip

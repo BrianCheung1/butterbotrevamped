@@ -98,7 +98,14 @@ async def stake(cog, bot, card, user, label, amount):
 
 
 async def tools_for(cog, bot, card, user=MOD):
-    await press(card, "Bet tools", click := interaction(bot, user))
+    """The Manage bet panel."""
+    await press(card, "Manage bet", click := interaction(bot, user))
+    return click.sent[0]["view"]
+
+
+async def results_for(cog, bot, card, user=MOD):
+    """The Pick result panel."""
+    await press(card, "Pick result", click := interaction(bot, user))
     return click.sent[0]["view"]
 
 
@@ -127,7 +134,7 @@ async def test_anyone_opens_a_bet_with_their_own_answers(cog, bot):
     card = opened.sent[0]["view"]
     text = layout_text(card)
     assert "**Who tops the scoreboard?**" in text and "Opened by <@5>" in text
-    assert list(labels(card)) == ["Atomic", "Jett", "sage", "Bet tools"]
+    assert list(labels(card)) == ["Atomic", "Jett", "sage", "Pick result", "Manage bet"]
     bet = (await bot.bets.repo.waiting())[0]
     assert bet.sides == {"0": "Atomic", "1": "Jett", "2": "sage"}
     assert bet.message_id is not None
@@ -138,10 +145,8 @@ async def test_anyone_opens_a_bet_with_their_own_answers(cog, bot):
     mine = await stake(cog, bot, card, OPENER, "Jett", "100")
     assert "can't bet on it" in mine.sent[0]["embed"].description
 
-    tools = await tools_for(cog, bot, card, OPENER)  # the opener settles it
-    assert labels(tools)["Jett"]  # greyed until betting closes
-    await press(tools, "End betting now", interaction(bot, OPENER))
-    await press(tools, "Jett", interaction(bot, OPENER))
+    picker = await results_for(cog, bot, card, OPENER)  # the opener settles it
+    await press(picker, "Jett", interaction(bot, OPENER))  # betting ends, too
     assert await bot.wallet(A.id) == 9_000 + 4_000
     assert "✅ **Jett** • Settled by Opener" in await shown(bot)
     await assert_books_balance(bot, A.id, B.id, C.id, OPENER.id)
@@ -164,7 +169,7 @@ async def test_a_question_is_shown_as_written_not_as_markdown(cog, bot):
 async def test_someone_else_cant_use_the_tools(cog, bot):
     opened = await open_question(cog, bot, "Rain?", "Yes\nNo")
     card = opened.sent[0]["view"]
-    await press(card, "Bet tools", click := interaction(bot, C))
+    await press(card, "Pick result", click := interaction(bot, C))
     assert "Only whoever opened" in click.sent[0]["embed"].description
 
 
@@ -184,7 +189,7 @@ async def refused_open(cog, bot, user):
 async def test_the_form_starts_with_yes_no_and_five_minutes(cog, bot):
     opened = await open_question(cog, bot, "Rain?")
     card = opened.sent[0]["view"]
-    assert list(labels(card)) == ["Yes", "No", "Bet tools"]
+    assert list(labels(card)) == ["Yes", "No", "Pick result", "Manage bet"]
     bet = (await bot.bets.repo.waiting())[0]
     assert bet.closes_at == T0 + rules.WINDOW * MIN
 
@@ -192,7 +197,7 @@ async def test_the_form_starts_with_yes_no_and_five_minutes(cog, bot):
 async def test_the_opener_picks_how_long_betting_stays_open(cog, bot):
     bet, card = await open_bet(cog, bot, minutes="30")
     assert bet.closes_at == T0 + 30 * MIN
-    assert list(labels(card)) == ["Win", "Lose", "Bet tools"]
+    assert list(labels(card)) == ["Win", "Lose", "Pick result", "Manage bet"]
     placed = await stake(cog, bot, card, A, "Win", "1k")
     redrawn = layout_text(placed.edits[0]["view"])
     assert "$1,000" in redrawn and "pays **1x**" in redrawn
@@ -232,15 +237,19 @@ async def test_closing_betting_takes_the_answers_off_the_card(cog, bot):
     await stake(cog, bot, card, A, "Win", "1000")
     await stake(cog, bot, card, B, "Lose", "3000")
     tools = await tools_for(cog, bot, card)
-    off = labels(tools)
-    assert off["Win"] and off["Lose"] and not off["End betting now"]
+    assert not labels(tools)["End betting now"]
     await press(tools, "End betting now", interaction(bot, MOD))
     assert "Betting ended" in layout_text(tools)
+    assert labels(tools)["End betting now"]  # greyed: it has ended
     text = await shown(bot)
-    assert "waiting for the result" in text
-    assert not labels(tools)["Win"]
-    await press(tools, "Lose", interaction(bot, MOD))
-    assert "Settled: **Lose**" in layout_text(tools)
+    assert "Betting closed" in text and "Pick result" in text
+    bet = await bot.bets.repo.get(1)
+    redrawn = bot.channel.messages[bet.message_id].edits[-1]["view"]
+    assert list(labels(redrawn)) == ["Pick result", "Manage bet"]  # no stakes
+    picker = await results_for(cog, bot, card)
+    await press(picker, "Lose", interaction(bot, MOD))
+    assert "Settled: **Lose**" in layout_text(picker)
+    assert "Bet settled" in await shown(bot)
     assert await bot.wallet(B.id) == 7_000 + 4_000
     bet = await bot.bets.repo.get(1)
     assert bet.status == Status.SETTLED and bet.note == "Settled by Mod"
@@ -251,12 +260,12 @@ async def test_a_one_sided_bet_says_why_it_was_given_back(cog, bot):
     _, card = await open_bet(cog, bot)
     await stake(cog, bot, card, A, "Win", "1000")
     bot.bets.clock.now = T0 + 6 * MIN
-    tools = await tools_for(cog, bot, card)
-    await press(tools, "Win", interaction(bot, MOD))
+    picker = await results_for(cog, bot, card)
+    await press(picker, "Win", interaction(bot, MOD))
     bet = await bot.bets.repo.get(1)
     assert bet.status == Status.REFUNDED and bet.winner == WIN
     assert bet.note == "No one bet against it • Settled by Mod"
-    assert "Every stake was given back: No one bet against it" in layout_text(tools)
+    assert "Every stake was given back: No one bet against it" in layout_text(picker)
     assert await bot.wallet(A.id) == 10_000
     await assert_books_balance(bot, A.id)
 
@@ -333,5 +342,5 @@ async def test_someone_with_money_on_it_cant_settle_it(cog, bot):
     await press(tools, "End betting now", click := interaction(bot, MOD))
     assert "money on this bet" in click.sent[0]["embed"].description
     assert (await bot.bets.repo.get(1)).taking(bot.bets.clock.now)
-    await press(card, "Bet tools", again := interaction(bot, MOD))
+    await press(card, "Pick result", again := interaction(bot, MOD))
     assert "money on this bet" in again.sent[0]["embed"].description
