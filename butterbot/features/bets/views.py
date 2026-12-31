@@ -148,7 +148,8 @@ def card(
         layout.small(
             "Pool bet: the other answers' money goes to the winners, so what an "
             "answer pays changes as people bet • "
-            f"Whoever opened it, or a mod, picks the result with {RESULT_LABEL}"
+            f"Whoever opened it, or a mod, picks the result with {RESULT_LABEL}, "
+            "if they have no money on it"
         ),
         color=color,
     )

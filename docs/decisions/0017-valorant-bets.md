@@ -58,8 +58,10 @@ cover those). Last, still before shipping, the owner dropped the player option:
 ## Why
 
 The pool keeps the economy's money where it was. Whoever opened the bet (or a mod)
-posts the result and closes betting before the answer can be known. The opener can't
-bet on it, and no one with money on a bet can close, settle or give it back. Each
+posts the result and closes betting before the answer can be known. No one with money
+on a bet can close, settle or give it back. The opener couldn't bet at first; since
+1.113.0 (owner, 2026-12-31) they can, and then only a mod with no money on it manages
+and settles it. Each
 person has at most 2 bets waiting and a server 10, so it can't be flooded. A bet no one settles within 6 hours is given back, so
 money can't stay stuck. With no player option the bot can't tell who a question is
 about, so no one is held to one side (the Win-only rule for a linked player went with

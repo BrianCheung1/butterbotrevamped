@@ -29,13 +29,6 @@ class TooManyOfYours(EconomyError):
         )
 
 
-class OwnBet(EconomyError):
-    def __init__(self) -> None:
-        super().__init__(
-            "You opened this bet and post its result, so you can't bet on it."
-        )
-
-
 @dataclass(frozen=True)
 class Closed:
     """A bet the job (or a mod) closed, for the cog to redraw its card."""
@@ -80,9 +73,6 @@ class BetService:
     async def place(self, bet_id: int, user_id: int, side: str, text: str) -> int:
         """Stake a typed amount (5k, 50%, all) from the wallet; returns the
         wallet after."""
-        bet = await self.repo.get(bet_id)
-        if bet is not None and bet.created_by == user_id:
-            raise OwnBet()
         wallet = await self.repo.economy.wallet(user_id)
         amount = economy_rules.parse_amount(text, wallet)
         return await self.repo.place(bet_id, user_id, side, amount, self.clock)
