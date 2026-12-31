@@ -13,6 +13,16 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.110.0 - 2026-12-31
+
+Bets: the card moves to the bottom of the chat when betting closes.
+
+### Changed
+
+- 🎯 When betting closes, on time or ended early, the bet's card is sent again at the
+  bottom of the chat (the old one is deleted), so everyone sees it closed and the
+  opener sees Bet result. It closes right on time now, not up to 2 minutes later.
+
 ## 1.109.0 - 2026-12-31
 
 Bets: clearer buttons for whoever runs the bet; /balance always shows money tips.

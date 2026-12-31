@@ -57,7 +57,7 @@ Two leaderboard clean-up commands live there too and mods can use them:
 | 10:00 UTC (and on first start) | TFT unit, item and trait names from Community Dragon | — |
 | Daily (and on startup) | Forget saved messages older than 30 days | — |
 | Hourly | DM reminders before a `/daily` streak runs out | DMs |
-| Every 2 minutes | Bets: a closed bet's card loses its Bet buttons; a bet nobody settled within 6 hours is given back | The bet's card |
+| Every 2 minutes | Bets: a closed bet's card is sent again at the bottom of the chat if its own timer missed it; a bet nobody settled within 6 hours is given back | The bet's card |
 | Hourly | Close emoji requests nobody answered within a day | The request, and a DM to whoever asked |
 | Every 5 minutes | Heartbeat, so time the bot is offline doesn't count against streaks or draws | — |
 | Every 15 seconds | The song timer on each music player that's playing | Its player panel |

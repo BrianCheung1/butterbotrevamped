@@ -525,7 +525,8 @@ CREATE TABLE IF NOT EXISTS bets (
     status TEXT NOT NULL DEFAULT 'open', -- open, settled, refunded
     winner TEXT, -- the right answer's key
     note TEXT, -- why it was refunded, or who settled it by hand
-    settled_at TEXT
+    settled_at TEXT,
+    reposted INTEGER NOT NULL DEFAULT 0 -- 1 once the card was sent again when betting closed
 );
 CREATE INDEX IF NOT EXISTS idx_bets_status ON bets(status);
 

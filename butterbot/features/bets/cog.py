@@ -12,7 +12,7 @@ from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
 from butterbot.core.notice import Notice
 from butterbot.core.replies import NO_PINGS, refuse
-from butterbot.core.scheduling import keep_running, start_jobs
+from butterbot.core.scheduling import is_live, keep_running, start_jobs
 from butterbot.core.views import PRIVATE
 from butterbot.features.bets import rules, views
 from butterbot.features.bets.repository import Bet, BetClosed
@@ -42,17 +42,23 @@ class Bets(EconomyRefusals, commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.service: BetService = bot.bets
-        self._drawn_closed: set[int] = set()  # cards redrawn once betting closed
         self._locks: dict[int, asyncio.Lock] = {}  # one card edit at a time
+        self._timers: dict[int, asyncio.Task] = {}  # each bet's close, on time
 
     async def cog_load(self) -> None:
         views.BetButton.handler = self.pressed
         self.bot.add_dynamic_items(views.BetButton)
         start_jobs(self.bot, self.settle_bets)
+        if is_live(self.bot):  # a test bot never logs in to see them close
+            for bet in await self.service.repo.waiting():
+                self._close_on_time(bet)
 
     async def cog_unload(self) -> None:
         views.BetButton.handler = None
         self.settle_bets.cancel()
+        for timer in self._timers.values():
+            timer.cancel()
+        self._timers.clear()
 
     # ---------------- Opening ----------------
 
@@ -111,6 +117,8 @@ class Bets(EconomyRefusals, commands.Cog):
                 return
         await self.service.repo.set_message(bet.id, interaction.channel.id, message.id)
         logger.info(f"[BET] #{bet.id} opened by {interaction.user.id}: {bet.sides}")
+        if is_live(self.bot):
+            self._close_on_time(bet)
 
     # ---------------- The card's buttons ----------------
 
@@ -136,7 +144,7 @@ class Bets(EconomyRefusals, commands.Cog):
             return
         if not bet.taking(self.service.clock()):
             await refuse(interaction, BetClosed().message)
-            await self._redraw(bet)
+            await self._betting_closed(bet)  # if its timer hasn't yet
             return
         if bet.created_by == interaction.user.id:  # before the form, too
             await refuse(interaction, OwnBet().message)
@@ -190,8 +198,6 @@ class Bets(EconomyRefusals, commands.Cog):
                     await interaction.response.defer()
         amount = sum(s.amount for s in stakes if s.user_id == user_id)
         logger.info(f"[BET] #{bet_id}: {user_id} on {side}, total {amount}")
-        if not bet.taking(self.service.clock()):
-            self._drawn_closed.discard(bet_id)  # closed meanwhile: the job redraws it
         message = await interaction.followup.send(
             embed=embeds.success(
                 "Bet placed", description=views.placed_line(bet, side, amount, wallet)
@@ -240,8 +246,7 @@ class Bets(EconomyRefusals, commands.Cog):
             )
             await panel.show(click)  # answer first: the card edit can be slow
             if closed is not None:
-                self._drawn_closed.add(bet.id)
-                await self._redraw(closed)
+                await self._betting_closed(closed)
 
         async def cancel(click: discord.Interaction) -> None:
             closed = await self.service.cancel(bet.id, name)
@@ -289,7 +294,6 @@ class Bets(EconomyRefusals, commands.Cog):
             panel.done = True
         await panel.show(click)
         if closed:
-            self._drawn_closed.discard(closed.bet.id)
             logger.info(
                 f"[BET] #{closed.bet.id} closed by {click.user.id}: {closed.bet.status}"
             )
@@ -300,15 +304,14 @@ class Bets(EconomyRefusals, commands.Cog):
     @tasks.loop(minutes=rules.CHECK_EVERY)
     @keep_running
     async def settle_bets(self) -> None:
-        """Takes the Bet buttons off closed bets; gives back bets no mod settled."""
+        """Sends a bet's card again once betting has closed (if its timer
+        missed it); gives back bets nobody settled."""
         now = self.service.clock()
         for bet in await self.service.repo.waiting():
-            if not bet.taking(now) and bet.id not in self._drawn_closed:
-                self._drawn_closed.add(bet.id)  # the stake buttons go
-                await self._redraw(bet)
+            if not bet.taking(now) and not bet.reposted:
+                await self._betting_closed(bet)
         for closed in await self.service.give_back_forgotten():
             logger.info(f"[BET] #{closed.bet.id} given back: no result")
-            self._drawn_closed.discard(closed.bet.id)
             await self._redraw(closed.bet, closed.result)
 
     @settle_bets.before_loop
@@ -332,6 +335,58 @@ class Bets(EconomyRefusals, commands.Cog):
                 logger.warning(f"Couldn't redraw bet #{bet.id}'s card: {e}")
         if bet.status != Status.OPEN:
             self._locks.pop(bet.id, None)  # nothing more to draw
+
+    def _close_on_time(self, bet: Bet) -> None:
+        """Send the card again the moment betting closes (the job is the
+        fallback, every CHECK_EVERY minutes)."""
+        if bet.id in self._timers or bet.reposted:
+            return
+
+        async def wait() -> None:
+            try:
+                await self.bot.wait_until_ready()
+                left = (bet.closes_at - self.service.clock()).total_seconds()
+                await asyncio.sleep(max(0.0, left))
+                fresh = await self.service.repo.get(bet.id)
+                if fresh is not None:
+                    await self._betting_closed(fresh)
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # the job tries again
+                logger.exception(f"Bet #{bet.id}'s close timer failed")
+            finally:
+                self._timers.pop(bet.id, None)
+
+        self._timers[bet.id] = asyncio.create_task(wait())
+
+    async def _betting_closed(self, bet: Bet) -> None:
+        """Betting has closed: send the card again at the bottom of the chat,
+        so everyone sees it, and delete the old one. Once per bet; a bet
+        settled or still taking stakes is left as it is."""
+        async with self._lock(bet.id):
+            bet = await self.service.repo.get(bet.id) or bet
+            now = self.service.clock()
+            if bet.status != Status.OPEN or bet.taking(now) or bet.reposted:
+                return
+            try:
+                channel = await lookup.find_postable(self.bot, bet.channel_id)
+                stakes = await self.service.repo.stakes(bet.id)
+                message = await channel.send(
+                    view=views.post(bet, stakes, now), allowed_mentions=NO_PINGS
+                )
+            except lookup.LOOKUP_ERRORS as e:
+                logger.warning(f"Couldn't send bet #{bet.id}'s card again: {e}")
+                return  # the job tries again
+            old = bet.message_id
+            await self.service.repo.set_message(
+                bet.id, channel.id, message.id, reposted=True
+            )
+            logger.info(f"[BET] #{bet.id}: betting closed, card sent again")
+            if old is not None:
+                try:
+                    await channel.get_partial_message(old).delete()
+                except discord.HTTPException as e:  # deleted already, or no access
+                    logger.info(f"Bet #{bet.id}'s old card stays: {e}")
 
     def _lock(self, bet_id: int) -> asyncio.Lock:
         return self._locks.setdefault(bet_id, asyncio.Lock())
