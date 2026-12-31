@@ -36,6 +36,21 @@ def test_hit_to_bust_ends_the_game():
     assert g.done and g.net == -100
 
 
+def test_the_dealer_draws_nothing_once_every_hand_is_bust():
+    g = game("10", "6", "10", "5", "K", "9")  # dealer would hit 15
+    g.hit()
+    assert g.done and g.dealer == ["10", "5"] and g.net == -100
+
+
+def test_the_dealer_still_plays_for_a_hand_left_after_a_split():
+    # Split 8s: 8,3 hits K (21); 8,9 hits K (bust). Dealer 10,6 still hits 5.
+    g = game("8", "8", "10", "6", "3", "9", "K", "K", "5")
+    g.split()
+    g.hit()
+    g.hit()
+    assert g.done and g.dealer == ["10", "6", "5"]
+
+
 def test_push():
     g = game("10", "8", "10", "8")
     g.stand()
