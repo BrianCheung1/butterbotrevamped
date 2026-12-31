@@ -13,6 +13,18 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.113.0 - 2026-12-31
+
+Bets: the result is posted at the bottom of the chat, and openers can bet too.
+
+### Changed
+
+- 🎲 When a bet's result is confirmed (or it's cancelled or given back), its card is
+  sent again at the bottom of the chat and the old one is deleted, so everyone sees
+  it. Nobody is pinged.
+- 🎲 Whoever opened a bet can now bet on it. If they do, a mod with no money on it
+  ends betting and picks the result.
+
 ## 1.112.0 - 2026-12-31
 
 Economy balance: one work session at a time, a bigger lottery, better solo heists,

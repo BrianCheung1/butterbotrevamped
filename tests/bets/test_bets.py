@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from butterbot.core.replies import NO_PINGS
 from butterbot.features.bets import rules, views
 from butterbot.features.bets.cog import Bets
 from butterbot.features.bets.rules import Status
@@ -158,9 +159,6 @@ async def test_anyone_opens_a_bet_with_their_own_answers(cog, bot):
     await stake(cog, bot, card, A, "Jett", "1000")
     await stake(cog, bot, card, B, "Atomic", "2000")
     await stake(cog, bot, card, C, "sage", "1000")
-    mine = await stake(cog, bot, card, OPENER, "Jett", "100")
-    assert "can't bet on it" in mine.sent[0]["embed"].description
-
     tools = await tools_for(cog, bot, card, OPENER)  # the opener runs it
     await press(tools, "End betting now", interaction(bot, OPENER))
     asked = await pick(cog, bot, "Jett", OPENER, confirm=False)
@@ -170,6 +168,39 @@ async def test_anyone_opens_a_bet_with_their_own_answers(cog, bot):
     assert await bot.wallet(A.id) == 9_000 + 4_000
     assert "✅ **Jett** • Settled by Opener" in await shown(bot)
     await assert_books_balance(bot, A.id, B.id, C.id, OPENER.id)
+
+
+async def test_the_opener_may_bet_and_then_a_mod_settles_it(cog, bot):
+    opened = await open_question(cog, bot, "Who wins?", "Yes\nNo")
+    card = opened.sent[0]["view"]
+    await stake(cog, bot, card, OPENER, "Yes", "1000")
+    await stake(cog, bot, card, A, "No", "1000")
+    assert len(await bot.bets.repo.stakes(1)) == 2  # the opener's stake counts
+    await press(card, "Manage bet", click := interaction(bot, OPENER))
+    assert "a mod with no money on it" in click.sent[0]["embed"].description
+    tools = await tools_for(cog, bot, card, MOD)
+    await press(tools, "End betting now", interaction(bot, MOD))
+    assert "Waiting for a mod with no money on it" in await shown(bot)
+    await pick(cog, bot, "Yes", MOD)
+    assert "✅ **Yes**" in await shown(bot)
+    await assert_books_balance(bot, OPENER.id, A.id)
+
+
+async def test_the_card_is_sent_again_when_the_result_is_in(cog, bot):
+    opened = await open_question(cog, bot, "Who wins?", "Yes\nNo")
+    card = opened.sent[0]["view"]
+    await stake(cog, bot, card, A, "Yes", "1000")
+    await stake(cog, bot, card, B, "No", "1000")
+    tools = await tools_for(cog, bot, card, MOD)
+    await press(tools, "End betting now", interaction(bot, MOD))
+    closed_card = (await bot.bets.repo.get(1)).message_id
+    await pick(cog, bot, "Yes", MOD)
+    bet = await bot.bets.repo.get(1)
+    assert bet.message_id != closed_card  # a new message at the bottom
+    assert bot.channel.messages[closed_card].deleted
+    last = bot.channel.sent[-1]
+    assert "Bet settled" in layout_text(last["view"])
+    assert last["allowed_mentions"] is NO_PINGS
 
 
 async def test_a_bet_needs_two_to_five_answers(cog, bot):

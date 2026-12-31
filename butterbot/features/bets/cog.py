@@ -17,7 +17,7 @@ from butterbot.core.views import PRIVATE
 from butterbot.features.bets import rules, views
 from butterbot.features.bets.repository import Bet, BetClosed
 from butterbot.features.bets.rules import Status
-from butterbot.features.bets.service import BetService, Closed, OwnBet
+from butterbot.features.bets.service import BetService, Closed
 from butterbot.features.economy import hints
 from butterbot.features.economy.errors import EconomyError
 from butterbot.features.economy.hints import EconomyRefusals
@@ -35,7 +35,10 @@ EMPTY_WALLET = "Your wallet is empty, so there's nothing to bet."
 STILL_OPEN = (
     "Betting is still open. End it first with Manage bet, then pick the result."
 )
-YOUR_STAKE = "You have money on this bet, so someone else has to settle it."
+YOUR_STAKE = (
+    "You have money on this bet, so a mod with no money on it has to manage it "
+    "and pick its result."
+)
 
 
 class Bets(EconomyRefusals, commands.Cog):
@@ -145,9 +148,6 @@ class Bets(EconomyRefusals, commands.Cog):
         if not bet.taking(self.service.clock()):
             await refuse(interaction, BetClosed().message)
             await self._betting_closed(bet)  # if its timer hasn't yet
-            return
-        if bet.created_by == interaction.user.id:  # before the form, too
-            await refuse(interaction, OwnBet().message)
             return
         wallet = await self.bot.economy.repo.wallet(interaction.user.id)
         if wallet <= 0:  # nothing to bet: say how to get some, before the form
@@ -297,7 +297,7 @@ class Bets(EconomyRefusals, commands.Cog):
             logger.info(
                 f"[BET] #{closed.bet.id} closed by {click.user.id}: {closed.bet.status}"
             )
-            await self._redraw(closed.bet, closed.result)
+            await self._ended(closed)
 
     # ---------------- Waiting bets ----------------
 
@@ -312,7 +312,7 @@ class Bets(EconomyRefusals, commands.Cog):
                 await self._betting_closed(bet)
         for closed in await self.service.give_back_forgotten():
             logger.info(f"[BET] #{closed.bet.id} given back: no result")
-            await self._redraw(closed.bet, closed.result)
+            await self._ended(closed)
 
     @settle_bets.before_loop
     async def _before_settle(self) -> None:
@@ -368,25 +368,44 @@ class Bets(EconomyRefusals, commands.Cog):
             now = self.service.clock()
             if bet.status != Status.OPEN or bet.taking(now) or bet.reposted:
                 return
-            try:
-                channel = await lookup.find_postable(self.bot, bet.channel_id)
-                stakes = await self.service.repo.stakes(bet.id)
-                message = await channel.send(
-                    view=views.post(bet, stakes, now), allowed_mentions=NO_PINGS
-                )
-            except lookup.LOOKUP_ERRORS as e:
-                logger.warning(f"Couldn't send bet #{bet.id}'s card again: {e}")
-                return  # the job tries again
-            old = bet.message_id
-            await self.service.repo.set_message(
-                bet.id, channel.id, message.id, reposted=True
+            if await self._send_again(bet):
+                logger.info(f"[BET] #{bet.id}: betting closed, card sent again")
+
+    async def _ended(self, closed: Closed) -> None:
+        """Settled, cancelled or given back: send the card again at the bottom
+        of the chat (no pings), or draw it where it is if that fails."""
+        async with self._lock(closed.bet.id):
+            bet = await self.service.repo.get(closed.bet.id) or closed.bet
+            sent = await self._send_again(bet, closed.result)
+        if (timer := self._timers.pop(bet.id, None)) is not None:
+            timer.cancel()  # ended before betting closed: nothing to wait for
+        if not sent:
+            await self._redraw(bet, closed.result)
+        self._locks.pop(bet.id, None)  # nothing more to draw
+
+    async def _send_again(self, bet: Bet, result=None) -> bool:
+        """Post the bet's card as a new message and delete the old one; False
+        if it couldn't be sent. Hold the bet's lock."""
+        try:
+            channel = await lookup.find_postable(self.bot, bet.channel_id)
+            stakes = await self.service.repo.stakes(bet.id)
+            message = await channel.send(
+                view=views.post(bet, stakes, self.service.clock(), result),
+                allowed_mentions=NO_PINGS,
             )
-            logger.info(f"[BET] #{bet.id}: betting closed, card sent again")
-            if old is not None:
-                try:
-                    await channel.get_partial_message(old).delete()
-                except discord.HTTPException as e:  # deleted already, or no access
-                    logger.info(f"Bet #{bet.id}'s old card stays: {e}")
+        except lookup.LOOKUP_ERRORS as e:
+            logger.warning(f"Couldn't send bet #{bet.id}'s card again: {e}")
+            return False  # the caller decides: retry later, or edit in place
+        old = bet.message_id
+        await self.service.repo.set_message(
+            bet.id, channel.id, message.id, reposted=True
+        )
+        if old is not None:
+            try:
+                await channel.get_partial_message(old).delete()
+            except discord.HTTPException as e:  # deleted already, or no access
+                logger.info(f"Bet #{bet.id}'s old card stays: {e}")
+        return True
 
     def _lock(self, bet_id: int) -> asyncio.Lock:
         return self._locks.setdefault(bet_id, asyncio.Lock())
