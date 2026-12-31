@@ -13,6 +13,23 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.115.0 - 2026-12-31
+
+`/bet start` opens a bet, `/bet list` shows the bets going on, and Add time.
+
+### New
+
+- 🎲 `/bet list` shows every bet going on in the server, just for you: its question,
+  when betting closes (or that it's waiting for its result), the pot, what you have
+  on it, and a **Jump to bet** button to its card.
+- ⏱️ **Add time** in Manage bet keeps betting open longer: type the minutes (1 if
+  empty), up to an hour from now and 3 hours after the bet opened. The card shows
+  the new closing time.
+
+### Changed
+
+- 🎲 `/bet` is now **`/bet start`**: the same form for opening a bet.
+
 ## 1.114.0 - 2026-12-31
 
 Bet cards follow the chat until the result is in, and list who bet.

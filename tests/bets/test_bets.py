@@ -49,8 +49,10 @@ async def bot(db):
         await bot.economy.repo.set_wallet(user.id, 10_000)
     bot.channel = FakeChannel(7)
     bot.channel.guild = SimpleNamespace(
-        id=5, name="Server", get_member=lambda user_id: None
-    )
+        id=5, name="Server", get_member=lambda user_id: None,
+        get_channel_or_thread=lambda channel_id: bot.channel,
+    )  # fmt: skip
+    bot.channel.permissions_for = lambda member: SimpleNamespace(view_channel=True)
     bot.get_channel = lambda channel_id: bot.channel
     bot.bets.clock = Clock()
     return bot
@@ -81,7 +83,7 @@ async def open_bet(cog, bot, minutes="", by=MOD):
 
 async def open_question(cog, bot, question, answers=None, by=OPENER, minutes=""):
     """A bet through the form; answers None keeps the form's Yes / No."""
-    await cog.bet.callback(cog, i := interaction(bot, by))
+    await cog.start.callback(cog, i := interaction(bot, by))
     [form] = i.modals
     fill(form, "question", question)
     if answers is not None:
@@ -248,7 +250,7 @@ async def refused_open(cog, bot, user):
     from butterbot.features.bets.service import TooManyOfYours
 
     with pytest.raises(TooManyOfYours):
-        await cog.bet.callback(cog, interaction(bot, user))
+        await cog.start.callback(cog, interaction(bot, user))
 
 
 async def test_the_form_starts_with_yes_no_and_five_minutes(cog, bot):
@@ -634,3 +636,132 @@ async def test_a_given_back_card_lists_nobody(cog, bot):
     tools = await tools_for(cog, bot, card, MOD)
     await press(tools, "Cancel bet", interaction(bot, MOD))
     assert f"<@{A.id}> $1K" not in await shown(bot, bet.id)
+
+
+# ---------------- /bets ----------------
+
+
+async def test_bets_lists_whats_going_on_with_links(cog, bot):
+    await cog.list_bets.callback(cog, empty := interaction(bot, A))
+    assert "No bets right now" in layout_text(empty.sent[0]["view"])
+
+    first, card = await open_bet(cog, bot, minutes="30")
+    await stake(cog, bot, card, A, "Win", "2000")
+    await stake(cog, bot, card, B, "Lose", "1000")
+    second, other = await open_bet(cog, bot)
+    tools = await tools_for(cog, bot, other, MOD)
+    await press(tools, "End betting now", interaction(bot, MOD))
+    second = await bot.bets.repo.get(second.id)
+
+    await cog.list_bets.callback(cog, listed := interaction(bot, A))
+    [reply] = listed.sent
+    text = layout_text(reply["view"])
+    assert reply["ephemeral"]
+    assert text.count("**Will we win?**") == 2
+    assert "Betting closes" in text and "waiting for its bet result" in text
+    assert "$3,000 from 2 people" in text and "No bets on it yet" in text
+    assert "You have $2,000 on Win" in text  # only on the one A bet on
+    links = [c.url for c in items(reply["view"]) if getattr(c, "url", None)]
+    assert links == [
+        f"https://discord.com/channels/5/7/{first.message_id}",
+        f"https://discord.com/channels/5/7/{second.message_id}",
+    ]
+    await assert_books_balance(bot, A.id, B.id)
+
+
+async def test_bets_hides_bets_in_channels_you_cant_see(cog, bot):
+    await open_bet(cog, bot)
+    bot.channel.permissions_for = lambda member: SimpleNamespace(view_channel=False)
+    await cog.list_bets.callback(cog, listed := interaction(bot, A))
+    assert "No bets right now" in layout_text(listed.sent[0]["view"])
+
+
+async def test_bets_fits_a_full_server_of_long_bets(cog, bot):
+    long = "Will " + "*" * 190 + "?"  # escaping doubles it
+    for n in range(rules.OPEN_LIMIT):
+        await open_question(cog, bot, long, "Yes\nNo", by=[MOD, A, B, C, OPENER][n % 5])
+    await cog.list_bets.callback(cog, listed := interaction(bot, A))
+    assert layout_text(listed.sent[0]["view"]).count("Jump to bet") == 0  # links
+    assert (
+        len([c for c in items(listed.sent[0]["view"]) if getattr(c, "url", None)]) == 10
+    )
+
+
+# ---------------- Add time ----------------
+
+
+def test_add_time_fits_betting_within_an_hour_from_now():
+    assert rules.parse_extra("", left=2) == rules.EXTEND_BY
+    assert rules.parse_extra("10m", left=2) == 10
+    assert rules.parse_extra("1", left=58) == 1
+    with pytest.raises(rules.BadForm):
+        rules.parse_extra("3", left=58)  # only 2 left of the hour
+    for typed in ("0", "59", "soon"):
+        with pytest.raises(rules.BadForm):
+            rules.parse_extra(typed, left=2)
+    with pytest.raises(rules.BadForm):
+        rules.parse_extra("1", left=60)
+    assert rules.parse_extra("10 mins", left=2) == 10
+    # at most 3 hours in all: 170 minutes in with 5 left, 5 more fit
+    assert rules.parse_extra("5", left=5, since_open=170) == 5
+    with pytest.raises(rules.BadForm):
+        rules.parse_extra("1", left=5, since_open=175)
+
+
+async def add_time(cog, bot, card, typed: str, user=MOD):
+    tools = await tools_for(cog, bot, card, user)
+    await press(tools, "Add time", click := interaction(bot, user))
+    [form] = click.modals
+    fill(form, "minutes", typed)
+    await form.on_submit(submitted := interaction(bot, user))
+    return tools, submitted, form
+
+
+async def test_add_time_keeps_betting_open_longer(cog, bot):
+    bet, card = await open_bet(cog, bot)  # 2 minutes
+    tools, _, form = await add_time(cog, bot, card, "")
+    assert form.children[0].description.startswith("Betting closes in 2 min")
+    later = await bot.bets.repo.get(bet.id)
+    assert later.closes_at == bet.closes_at + rules.EXTEND_BY * MIN
+    assert "Betting now closes" in layout_text(tools)
+    assert "Betting closes" in await shown(bot, bet.id)  # the card says so too
+    _, refused, _ = await add_time(cog, bot, card, "90")
+    assert (
+        refused.sent[0]["ephemeral"]
+        and "Add 1 to" in refused.sent[0]["embed"].description
+    )
+
+
+async def test_no_adding_time_once_betting_has_ended(cog, bot):
+    bet, card = await open_bet(cog, bot)
+    tools = await tools_for(cog, bot, card, MOD)
+    assert labels(tools)["Add time"] is False
+    await press(tools, "End betting now", interaction(bot, MOD))
+    assert labels(tools)["Add time"] is True  # greyed out
+
+
+async def test_a_new_close_time_gets_a_new_timer(cog, bot, monkeypatch):
+    bet, card = await open_bet(cog, bot)
+    monkeypatch.setattr(bot, "application_id", 1)  # live: timers run
+    bot.wait_until_ready = lambda: asyncio.sleep(0)
+    cog._close_on_time(bet)
+    old = cog._timers[bet.id]
+    await add_time(cog, bot, card, "5")
+    new = cog._timers[bet.id]
+    await asyncio.sleep(0)  # the old timer's cleanup runs
+    assert old.cancelled() and cog._timers.get(bet.id) is new
+    new.cancel()
+
+
+async def test_add_time_never_reopens_betting_a_mod_ended(cog, bot):
+    bet, card = await open_bet(cog, bot, by=OPENER)
+    tools = await tools_for(cog, bot, card, OPENER)
+    await press(tools, "Add time", click := interaction(bot, OPENER))
+    [form] = click.modals  # the form is open...
+    mod_tools = await tools_for(cog, bot, card, MOD)
+    await press(mod_tools, "End betting now", interaction(bot, MOD))  # ...meanwhile
+    ended = await bot.bets.repo.get(bet.id)
+    fill(form, "minutes", "10")
+    await form.on_submit(interaction(bot, OPENER))
+    assert (await bot.bets.repo.get(bet.id)).closes_at == ended.closes_at
+    assert "already ended" in layout_text(tools)

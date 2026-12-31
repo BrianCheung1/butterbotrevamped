@@ -17,7 +17,7 @@ class TooManyBets(EconomyError):
     def __init__(self) -> None:
         super().__init__(
             f"This server already has {rules.OPEN_LIMIT} bets waiting for a "
-            "result. Wait for one to finish."
+            "result. Wait for one to finish (see them with `/bet list`)."
         )
 
 
@@ -25,7 +25,8 @@ class TooManyOfYours(EconomyError):
     def __init__(self) -> None:
         super().__init__(
             f"You already have {rules.PER_PERSON} bets waiting for a result. "
-            "Post their results (Bet tools on each card) before opening another."
+            "Post their results (🏁 Bet result on each card, found with `/bet list`) "
+            "before opening another."
         )
 
 
@@ -96,6 +97,20 @@ class BetService:
     def can_settle(self, bet: Bet) -> bool:
         """A result once betting has closed (on time, or closed early)."""
         return bet.status == rules.Status.OPEN and not bet.taking(self.clock())
+
+    async def extend(self, bet_id: int, text: str) -> Bet | None:
+        """Add the typed minutes to betting (rules.BadForm if they don't
+        fit); None once betting has stopped."""
+        bet, now = await self.repo.get(bet_id), self.clock()
+        if bet is None or not bet.taking(now) or bet.reposted:
+            return None
+        left = (bet.closes_at - now).total_seconds() / 60
+        since_open = (now - bet.opened_at).total_seconds() / 60
+        extra = rules.parse_extra(text, left, since_open)
+        closes_at = bet.closes_at + timedelta(minutes=extra)
+        if not await self.repo.extend(bet_id, bet.closes_at, closes_at, now):
+            return None
+        return await self.repo.get(bet_id)
 
     async def close_betting(self, bet_id: int) -> Bet | None:
         """Stop taking stakes now (the answer is about to be known)."""

@@ -1,4 +1,4 @@
-"""/bet: anyone opens a pool bet from a form (question, choices, minutes);
+"""/bet start: anyone opens a pool bet from a form (question, choices, minutes);
 anyone bets from the card; whoever opened it (or a mod) posts the result."""
 
 import asyncio
@@ -43,6 +43,15 @@ YOUR_STAKE = (
 )
 
 
+def _can_see(interaction: discord.Interaction, bet: Bet) -> bool:
+    """Whether the viewer can see the bet's channel (a mods-only bet stays
+    hidden from /bet list)."""
+    channel = interaction.guild.get_channel_or_thread(bet.channel_id or 0)
+    return (
+        channel is not None and channel.permissions_for(interaction.user).view_channel
+    )
+
+
 @dataclass
 class Sticky:
     """A bet's card, kept near the bottom of its chat until the bet ends
@@ -55,6 +64,10 @@ class Sticky:
 
 
 class Bets(EconomyRefusals, commands.Cog):
+    group = app_commands.Group(
+        name="bet", description="Pool bets on any question", guild_only=True
+    )
+
     def __init__(self, bot) -> None:
         self.bot = bot
         self.service: BetService = bot.bets
@@ -82,11 +95,10 @@ class Bets(EconomyRefusals, commands.Cog):
 
     # ---------------- Opening ----------------
 
-    @app_commands.command(
-        name="bet", description="Open a pool bet: your question and its choices."
+    @group.command(
+        name="start", description="Open a pool bet: your question and its choices."
     )
-    @app_commands.guild_only()
-    async def bet(self, interaction: discord.Interaction) -> None:
+    async def start(self, interaction: discord.Interaction) -> None:
         # The card is edited for hours: the bot itself must be in the server
         # (not only installed by someone).
         if not interaction.is_guild_integration() or interaction.channel is None:
@@ -94,6 +106,23 @@ class Bets(EconomyRefusals, commands.Cog):
             return
         await self.service.check_can_open(interaction.guild.id, interaction.user.id)
         await interaction.response.send_modal(views.BetForm(self._open))
+
+    @group.command(name="list", description="See the bets going on in this server.")
+    async def list_bets(self, interaction: discord.Interaction) -> None:
+        if interaction.guild is None:
+            await refuse(interaction, SERVER_ONLY)
+            return
+        found = [
+            (bet, await self.service.repo.stakes(bet.id))
+            for bet in await self.service.repo.open_in(interaction.guild.id)
+            if _can_see(interaction, bet)
+        ]
+        await interaction.response.send_message(
+            view=views.ongoing(
+                interaction.guild.id, found, self.service.clock(), interaction.user.id
+            ),
+            ephemeral=True,
+        )
 
     async def _open(
         self, interaction: discord.Interaction, question: str, text: str, minutes: str
@@ -283,10 +312,45 @@ class Bets(EconomyRefusals, commands.Cog):
             closed = await self.service.cancel(bet.id, name)
             await self._after(click, panel, closed, "This bet is already over.")
 
+        async def add_time(click: discord.Interaction) -> None:
+            now = await self.service.repo.get(bet.id) or panel.bet
+            if not now.taking(self.service.clock()) or now.reposted:
+                await refuse(click, "Betting has already ended.")
+                return
+            left = views.time_left(now, self.service.clock())
+            await click.response.send_modal(
+                views.AddTimeForm(left, self._checked(bet.id, added))
+            )
+
+        async def added(submitted: discord.Interaction, text: str) -> None:
+            # Under the bet's lock: the close timer and End betting now can't
+            # run halfway through, and the timer is replaced in the same step.
+            async with self._lock(bet.id):
+                try:
+                    extended = await self.service.extend(bet.id, text)
+                except rules.BadForm as e:
+                    await refuse(submitted, str(e))
+                    return
+                if extended is not None:
+                    self._retime(extended)
+            panel.bet = extended or await self.service.repo.get(bet.id) or panel.bet
+            panel.notice = Notice.info(
+                f"⏱️ Betting now closes {embeds.relative(extended.closes_at)}."
+                if extended
+                else "Betting had already ended."
+            )
+            await panel.show(submitted)
+            if extended is not None:
+                logger.info(
+                    f"[BET] #{bet.id}: betting extended to {extended.closes_at}"
+                )
+                await self._redraw(extended)
+
         panel = views.ManageBet(
             interaction.user.id, bet,
             self._checked(bet.id, close_betting), self._checked(bet.id, cancel),
             lambda: panel.bet.taking(self.service.clock()),
+            self._checked(bet.id, add_time),
         )  # fmt: skip
         await panel.open(interaction, ephemeral=True)
 
@@ -371,6 +435,13 @@ class Bets(EconomyRefusals, commands.Cog):
         except lookup.LOOKUP_ERRORS as e:
             logger.warning(f"Couldn't redraw bet #{bet.id}'s card: {e}")
 
+    def _retime(self, bet: Bet) -> None:
+        """Betting closes at a new time: wait for that one instead."""
+        if (timer := self._timers.pop(bet.id, None)) is not None:
+            timer.cancel()
+        if is_live(self.bot):
+            self._close_on_time(bet)
+
     def _close_on_time(self, bet: Bet) -> None:
         """Send the card again the moment betting closes (the job is the
         fallback, every CHECK_EVERY minutes)."""
@@ -389,8 +460,9 @@ class Bets(EconomyRefusals, commands.Cog):
                 raise
             except Exception:  # the job tries again
                 logger.exception(f"Bet #{bet.id}'s close timer failed")
-            finally:
-                self._timers.pop(bet.id, None)
+            finally:  # only this timer: Add time may have started a newer one
+                if self._timers.get(bet.id) is asyncio.current_task():
+                    del self._timers[bet.id]
 
         self._timers[bet.id] = background.run(wait(), f"Bet #{bet.id} close timer")
 
