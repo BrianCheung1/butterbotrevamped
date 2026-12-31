@@ -48,16 +48,19 @@ class Work(EconomyRefusals, commands.Cog):
 
     async def _work(self, interaction: discord.Interaction, kind: WorkType) -> None:
         user_id = interaction.user.id
-        session = self.sessions.open[kind].get(user_id)
-        if session is not None:  # a button to it: easier to hit than a link
+        # One session at a time, mining or fishing: two at once doubled the pay.
+        busy = self.sessions.working(user_id)
+        if busy is not None:  # a button to it: easier to hit than a link
+            busy_kind, session = busy
             await interaction.response.send_message(
-                view=already_working(kind, session.jump_url), ephemeral=True
+                view=already_working(busy_kind, session.jump_url), ephemeral=True
             )
             return
-        if (kind, user_id) in self.sessions.starting:
+        starting = self.sessions.starting_kind(user_id)
+        if starting is not None:
             await interaction.response.send_message(
                 embed=embeds.warning(
-                    f"You're already {kind.value}",
+                    f"You're already {starting.value}",
                     description="Your session is starting.",
                 ),
                 ephemeral=True,

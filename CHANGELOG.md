@@ -15,14 +15,23 @@ the rebuilt bot.
 
 ## 1.112.0 - 2026-12-31
 
-Fewer "Are you still there?" checks for players who answer them.
+Economy balance: one work session at a time, a bigger lottery, better solo heists,
+and fewer captchas.
 
 ### Changed
 
-- ⛏️ `/mine` and `/fish`: each right answer to the colour check in a row pushes the
-  next one about 10 presses further away, up to every 60-70 presses (it starts at
-  every 20-30). It carries over to your next session; a wrong or unanswered check
-  starts it over.
+- ⛏️ `/mine` and `/fish` run one at a time: while you're mining, `/fish` points you
+  back to your open session (and the other way round).
+- ⛏️ Each right answer to the colour check in a row pushes the next one about 10
+  presses further away, up to every 60-70 presses (it starts at every 20-30). It
+  carries over to your next session; a wrong or unanswered check starts it over.
+- 💎 The lottery jackpot now starts at **$250,000** (was $50,000), and tonight's is
+  raised to it.
+- 🦹 Heists: going alone now has a **40%** escape chance (was 30%). Each crew member
+  betting $1,000+ adds 2%, still up to 48%.
+- 🏦 Bank interest tops out at **$50,000** a night (a $10M bank). `/shop` says how
+  long each bank upgrade takes to pay back, or that past the cap it only keeps more
+  money safe.
 
 ## 1.111.0 - 2026-12-31
 

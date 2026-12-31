@@ -44,7 +44,7 @@ Two leaderboard clean-up commands live there too and mods can use them:
 
 | When | Job | Posts to |
 |---|---|---|
-| Midnight UTC | Bank interest (0.5% a day, up to each account's bank cap), then the nightly economy snapshot and pruning ledger rows older than 90 days | Interest channel |
+| Midnight UTC | Bank interest (0.5% a day, at most $50,000, up to each account's bank cap), then the nightly economy snapshot and pruning ledger rows older than 90 days | Interest channel |
 | Midnight UTC | Economy leaderboards (one post with a board menu) | Leaderboard channel |
 | Midnight UTC | Valorant leaderboard | Leaderboard channel |
 | Midnight UTC | TFT leaderboard (skipped while nobody is ranked) | Leaderboard channel |

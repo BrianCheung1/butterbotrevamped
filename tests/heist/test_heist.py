@@ -51,9 +51,10 @@ async def heist_stats(db, user_id):
 
 
 def test_win_chance():
-    assert rules.win_chance(0) == pytest.approx(0.30)  # a crew of tiny bets
-    assert rules.win_chance(1) == pytest.approx(0.30)
-    assert rules.win_chance(3) == pytest.approx(0.38)
+    assert rules.win_chance(0) == pytest.approx(0.40)  # a crew of tiny bets
+    assert rules.win_chance(1) == pytest.approx(0.40)
+    assert rules.win_chance(3) == pytest.approx(0.44)
+    assert rules.win_chance(5) == pytest.approx(0.48)
     assert rules.win_chance(10) == pytest.approx(0.48)
 
 

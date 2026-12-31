@@ -54,9 +54,18 @@ async def test_work_points_to_daily_only_while_it_is_ready(cog, bot):
     i, _ = await mine(cog)
     assert "/daily is ready too" in i.followups[0]["embed"].description
     await bot.economy.claim_daily(1)
-    cog.sessions.open[rules.WorkType.FISHING].clear()
+    cog.sessions.open[rules.WorkType.MINING].clear()
     await cog.fish.callback(cog, again := FakeInteraction())
     assert "/daily" not in again.followups[0]["embed"].description
+
+
+async def test_mining_and_fishing_are_one_session_at_a_time(cog, bot):
+    await mine(cog)
+    paid = await bot.wallet(1)
+    await cog.fish.callback(cog, i := FakeInteraction())
+    [reply] = i.sent
+    assert reply["ephemeral"] and "already mining" in layout_text(reply["view"])
+    assert await bot.wallet(1) == paid
 
 
 async def test_a_second_session_points_to_the_first(cog, bot):

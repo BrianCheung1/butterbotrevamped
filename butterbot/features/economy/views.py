@@ -189,7 +189,10 @@ def interest_card(paid: InterestPaid) -> layout.Still:
         layout.card(
             layout.heading(f"{Icon.BANK} Daily interest paid"),
             layout.text("\n".join(lines)),
-            layout.small("Money in `/bank` earns interest every night, up to its cap."),
+            layout.small(
+                "Money in `/bank` earns interest every night, up to its cap and "
+                f"{money(rules.INTEREST_CAP)} a night."
+            ),
             color=Color.SUCCESS,
         )
     )
@@ -264,7 +267,7 @@ def interest_line(bank: BankAccount, now: datetime) -> str:
         return f"Too little to earn interest yet ({rules.INTEREST_RATE:.1%} a day)."
     return (
         f"**+{money(paid)}** {embeds.relative(rules.next_reset(now))} "
-        f"({rules.INTEREST_RATE:.1%} a day)"
+        f"({rules.INTEREST_RATE:.1%} a day, up to {money(rules.INTEREST_CAP)})"
     )
 
 

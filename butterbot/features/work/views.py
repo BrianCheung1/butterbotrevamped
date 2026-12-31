@@ -131,6 +131,16 @@ class WorkSessions:
         self.failures: dict[int, int] = {}
         self.passed: dict[int, int] = {}  # right answers in a row
 
+    def working(self, user_id: int) -> tuple[WorkType, discord.Message] | None:
+        """The player's open session, mining or fishing (one at a time)."""
+        for kind in WorkType:
+            if (message := self.open[kind].get(user_id)) is not None:
+                return kind, message
+        return None
+
+    def starting_kind(self, user_id: int) -> WorkType | None:
+        return next((k for k in WorkType if (k, user_id) in self.starting), None)
+
     def cooldown_left(self, user_id: int) -> int:
         return max(0, int(self.cooldown_until.get(user_id, 0) - time()))
 
@@ -301,7 +311,8 @@ def already_working(kind: WorkType, jump_url: str) -> layout.Still:
     return layout.Still(
         layout.card(
             layout.section(
-                f"**You're already {kind.value}.**\nYour session is still open.",
+                f"**You're already {kind.value}.**\nYour session is still open: "
+                "finish it or wait for it to end to start another.",
                 layout.button("Jump to session", url=jump_url),
             ),
             color=Color.WARNING,

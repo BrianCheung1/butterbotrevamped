@@ -8,10 +8,11 @@ JACKPOT_SHARE_PERCENT of every ticket's price goes into the jackpot, so it
 grows each day people play. The rest leaves the economy. When the jackpot is
 won it resets to JACKPOT_START, the only money the bot puts in.
 
-Why it's a money sink: each paid ticket removes
+Where the money goes: each paid ticket removes
 TICKET_PRICE * (100 - JACKPOT_SHARE_PERCENT)% ($500), while the bot only adds
-JACKPOT_START / WIN_ODDS per ticket on average ($100) through the resets. So
-every ticket sold takes about $400 out of the economy, however busy it gets.
+JACKPOT_START / WIN_ODDS per ticket on average ($500) through the resets. So
+on average the lottery puts back what tickets take out, however busy it gets:
+it moves money from ticket buyers to winners.
 
 Each /daily gives one free ticket, saved until the player uses it in /lottery
 (up to MAX_FREE_PER_DRAW in one draw). Free tickets can hit too but add nothing
@@ -26,7 +27,7 @@ MAX_TICKETS = 100  # bought per player per draw; free tickets are extra
 MAX_FREE_PER_DRAW = 10  # saved free tickets a player can use in one draw
 WIN_ODDS = 500  # each ticket has a 1 in 500 chance
 JACKPOT_SHARE_PERCENT = 50  # of each ticket's price; the rest leaves the economy
-JACKPOT_START = 50_000  # what the jackpot resets to once it's won
+JACKPOT_START = 250_000  # what the jackpot resets to once it's won, and its least
 
 
 KEEP_ACTIVITY_DAYS = 7  # the panel only shows tonight's; a week is plenty

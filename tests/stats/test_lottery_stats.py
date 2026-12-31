@@ -50,7 +50,7 @@ async def test_lottery_stats_and_boards(db):
     await lottery.use_free(1, 1)
     now[0] = DAY + timedelta(days=1)
     [result] = await lottery.draw_due()
-    assert result.draw.winners == ((1, 65_000),)  # 50k + 30 tickets x $500
+    assert result.draw.winners == ((1, 265_000),)  # 250k + 30 tickets x $500
     await lottery.buy(1, 5)  # into tomorrow's draw
 
     mine = await stats.lottery_stats(1)
@@ -60,21 +60,21 @@ async def test_lottery_stats_and_boards(db):
         "draws_entered": 2,
         "spent": 15_000,
         "jackpots_won": 1,
-        "total_won": 65_000,
-        "biggest_win": 65_000,
+        "total_won": 265_000,
+        "biggest_win": 265_000,
         "last_win_date": "2026-12-10",
     }
     page = lottery_stats_page(mine)
-    assert page.headline == "**16** tickets in **2 draws** • Net **+$50,000**"
+    assert page.headline == "**16** tickets in **2 draws** • Net **+$250,000**"
     lines = layout_text(page.body).splitlines()
     assert lines[0] == "🎟️ Tickets • **15** bought • 1 free"
-    assert lines[1] == "💎 Jackpots • **1** won • biggest $65,000"
+    assert lines[1] == "💎 Jackpots • **1** won • biggest $265,000"
     assert lines[2] == "📅 Last jackpot • <t:1796947200:D>"  # 12-11 00:00
-    assert lines[3].endswith("won $65,000 • spent $15,000")
+    assert lines[3].endswith("won $265,000 • spent $15,000")
 
     assert (await stats.lottery_stats(2))["jackpots_won"] == 0
     board = await stats.leaderboard("lottery_winnings")
-    assert [(r["user_id"], r["won"], r["jackpots"]) for r in board] == [(1, 65_000, 1)]
+    assert [(r["user_id"], r["won"], r["jackpots"]) for r in board] == [(1, 265_000, 1)]
 
     # Lottery players count in gambling profit, even with no other games.
     await db.connection.execute(
@@ -87,11 +87,11 @@ async def test_lottery_stats_and_boards(db):
     profit = {
         r["user_id"]: r["profit"] for r in await stats.leaderboard("gambling_profit")
     }
-    assert profit == {1: 50_000, 2: -20_000}
+    assert profit == {1: 250_000, 2: -20_000}
 
     winners = await lottery.jackpot_winners()
-    assert winners == [("2026-12-10", 1, 65_000)]
+    assert winners == [("2026-12-10", 1, 265_000)]
     panel = layout_text(public_card(await lottery.status(0), [], winners=winners))
     # A Discord date: the midnight (UTC) that ended the draw's day.
     when = int(datetime(2026, 12, 11, tzinfo=UTC).timestamp())
-    assert f"**🏆 Past jackpots**\n<@1> won **$65,000** • <t:{when}:D>" in panel
+    assert f"**🏆 Past jackpots**\n<@1> won **$265,000** • <t:{when}:D>" in panel

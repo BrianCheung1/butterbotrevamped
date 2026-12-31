@@ -109,6 +109,9 @@ class LotteryService:
             saved=await self.repo.saved_tickets(user_id),
         )
 
+    async def raise_to_start(self) -> None:
+        await self.repo.raise_to_start()
+
     async def jackpot(self) -> int:
         """Tonight's jackpot, as the panel shows it."""
         return await self.repo.jackpot()

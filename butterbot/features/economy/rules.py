@@ -27,8 +27,11 @@ REMINDER_MIN_STREAK = 3
 # ---- The bank ----
 # Interest is paid at midnight UTC, up to the bank's space. Each upgrade
 # doubles the space and costs a quarter of the space it adds, so a full bank
-# earns an upgrade back in UPGRADE_SHARE / INTEREST_RATE = 50 days.
+# earns an upgrade back in UPGRADE_SHARE / INTEREST_RATE = 50 days, until a
+# bank earns INTEREST_CAP a night ($10M at 0.5%): past it, more space only
+# keeps more money safe, so rich players' money stops growing on its own.
 INTEREST_RATE = 0.005
+INTEREST_CAP = 50_000
 BANK_START_CAP = 1_000_000
 UPGRADE_SHARE = 0.25
 MAX_BANK_LEVEL = 30  # $537B of space; keeps every amount inside SQLite's integers
@@ -140,7 +143,8 @@ def check_affordable(amount: int | None, available: int) -> int:
 
 
 def interest(bank_balance: int) -> int:
-    return int(bank_balance * INTEREST_RATE)
+    """A night's interest: INTEREST_RATE of the bank, at most INTEREST_CAP."""
+    return min(int(bank_balance * INTEREST_RATE), INTEREST_CAP)
 
 
 def bank_cap(level: int) -> int:
@@ -155,8 +159,17 @@ def bank_upgrade_price(level: int) -> int:
 
 
 def upgrade_payback_days() -> int:
-    """Days of interest on the added space that pay back an upgrade."""
+    """Days of interest on the added space that pay back an upgrade, below the cap."""
     return round(UPGRADE_SHARE / INTEREST_RATE)
+
+
+def upgrade_payback(level: int) -> int | None:
+    """Days a full bank's extra interest takes to pay back upgrading from
+    `level`, or None once the interest cap means it earns nothing more."""
+    extra = interest(bank_cap(level + 1)) - interest(bank_cap(level))
+    if extra <= 0:
+        return None
+    return -(-bank_upgrade_price(level) // extra)
 
 
 # ---------------- Typed amounts: "5000", "5k", "2.5m", "50%", "half", "all" ----
