@@ -13,6 +13,18 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.111.0 - 2026-12-31
+
+A tidier /daily, and pick how many free lottery tickets to use.
+
+### Changed
+
+- 📅 `/daily` puts the lottery in its own section under your streak: **+1 free
+  ticket** with how many you now have saved, your tickets in tonight's draw, and
+  "Tonight's lottery jackpot is …".
+- 🎫 `/lottery`'s **Use free tickets** asks how many to use (all of them to start),
+  and your own panel adds **Use amount…** between Use 1 free and Use all.
+
 ## 1.110.1 - 2026-12-31
 
 Buttons and forms that fail now say so.

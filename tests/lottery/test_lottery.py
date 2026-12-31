@@ -23,6 +23,7 @@ from butterbot.features.lottery.views import (
     LotteryPanel,
     daily_line,
     draw_card,
+    free_notice,
     how_it_works,
     last_draw_text,
     public_card,
@@ -139,7 +140,8 @@ async def test_daily_saves_a_free_ticket_and_they_stack(setup):
     status = await service.status(1)
     assert status.saved == 12
     line = daily_line(status)
-    assert "Free ticket saved" in line and "you have **12**" in line
+    assert "**+1 free ticket** • you now have **12 free tickets** saved" in line
+    assert "Tonight's lottery jackpot is" in line
 
 
 async def test_using_free_tickets_enters_them_without_growing_the_jackpot(setup):
@@ -281,6 +283,7 @@ async def test_panel_buys_and_updates(setup):
     assert button(panel, "Buy 10 · $10,000").emoji.name == "🎟️"
     assert not button(panel, "Use 1 free").disabled
     assert button(panel, "Use all free").disabled  # only 1 saved
+    assert button(panel, "Use amount…").disabled
     await press(panel, "Use 1 free", i := FakeInteraction())
     assert i.edits[-1]["view"] is panel
     assert "✅ You've put **1 free ticket** into" in layout_text(panel)
@@ -308,7 +311,7 @@ async def test_daily_line_when_already_claimed(setup):
     await service.buy(1, 2)
     line = daily_line(await service.status(1), new=False)
     assert "Saved free tickets: **0**" in line
-    assert "In tonight's draw: **3**" in line
+    assert "In tonight's draw: **3 tickets**" in line
 
 
 async def test_activity_is_kept_for_a_week_of_draws(setup):
@@ -340,3 +343,30 @@ async def test_the_buy_form_says_how_many_you_can_buy(make_lottery):
     await modal.on_submit(i := FakeInteraction())
     assert i.edits[-1]["view"] is panel
     assert "You've bought **5 tickets**" in layout_text(panel)
+
+
+async def test_the_player_picks_how_many_free_tickets_to_use(setup):
+    service, _, now = setup
+    for day in range(5):
+        now[0] = DAY + timedelta(days=day)
+        await service.daily_ticket(1)
+    panel = LotteryPanel(service, FakeUser(1), await service.status(1))
+    panel.redraw()
+    assert not button(panel, "Use all 5 free").disabled
+    await press(panel, "Use amount…", i := FakeInteraction())
+    [form] = i.modals
+    assert (
+        form.count.default == "5" and "You have 5 saved" in form.children[0].description
+    )
+    fill(form, "count", "3")
+    await form.on_submit(FakeInteraction())
+    assert (await service.status(1)).saved == 2
+    assert "✅ You've put **3 free tickets** into" in layout_text(panel)
+
+
+async def test_a_bad_number_of_free_tickets_is_refused(setup):
+    service, _, _ = setup
+    await service.daily_ticket(1)
+    notice = await free_notice(service, 1, -1)
+    assert not notice.succeeded and "from 1 to" in str(notice)
+    assert (await service.status(1)).saved == 1

@@ -255,3 +255,19 @@ async def test_buy_from_the_public_panel_opens_a_form_with_your_limits(setup):
     [reply] = i.sent
     assert reply["ephemeral"]
     assert "You've bought **14 tickets**" in layout_text(reply["view"])
+
+
+async def test_use_free_tickets_asks_how_many_when_there_is_a_choice(setup):
+    cog, service, now = setup
+    channel = FakeChannel(5)
+    await cog.lottery.callback(cog, FakeInteraction(FakeUser(1), channel))
+    none = FakeInteraction(FakeUser(2), channel)
+    await public_panel(cog).use_some(none)  # nothing saved: told so, no form
+    assert none.modals == [] and "❌" in layout_text(none.sent[0]["view"])
+    for day in range(3):
+        now[0] = DAY + timedelta(days=day)
+        await service.daily_ticket(2)
+    click = FakeInteraction(FakeUser(2), channel)
+    await public_panel(cog).use_some(click)
+    [form] = click.modals
+    assert form.count.default == "3"
