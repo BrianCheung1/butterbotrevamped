@@ -344,3 +344,19 @@ async def test_someone_with_money_on_it_cant_settle_it(cog, bot):
     assert (await bot.bets.repo.get(1)).taking(bot.bets.clock.now)
     await press(card, "Pick result", again := interaction(bot, MOD))
     assert "money on this bet" in again.sent[0]["embed"].description
+
+
+async def test_an_empty_wallet_is_told_how_to_get_money(cog, bot):
+    _, card = await open_bet(cog, bot)
+    await bot.economy.repo.set_wallet(A.id, 0)
+    await press(card, "Win", click := interaction(bot, A))
+    assert click.modals == [] and click.sent[0]["ephemeral"]
+    said = click.sent[0]["embed"].description
+    assert "wallet is empty" in said and "/daily" in said
+
+
+async def test_the_amount_form_shows_the_wallet(cog, bot):
+    _, card = await open_bet(cog, bot)
+    await press(card, "Win", click := interaction(bot, A))
+    [form] = click.modals
+    assert "$10,000" in form.children[0].description

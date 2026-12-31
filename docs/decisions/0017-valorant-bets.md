@@ -44,7 +44,7 @@ stake exactly once.
    as a preset of the same `/bet` command (a `player` option). More to bet on; the
    opener could rig their own bet, so they can't bet on it.
 3. **Only the form**: `/bet` opens a form (question, choices starting as Yes / No,
-   minutes, 5 if empty); a Valorant game is just a question someone writes.
+   minutes, 2 if empty; 5 at first); a Valorant game is just a question someone writes.
 
 ## Choice
 

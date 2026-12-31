@@ -25,6 +25,9 @@ Bets: clearer buttons for whoever runs the bet.
   the right one and the winners are paid (it ends betting too, if it's still open).
   **⚙️ Manage bet** has End betting now and Cancel bet.
 - Once betting closes, the card says who should press Pick result.
+- Betting stays open **2 minutes** when the form's minutes are left empty (was 5).
+- Pressing an answer with an empty wallet says so right away, with how to get money
+  (/daily, /mine, /fish or your bank), instead of opening the amount form.
 
 ## 1.108.0 - 2026-12-30
 

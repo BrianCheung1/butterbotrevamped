@@ -30,6 +30,7 @@ SERVER_ONLY = (
     "Add it with `/invite`."
 )
 TOOLS_FOR = "Only whoever opened this bet, or a mod, can manage it or pick its result."
+EMPTY_WALLET = "Your wallet is empty, so there's nothing to bet."
 YOUR_STAKE = "You have money on this bet, so someone else has to settle it."
 
 
@@ -134,6 +135,12 @@ class Bets(EconomyRefusals, commands.Cog):
             await refuse(interaction, OwnBet().message)
             return
         wallet = await self.bot.economy.repo.wallet(interaction.user.id)
+        if wallet <= 0:  # nothing to bet: say how to get some, before the form
+            hint = await hints.money_hint_for(
+                self.bot.economy.repo, interaction.user.id
+            )
+            await refuse(interaction, f"{EMPTY_WALLET}\n{hint}")
+            return
 
         async def stake(submitted: discord.Interaction, text: str) -> None:
             await self._stake(submitted, bet_id, side, text)

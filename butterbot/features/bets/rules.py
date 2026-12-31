@@ -11,7 +11,7 @@ import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-WINDOW = 5  # minutes a bet takes stakes, unless its opener picks another
+WINDOW = 2  # minutes a bet takes stakes, unless its opener picks another
 WINDOW_MIN, WINDOW_MAX = 2, 60
 # No result from a mod this long after betting closed: every stake goes back,
 # so money can't stay stuck in a forgotten bet.
