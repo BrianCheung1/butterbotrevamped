@@ -23,6 +23,10 @@ LEVEL_XP_SCALE = 52
 LEVEL_XP_POWER = 2.27
 CLICK_COOLDOWN = 1.5  # seconds between work clicks
 CAPTCHA_EVERY = (20, 30)  # clicks between captchas, picked at random
+# Each right answer in a row moves the next captcha CAPTCHA_STEP clicks further
+# off, up to CAPTCHA_MAX_STEPS times (60-70 clicks); a wrong answer starts over.
+CAPTCHA_STEP = 10
+CAPTCHA_MAX_STEPS = 4
 CAPTCHA_PENALTY = 300  # seconds for the first wrong answer, doubling after
 CAPTCHA_PENALTY_CAP = 3600
 SESSION_TIMEOUT = 900
@@ -122,8 +126,11 @@ def level_for_xp(xp: int) -> int:
     return level
 
 
-def captcha_threshold(rng: random.Random) -> int:
-    return rng.randint(*CAPTCHA_EVERY)
+def captcha_threshold(rng: random.Random, passed: int = 0) -> int:
+    """Clicks until the next captcha, after `passed` right answers in a row."""
+    extra = CAPTCHA_STEP * min(max(passed, 0), CAPTCHA_MAX_STEPS)
+    low, high = CAPTCHA_EVERY
+    return rng.randint(low + extra, high + extra)
 
 
 def captcha_penalty(failures: int) -> int:

@@ -5,7 +5,7 @@ from functools import partial
 
 import discord
 
-from butterbot.core import layout
+from butterbot.core import embeds, layout
 from butterbot.core.embeds import Color, Icon, money
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
@@ -65,10 +65,16 @@ def bank_upgrade_text(level: int) -> str:
         return text
     after = economy_rules.bank_cap(level + 1)
     extra = economy_rules.interest(after) - economy_rules.interest(now)
+    days = economy_rules.upgrade_payback(level)
+    text += f"\nLevel {level + 1}: **{money(after)}** of space."
+    if days is None:
+        return text + (
+            f" Interest tops out at **{money(economy_rules.INTEREST_CAP)}** a night, "
+            "so the extra space only keeps more money safe."
+        )
     return text + (
-        f"\nLevel {level + 1}: **{money(after)}** of space. When full it earns "
-        f"**{money(extra)}** more interest a day, so the upgrade pays for itself "
-        f"in **{economy_rules.upgrade_payback_days()} days**."
+        f" When full it earns **{money(extra)}** more interest a night, so the "
+        f"upgrade pays for itself in **{embeds.plural(days, 'day')}**."
     )
 
 

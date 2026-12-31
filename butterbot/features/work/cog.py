@@ -19,6 +19,7 @@ from butterbot.features.work.views import (
     WorkAgainView,
     WorkSessions,
     already_working,
+    answer_first,
     equip_embed,
     level_up_embed,
     purchase_embed,
@@ -48,21 +49,23 @@ class Work(EconomyRefusals, commands.Cog):
 
     async def _work(self, interaction: discord.Interaction, kind: WorkType) -> None:
         user_id = interaction.user.id
-        session = self.sessions.open[kind].get(user_id)
-        if session is not None:  # a button to it: easier to hit than a link
+        # One session at a time, mining or fishing: two at once doubled the pay.
+        # The same kind points back to it (a button: easier to hit than a link);
+        # the other kind ends it, unless it waits on a captcha.
+        busy = self.sessions.working(user_id)
+        if busy is not None and (busy.kind is kind or busy.correct_color):
+            card = already_working if busy.kind is kind else answer_first
             await interaction.response.send_message(
-                view=already_working(kind, session.jump_url), ephemeral=True
+                view=card(busy.kind, busy.message.jump_url), ephemeral=True
             )
             return
-        if (kind, user_id) in self.sessions.starting:
-            await interaction.response.send_message(
-                embed=embeds.warning(
-                    f"You're already {kind.value}",
-                    description="Your session is starting.",
-                ),
-                ephemeral=True,
+        if self.sessions.starting_kind(user_id) is not None:
+            await refuse(
+                interaction, "Your session is starting. Try again in a moment."
             )
             return
+        if busy is not None:
+            await busy.end(f"You switched to `/{kind.command}`.")
         left = self.sessions.cooldown_left(user_id)
         if left:
             ready = self.sessions.ready_at(user_id)
@@ -88,7 +91,7 @@ class Work(EconomyRefusals, commands.Cog):
             view.message = await interaction.followup.send(
                 embed=work_embed(interaction.user, result), view=view, wait=True
             )
-            self.sessions.open[kind][user_id] = view.message
+            self.sessions.open[kind][user_id] = view
         finally:
             self.sessions.starting.discard((kind, user_id))
         if result.record.leveled_up:

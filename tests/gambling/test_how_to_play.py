@@ -76,7 +76,7 @@ def test_new_players_get_a_starting_point():
 
 def test_heist_lobby_explains_the_crew_bonus():
     lobby = layout_text(lobby_items(Heist(creator_id=1), datetime.now(UTC), False))
-    assert "$1,000+" in lobby and "4%" in lobby
+    assert "$1,000+" in lobby and "2%" in lobby
     assert "Nobody yet. Be the first!" in lobby
     underway = layout_text(lobby_items(Heist(creator_id=1), datetime.now(UTC), True))
     assert "Nobody joined." in underway and "Be the first" not in underway

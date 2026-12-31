@@ -1,7 +1,5 @@
 """The bank's numbers: doubling space, upgrade payback, and interest."""
 
-import pytest
-
 from butterbot.features.economy import rules
 from butterbot.features.economy.repository import EconomyRepository
 
@@ -14,17 +12,20 @@ def test_space_doubles_each_level():
     assert rules.bank_cap(99) == rules.bank_cap(rules.MAX_BANK_LEVEL)
 
 
-def test_each_upgrade_pays_for_itself_in_50_days_of_interest():
-    assert rules.upgrade_payback_days() == 50
+def test_each_upgrade_pays_for_itself_in_50_days_below_the_interest_cap():
     for level in range(1, rules.MAX_BANK_LEVEL):
         added = rules.bank_cap(level + 1) - rules.bank_cap(level)
-        price = rules.bank_upgrade_price(level)
-        assert price == added // 4
-        days = price / (
-            rules.interest(rules.bank_cap(level + 1))
-            - rules.interest(rules.bank_cap(level))
-        )
-        assert days == pytest.approx(50)
+        assert rules.bank_upgrade_price(level) == added // 4
+    # $1M-$8M: 50 days; $8M to $16M crosses the $50K cap ($10M); then nothing
+    assert [rules.upgrade_payback(level) for level in range(1, 7)] == [
+        50, 50, 50, 200, None, None,
+    ]  # fmt: skip
+
+
+def test_interest_tops_out_at_50k_a_night():
+    assert rules.interest(1_000_000) == 5_000
+    assert rules.interest(10_000_000) == 50_000
+    assert rules.interest(500_000_000) == rules.INTEREST_CAP == 50_000
 
 
 def test_a_full_starter_bank_earns_about_a_daily():

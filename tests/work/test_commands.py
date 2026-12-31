@@ -54,9 +54,28 @@ async def test_work_points_to_daily_only_while_it_is_ready(cog, bot):
     i, _ = await mine(cog)
     assert "/daily is ready too" in i.followups[0]["embed"].description
     await bot.economy.claim_daily(1)
-    cog.sessions.open[rules.WorkType.FISHING].clear()
+    cog.sessions.open[rules.WorkType.MINING].clear()
     await cog.fish.callback(cog, again := FakeInteraction())
     assert "/daily" not in again.followups[0]["embed"].description
+
+
+async def test_fishing_ends_the_mining_session_one_at_a_time(cog, bot):
+    _, mining = await mine(cog)
+    await cog.fish.callback(cog, i := FakeInteraction())
+    assert mining.is_finished() and i.followups  # fishing started
+    assert "switched to `/fish`" in mining.message.edits[-1]["embed"].description
+    assert cog.sessions.working(1).kind is rules.WorkType.FISHING
+    assert not cog.sessions.open[rules.WorkType.MINING]
+
+
+async def test_no_switching_while_a_check_waits(cog, bot):
+    _, mining = await mine(cog)
+    await captcha(mining)
+    paid = await bot.wallet(1)
+    await cog.fish.callback(cog, i := FakeInteraction())
+    [reply] = i.sent
+    assert reply["ephemeral"] and "Answer the check" in layout_text(reply["view"])
+    assert not mining.is_finished() and await bot.wallet(1) == paid
 
 
 async def test_a_second_session_points_to_the_first(cog, bot):
@@ -103,6 +122,31 @@ async def test_the_right_colour_lets_you_keep_working(cog):
     _, view = await mine(cog)
     await press(view, await captcha(view), FakeInteraction())
     assert view.correct_color is None and not view.work_btn.disabled
+
+
+async def test_right_answers_space_captchas_out_across_sessions(cog):
+    _, view = await mine(cog)
+    await press(view, await captcha(view), FakeInteraction())
+    assert 30 <= view.threshold <= 40
+    await press(view, await captcha(view), FakeInteraction())
+    assert 40 <= view.threshold <= 50
+    view._close()  # the session ends; the next one keeps the spacing
+    _, fresh = await mine(cog)
+    assert 40 <= fresh.threshold <= 50
+
+
+async def test_a_wrong_or_unanswered_captcha_brings_them_back_to_20_30(cog):
+    _, view = await mine(cog)
+    await press(view, await captcha(view), FakeInteraction())
+    await captcha(view)
+    await view.on_timeout()  # left unanswered
+    _, view = await mine(cog)
+    assert 20 <= view.threshold <= 30
+    await press(view, await captcha(view), FakeInteraction())
+    right = await captcha(view)
+    wrong = next(c for c, _ in WorkAgainView.COLORS if c != right)
+    await press(view, wrong, FakeInteraction())
+    assert cog.sessions.passed.get(1) is None
 
 
 async def test_the_wrong_colour_ends_the_session_with_a_cooldown(cog, bot):

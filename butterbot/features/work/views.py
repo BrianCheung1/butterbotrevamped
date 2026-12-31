@@ -116,18 +116,28 @@ def equip_embed(key: str) -> discord.Embed:
 
 
 class WorkSessions:
-    """Open work messages, captcha cooldowns and wrong-answer counts, in memory.
+    """Open work messages, captcha cooldowns, wrong-answer counts and right
+    answers in a row, in memory.
 
     Losing these on a restart is harmless: no money depends on them.
     """
 
     def __init__(self) -> None:
-        self.open: dict[WorkType, dict[int, discord.Message]] = {
-            k: {} for k in WorkType
-        }
+        self.open: dict[WorkType, dict[int, WorkAgainView]] = {k: {} for k in WorkType}
         self.starting: set[tuple[WorkType, int]] = set()  # opening, no message yet
         self.cooldown_until: dict[int, float] = {}
         self.failures: dict[int, int] = {}
+        self.passed: dict[int, int] = {}  # right answers in a row
+
+    def working(self, user_id: int) -> "WorkAgainView | None":
+        """The player's open session, mining or fishing (one at a time)."""
+        for kind in WorkType:
+            if (view := self.open[kind].get(user_id)) is not None:
+                return view
+        return None
+
+    def starting_kind(self, user_id: int) -> WorkType | None:
+        return next((k for k in WorkType if (k, user_id) in self.starting), None)
 
     def cooldown_left(self, user_id: int) -> int:
         return max(0, int(self.cooldown_until.get(user_id, 0) - time()))
@@ -135,6 +145,7 @@ class WorkSessions:
     def fail_captcha(self, user_id: int) -> int:
         """Count a wrong answer and start the cooldown. Returns its length."""
         self.failures[user_id] = self.failures.get(user_id, 0) + 1
+        self.passed.pop(user_id, None)
         penalty = rules.captcha_penalty(self.failures[user_id])
         self.cooldown_until[user_id] = time() + penalty
         return penalty
@@ -144,10 +155,19 @@ class WorkSessions:
 
     def pass_captcha(self, user_id: int) -> None:
         self.failures.pop(user_id, None)
+        self.passed[user_id] = self.passed.get(user_id, 0) + 1
+
+    def skip_captcha(self, user_id: int) -> None:
+        """A captcha left unanswered: the next one comes at the usual time."""
+        self.passed.pop(user_id, None)
+
+    def threshold(self, user_id: int, rng: random.Random) -> int:
+        return rules.captcha_threshold(rng, self.passed.get(user_id, 0))
 
 
 class WorkAgainView(OwnedView):
-    """The Mine Again / Fish Again button, with a colour captcha every 20-30 clicks."""
+    """The Mine Again / Fish Again button, with a colour captcha every 20-30 clicks,
+    further apart for each right answer in a row."""
 
     COLORS = [
         ("Green", discord.ButtonStyle.green),
@@ -171,7 +191,7 @@ class WorkAgainView(OwnedView):
         self.rng = rng or random.Random()
         self.clicks = 0
         self.last_click = 0.0
-        self.threshold = rules.captcha_threshold(self.rng)
+        self.threshold = sessions.threshold(user_id, self.rng)
         self.correct_color: str | None = None
         self.lock = asyncio.Lock()
         self.message: discord.Message | None = None
@@ -235,11 +255,13 @@ class WorkAgainView(OwnedView):
                 self.correct_color = None
                 self.work_btn.disabled = False
                 self.clicks = 0
-                self.threshold = rules.captcha_threshold(self.rng)
                 self.sessions.pass_captcha(self.user_id)
+                self.threshold = self.sessions.threshold(self.user_id, self.rng)
                 await interaction.edit_original_response(
                     embed=embeds.success(
-                        "Correct!", description="Press the button to keep working."
+                        "Correct!",
+                        description="Press the button to keep working. Each right "
+                        "answer in a row makes the next check come later.",
                     ),
                     view=self,
                 )
@@ -263,7 +285,15 @@ class WorkAgainView(OwnedView):
         self.sessions.open[self.kind].pop(self.user_id, None)
 
     async def on_timeout(self) -> None:
+        if self.correct_color:
+            self.sessions.skip_captcha(self.user_id)
+        await self.end(f"Use `/{self.kind.command}` to start again.")
+
+    async def end(self, text: str) -> None:
+        """Close the session and say so on its message (timed out, or swapped
+        for the other kind of work)."""
         self._close()
+        self.stop()
         if self.message is None:
             return
         try:
@@ -271,13 +301,27 @@ class WorkAgainView(OwnedView):
                 content=None,
                 embed=embeds.make(
                     f"{self.kind.emoji} {self.kind.title} session ended",
-                    description=f"Use `/{self.kind.command}` to start again.",
+                    description=text,
                     color=Color.NEUTRAL,
                 ),
                 view=None,
             )
         except discord.HTTPException:
             pass
+
+
+def answer_first(kind: WorkType, jump_url: str) -> layout.Still:
+    """/mine or /fish while the other session waits on a captcha."""
+    return layout.Still(
+        layout.card(
+            layout.section(
+                f"**Answer the check in your {kind.value} session first.**\n"
+                "Then you can switch.",
+                layout.button("Jump to session", url=jump_url),
+            ),
+            color=Color.WARNING,
+        )
+    )
 
 
 def already_working(kind: WorkType, jump_url: str) -> layout.Still:

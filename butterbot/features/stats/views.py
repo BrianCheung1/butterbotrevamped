@@ -18,7 +18,7 @@ from butterbot.core.pagination import (
 )
 from butterbot.core.views import UNTIL_RESTART, tab_button
 from butterbot.features.economy import titles
-from butterbot.features.economy.rules import INTEREST_RATE
+from butterbot.features.economy.rules import INTEREST_CAP, INTEREST_RATE
 from butterbot.features.gambling.rules import daily_nets
 from butterbot.features.gambling.views import streak_text
 from butterbot.features.work.rules import (
@@ -175,7 +175,8 @@ BOARD_CHOICES = {
     "balance": ("Balance", Icon.WALLET, "Cash in your wallet. Bank money doesn't count."),
     "bank_balance": (
         "Bank balance", Icon.BANK,
-        f"Money in /bank, which earns {INTEREST_RATE:.1%} interest a day.",
+        f"Money in /bank, which earns {INTEREST_RATE:.1%} interest a night, "
+        f"up to {money(INTEREST_CAP)}.",
     ),
     "mining_level": ("Mining level", "⛏️", "Level up with /mine. Ties go to more XP."),
     "fishing_level": ("Fishing level", "🎣", "Level up with /fish. Ties go to more XP."),

@@ -49,7 +49,7 @@ async def test_activity_shows_who_bought_and_used_free_tickets(setup):
     assert recent[0].startswith("🎫 Someone used **1 free ticket**")
     assert recent[1].startswith("🎟️ Someone bought **10 tickets**")
     assert "<@" not in card  # nobody is named
-    assert "**💎 Jackpot $55,000**" in card
+    assert "**💎 Jackpot $255,000**" in card
     # The ticket counts agree: 10 bought (in the jackpot) + 1 free = 11.
     assert "+ $5,000 from 10 bought tickets tonight" in card
     assert "**🎟️ Tonight** 11 tickets (1 free) from 2 players" in card

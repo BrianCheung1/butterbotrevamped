@@ -71,6 +71,24 @@ async def setup(db):
 # ---------------- The numbers ----------------
 
 
+async def test_a_jackpot_below_the_start_is_raised_to_it(setup, db):
+    service, _, _ = setup
+    await db.connection.execute(
+        "INSERT INTO lottery_jackpot (id, amount) VALUES (1, 86500)"
+    )
+    await db.connection.commit()
+    await service.raise_to_start()
+    assert await service.jackpot() == rules.JACKPOT_START
+    await service.buy(1, 2)  # tonight's tickets stay on top of the start
+    assert await service.jackpot() == rules.JACKPOT_START + 1_000
+    await db.connection.execute("UPDATE lottery_jackpot SET amount = 60000")
+    await db.connection.commit()
+    await service.raise_to_start()
+    assert await service.jackpot() == rules.JACKPOT_START + 1_000
+    await service.raise_to_start()  # already there: left alone
+    assert await service.jackpot() == rules.JACKPOT_START + 1_000
+
+
 def test_each_ticket_adds_half_its_price_to_the_jackpot():
     assert rules.jackpot_cut(1) == 500
     assert rules.jackpot_cut(100) == 50_000
@@ -93,8 +111,9 @@ def sink_per_ticket() -> float:
     return destroyed - added_back
 
 
-def test_the_lottery_is_a_money_sink():
-    assert sink_per_ticket() == 400
+def test_paid_tickets_even_out_and_free_ones_add_about_500():
+    assert sink_per_ticket() == 0
+    assert rules.JACKPOT_START / rules.WIN_ODDS == 500  # what a free ticket adds
 
 
 def test_a_split_jackpot_pays_out_all_of_it():
@@ -204,25 +223,25 @@ async def test_most_nights_nobody_hits_and_the_jackpot_rolls_over(setup):
     draw = result.draw
     assert (draw.winners, draw.jackpot, draw.tickets, draw.players) == (
         (),
-        65_000,
+        265_000,
         31,
         2,
     )
     assert await economy.wallet(1) == 170_000  # nobody paid
-    assert result.jackpot_now == 65_000  # rolls over
+    assert result.jackpot_now == 265_000  # rolls over
     assert await service.draw_due() == []  # never drawn twice
 
     await service.buy(1, 10)  # tomorrow's tickets grow it further
     status = await service.status(1)
-    assert (status.tickets, status.jackpot) == (10, 70_000)
+    assert (status.tickets, status.jackpot) == (10, 270_000)
     assert (status.carried, status.from_tickets, status.rolled_over) == (
-        65_000,
+        265_000,
         5_000,
         True,
     )
     shown = layout_text(public_card(status, []))
-    assert "$65,000 rolled over + $5,000 from 10 bought tickets tonight" in shown
-    assert "Nobody hit the **$65,000** jackpot" in layout_text(draw_card(result))
+    assert "$265,000 rolled over + $5,000 from 10 bought tickets tonight" in shown
+    assert "Nobody hit the **$265,000** jackpot" in layout_text(draw_card(result))
     assert "rolled over" in last_draw_text(status.last)
 
 
@@ -235,13 +254,13 @@ async def test_hitting_the_jackpot_pays_it_and_resets_it(setup, db):
     await service.buy(2, 10)
     now[0] = DAY + timedelta(days=1)
     [result] = await service.draw_due()
-    assert result.draw.winners == ((1, 60_000),)  # roll 3 is player 1's ticket
-    assert await economy.wallet(1) == 190_000 + 60_000
+    assert result.draw.winners == ((1, 260_000),)  # roll 3 is player 1's ticket
+    assert await economy.wallet(1) == 190_000 + 260_000
     assert result.jackpot_now == rules.JACKPOT_START
     text = layout_text(draw_card(result))
-    assert "## 💎 JACKPOT!" in text and "**$60,000**" in text
+    assert "## 💎 JACKPOT!" in text and "**$260,000**" in text
     last = (await service.status(1)).last
-    assert last.winners == ((1, 60_000),) and "<@1>" in last_draw_text(last)
+    assert last.winners == ((1, 260_000),) and "<@1>" in last_draw_text(last)
 
 
 async def test_several_hits_split_the_jackpot(setup, db):
@@ -253,7 +272,7 @@ async def test_several_hits_split_the_jackpot(setup, db):
     await service.buy(2, 10)
     now[0] = DAY + timedelta(days=1)
     [result] = await service.draw_due()
-    assert result.draw.winners == ((1, 40_000), (2, 20_000))
+    assert result.draw.winners == ((1, 173_334), (2, 86_666))
     assert "split" in layout_text(draw_card(result))
 
 

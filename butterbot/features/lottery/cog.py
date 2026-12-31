@@ -49,6 +49,7 @@ class Lottery(commands.Cog):
 
     async def cog_load(self) -> None:
         self.bot.add_view(self._buttons())  # old panels' buttons keep working
+        await self.service.raise_to_start()
         start_jobs(self.bot, self.midnight_draw)
 
     async def cog_unload(self) -> None:

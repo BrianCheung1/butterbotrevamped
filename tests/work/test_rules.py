@@ -63,6 +63,13 @@ def test_captcha_threshold_is_20_to_30():
     assert all(20 <= rules.captcha_threshold(rng) <= 30 for _ in range(200))
 
 
+def test_right_answers_push_the_captcha_10_clicks_further_up_to_60_to_70():
+    rng = random.Random(1)
+    for passed, (low, high) in [(1, (30, 40)), (4, (60, 70)), (9, (60, 70))]:
+        picks = [rules.captcha_threshold(rng, passed) for _ in range(200)]
+        assert all(low <= n <= high for n in picks)
+
+
 def test_roll_catch_picks_an_item_from_its_tier():
     rng = random.Random(3)
     for kind in WorkType:

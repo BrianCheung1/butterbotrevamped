@@ -195,6 +195,14 @@ class LotteryRepository:
             await self._log(draw_date, user_id, 0, count, now)
         return count
 
+    async def raise_jackpot(self, least: int) -> None:
+        """Lift the jackpot to `least` if it's below it."""
+        async with self.db.transaction():
+            await self._conn.execute(
+                "UPDATE lottery_jackpot SET amount = ? WHERE id = 1 AND amount < ?",
+                (least, least),
+            )
+
     async def jackpot(self) -> int:
         row = await self._one("SELECT amount FROM lottery_jackpot WHERE id = 1")
         return row[0] if row else rules.JACKPOT_START
