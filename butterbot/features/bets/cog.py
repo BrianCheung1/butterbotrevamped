@@ -95,6 +95,25 @@ class Bets(EconomyRefusals, commands.Cog):
         await self.service.check_can_open(interaction.guild.id, interaction.user.id)
         await interaction.response.send_modal(views.BetForm(self._open))
 
+    @app_commands.command(
+        name="bets", description="See the bets going on in this server."
+    )
+    @app_commands.guild_only()
+    async def bets(self, interaction: discord.Interaction) -> None:
+        if interaction.guild is None:
+            await refuse(interaction, SERVER_ONLY)
+            return
+        found = [
+            (bet, await self.service.repo.stakes(bet.id))
+            for bet in await self.service.repo.open_in(interaction.guild.id)
+        ]
+        await interaction.response.send_message(
+            view=views.ongoing(
+                interaction.guild.id, found, self.service.clock(), interaction.user.id
+            ),
+            ephemeral=True,
+        )
+
     async def _open(
         self, interaction: discord.Interaction, question: str, text: str, minutes: str
     ) -> None:

@@ -410,3 +410,50 @@ class BetResult(_BetPanel):
                 layout.button("Back", self._pick(None)),
             )
         )  # fmt: skip
+
+
+# ---------------- /bets: the bets going on in a server ----------------
+
+
+def card_url(guild_id: int, bet: Bet) -> str | None:
+    if bet.message_id is None or bet.channel_id is None:
+        return None
+    return f"https://discord.com/channels/{guild_id}/{bet.channel_id}/{bet.message_id}"
+
+
+def _ongoing_line(bet: Bet, stakes: list[Stake], now: datetime, viewer: int) -> str:
+    pot = sum(s.amount for s in stakes)
+    people = len({s.user_id for s in stakes})
+    stage = (
+        f"{Icon.TIME} Betting closes {embeds.relative(bet.closes_at)}"
+        if bet.taking(now)
+        else f"🏁 Betting closed, waiting for its {RESULT_LABEL.lower()}"
+    )
+    line = (
+        f"{question(bet) or '-'}\n{stage}\n"
+        f"{Icon.WALLET} {money(pot)} from {embeds.plural(people, 'person', 'people')}"
+    )
+    mine = [s for s in stakes if s.user_id == viewer]
+    if mine:
+        have = money(sum(s.amount for s in mine))
+        line += f"\n-# You have {have} on {answer(bet, mine[0].side)}"
+    return line
+
+
+def ongoing(
+    guild_id: int, bets: list[tuple[Bet, list[Stake]]], now: datetime, viewer: int
+) -> layout.Still:
+    """/bets: each bet not settled yet in this server, with a link to its card."""
+    items: list[discord.ui.Item] = [layout.heading(f"{Icon.DICE} Bets going on")]
+    if not bets:
+        items.append(layout.text("No bets right now. Open one with `/bet`."))
+    for bet, stakes in bets:
+        items.append(layout.divider())
+        line = _ongoing_line(bet, stakes, now, viewer)
+        url = card_url(guild_id, bet)
+        items.append(
+            layout.section(line, layout.button("Jump to bet", url=url))
+            if url
+            else layout.text(line)
+        )
+    return layout.Still(layout.card(*items))

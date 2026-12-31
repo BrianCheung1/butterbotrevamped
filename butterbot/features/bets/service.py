@@ -17,7 +17,7 @@ class TooManyBets(EconomyError):
     def __init__(self) -> None:
         super().__init__(
             f"This server already has {rules.OPEN_LIMIT} bets waiting for a "
-            "result. Wait for one to finish."
+            "result. Wait for one to finish (see them with `/bets`)."
         )
 
 
@@ -25,7 +25,8 @@ class TooManyOfYours(EconomyError):
     def __init__(self) -> None:
         super().__init__(
             f"You already have {rules.PER_PERSON} bets waiting for a result. "
-            "Post their results (Bet tools on each card) before opening another."
+            "Post their results (🏁 Bet result on each card, found with `/bets`) "
+            "before opening another."
         )
 
 

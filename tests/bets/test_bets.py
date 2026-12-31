@@ -634,3 +634,33 @@ async def test_a_given_back_card_lists_nobody(cog, bot):
     tools = await tools_for(cog, bot, card, MOD)
     await press(tools, "Cancel bet", interaction(bot, MOD))
     assert f"<@{A.id}> $1K" not in await shown(bot, bet.id)
+
+
+# ---------------- /bets ----------------
+
+
+async def test_bets_lists_whats_going_on_with_links(cog, bot):
+    await cog.bets.callback(cog, empty := interaction(bot, A))
+    assert "No bets right now" in layout_text(empty.sent[0]["view"])
+
+    first, card = await open_bet(cog, bot, minutes="30")
+    await stake(cog, bot, card, A, "Win", "2000")
+    await stake(cog, bot, card, B, "Lose", "1000")
+    second, other = await open_bet(cog, bot)
+    tools = await tools_for(cog, bot, other, MOD)
+    await press(tools, "End betting now", interaction(bot, MOD))
+    second = await bot.bets.repo.get(second.id)
+
+    await cog.bets.callback(cog, listed := interaction(bot, A))
+    [reply] = listed.sent
+    text = layout_text(reply["view"])
+    assert reply["ephemeral"]
+    assert text.count("**Will we win?**") == 2
+    assert "Betting closes" in text and "waiting for its bet result" in text
+    assert "$3,000 from 2 people" in text and "$0 from 0 people" in text
+    assert "You have $2,000 on Win" in text  # only on the one A bet on
+    links = [c.url for c in items(reply["view"]) if getattr(c, "url", None)]
+    assert links == [
+        f"https://discord.com/channels/5/7/{first.message_id}",
+        f"https://discord.com/channels/5/7/{second.message_id}",
+    ]

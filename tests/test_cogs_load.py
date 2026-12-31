@@ -14,6 +14,7 @@ GLOBAL_COMMANDS = {
     "balance",
     "bank",
     "bet",
+    "bets",
     "blackjack",
     "daily",
     "emote delete",

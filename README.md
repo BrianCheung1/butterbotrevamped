@@ -19,7 +19,7 @@ It runs on discord.py slash commands with a single SQLite database.
 | 🕵️ Steal | `/steal` (rob a player, or see the odds and who you can rob) |
 | 📊 Stats | `/stats`, `/leaderboard` |
 | 🎯 Valorant | `/valorant stats`, `/valorant mmr`, `/valorant leaderboard` |
-| 🎯 Bets | `/bet` (a form: your question, 2-5 choices and the minutes betting stays open; anyone bets from the card, the opener too; whoever opened it, or a mod, ends betting, posts the result or cancels it, if they have no money on it; the card follows the chat down until the result is in, and is sent again at the bottom when betting closes and when the result is in) |
+| 🎯 Bets | `/bets` (the bets going on in the server, each with a link to its card, privately), `/bet` (a form: your question, 2-5 choices and the minutes betting stays open; anyone bets from the card, the opener too; whoever opened it, or a mod, ends betting, posts the result or cancels it, if they have no money on it; the card follows the chat down until the result is in, and is sent again at the bottom when betting closes and when the result is in) |
 | 🔗 Riot account | `/link` (Valorant and TFT then show yours by default) |
 | 🧩 TFT | `/tft stats` (placements, your comps and units, the best comp, and every game's board), `/tft leaderboard` |
 | 🎵 Music | `/play` (a song name to pick from SoundCloud's results, or YouTube's when SoundCloud has none; or a SoundCloud or YouTube link), `/music` (the player panel: pause, skip, stop, volume, queue) |
