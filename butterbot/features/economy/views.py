@@ -276,7 +276,7 @@ def bank_card(
     now: datetime | None = None,
     change: int = 0,  # just moved into the bank (negative: out of it)
     profile: Profile | None = None,  # /balance: title, net worth and streak too
-    daily_ready: bool | None = None,  # set on your own card: tips when it's low
+    daily_ready: bool | None = None,  # set on your own card: the money tip
 ) -> discord.ui.Container:
     """Someone's wallet, bank and tonight's interest, one per line; from
     /balance also their title, net worth and daily streak."""
@@ -303,7 +303,7 @@ def bank_card(
         )
     hint = None
     if daily_ready is not None:
-        hint = rules.balance_tip(wallet + bank.balance, daily_ready)
+        hint = rules.balance_tip(daily_ready)
     return layout.card(
         layout.top(head, user.display_avatar.url, f"{user.display_name}'s avatar"),
         layout.divider(),
