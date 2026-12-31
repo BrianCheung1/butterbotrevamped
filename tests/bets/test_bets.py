@@ -581,3 +581,31 @@ async def test_a_card_that_cant_be_sent_again_waits_for_more_chat(cog, bot, no_g
     bot.channel.send = real
     await chat(cog, *[said()] * rules.STICKY_AFTER)
     assert (await bot.bets.repo.get(bet.id)).message_id != bet.message_id
+
+
+# ---------------- Who's on each answer ----------------
+
+
+def test_bettors_are_added_up_per_person_biggest_first():
+    at = T0
+    stakes = [
+        rules.Stake(1, "0", 500, at), rules.Stake(2, "0", 2000, at),
+        rules.Stake(1, "0", 1000, at), rules.Stake(3, "1", 50, at),
+    ]  # fmt: skip
+    assert rules.bettors(stakes, "0") == [(2, 2000), (1, 1500)]
+    assert rules.bettors(stakes, "1") == [(3, 50)]
+
+
+async def test_the_card_lists_who_bet_on_each_answer(cog, bot, monkeypatch):
+    bet, card = await open_bet(cog, bot)
+    await stake(cog, bot, card, A, "Win", "1000")
+    await stake(cog, bot, card, B, "Win", "3000")
+    placed = await stake(cog, bot, card, C, "Lose", "500")
+    text = layout_text(placed.edits[0]["view"])  # the card, redrawn
+    assert f"-# <@{B.id}> $3K • <@{A.id}> $1K" in text
+    assert f"-# <@{C.id}> $500" in text
+    monkeypatch.setattr(views, "SHOWN_BETTORS", 1)
+    text = layout_text(
+        views.post(bet, await bot.bets.repo.stakes(bet.id), bot.bets.clock())
+    )
+    assert f"-# <@{B.id}> $3K • and 1 more" in text

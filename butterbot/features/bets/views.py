@@ -8,7 +8,7 @@ from datetime import datetime
 import discord
 
 from butterbot.core import activity, embeds, layout
-from butterbot.core.embeds import Color, Icon, money
+from butterbot.core.embeds import Color, Icon, money, money_short
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.notice import Notice
 from butterbot.core.replies import refuse
@@ -23,6 +23,7 @@ GONE = "Bets aren't running right now. Try again in a minute."
 # MANAGE is "mod" so cards posted before the split keep working.
 STAKE, MANAGE, RESULT = "stake", "mod", "result"
 SHOWN_WINNERS = 5
+SHOWN_BETTORS = 8  # names under each answer; the rest are counted
 
 
 class BetButton(
@@ -96,7 +97,19 @@ def _sides(bet: Bet, stakes: list[Stake]) -> str:
         if bet.status == Status.OPEN and pays[side] is not None:
             line += f" • pays **{pays[side]:g}x**"
         lines.append(line)
+        if who := _bettors(stakes, side):
+            lines.append(f"-# {who}")
     return "\n".join(lines)
+
+
+def _bettors(stakes: list[Stake], side: str) -> str:
+    """Who's on an answer and how much, biggest first (mentions show names
+    and never ping: cards are sent and edited with NO_PINGS)."""
+    on = rules.bettors(stakes, side)
+    shown = [f"<@{user}> {money_short(amount)}" for user, amount in on[:SHOWN_BETTORS]]
+    if len(on) > SHOWN_BETTORS:
+        shown.append(f"and {len(on) - SHOWN_BETTORS} more")
+    return " • ".join(shown)
 
 
 def _ended(bet: Bet, result: Result | None, stakes: list[Stake]) -> str:

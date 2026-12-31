@@ -140,6 +140,16 @@ def pays(totals: dict[str, tuple[int, int]]) -> dict[str, float | None]:
     }
 
 
+def bettors(stakes: list[Stake], side: str) -> list[tuple[int, int]]:
+    """(user_id, money they have on `side`), most first; ties in the order
+    they first bet."""
+    on: dict[int, int] = {}
+    for s in stakes:
+        if s.side == side:
+            on[s.user_id] = on.get(s.user_id, 0) + s.amount
+    return sorted(on.items(), key=lambda pair: -pair[1])
+
+
 def totals(stakes: list[Stake], sides: dict[str, str]) -> dict[str, tuple[int, int]]:
     """side: (money on it, people on it), in the bet's order."""
     out = {}

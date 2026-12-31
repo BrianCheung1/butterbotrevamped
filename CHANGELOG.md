@@ -15,13 +15,15 @@ the rebuilt bot.
 
 ## 1.114.0 - 2026-12-31
 
-Bet cards follow the chat until the result is in.
+Bet cards follow the chat until the result is in, and list who bet.
 
 ### Changed
 
 - 🎲 A bet's card moves back to the bottom of the chat once a few messages have
   pushed it up (at most every 30 seconds), while betting is open and while it waits
   for its result, so it doesn't get lost while people talk.
+- 🎲 The card lists who's on each answer and how much, biggest first (up to 8 names,
+  then "and N more"). Nobody is pinged.
 
 ## 1.113.0 - 2026-12-31
 
