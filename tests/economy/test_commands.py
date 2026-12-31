@@ -120,6 +120,15 @@ async def test_daily_pays_once_a_day(cog, bot):
     await assert_books_balance(bot, 1)
 
 
+async def test_daily_shows_the_lottery_in_its_own_section(cog):
+    await cog.daily.callback(cog, first := FakeInteraction(ME))
+    embed = first.sent[0]["embed"]
+    [section] = [f for f in embed.fields if "Lottery" in f.name]
+    assert "**+1 free ticket** • you now have **1 free ticket** saved" in section.value
+    assert "Tonight's lottery jackpot is **$" in section.value
+    assert "free ticket" not in embed.description  # apart from the streak
+
+
 async def test_daily_points_to_mine_and_fish(cog):
     await cog.daily.callback(cog, first := FakeInteraction(ME))
     assert "Earn more with /mine or /fish" in first.sent[0]["embed"].description

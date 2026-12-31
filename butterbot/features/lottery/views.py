@@ -222,24 +222,30 @@ def draw_card(result: DrawResult) -> layout.Still:
     )
 
 
+DAILY_TITLE = f"{TICKET} Lottery"
+
+
 def daily_line(status: LotteryStatus, new: bool = True) -> str:
-    """For the /daily card: the free ticket (`new` if it was just saved),
-    tonight's tickets and the jackpot."""
-    saved = (
-        f"{FREE} Free ticket saved (you have **{status.saved}**)"
-        if new
-        else f"{FREE} Saved free tickets: **{status.saved}**"
+    """For the /daily card's Lottery section: the free ticket (`new` if it
+    was just saved, "+1"), tonight's tickets and tonight's jackpot."""
+    if new:
+        saved = (
+            f"{FREE} **+1 free ticket** • you now have "
+            f"**{plural(status.saved, 'free ticket')}** saved"
+        )
+    else:
+        saved = f"{FREE} Saved free tickets: **{status.saved}**"
+    lines = [saved]
+    if status.mine.tickets:
+        lines.append(
+            f"{TICKET} In tonight's draw: **{plural(status.mine.tickets, 'ticket')}**"
+        )
+    lines.append(f"{JACKPOT} Tonight's lottery jackpot is **{money(status.jackpot)}**")
+    lines.append(
+        f"-# Use them in `/lottery`: each ticket has a 1 in {rules.WIN_ODDS} "
+        "chance to hit"
     )
-    tonight = (
-        f" • In tonight's draw: **{status.mine.tickets}**"
-        if status.mine.tickets
-        else ""
-    )
-    return (
-        f"{saved}{tonight} • {JACKPOT} Jackpot **{money(status.jackpot)}**\n"
-        f"-# Use it or buy more in `/lottery`: each ticket has a 1 in "
-        f"{rules.WIN_ODDS} chance to hit"
-    )
+    return "\n".join(lines)
 
 
 # ---------------- Panels ----------------
@@ -278,6 +284,10 @@ async def buy_notice(
 
 async def free_notice(service: LotteryService, user_id: int, count: int) -> Notice:
     """Use saved free tickets; what to tell the player."""
+    if count < 1:  # the form's number wasn't one
+        return Notice.failure(
+            f"Write how many free tickets to use, from 1 to {rules.MAX_FREE_PER_DRAW}."
+        )
     try:
         used = await service.use_free(user_id, count)
     except EconomyError as e:
@@ -317,12 +327,44 @@ class TicketModal(discord.ui.Modal, title="Buy lottery tickets"):
         await self.on_count(interaction, int(text) if text.isdigit() else 0)
 
 
+def free_left(status: LotteryStatus) -> int:
+    """Saved free tickets that can still go into tonight's draw."""
+    return rules.can_use_free(status.saved, status.mine.free, rules.MAX_FREE_PER_DRAW)
+
+
+class FreeTicketModal(discord.ui.Modal, title="Use free tickets"):
+    """How many saved free tickets to put into tonight's draw."""
+
+    def __init__(self, on_count, status: LotteryStatus) -> None:
+        super().__init__(timeout=FORM_TIMEOUT)
+        self.on_count = on_count
+        most = max(free_left(status), 1)
+        self.count = discord.ui.TextInput(
+            placeholder=f"1 to {most}", default=str(most), max_length=3
+        )
+        self.add_item(
+            discord.ui.Label(
+                text="How many free tickets?",
+                description=(
+                    f"You have {status.saved} saved • up to "
+                    f"{rules.MAX_FREE_PER_DRAW} a night, {free_left(status)} left tonight"
+                ),
+                component=self.count,
+            )
+        )
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        text = self.count.value.strip()
+        await self.on_count(interaction, int(text) if text.isdigit() else -1)
+
+
 def buy_label(count: int) -> str:
     """'Buy 10 · $10,000': the button says what it costs."""
     return f"Buy {count} · {money(count * rules.TICKET_PRICE)}"
 
 
 BUY_SOME = "Buy amount…"
+USE_SOME = "Use amount…"
 
 
 class LotteryPanel(OwnedLayout):
@@ -346,9 +388,7 @@ class LotteryPanel(OwnedLayout):
     def draw(self) -> None:
         left, afford = rules.room(self.status.mine.paid, self.status.wallet)
         can = min(left, afford)
-        free_left = rules.can_use_free(
-            self.status.saved, self.status.mine.free, rules.MAX_FREE_PER_DRAW
-        )
+        left = free_left(self.status)
         buy, use = partial(partial, self.buy), partial(partial, self.use_free)
 
         primary, green = discord.ButtonStyle.primary, discord.ButtonStyle.success
@@ -362,18 +402,24 @@ class LotteryPanel(OwnedLayout):
                 layout.button(BUY_SOME, self.ask if can >= 1 else None),
             )
         )  # fmt: skip
-        many = f"Use {free_left} free" if free_left > 1 else "Use all free"
+        every = f"Use all {left} free" if left > 1 else "Use all free"
         self.add_item(
             layout.row(
-                layout.button("Use 1 free", use(count=1) if free_left >= 1 else None,
+                layout.button("Use 1 free", use(count=1) if left >= 1 else None,
                               emoji=FREE, style=green),
-                layout.button(many, use(count=free_left) if free_left >= 2 else None,
+                layout.button(USE_SOME, self.ask_free if left >= 2 else None),
+                layout.button(every, use(count=left) if left >= 2 else None,
                               emoji=FREE, style=green),
             )
         )  # fmt: skip
 
     async def ask(self, interaction: discord.Interaction) -> None:
         await interaction.response.send_modal(TicketModal(self.buy, self.status))
+
+    async def ask_free(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_modal(
+            FreeTicketModal(self.use_free, self.status)
+        )
 
     async def _show(self, interaction: discord.Interaction, notice: Notice) -> None:
         self.status = await self.service.status(self.user.id)
@@ -436,7 +482,7 @@ class PublicPanel(LastingLayout):
         )  # fmt: skip
         self.add_item(
             layout.row(
-                layout.button("Use free tickets", act(free=rules.MAX_FREE_PER_DRAW),
+                layout.button("Use free tickets", self.use_some,
                               emoji=FREE, style=discord.ButtonStyle.success,
                               custom_id="lottery:free"),
                 layout.button("My tickets", act(), emoji="🎯",
@@ -480,3 +526,16 @@ class PublicPanel(LastingLayout):
 
         status = await self.service.status(interaction.user.id)
         await interaction.response.send_modal(TicketModal(bought, status))
+
+    async def use_some(self, interaction: discord.Interaction) -> None:
+        """Use free tickets: a form asks how many, when there's a choice."""
+        await self.service.catch_up_daily_ticket(interaction.user.id)
+        status = await self.service.status(interaction.user.id)
+        if free_left(status) < 2:  # none, or only one: no choice to make
+            await self.act(interaction, free=rules.MAX_FREE_PER_DRAW)
+            return
+
+        async def chosen(modal_interaction, count: int) -> None:
+            await self.act(modal_interaction, free=count)
+
+        await interaction.response.send_modal(FreeTicketModal(chosen, status))

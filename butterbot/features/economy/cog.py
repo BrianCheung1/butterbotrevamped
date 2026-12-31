@@ -28,6 +28,15 @@ from butterbot.features.lottery import views as lottery_views
 logger = setup_logger("Economy")
 
 
+def _lottery_section(embed: discord.Embed, status, new: bool) -> None:
+    """The /daily card's lottery part, in its own section under the streak."""
+    embed.add_field(
+        name=lottery_views.DAILY_TITLE,
+        value=lottery_views.daily_line(status, new=new),
+        inline=False,
+    )
+
+
 class Economy(EconomyRefusals, commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
@@ -149,19 +158,17 @@ class Economy(EconomyRefusals, commands.Cog):
             # Not a bare error: show where they stand, privately.
             profile = await self.economy.profile(user_id)
             embed = views.already_claimed_embed(interaction.user, e.next_reset, profile)
+            embeds.add_lines(embed, rules.tip(f"{rules.EARN_MORE} until then"))
             if lottery is not None:
                 new = await lottery.catch_up_daily_ticket(user_id)
-                status = await lottery.status(user_id)
-                embeds.add_lines(embed, lottery_views.daily_line(status, new=new))
-            embeds.add_lines(embed, rules.tip(f"{rules.EARN_MORE} until then"))
+                _lottery_section(embed, await lottery.status(user_id), new)
             await interaction.response.send_message(embed=embed, ephemeral=True)
             return False
         logger.info(f"[DAILY] {user_id}: {claim.total}, streak {claim.streak}")
         embed = views.daily_embed(interaction.user, claim)
-        if lottery is not None:
-            status = await lottery.daily_ticket(user_id)
-            embeds.add_lines(embed, lottery_views.daily_line(status))
         embeds.add_lines(embed, rules.tip(rules.EARN_MORE))
+        if lottery is not None:
+            _lottery_section(embed, await lottery.daily_ticket(user_id), new=True)
         await interaction.response.send_message(embed=embed)
         return True
 
