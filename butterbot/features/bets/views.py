@@ -97,7 +97,8 @@ def _sides(bet: Bet, stakes: list[Stake]) -> str:
         if bet.status == Status.OPEN and pays[side] is not None:
             line += f" • pays **{pays[side]:g}x**"
         lines.append(line)
-        if who := _bettors(stakes, side):
+        given_back = bet.status == Status.REFUNDED  # nobody is on it any more
+        if not given_back and (who := _bettors(stakes, side)):
             lines.append(f"-# {who}")
     return "\n".join(lines)
 

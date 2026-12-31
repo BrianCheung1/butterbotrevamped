@@ -167,16 +167,11 @@ class Bets(EconomyRefusals, commands.Cog):
             await refuse(interaction, BetClosed().message)
             await self._betting_closed(bet)  # if its timer hasn't yet
             return
-        mine = [
-            s for s in await self.service.repo.stakes(bet_id)
-            if s.user_id == interaction.user.id
-        ]  # fmt: skip
-        if mine and mine[0].side != side:  # before the form, not after it
-            await refuse(
-                interaction, OtherSide(views.answer(bet, mine[0].side)).message
-            )
+        mine = await self.service.repo.stake_of(bet_id, interaction.user.id)
+        if mine and mine[0] != side:  # before the form, not after it
+            await refuse(interaction, OtherSide(views.answer(bet, mine[0])).message)
             return
-        have = sum(s.amount for s in mine)
+        have = mine[1] if mine else 0
         wallet = await self.bot.economy.repo.wallet(interaction.user.id)
         if wallet <= 0:  # nothing to bet: say how to get some, before the form
             hint = await hints.money_hint_for(
@@ -482,7 +477,9 @@ class Bets(EconomyRefusals, commands.Cog):
                 return  # ended while waiting: its lock may be gone, keep it so
             async with self._lock(bet_id):
                 if self._sticky.get(bet_id) is not sticky:
-                    return  # betting closed or the bet ended meanwhile
+                    return  # the bet ended meanwhile
+                if sticky.seen < rules.STICKY_AFTER:
+                    return  # sent again meanwhile (betting closed): nothing under it
                 bet = await self.service.repo.get(bet_id)
                 if bet is None or bet.status != Status.OPEN:
                     self._sticky.pop(bet_id, None)

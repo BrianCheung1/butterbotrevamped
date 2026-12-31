@@ -614,3 +614,23 @@ async def test_the_card_lists_who_bet_on_each_answer(cog, bot, monkeypatch):
         views.post(bet, await bot.bets.repo.stakes(bet.id), bot.bets.clock())
     )
     assert f"-# <@{B.id}> $3K • and 1 more" in text
+
+
+async def test_a_close_repost_meanwhile_cancels_a_waiting_move(cog, bot, no_gap):
+    bet, card = await open_bet(cog, bot)
+    await cog.on_message(said())
+    sticky = cog._sticky[bet.id]
+    sticky.seen = rules.STICKY_AFTER  # a move is due...
+    tools = await tools_for(cog, bot, card, MOD)
+    await press(tools, "End betting now", interaction(bot, MOD))  # ...but this moves it
+    closed = (await bot.bets.repo.get(bet.id)).message_id
+    await cog._move_down(bet.id, sticky)
+    assert (await bot.bets.repo.get(bet.id)).message_id == closed
+
+
+async def test_a_given_back_card_lists_nobody(cog, bot):
+    bet, card = await open_bet(cog, bot)
+    await stake(cog, bot, card, A, "Win", "1000")
+    tools = await tools_for(cog, bot, card, MOD)
+    await press(tools, "Cancel bet", interaction(bot, MOD))
+    assert f"<@{A.id}> $1K" not in await shown(bot, bet.id)
