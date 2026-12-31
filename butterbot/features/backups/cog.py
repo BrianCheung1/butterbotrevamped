@@ -15,13 +15,20 @@ from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
 from butterbot.core.scheduling import keep_running, start_jobs
+from butterbot.features.backups import rules
 from butterbot.features.backups.repository import snapshot
 from butterbot.features.backups.rules import size_text
 from butterbot.features.backups.views import backup_embed, too_big_embed
 
 logger = setup_logger("Backups")
 
+
+class PartlyPosted(Exception):
+    """Some of a backup's parts were posted, then one failed."""
+
+
 KEY = "backups_channel_id"
+TOO_LARGE = 413  # HTTP status for a file over the limit
 COUNTS_CACHE = "backup_counts"  # the last backup's counts, for the changes
 # Every 6 hours, starting after the midnight jobs (04:45 is a quiet hour).
 TIMES = [time(hour, 45, tzinfo=UTC) for hour in (4, 10, 16, 22)]
@@ -53,33 +60,62 @@ class Backups(commands.Cog):
         before = await cache.kept(COUNTS_CACHE)
         if not isinstance(before, dict):
             before = None
-        if not snap.fits:
+        if not snap.fits():
             logger.warning(
                 f"Backup is {size_text(snap.size)}, too big for Discord; not posted"
             )
-        posted = 0
+        posted, used = 0, None
         for channel in channels:
             try:
-                if snap.fits:
-                    embed = backup_embed(snap, reason, before)
-                    for name, data in snap.parts():  # the embed goes with the first
-                        file = discord.File(io.BytesIO(data), name)
-                        await channel.send(embed=embed, file=file)
-                        embed = None
-                else:
-                    await channel.send(embed=too_big_embed(snap, before))
+                used = await self._post_to(channel, snap, reason, before)
                 posted += 1
-            except discord.HTTPException as e:
+            except (discord.HTTPException, PartlyPosted) as e:
                 logger.error(f"Couldn't post the backup in {channel.id}: {e}")
         if posted:
             await cache.keep(COUNTS_CACHE, snap.counts)  # the next one compares
-        if snap.fits:
+        if used:
+            parts = snap.part_count(used)
             logger.info(
                 f"Backup posted to {embeds.plural(posted, 'channel')}: {size_text(snap.size)}"
-                f"{f' in {snap.part_count} parts' if snap.part_count > 1 else ''}, "
+                f"{f' in {parts} parts' if parts > 1 else ''}, "
                 f"{snap.players} players"
             )
         return posted
+
+    async def _post_to(self, channel, snap, reason, before) -> int | None:
+        """Post the backup in parts of Discord's size limit; in the old,
+        smaller parts if Discord refuses one as too big. Returns the part
+        size used, or None when it was too big to post at all."""
+        if snap.fits():
+            try:
+                return await self._send_parts(channel, snap, reason, before)
+            except discord.HTTPException as e:
+                if e.status != TOO_LARGE:
+                    raise
+                logger.warning(f"Discord refused a backup part as too big: {e}")
+            if snap.fits(rules.OLD_UPLOAD):
+                return await self._send_parts(
+                    channel, snap, reason, before, rules.OLD_UPLOAD
+                )
+        await channel.send(embed=too_big_embed(snap, before))
+        return None
+
+    async def _send_parts(self, channel, snap, reason, before, limit=None) -> int:
+        """The backup in parts of `limit`, the embed with the first. A
+        refused first part posts nothing, so it can be tried again."""
+        limit = limit or rules.MAX_UPLOAD
+        embed = backup_embed(snap, reason, before, limit)
+        for i, (name, data) in enumerate(snap.parts(limit)):
+            try:
+                await channel.send(
+                    embed=embed, file=discord.File(io.BytesIO(data), name)
+                )
+            except discord.HTTPException as e:
+                if i:  # some parts went: a retry would post a second copy
+                    raise PartlyPosted(f"part {i + 1} failed: {e}") from e
+                raise
+            embed = None
+        return limit
 
     @tasks.loop(time=TIMES)
     @keep_running

@@ -33,7 +33,7 @@ async def test_a_snapshot_is_a_checked_gzipped_copy(db):
     await economy.set_wallet(1, 500)
     await economy.set_wallet(2, 900)
     snap = await snapshot(db.connection, NOW)
-    assert snap.players == 2 and snap.fits
+    assert snap.players == 2 and snap.fits()
     assert snap.size < snap.raw_size  # compressed
     assert snap.filename() == "butterbot-2026-12-11-0445.db.gz"
 
@@ -135,8 +135,9 @@ async def test_a_big_backup_is_posted_in_parts_that_join_back(setup, monkeypatch
 def test_parts_cover_the_file_exactly(monkeypatch):
     monkeypatch.setattr(rules, "MAX_UPLOAD", 4)
     snap = rules.Snapshot(b"0123456789", 20, NOW)
-    assert snap.part_count == 3 and snap.fits
+    assert snap.part_count() == 3 and snap.fits()
     assert [d for _, d in snap.parts()] == [b"0123", b"4567", b"89"]
+    assert snap.part_count(5) == 2
     monkeypatch.setattr(rules, "MAX_UPLOAD", 10)
     assert snap.parts() == [(snap.filename(), b"0123456789")]  # exactly one
 
@@ -201,3 +202,27 @@ async def test_the_biggest_tables_are_listed(db):
     snap = await snapshot(db.connection, NOW)
     assert len(snap.largest) <= rules.LARGEST
     assert all(isinstance(t, str) and size > 0 for t, size in snap.largest)
+
+
+async def test_parts_too_big_for_discord_go_again_smaller(setup, monkeypatch):
+    """Discord refusing a part as too big (a server on the old 10 MB limit):
+    the backup goes again in the old, smaller parts."""
+    cog, repo, channel = setup
+    await repo.set(1, KEY, 50)
+    monkeypatch.setattr(rules, "MAX_UPLOAD", 100_000)
+    monkeypatch.setattr(rules, "OLD_UPLOAD", 4000)
+    sent = channel.send
+
+    async def send(**kwargs):
+        if len(kwargs["file"].fp.getvalue()) > 4000:
+            raise discord.HTTPException(
+                SimpleNamespace(status=413, reason="too big"), "too big"
+            )
+        return await sent(**kwargs)
+
+    channel.send = send
+    assert await cog.post_backup() == 1
+    assert len(channel.sent) > 1  # all in the smaller parts
+    joined = b"".join(p["file"].fp.read() for p in channel.sent)
+    with closing(repository.unpack(joined)) as restored:
+        assert restored.execute("SELECT balance FROM users").fetchone() == (500,)

@@ -56,9 +56,14 @@ def add_overview(embed: discord.Embed, snap: Snapshot, before: dict | None) -> N
 
 
 def backup_embed(
-    snap: Snapshot, reason: str = "Backup every 6 hours", before: dict | None = None
+    snap: Snapshot,
+    reason: str = "Backup every 6 hours",
+    before: dict | None = None,
+    limit: int | None = None,
 ) -> discord.Embed:
-    """`before`: the last backup's counts, for the changes since."""
+    """`before`: the last backup's counts, for the changes since; `limit`:
+    the part size it's posted in."""
+    parts = snap.part_count(limit)
     embed = embeds.make(
         "🗄️ Database backup",
         description=f"{reason} • {embeds.full(snap.made_at)}"
@@ -69,13 +74,13 @@ def backup_embed(
     embed.add_field(
         name="📦 Size",
         value=f"{size_text(snap.size)} (from {size_text(snap.raw_size)}) • "
-        f"{snap.part_count} of the {MAX_PARTS} files Discord can take",
+        f"{parts} of the {MAX_PARTS} files the bot posts at most",
     )
     embed.add_field(name="✅ Check", value="Integrity check passed")
-    if snap.part_count > 1:
+    if parts > 1:
         name = snap.filename()
         embed.add_field(
-            name=f"🧩 {snap.part_count} parts",
+            name=f"🧩 {parts} parts",
             value=(
                 f"Download every `{name}.0…` file below, then join them: "
                 f"`cat {name}.0* > {name}` (on Windows, 7-Zip opens the `.001` "

@@ -89,12 +89,19 @@ Two kinds of backup run:
   player's game data. The bot needs **Attach Files** there. Run `/backup` in
   the development server to post one straight away.
 
+- **On the owner's PC**: `deploy/pull-backup.sh` copies the server's newest
+  nightly copy, gzipped, to `~/butterbot-backups/` and keeps the last 14. It
+  runs from cron every hour (`17 * * * *`) and downloads only when there's a
+  newer copy, so a night the PC was off is caught up when it's on again. It
+  reaches the server through the `butterbot` host in `~/.ssh/config`. To
+  restore from it, gunzip the newest file and use it as in step 3 below.
+
 To restore from Discord on a new (or the same) server:
 
 1. Set the server up as in step 2, and copy `.env` across.
 2. Download the newest `butterbot-….db.gz` from the Backups channel. A backup
    over Discord's upload limit comes in parts (`….db.gz.001`, `.002`, ...), one
-   message each: download them all and join them first,
+   message each (up to 20 MB each; 9.5 MB if Discord refused the bigger size): download them all and join them first,
    `cat butterbot-2026-12-11-0445.db.gz.0* > butterbot-2026-12-11-0445.db.gz`
    (on Windows, 7-Zip opens the `.001` file as one).
 3. Unzip it, stop the bot, remove the old database's leftover journal files
