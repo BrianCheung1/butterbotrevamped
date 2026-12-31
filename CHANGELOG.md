@@ -22,7 +22,7 @@ the rebuilt bot.
 - 🎲 `/bet list` shows every bet going on in the server, just for you: its question,
   when betting closes (or that it's waiting for its result), the pot, what you have
   on it, and a **Jump to bet** button to its card.
-- ⏱️ **Add time** in Manage bet keeps betting open longer: type the minutes (5 if
+- ⏱️ **Add time** in Manage bet keeps betting open longer: type the minutes (1 if
   empty), up to an hour from now and 3 hours after the bet opened. The card shows
   the new closing time.
 

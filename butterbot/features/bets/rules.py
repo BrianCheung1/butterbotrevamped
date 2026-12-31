@@ -60,7 +60,7 @@ def parse_minutes(text: str) -> int:
     return int(text)
 
 
-EXTEND_BY = 5  # Add time's minutes when left empty
+EXTEND_BY = 1  # Add time's minutes when left empty
 # Add time keeps betting open at most WINDOW_MAX minutes from now, and at most
 # OPEN_AT_MOST after the bet opened, so a bet can't be kept open for good.
 OPEN_AT_MOST = timedelta(hours=3)

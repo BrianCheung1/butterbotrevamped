@@ -693,7 +693,9 @@ async def test_bets_fits_a_full_server_of_long_bets(cog, bot):
 def test_add_time_fits_betting_within_an_hour_from_now():
     assert rules.parse_extra("", left=2) == rules.EXTEND_BY
     assert rules.parse_extra("10m", left=2) == 10
-    assert rules.parse_extra("", left=58) == 2  # only what's left of the hour
+    assert rules.parse_extra("1", left=58) == 1
+    with pytest.raises(rules.BadForm):
+        rules.parse_extra("3", left=58)  # only 2 left of the hour
     for typed in ("0", "59", "soon"):
         with pytest.raises(rules.BadForm):
             rules.parse_extra(typed, left=2)
@@ -701,7 +703,7 @@ def test_add_time_fits_betting_within_an_hour_from_now():
         rules.parse_extra("1", left=60)
     assert rules.parse_extra("10 mins", left=2) == 10
     # at most 3 hours in all: 170 minutes in with 5 left, 5 more fit
-    assert rules.parse_extra("", left=5, since_open=170) == 5
+    assert rules.parse_extra("5", left=5, since_open=170) == 5
     with pytest.raises(rules.BadForm):
         rules.parse_extra("1", left=5, since_open=175)
 
