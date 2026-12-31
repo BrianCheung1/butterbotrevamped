@@ -105,6 +105,31 @@ async def test_the_right_colour_lets_you_keep_working(cog):
     assert view.correct_color is None and not view.work_btn.disabled
 
 
+async def test_right_answers_space_captchas_out_across_sessions(cog):
+    _, view = await mine(cog)
+    await press(view, await captcha(view), FakeInteraction())
+    assert 30 <= view.threshold <= 40
+    await press(view, await captcha(view), FakeInteraction())
+    assert 40 <= view.threshold <= 50
+    view._close()  # the session ends; the next one keeps the spacing
+    _, fresh = await mine(cog)
+    assert 40 <= fresh.threshold <= 50
+
+
+async def test_a_wrong_or_unanswered_captcha_brings_them_back_to_20_30(cog):
+    _, view = await mine(cog)
+    await press(view, await captcha(view), FakeInteraction())
+    await captcha(view)
+    await view.on_timeout()  # left unanswered
+    _, view = await mine(cog)
+    assert 20 <= view.threshold <= 30
+    await press(view, await captcha(view), FakeInteraction())
+    right = await captcha(view)
+    wrong = next(c for c, _ in WorkAgainView.COLORS if c != right)
+    await press(view, wrong, FakeInteraction())
+    assert cog.sessions.passed.get(1) is None
+
+
 async def test_the_wrong_colour_ends_the_session_with_a_cooldown(cog, bot):
     _, view = await mine(cog)
     right = await captcha(view)

@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.112.0 - 2026-12-31
+
+Fewer "Are you still there?" checks for players who answer them.
+
+### Changed
+
+- ⛏️ `/mine` and `/fish`: each right answer to the colour check in a row pushes the
+  next one about 10 presses further away, up to every 60-70 presses (it starts at
+  every 20-30). It carries over to your next session; a wrong or unanswered check
+  starts it over.
+
 ## 1.111.0 - 2026-12-31
 
 A tidier /daily, and pick how many free lottery tickets to use.

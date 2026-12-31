@@ -116,7 +116,8 @@ def equip_embed(key: str) -> discord.Embed:
 
 
 class WorkSessions:
-    """Open work messages, captcha cooldowns and wrong-answer counts, in memory.
+    """Open work messages, captcha cooldowns, wrong-answer counts and right
+    answers in a row, in memory.
 
     Losing these on a restart is harmless: no money depends on them.
     """
@@ -128,6 +129,7 @@ class WorkSessions:
         self.starting: set[tuple[WorkType, int]] = set()  # opening, no message yet
         self.cooldown_until: dict[int, float] = {}
         self.failures: dict[int, int] = {}
+        self.passed: dict[int, int] = {}  # right answers in a row
 
     def cooldown_left(self, user_id: int) -> int:
         return max(0, int(self.cooldown_until.get(user_id, 0) - time()))
@@ -135,6 +137,7 @@ class WorkSessions:
     def fail_captcha(self, user_id: int) -> int:
         """Count a wrong answer and start the cooldown. Returns its length."""
         self.failures[user_id] = self.failures.get(user_id, 0) + 1
+        self.passed.pop(user_id, None)
         penalty = rules.captcha_penalty(self.failures[user_id])
         self.cooldown_until[user_id] = time() + penalty
         return penalty
@@ -144,10 +147,19 @@ class WorkSessions:
 
     def pass_captcha(self, user_id: int) -> None:
         self.failures.pop(user_id, None)
+        self.passed[user_id] = self.passed.get(user_id, 0) + 1
+
+    def skip_captcha(self, user_id: int) -> None:
+        """A captcha left unanswered: the next one comes at the usual time."""
+        self.passed.pop(user_id, None)
+
+    def threshold(self, user_id: int, rng: random.Random) -> int:
+        return rules.captcha_threshold(rng, self.passed.get(user_id, 0))
 
 
 class WorkAgainView(OwnedView):
-    """The Mine Again / Fish Again button, with a colour captcha every 20-30 clicks."""
+    """The Mine Again / Fish Again button, with a colour captcha every 20-30 clicks,
+    further apart for each right answer in a row."""
 
     COLORS = [
         ("Green", discord.ButtonStyle.green),
@@ -171,7 +183,7 @@ class WorkAgainView(OwnedView):
         self.rng = rng or random.Random()
         self.clicks = 0
         self.last_click = 0.0
-        self.threshold = rules.captcha_threshold(self.rng)
+        self.threshold = sessions.threshold(user_id, self.rng)
         self.correct_color: str | None = None
         self.lock = asyncio.Lock()
         self.message: discord.Message | None = None
@@ -235,11 +247,13 @@ class WorkAgainView(OwnedView):
                 self.correct_color = None
                 self.work_btn.disabled = False
                 self.clicks = 0
-                self.threshold = rules.captcha_threshold(self.rng)
                 self.sessions.pass_captcha(self.user_id)
+                self.threshold = self.sessions.threshold(self.user_id, self.rng)
                 await interaction.edit_original_response(
                     embed=embeds.success(
-                        "Correct!", description="Press the button to keep working."
+                        "Correct!",
+                        description="Press the button to keep working. Each right "
+                        "answer in a row makes the next check come later.",
                     ),
                     view=self,
                 )
@@ -263,6 +277,8 @@ class WorkAgainView(OwnedView):
         self.sessions.open[self.kind].pop(self.user_id, None)
 
     async def on_timeout(self) -> None:
+        if self.correct_color:
+            self.sessions.skip_captcha(self.user_id)
         self._close()
         if self.message is None:
             return
