@@ -46,6 +46,9 @@ give the owner 2-3 options with tradeoffs and a recommendation; record the choic
   them before writing or changing a screen.
 - A new feature service is built in `butterbot/services.py` (`build_services`), which
   `main.py` and the tests' `FakeBot` both use; `main.py` then sets it on the bot.
+- Every write goes in `db.transaction()`, in core too, never a bare `execute` then `commit()`: the
+  bot shares one connection, so a bare write leaves a transaction open that another task's
+  `BEGIN` trips over (only `migrations.py`, which runs alone at startup, commits itself).
 - A new table goes in `database/schema.sql` (`CREATE TABLE IF NOT EXISTS`); a new column on an
   existing table goes in `core/migrations.py`.
 - Money only moves through `EconomyRepository.debit_wallet`/`credit_wallet` (or a method

@@ -46,11 +46,15 @@ async def sync_changed(
         if row is not None and row[0] == new:
             continue
         await tree.sync(guild=guild)
-        await db.connection.execute(
-            "INSERT INTO command_sync (scope, hash) VALUES (?, ?) "
-            "ON CONFLICT (scope) DO UPDATE SET hash = excluded.hash",
-            (key, new),
-        )
-        await db.connection.commit()
+        # In a transaction like every write: a bare write on the shared
+        # connection opens one Python never closes until commit(), and a job
+        # starting its own meanwhile fails ("cannot start a transaction
+        # within a transaction") or has its rows folded into this one.
+        async with db.transaction():
+            await db.connection.execute(
+                "INSERT INTO command_sync (scope, hash) VALUES (?, ?) "
+                "ON CONFLICT (scope) DO UPDATE SET hash = excluded.hash",
+                (key, new),
+            )
         synced.append(key)
     return synced
