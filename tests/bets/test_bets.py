@@ -685,3 +685,62 @@ async def test_bets_fits_a_full_server_of_long_bets(cog, bot):
     assert (
         len([c for c in items(listed.sent[0]["view"]) if getattr(c, "url", None)]) == 10
     )
+
+
+# ---------------- Add time ----------------
+
+
+def test_add_time_fits_betting_within_an_hour_from_now():
+    assert rules.parse_extra("", left=2) == rules.EXTEND_BY
+    assert rules.parse_extra("10m", left=2) == 10
+    assert rules.parse_extra("", left=58) == 2  # only what's left of the hour
+    for typed in ("0", "59", "soon"):
+        with pytest.raises(rules.BadForm):
+            rules.parse_extra(typed, left=2)
+    with pytest.raises(rules.BadForm):
+        rules.parse_extra("1", left=60)
+
+
+async def add_time(cog, bot, card, typed: str, user=MOD):
+    tools = await tools_for(cog, bot, card, user)
+    await press(tools, "Add time", click := interaction(bot, user))
+    [form] = click.modals
+    fill(form, "minutes", typed)
+    await form.on_submit(submitted := interaction(bot, user))
+    return tools, submitted, form
+
+
+async def test_add_time_keeps_betting_open_longer(cog, bot):
+    bet, card = await open_bet(cog, bot)  # 2 minutes
+    tools, _, form = await add_time(cog, bot, card, "")
+    assert form.children[0].description.startswith("Betting closes in 2 min")
+    later = await bot.bets.repo.get(bet.id)
+    assert later.closes_at == bet.closes_at + rules.EXTEND_BY * MIN
+    assert "Betting now closes" in layout_text(tools)
+    assert "Betting closes" in await shown(bot, bet.id)  # the card says so too
+    _, refused, _ = await add_time(cog, bot, card, "90")
+    assert (
+        refused.sent[0]["ephemeral"]
+        and "Add 1 to" in refused.sent[0]["embed"].description
+    )
+
+
+async def test_no_adding_time_once_betting_has_ended(cog, bot):
+    bet, card = await open_bet(cog, bot)
+    tools = await tools_for(cog, bot, card, MOD)
+    assert labels(tools)["Add time"] is False
+    await press(tools, "End betting now", interaction(bot, MOD))
+    assert labels(tools)["Add time"] is True  # greyed out
+
+
+async def test_a_new_close_time_gets_a_new_timer(cog, bot, monkeypatch):
+    bet, card = await open_bet(cog, bot)
+    monkeypatch.setattr(bot, "application_id", 1)  # live: timers run
+    bot.wait_until_ready = lambda: asyncio.sleep(0)
+    cog._close_on_time(bet)
+    old = cog._timers[bet.id]
+    await add_time(cog, bot, card, "5")
+    new = cog._timers[bet.id]
+    await asyncio.sleep(0)  # the old timer's cleanup runs
+    assert old.cancelled() and cog._timers.get(bet.id) is new
+    new.cancel()

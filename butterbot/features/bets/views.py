@@ -222,6 +222,43 @@ def stake_description(bet: Bet, side: str, wallet: int, have: int = 0) -> str:
     return embeds.clip(text, 100)
 
 
+class AddTimeForm(discord.ui.Modal):
+    """Manage bet's Add time: how many more minutes betting stays open."""
+
+    def __init__(
+        self,
+        left: str,
+        on_submit: Callable[[discord.Interaction, str], Awaitable[None]],
+    ) -> None:
+        super().__init__(title="Add time", timeout=FORM_TIMEOUT)
+        self.done = on_submit
+        self.minutes = discord.ui.TextInput(
+            required=False, placeholder=str(rules.EXTEND_BY), max_length=6
+        )
+        self.add_item(
+            discord.ui.Label(
+                text="Minutes to add",
+                description=embeds.clip(
+                    f"{left}; {rules.EXTEND_BY} if empty, up to "
+                    f"{rules.WINDOW_MAX} from now",
+                    100,
+                ),
+                component=self.minutes,
+            )
+        )
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await self.done(interaction, self.minutes.value or "")
+
+
+def time_left(bet: Bet, now: datetime) -> str:
+    """'Betting closes in 3 min', for a form (no Discord timestamps there)."""
+    minutes = max(int((bet.closes_at - now).total_seconds() // 60), 0)
+    if minutes < 1:
+        return "Betting closes in under a minute"
+    return f"Betting closes in {embeds.plural(minutes, 'min', 'min')}"
+
+
 class BetForm(discord.ui.Modal):
     """/bet start: the question, its answers and how long betting stays open."""
 
@@ -304,7 +341,8 @@ class _BetPanel(OwnedLayout):
 
 
 class ManageBet(_BetPanel):
-    """Manage bet: end betting early, or cancel the bet (every stake back)."""
+    """Manage bet: add time or end betting early, or cancel the bet (every
+    stake back)."""
 
     def __init__(
         self,
@@ -313,23 +351,29 @@ class ManageBet(_BetPanel):
         close_betting: Callable[[discord.Interaction], Awaitable[None]],
         cancel: Callable[[discord.Interaction], Awaitable[None]],
         taking: Callable[[], bool],
+        add_time: Callable[[discord.Interaction], Awaitable[None]] | None = None,
     ) -> None:
         super().__init__(owner_id, bet)
         self.close_betting, self.cancel, self.taking = close_betting, cancel, taking
+        self.add_time = add_time
 
     def draw(self) -> None:
         self.add_item(
             self._head(
                 f"⚙️ {MANAGE_LABEL}",
-                "End betting now stops new bets (do it before the answer can be "
-                "known) • Cancel bet gives every stake back",
+                "Add time keeps betting open longer • End betting now stops new "
+                "bets (do it before the answer can be known) • Cancel bet gives "
+                "every stake back",
             )
         )
         live = not self.done and self.bet.status == Status.OPEN
+        taking = live and self.taking()
         self.add_item(
             layout.row(
+                layout.button("Add time", self.add_time if taking else None,
+                              emoji="⏱️"),
                 layout.button("End betting now",
-                              self.close_betting if live and self.taking() else None,
+                              self.close_betting if taking else None,
                               emoji="🔒"),
                 layout.button("Cancel bet", self.cancel if live else None, emoji="↩️",
                               style=discord.ButtonStyle.danger),

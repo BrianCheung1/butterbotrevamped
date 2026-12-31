@@ -195,6 +195,17 @@ class BetRepository:
             )
         return wallet
 
+    async def extend(self, bet_id: int, closes_at: datetime, now: datetime) -> bool:
+        """Move betting's close to `closes_at`; False once betting has
+        stopped (or the bet is over)."""
+        async with self.db.transaction():
+            row = await self._one(
+                "UPDATE bets SET closes_at = ? "
+                "WHERE id = ? AND status = ? AND closes_at > ? RETURNING id",
+                (to_db_time(closes_at), bet_id, Status.OPEN, to_db_time(now)),
+            )
+        return row is not None
+
     async def close_betting(self, bet_id: int, now: datetime) -> bool:
         """Stop taking stakes now; False when it had already stopped."""
         async with self.db.transaction():

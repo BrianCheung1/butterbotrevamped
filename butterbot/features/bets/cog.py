@@ -312,10 +312,38 @@ class Bets(EconomyRefusals, commands.Cog):
             closed = await self.service.cancel(bet.id, name)
             await self._after(click, panel, closed, "This bet is already over.")
 
+        async def add_time(click: discord.Interaction) -> None:
+            now = await self.service.repo.get(bet.id) or panel.bet
+            left = views.time_left(now, self.service.clock())
+            await click.response.send_modal(
+                views.AddTimeForm(left, self._checked(bet.id, added))
+            )
+
+        async def added(submitted: discord.Interaction, text: str) -> None:
+            try:
+                extended = await self.service.extend(bet.id, text)
+            except rules.BadForm as e:
+                await refuse(submitted, str(e))
+                return
+            panel.bet = extended or await self.service.repo.get(bet.id) or panel.bet
+            panel.notice = Notice.info(
+                f"⏱️ Betting now closes {embeds.relative(extended.closes_at)}."
+                if extended
+                else "Betting had already ended."
+            )
+            await panel.show(submitted)
+            if extended is not None:
+                logger.info(
+                    f"[BET] #{bet.id}: betting extended to {extended.closes_at}"
+                )
+                self._retime(extended)
+                await self._redraw(extended)
+
         panel = views.ManageBet(
             interaction.user.id, bet,
             self._checked(bet.id, close_betting), self._checked(bet.id, cancel),
             lambda: panel.bet.taking(self.service.clock()),
+            self._checked(bet.id, add_time),
         )  # fmt: skip
         await panel.open(interaction, ephemeral=True)
 
@@ -400,6 +428,13 @@ class Bets(EconomyRefusals, commands.Cog):
         except lookup.LOOKUP_ERRORS as e:
             logger.warning(f"Couldn't redraw bet #{bet.id}'s card: {e}")
 
+    def _retime(self, bet: Bet) -> None:
+        """Betting closes at a new time: wait for that one instead."""
+        if (timer := self._timers.pop(bet.id, None)) is not None:
+            timer.cancel()
+        if is_live(self.bot):
+            self._close_on_time(bet)
+
     def _close_on_time(self, bet: Bet) -> None:
         """Send the card again the moment betting closes (the job is the
         fallback, every CHECK_EVERY minutes)."""
@@ -418,8 +453,9 @@ class Bets(EconomyRefusals, commands.Cog):
                 raise
             except Exception:  # the job tries again
                 logger.exception(f"Bet #{bet.id}'s close timer failed")
-            finally:
-                self._timers.pop(bet.id, None)
+            finally:  # only this timer: Add time may have started a newer one
+                if self._timers.get(bet.id) is asyncio.current_task():
+                    del self._timers[bet.id]
 
         self._timers[bet.id] = background.run(wait(), f"Bet #{bet.id} close timer")
 

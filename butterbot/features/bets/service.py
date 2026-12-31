@@ -98,6 +98,19 @@ class BetService:
         """A result once betting has closed (on time, or closed early)."""
         return bet.status == rules.Status.OPEN and not bet.taking(self.clock())
 
+    async def extend(self, bet_id: int, text: str) -> Bet | None:
+        """Add the typed minutes to betting (rules.BadForm if they don't
+        fit); None once betting has stopped."""
+        bet, now = await self.repo.get(bet_id), self.clock()
+        if bet is None or not bet.taking(now):
+            return None
+        left = (bet.closes_at - now).total_seconds() / 60
+        extra = rules.parse_extra(text, left)
+        closes_at = bet.closes_at + timedelta(minutes=extra)
+        if not await self.repo.extend(bet_id, closes_at, now):
+            return None
+        return await self.repo.get(bet_id)
+
     async def close_betting(self, bet_id: int) -> Bet | None:
         """Stop taking stakes now (the answer is about to be known)."""
         if not await self.repo.close_betting(bet_id, self.clock()):

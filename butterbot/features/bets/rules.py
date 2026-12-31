@@ -51,6 +51,27 @@ def parse_minutes(text: str) -> int:
     return int(text)
 
 
+EXTEND_BY = 5  # Add time's minutes when left empty
+
+
+def parse_extra(text: str, left: float) -> int:
+    """Add time's minutes (empty: EXTEND_BY), so betting closes at most
+    WINDOW_MAX minutes from now; `left`: minutes it has left now."""
+    text = text.strip().lower().removesuffix("m").removesuffix("min").strip()
+    most = max(int(WINDOW_MAX - left), 0)
+    if most < 1:
+        raise BadForm(
+            f"Betting already closes {WINDOW_MAX} minutes from now, the most."
+        )
+    if not text:
+        return min(EXTEND_BY, most)
+    if not text.isdigit() or not 1 <= int(text) <= most:
+        raise BadForm(
+            f"Add 1 to {most} minutes (betting stays open {WINDOW_MAX} at most)."
+        )
+    return int(text)
+
+
 def parse_answers(text: str) -> dict[str, str]:
     """The form's answers, one per line, as {key: answer}: keys are "0",
     "1", ... (stakes keep the key). Empty and repeated lines are skipped."""
