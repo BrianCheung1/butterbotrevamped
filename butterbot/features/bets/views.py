@@ -131,8 +131,10 @@ def card(
         color = Color.INFO
     else:
         title = "Betting closed"
+        opener_bet = any(s.user_id == bet.created_by for s in stakes)
+        who = "a mod with no money on it" if opener_bet else f"<@{bet.created_by}>"
         status = (
-            f"{Icon.TIME} Waiting for <@{bet.created_by}> to press "
+            f"{Icon.TIME} Waiting for {who} to press "
             f"**🏁 {RESULT_LABEL}** and pick the right answer"
         )
         color = Color.WARNING

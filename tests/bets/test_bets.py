@@ -180,6 +180,7 @@ async def test_the_opener_may_bet_and_then_a_mod_settles_it(cog, bot):
     assert "a mod with no money on it" in click.sent[0]["embed"].description
     tools = await tools_for(cog, bot, card, MOD)
     await press(tools, "End betting now", interaction(bot, MOD))
+    assert "Waiting for a mod with no money on it" in await shown(bot)
     await pick(cog, bot, "Yes", MOD)
     assert "✅ **Yes**" in await shown(bot)
     await assert_books_balance(bot, OPENER.id, A.id)

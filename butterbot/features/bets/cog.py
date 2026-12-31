@@ -377,6 +377,8 @@ class Bets(EconomyRefusals, commands.Cog):
         async with self._lock(closed.bet.id):
             bet = await self.service.repo.get(closed.bet.id) or closed.bet
             sent = await self._send_again(bet, closed.result)
+        if (timer := self._timers.pop(bet.id, None)) is not None:
+            timer.cancel()  # ended before betting closed: nothing to wait for
         if not sent:
             await self._redraw(bet, closed.result)
         self._locks.pop(bet.id, None)  # nothing more to draw
@@ -393,7 +395,7 @@ class Bets(EconomyRefusals, commands.Cog):
             )
         except lookup.LOOKUP_ERRORS as e:
             logger.warning(f"Couldn't send bet #{bet.id}'s card again: {e}")
-            return False  # betting closed: the job tries again
+            return False  # the caller decides: retry later, or edit in place
         old = bet.message_id
         await self.service.repo.set_message(
             bet.id, channel.id, message.id, reposted=True

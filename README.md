@@ -19,7 +19,7 @@ It runs on discord.py slash commands with a single SQLite database.
 | 🕵️ Steal | `/steal` (rob a player, or see the odds and who you can rob) |
 | 📊 Stats | `/stats`, `/leaderboard` |
 | 🎯 Valorant | `/valorant stats`, `/valorant mmr`, `/valorant leaderboard` |
-| 🎯 Bets | `/bet` (a form: your question, 2-5 choices and the minutes betting stays open; anyone bets from the card; whoever opened it, or a mod, ends betting, posts the result or cancels it) |
+| 🎯 Bets | `/bet` (a form: your question, 2-5 choices and the minutes betting stays open; anyone bets from the card, the opener too; whoever opened it, or a mod, ends betting, posts the result or cancels it, if they have no money on it; the card is sent again at the bottom of the chat when betting closes and when the result is in) |
 | 🔗 Riot account | `/link` (Valorant and TFT then show yours by default) |
 | 🧩 TFT | `/tft stats` (placements, your comps and units, the best comp, and every game's board), `/tft leaderboard` |
 | 🎵 Music | `/play` (a song name to pick from SoundCloud's results, or YouTube's when SoundCloud has none; or a SoundCloud or YouTube link), `/music` (the player panel: pause, skip, stop, volume, queue) |
@@ -57,7 +57,7 @@ Two leaderboard clean-up commands live there too and mods can use them:
 | 10:00 UTC (and on first start) | TFT unit, item and trait names from Community Dragon | — |
 | Daily (and on startup) | Forget saved messages older than 30 days | — |
 | Hourly | DM reminders before a `/daily` streak runs out | DMs |
-| Every 2 minutes | Bets: a closed bet's card is sent again at the bottom of the chat if its own timer missed it; a bet nobody settled within 6 hours is given back | The bet's card |
+| Every 2 minutes | Bets: a closed bet's card is sent again at the bottom of the chat if its own timer missed it; a bet nobody settled within 6 hours is given back (its card sent again) | The bet's card |
 | Hourly | Close emoji requests nobody answered within a day | The request, and a DM to whoever asked |
 | Every 5 minutes | Heartbeat, so time the bot is offline doesn't count against streaks or draws | — |
 | Every 15 seconds | The song timer on each music player that's playing | Its player panel |
