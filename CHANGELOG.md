@@ -13,6 +13,21 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.114.0 - 2026-12-31
+
+Bet cards follow the chat until the result is in, and list who bet.
+
+### Changed
+
+- 🎲 A bet's card moves back to the bottom of the chat once a few messages have
+  pushed it up (at most every 30 seconds), while betting is open and while it waits
+  for its result, so it doesn't get lost while people talk.
+- 🎲 The card lists who's on each answer and how much, biggest first (up to 8 names,
+  then "and N more"). Nobody is pinged.
+- 🎲 Pressing your answer again opens "Add to Yes" with what you already have on it
+  ("You have $1,000 on Yes"), and pressing the other answer is refused straight
+  away, before the form.
+
 ## 1.113.0 - 2026-12-31
 
 Bets: the result is posted at the bottom of the chat, and openers can bet too.

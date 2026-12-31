@@ -150,6 +150,15 @@ class BetRepository:
         )
         return [Stake(u, side, a, from_db_time(at)) for u, side, a, at in rows]
 
+    async def stake_of(self, bet_id: int, user_id: int) -> tuple[str, int] | None:
+        """(the answer, how much) one person has on a bet, or None."""
+        row = await self._one(
+            "SELECT side, SUM(amount) FROM bet_stakes WHERE bet_id = ? AND user_id = ? "
+            "GROUP BY side ORDER BY MIN(id) LIMIT 1",
+            (bet_id, user_id),
+        )
+        return (row[0], row[1]) if row else None
+
     async def place(
         self,
         bet_id: int,

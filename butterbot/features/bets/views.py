@@ -8,7 +8,7 @@ from datetime import datetime
 import discord
 
 from butterbot.core import activity, embeds, layout
-from butterbot.core.embeds import Color, Icon, money
+from butterbot.core.embeds import Color, Icon, money, money_short
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.notice import Notice
 from butterbot.core.replies import refuse
@@ -23,6 +23,7 @@ GONE = "Bets aren't running right now. Try again in a minute."
 # MANAGE is "mod" so cards posted before the split keep working.
 STAKE, MANAGE, RESULT = "stake", "mod", "result"
 SHOWN_WINNERS = 5
+SHOWN_BETTORS = 8  # names under each answer; the rest are counted
 
 
 class BetButton(
@@ -96,7 +97,20 @@ def _sides(bet: Bet, stakes: list[Stake]) -> str:
         if bet.status == Status.OPEN and pays[side] is not None:
             line += f" • pays **{pays[side]:g}x**"
         lines.append(line)
+        given_back = bet.status == Status.REFUNDED  # nobody is on it any more
+        if not given_back and (who := _bettors(stakes, side)):
+            lines.append(f"-# {who}")
     return "\n".join(lines)
+
+
+def _bettors(stakes: list[Stake], side: str) -> str:
+    """Who's on an answer and how much, biggest first (mentions show names
+    and never ping: cards are sent and edited with NO_PINGS)."""
+    on = rules.bettors(stakes, side)
+    shown = [f"<@{user}> {money_short(amount)}" for user, amount in on[:SHOWN_BETTORS]]
+    if len(on) > SHOWN_BETTORS:
+        shown.append(f"and {len(on) - SHOWN_BETTORS} more")
+    return " • ".join(shown)
 
 
 def _ended(bet: Bet, result: Result | None, stakes: list[Stake]) -> str:
@@ -192,14 +206,19 @@ def placed_line(bet: Bet, side: str, amount: int, wallet: int) -> str:
     )
 
 
-def stake_title(bet: Bet, side: str) -> str:
-    return embeds.clip(f"Bet on {bet.sides.get(side, side)}", 45)  # a form's limit
+def stake_title(bet: Bet, side: str, have: int = 0) -> str:
+    """The stake form's title; `have`: what they already have on it."""
+    verb = "Add to" if have else "Bet on"
+    return embeds.clip(f"{verb} {bet.sides.get(side, side)}", 45)  # a form's limit
 
 
-def stake_description(bet: Bet, side: str, wallet: int) -> str:
-    return embeds.clip(
-        f"On {bet.sides.get(side, side)} • In your wallet: {money(wallet)}", 100
-    )
+def stake_description(bet: Bet, side: str, wallet: int, have: int = 0) -> str:
+    label = bet.sides.get(side, side)
+    if have:
+        text = f"You have {money(have)} on {label} • Wallet: {money(wallet)}"
+    else:
+        text = f"On {label} • In your wallet: {money(wallet)}"
+    return embeds.clip(text, 100)
 
 
 class BetForm(discord.ui.Modal):

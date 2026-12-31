@@ -2,12 +2,14 @@
 anyone bets from the card; whoever opened it (or a mod) posts the result."""
 
 import asyncio
+from dataclasses import dataclass
+from time import monotonic
 
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core import background, embeds, lookup
+from butterbot.core import activity, background, embeds, lookup
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
 from butterbot.core.notice import Notice
@@ -15,7 +17,7 @@ from butterbot.core.replies import NO_PINGS, refuse
 from butterbot.core.scheduling import is_live, keep_running, start_jobs
 from butterbot.core.views import PRIVATE
 from butterbot.features.bets import rules, views
-from butterbot.features.bets.repository import Bet, BetClosed
+from butterbot.features.bets.repository import Bet, BetClosed, OtherSide
 from butterbot.features.bets.rules import Status
 from butterbot.features.bets.service import BetService, Closed
 from butterbot.features.economy import hints
@@ -41,19 +43,33 @@ YOUR_STAKE = (
 )
 
 
+@dataclass
+class Sticky:
+    """A bet's card, kept near the bottom of its chat until the bet ends
+    (in memory: after a restart it starts counting again)."""
+
+    channel_id: int
+    seen: int = 0  # messages under the card since it was sent
+    moved: float = 0.0  # monotonic time it was last sent again
+    moving: bool = False  # a send is waiting for STICKY_GAP
+
+
 class Bets(EconomyRefusals, commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.service: BetService = bot.bets
         self._locks: dict[int, asyncio.Lock] = {}  # one card edit at a time
         self._timers: dict[int, asyncio.Task] = {}  # each bet's close, on time
+        self._sticky: dict[int, Sticky] = {}  # bets not ended yet, by id
 
     async def cog_load(self) -> None:
         views.BetButton.handler = self.pressed
         self.bot.add_dynamic_items(views.BetButton)
         start_jobs(self.bot, self.settle_bets)
-        if is_live(self.bot):  # a test bot never logs in to see them close
-            for bet in await self.service.repo.waiting():
+        for bet in await self.service.repo.waiting():
+            if bet.message_id is not None:
+                self._sticky[bet.id] = Sticky(bet.channel_id)
+            if is_live(self.bot):  # a test bot never logs in to see them close
                 self._close_on_time(bet)
 
     async def cog_unload(self) -> None:
@@ -62,6 +78,7 @@ class Bets(EconomyRefusals, commands.Cog):
         for timer in self._timers.values():
             timer.cancel()
         self._timers.clear()
+        self._sticky.clear()
 
     # ---------------- Opening ----------------
 
@@ -119,6 +136,7 @@ class Bets(EconomyRefusals, commands.Cog):
                 logger.warning(f"[BET] #{bet.id}: couldn't read its card's id: {e}")
                 return
         await self.service.repo.set_message(bet.id, interaction.channel.id, message.id)
+        self._sticky[bet.id] = Sticky(interaction.channel.id, moved=monotonic())
         logger.info(f"[BET] #{bet.id} opened by {interaction.user.id}: {bet.sides}")
         if is_live(self.bot):
             self._close_on_time(bet)
@@ -149,6 +167,11 @@ class Bets(EconomyRefusals, commands.Cog):
             await refuse(interaction, BetClosed().message)
             await self._betting_closed(bet)  # if its timer hasn't yet
             return
+        mine = await self.service.repo.stake_of(bet_id, interaction.user.id)
+        if mine and mine[0] != side:  # before the form, not after it
+            await refuse(interaction, OtherSide(views.answer(bet, mine[0])).message)
+            return
+        have = mine[1] if mine else 0
         wallet = await self.bot.economy.repo.wallet(interaction.user.id)
         if wallet <= 0:  # nothing to bet: say how to get some, before the form
             hint = await hints.money_hint_for(
@@ -162,8 +185,8 @@ class Bets(EconomyRefusals, commands.Cog):
 
         await interaction.response.send_modal(
             AmountModal(
-                views.stake_title(bet, side),
-                views.stake_description(bet, side, wallet),
+                views.stake_title(bet, side, have),
+                views.stake_description(bet, side, wallet, have),
                 stake,
             )
         )
@@ -185,8 +208,16 @@ class Bets(EconomyRefusals, commands.Cog):
         async with self._lock(bet_id):  # card edits land in order, fresh
             bet = await self.service.repo.get(bet_id)
             stakes = await self.service.repo.stakes(bet_id)
+            moved = (  # the form came from a card since sent again
+                bet.message_id is not None
+                and interaction.message is not None
+                and interaction.message.id != bet.message_id
+            )
             if bet.status != Status.OPEN:  # settled meanwhile: its card is drawn
                 await interaction.response.defer()
+            elif moved:
+                await interaction.response.defer()
+                await self._draw(bet)
             else:
                 try:
                     await interaction.response.edit_message(
@@ -324,17 +355,21 @@ class Bets(EconomyRefusals, commands.Cog):
             return
         async with self._lock(bet.id):
             bet = await self.service.repo.get(bet.id) or bet  # as it is now
-            try:
-                channel = await lookup.find_postable(self.bot, bet.channel_id)
-                stakes = await self.service.repo.stakes(bet.id)
-                await channel.get_partial_message(bet.message_id).edit(
-                    view=views.post(bet, stakes, self.service.clock(), result),
-                    allowed_mentions=NO_PINGS,
-                )
-            except lookup.LOOKUP_ERRORS as e:
-                logger.warning(f"Couldn't redraw bet #{bet.id}'s card: {e}")
+            await self._draw(bet, result)
         if bet.status != Status.OPEN:
             self._locks.pop(bet.id, None)  # nothing more to draw
+
+    async def _draw(self, bet: Bet, result=None) -> None:
+        """Edit the bet's card where it is now. Hold the bet's lock."""
+        try:
+            channel = await lookup.find_postable(self.bot, bet.channel_id)
+            stakes = await self.service.repo.stakes(bet.id)
+            await channel.get_partial_message(bet.message_id).edit(
+                view=views.post(bet, stakes, self.service.clock(), result),
+                allowed_mentions=NO_PINGS,
+            )
+        except lookup.LOOKUP_ERRORS as e:
+            logger.warning(f"Couldn't redraw bet #{bet.id}'s card: {e}")
 
     def _close_on_time(self, bet: Bet) -> None:
         """Send the card again the moment betting closes (the job is the
@@ -370,10 +405,13 @@ class Bets(EconomyRefusals, commands.Cog):
                 return
             if await self._send_again(bet):
                 logger.info(f"[BET] #{bet.id}: betting closed, card sent again")
+                if (sticky := self._sticky.get(bet.id)) is not None:
+                    sticky.seen, sticky.moved = 0, monotonic()
 
     async def _ended(self, closed: Closed) -> None:
         """Settled, cancelled or given back: send the card again at the bottom
         of the chat (no pings), or draw it where it is if that fails."""
+        self._sticky.pop(closed.bet.id, None)
         async with self._lock(closed.bet.id):
             bet = await self.service.repo.get(closed.bet.id) or closed.bet
             sent = await self._send_again(bet, closed.result)
@@ -383,9 +421,10 @@ class Bets(EconomyRefusals, commands.Cog):
             await self._redraw(bet, closed.result)
         self._locks.pop(bet.id, None)  # nothing more to draw
 
-    async def _send_again(self, bet: Bet, result=None) -> bool:
+    async def _send_again(self, bet: Bet, result=None, closing: bool = True) -> bool:
         """Post the bet's card as a new message and delete the old one; False
-        if it couldn't be sent. Hold the bet's lock."""
+        if it couldn't be sent. Hold the bet's lock. `closing`: betting has
+        closed (marks the bet reposted), not just a sticky move."""
         try:
             channel = await lookup.find_postable(self.bot, bet.channel_id)
             stakes = await self.service.repo.stakes(bet.id)
@@ -398,7 +437,7 @@ class Bets(EconomyRefusals, commands.Cog):
             return False  # the caller decides: retry later, or edit in place
         old = bet.message_id
         await self.service.repo.set_message(
-            bet.id, channel.id, message.id, reposted=True
+            bet.id, channel.id, message.id, reposted=closing
         )
         if old is not None:
             try:
@@ -406,6 +445,53 @@ class Bets(EconomyRefusals, commands.Cog):
             except discord.HTTPException as e:  # deleted already, or no access
                 logger.info(f"Bet #{bet.id}'s old card stays: {e}")
         return True
+
+    # ---------------- Sticky cards ----------------
+
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message) -> None:
+        """Count messages under each bet's card until the bet ends; enough of
+        them send it again at the bottom."""
+        if not self._sticky:
+            return
+        own = self.bot.user is not None and message.author.id == self.bot.user.id
+        if own and message.interaction_metadata is None:
+            return  # the bot's own posts, such as a card sent again
+        for bet_id, sticky in list(self._sticky.items()):
+            if sticky.channel_id != message.channel.id:
+                continue
+            sticky.seen += 1
+            if sticky.seen >= rules.STICKY_AFTER and not sticky.moving:
+                sticky.moving = True
+                background.run(self._move_down(bet_id, sticky), f"Bet #{bet_id} card")
+
+    async def _move_down(self, bet_id: int, sticky: Sticky) -> None:
+        """Send a bet's card again at the bottom, once STICKY_GAP has passed
+        since it last moved."""
+        activity.start(activity.Activity(f"Moving bet #{bet_id}'s card down"))
+        try:
+            wait = rules.STICKY_GAP - (monotonic() - sticky.moved)
+            if wait > 0:
+                await asyncio.sleep(wait)
+            if self._sticky.get(bet_id) is not sticky:
+                return  # ended while waiting: its lock may be gone, keep it so
+            async with self._lock(bet_id):
+                if self._sticky.get(bet_id) is not sticky:
+                    return  # the bet ended meanwhile
+                if sticky.seen < rules.STICKY_AFTER:
+                    return  # sent again meanwhile (betting closed): nothing under it
+                bet = await self.service.repo.get(bet_id)
+                if bet is None or bet.status != Status.OPEN:
+                    self._sticky.pop(bet_id, None)
+                    return
+                # Reset first: messages sent during the send land under the
+                # new card. A failed send waits STICKY_GAP too, not one a message.
+                sticky.seen, sticky.moved = 0, monotonic()
+                # Betting closed with no close repost yet: this one is it.
+                closing = not bet.taking(self.service.clock())
+                await self._send_again(bet, closing=closing)
+        finally:
+            sticky.moving = False
 
     def _lock(self, bet_id: int) -> asyncio.Lock:
         return self._locks.setdefault(bet_id, asyncio.Lock())

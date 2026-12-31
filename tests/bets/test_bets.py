@@ -2,11 +2,13 @@
 the opener's (or a mod's) result, forgotten bets given back, and the money
 books after each."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 
+from butterbot.core import background
 from butterbot.core.replies import NO_PINGS
 from butterbot.features.bets import rules, views
 from butterbot.features.bets.cog import Bets
@@ -19,6 +21,7 @@ from tests.fakes import (
     FakeUser,
     assert_books_balance,
     fill,
+    http_error,
     items,
     layout_text,
     press,
@@ -94,8 +97,19 @@ async def stake(cog, bot, card, user, label, amount):
         return click
     [form] = click.modals
     fill(form, "amount", amount)
-    await form.on_submit(submitted := interaction(bot, user))
+    submitted = interaction(bot, user)
+    bet = await bot.bets.repo.get(card_bet_id(card))
+    submitted.message = FakeMessage(bet.message_id)  # the card the form is from
+    await form.on_submit(submitted)
     return submitted
+
+
+def card_bet_id(card) -> int:
+    for c in items(card):
+        custom_id = getattr(getattr(c, "item", c), "custom_id", None) or ""
+        if custom_id.startswith("bet:"):
+            return int(custom_id.split(":")[1])
+    raise AssertionError("no bet button on this card")
 
 
 async def tools_for(cog, bot, card, user=MOD):
@@ -270,8 +284,13 @@ async def test_minutes_out_of_range_are_refused(cog, bot):
 async def test_you_can_add_to_your_side_but_not_switch(cog, bot):
     _, card = await open_bet(cog, bot)
     await stake(cog, bot, card, A, "Win", "100")
+    await press(card, "Win", again := interaction(bot, A))
+    [form] = again.modals  # says what they already have
+    assert form.title == "Add to Win"
+    assert form.children[0].description == "You have $100 on Win • Wallet: $9,900"
     await stake(cog, bot, card, A, "Win", "100")
     switched = await stake(cog, bot, card, A, "Lose", "100")
+    assert not switched.modals  # refused at the click, before typing an amount
     [refusal] = switched.sent
     assert (
         refusal["ephemeral"]
@@ -474,3 +493,144 @@ async def test_ending_betting_early_sends_the_card_again(cog, bot):
     tools = await tools_for(cog, bot, card)
     await press(tools, "End betting now", interaction(bot, MOD))
     assert len(bot.channel.sent) == 1 and (await bot.bets.repo.get(1)).reposted
+
+
+# ---------------- Sticky cards ----------------
+
+
+def said(user_id: int = A.id, channel_id: int = 7, from_command: bool = False):
+    """A chat message on_message sees."""
+    return SimpleNamespace(
+        author=SimpleNamespace(id=user_id),
+        channel=SimpleNamespace(id=channel_id),
+        interaction_metadata=object() if from_command else None,
+    )
+
+
+async def chat(cog, *messages) -> None:
+    for message in messages:
+        await cog.on_message(message)
+    await asyncio.gather(*list(background._running))
+
+
+@pytest.fixture
+def no_gap(monkeypatch):
+    monkeypatch.setattr(rules, "STICKY_GAP", 0)
+
+
+async def test_a_card_taking_stakes_follows_the_chat_down(cog, bot, no_gap):
+    bet, card = await open_bet(cog, bot)
+    first = bet.message_id
+    await chat(cog, *[said()] * (rules.STICKY_AFTER - 1))
+    assert (await bot.bets.repo.get(bet.id)).message_id == first  # not yet
+    await chat(cog, said())
+    moved = await bot.bets.repo.get(bet.id)
+    assert moved.message_id != first and bot.channel.messages[first].deleted
+    assert not moved.reposted  # betting hasn't closed: that move still comes
+    assert bot.channel.sent[-1]["allowed_mentions"] is NO_PINGS
+    assert "Bet started" in layout_text(bot.channel.sent[-1]["view"])
+
+
+async def test_what_counts_as_chat_under_a_card(cog, bot, no_gap):
+    bet, _ = await open_bet(cog, bot)
+    first = bet.message_id
+    bot_post = said(bot.user.id)  # the bot's own posts, like a card sent again
+    elsewhere = said(channel_id=8)
+    await chat(cog, *[bot_post] * 5, *[elsewhere] * 5)
+    assert (await bot.bets.repo.get(bet.id)).message_id == first
+    await chat(cog, *[said(bot.user.id, from_command=True)] * rules.STICKY_AFTER)
+    assert (await bot.bets.repo.get(bet.id)).message_id != first  # /mine replies
+
+
+async def test_a_card_waiting_for_its_result_follows_the_chat_too(cog, bot, no_gap):
+    bet, card = await open_bet(cog, bot)
+    tools = await tools_for(cog, bot, card, MOD)
+    await press(tools, "End betting now", interaction(bot, MOD))
+    closed = (await bot.bets.repo.get(bet.id)).message_id
+    await chat(cog, *[said()] * rules.STICKY_AFTER)
+    moved = await bot.bets.repo.get(bet.id)
+    assert moved.message_id != closed and moved.reposted
+    assert "Betting closed" in layout_text(bot.channel.sent[-1]["view"])
+    await pick(cog, bot, "Win", MOD)  # ended: the card stays put now
+    settled = (await bot.bets.repo.get(bet.id)).message_id
+    await chat(cog, *[said()] * (rules.STICKY_AFTER * 2))
+    assert (await bot.bets.repo.get(bet.id)).message_id == settled
+    assert not cog._sticky
+
+
+async def test_a_stake_from_a_moved_card_draws_the_card_now(cog, bot, no_gap):
+    bet, card = await open_bet(cog, bot)
+    await press(card, "Win", click := interaction(bot, A))  # the form opens
+    await chat(cog, *[said()] * rules.STICKY_AFTER)  # the card moves meanwhile
+    [form] = click.modals
+    fill(form, "amount", "1000")
+    submitted = interaction(bot, A)
+    submitted.message = FakeMessage(bet.message_id)  # the old card
+    await form.on_submit(submitted)
+    assert "$1,000" in await shown(bot, bet.id)
+    await assert_books_balance(bot, A.id)
+
+
+async def test_a_card_that_cant_be_sent_again_waits_for_more_chat(cog, bot, no_gap):
+    bet, _ = await open_bet(cog, bot)
+    sends = []
+    real = bot.channel.send
+
+    async def refused(**kwargs):
+        sends.append(kwargs)
+        raise http_error("Missing Permissions")
+
+    bot.channel.send = refused
+    await chat(cog, *[said()] * rules.STICKY_AFTER, said(), said())
+    assert len(sends) == 1  # not one try per message after the fifth
+    bot.channel.send = real
+    await chat(cog, *[said()] * rules.STICKY_AFTER)
+    assert (await bot.bets.repo.get(bet.id)).message_id != bet.message_id
+
+
+# ---------------- Who's on each answer ----------------
+
+
+def test_bettors_are_added_up_per_person_biggest_first():
+    at = T0
+    stakes = [
+        rules.Stake(1, "0", 500, at), rules.Stake(2, "0", 2000, at),
+        rules.Stake(1, "0", 1000, at), rules.Stake(3, "1", 50, at),
+    ]  # fmt: skip
+    assert rules.bettors(stakes, "0") == [(2, 2000), (1, 1500)]
+    assert rules.bettors(stakes, "1") == [(3, 50)]
+
+
+async def test_the_card_lists_who_bet_on_each_answer(cog, bot, monkeypatch):
+    bet, card = await open_bet(cog, bot)
+    await stake(cog, bot, card, A, "Win", "1000")
+    await stake(cog, bot, card, B, "Win", "3000")
+    placed = await stake(cog, bot, card, C, "Lose", "500")
+    text = layout_text(placed.edits[0]["view"])  # the card, redrawn
+    assert f"-# <@{B.id}> $3K • <@{A.id}> $1K" in text
+    assert f"-# <@{C.id}> $500" in text
+    monkeypatch.setattr(views, "SHOWN_BETTORS", 1)
+    text = layout_text(
+        views.post(bet, await bot.bets.repo.stakes(bet.id), bot.bets.clock())
+    )
+    assert f"-# <@{B.id}> $3K • and 1 more" in text
+
+
+async def test_a_close_repost_meanwhile_cancels_a_waiting_move(cog, bot, no_gap):
+    bet, card = await open_bet(cog, bot)
+    await cog.on_message(said())
+    sticky = cog._sticky[bet.id]
+    sticky.seen = rules.STICKY_AFTER  # a move is due...
+    tools = await tools_for(cog, bot, card, MOD)
+    await press(tools, "End betting now", interaction(bot, MOD))  # ...but this moves it
+    closed = (await bot.bets.repo.get(bet.id)).message_id
+    await cog._move_down(bet.id, sticky)
+    assert (await bot.bets.repo.get(bet.id)).message_id == closed
+
+
+async def test_a_given_back_card_lists_nobody(cog, bot):
+    bet, card = await open_bet(cog, bot)
+    await stake(cog, bot, card, A, "Win", "1000")
+    tools = await tools_for(cog, bot, card, MOD)
+    await press(tools, "Cancel bet", interaction(bot, MOD))
+    assert f"<@{A.id}> $1K" not in await shown(bot, bet.id)

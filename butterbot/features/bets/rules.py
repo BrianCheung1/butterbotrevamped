@@ -17,6 +17,12 @@ WINDOW_MIN, WINDOW_MAX = 2, 60
 # so money can't stay stuck in a forgotten bet.
 GIVE_BACK_AFTER = timedelta(hours=6)
 CHECK_EVERY = 2  # minutes between the job's looks at waiting bets
+# Until the bet ends (betting open, then waiting for its result) the card
+# stays near the bottom of the chat: once this many messages are under it,
+# it's sent again (at most once per STICKY_GAP
+# seconds, so a busy chat doesn't churn it).
+STICKY_AFTER = 5
+STICKY_GAP = 30
 OPEN_LIMIT = 10  # bets waiting in one server at a time
 PER_PERSON = 2  # bets one person has waiting at a time
 MIN_ANSWERS, MAX_ANSWERS = 2, 5  # five fit in one row of buttons
@@ -133,6 +139,16 @@ def pays(totals: dict[str, tuple[int, int]]) -> dict[str, float | None]:
         side: math.floor(pot / money * 10) / 10 if money else None
         for side, (money, _) in totals.items()
     }
+
+
+def bettors(stakes: list[Stake], side: str) -> list[tuple[int, int]]:
+    """(user_id, money they have on `side`), most first; ties in the order
+    they first bet."""
+    on: dict[int, int] = {}
+    for s in stakes:
+        if s.side == side:
+            on[s.user_id] = on.get(s.user_id, 0) + s.amount
+    return sorted(on.items(), key=lambda pair: -pair[1])
 
 
 def totals(stakes: list[Stake], sides: dict[str, str]) -> dict[str, tuple[int, int]]:
