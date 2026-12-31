@@ -43,6 +43,7 @@ class Bet:
     settled_at: datetime | None
     question: str
     answers: str  # JSON {key: answer}
+    reposted: int = 0  # 1 once the card was sent again when betting closed
 
     def taking(self, now: datetime) -> bool:
         return self.status == Status.OPEN and now < self.closes_at
@@ -64,7 +65,8 @@ class Bet:
 
 COLUMNS = (
     "id, guild_id, channel_id, message_id, created_by, "
-    "opened_at, closes_at, status, winner, note, settled_at, question, answers"
+    "opened_at, closes_at, status, winner, note, settled_at, question, answers, "
+    "reposted"
 )
 TIMES = {5, 6, 10}  # columns written with to_db_time
 
@@ -110,11 +112,16 @@ class BetRepository:
             )  # fmt: skip
         return _bet(row)
 
-    async def set_message(self, bet_id: int, channel_id: int, message_id: int) -> None:
+    async def set_message(
+        self, bet_id: int, channel_id: int, message_id: int, reposted: bool = False
+    ) -> None:
+        """Where the bet's card is; `reposted`: the card sent again when
+        betting closed (so it's sent again only once)."""
         async with self.db.transaction():
             await self._conn.execute(
-                "UPDATE bets SET channel_id = ?, message_id = ? WHERE id = ?",
-                (channel_id, message_id, bet_id),
+                "UPDATE bets SET channel_id = ?, message_id = ?, "
+                "reposted = MAX(reposted, ?) WHERE id = ?",
+                (channel_id, message_id, int(reposted), bet_id),
             )
 
     async def get(self, bet_id: int) -> Bet | None:

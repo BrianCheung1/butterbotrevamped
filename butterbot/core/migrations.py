@@ -35,7 +35,11 @@ UNUSED_COLUMNS = {
 # Columns added after a table was first created. CREATE TABLE IF NOT EXISTS
 # leaves an existing table alone, so these are added here.
 ADDED_COLUMNS = {
-    "bets": {"question": "TEXT", "answers": "TEXT"},
+    "bets": {
+        "question": "TEXT",
+        "answers": "TEXT",
+        "reposted": "INTEGER NOT NULL DEFAULT 0",
+    },
     "users": {"best_daily_streak": "INTEGER NOT NULL DEFAULT 0"},
     "guild_settings": {
         "error_log_channel_id": "INTEGER",

@@ -172,7 +172,12 @@ class BlackjackGame:
             self._finish()
 
     def _finish(self) -> None:
-        while rules.hand_value(self.dealer) < 17 or rules.is_soft_17(self.dealer):
+        # The dealer only draws when a hand is still in play: every hand bust
+        # has lost already, so the dealer just shows their two cards.
+        live = any(rules.hand_value(hand) <= 21 for hand in self.hands)
+        while live and (
+            rules.hand_value(self.dealer) < 17 or rules.is_soft_17(self.dealer)
+        ):
             self.dealer.append(self.draw())
         self.results = [
             rules.hand_outcome(hand, self.dealer, bet)

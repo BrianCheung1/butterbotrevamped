@@ -126,9 +126,18 @@ def labels(view) -> dict[str, bool]:
     return found
 
 
-async def shown(bot, bet_id: int = 1) -> str:
+async def card_now(bot, bet_id: int = 1):
+    """The bet's card as it is now: its last edit, or as it was sent again
+    when betting closed (a FakeChannel message's id is its place in sent)."""
     bet = await bot.bets.repo.get(bet_id)
-    return layout_text(bot.channel.messages[bet.message_id].edits[-1]["view"])
+    message = bot.channel.messages.get(bet.message_id)
+    if message is not None and message.edits:
+        return message.edits[-1]["view"]
+    return bot.channel.sent[bet.message_id - 1]["view"]
+
+
+async def shown(bot, bet_id: int = 1) -> str:
+    return layout_text(await card_now(bot, bet_id))
 
 
 # ---------------- Opening ----------------
@@ -254,9 +263,7 @@ async def test_closing_betting_takes_the_answers_off_the_card(cog, bot):
     assert labels(tools)["End betting now"]  # greyed: it has ended
     text = await shown(bot)
     assert "Betting closed" in text and "Bet result" in text
-    bet = await bot.bets.repo.get(1)
-    redrawn = bot.channel.messages[bet.message_id].edits[-1]["view"]
-    assert list(labels(redrawn)) == ["Bet result", "Manage bet"]  # no stakes
+    assert list(labels(await card_now(bot))) == ["Bet result", "Manage bet"]
     picker = await pick(cog, bot, "Lose")
     assert "Settled: **Lose**" in layout_text(picker)
     assert "Bet settled" in await shown(bot)
@@ -412,3 +419,27 @@ async def test_a_new_private_panel_replaces_the_last(cog, bot):
     bot.bets.clock.now = T0 + 6 * MIN
     await pick(cog, bot, "Win", confirm=False)
     assert (await managed.original_response()).deleted
+
+
+async def test_the_card_is_sent_again_when_betting_closes(cog, bot):
+    """Once, at the bottom of the chat, and the old card is deleted."""
+    bet, card = await open_bet(cog, bot)
+    first = bet_message = (await bot.bets.repo.get(1)).message_id
+    await cog.settle_bets()  # still taking stakes: nothing happens
+    assert bot.channel.sent == []
+    bot.bets.clock.now = T0 + 6 * MIN
+    await cog.settle_bets()
+    [again] = bot.channel.sent
+    assert "Betting closed" in layout_text(again["view"])
+    bet = await bot.bets.repo.get(1)
+    assert bet.reposted and bet.message_id != bet_message
+    assert bot.channel.messages[first].deleted
+    await cog.settle_bets()  # only once
+    assert len(bot.channel.sent) == 1
+
+
+async def test_ending_betting_early_sends_the_card_again(cog, bot):
+    _, card = await open_bet(cog, bot)
+    tools = await tools_for(cog, bot, card)
+    await press(tools, "End betting now", interaction(bot, MOD))
+    assert len(bot.channel.sent) == 1 and (await bot.bets.repo.get(1)).reposted
