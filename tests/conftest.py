@@ -44,6 +44,16 @@ async def db(tmp_path, schema_db):
 
 
 @pytest.fixture(autouse=True)
+def default_panel_errors():
+    """A test that loads CommandEvents doesn't leave its panel error handler on."""
+    import discord
+
+    defaults = (discord.ui.view.BaseView.on_error, discord.ui.Modal.on_error)
+    yield
+    discord.ui.view.BaseView.on_error, discord.ui.Modal.on_error = defaults
+
+
+@pytest.fixture(autouse=True)
 def fresh_panels():
     """Each test starts with no open panels and the usual limit."""
     from butterbot.core.layout import PRIVATE

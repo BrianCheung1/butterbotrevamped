@@ -11,7 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core import cache
+from butterbot.core import background, cache
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import NO_PINGS
 from butterbot.core.scheduling import keep_running, start_jobs
@@ -185,7 +185,7 @@ class Lottery(commands.Cog):
                 # it now, without holding up the click's answer.
                 await self.refresh()
 
-            task = asyncio.create_task(take_back())
+            task = background.run(take_back(), "Lottery panel take back")
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
 

@@ -7,7 +7,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core import embeds, lookup
+from butterbot.core import background, embeds, lookup
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
 from butterbot.core.notice import Notice
@@ -357,7 +357,7 @@ class Bets(EconomyRefusals, commands.Cog):
             finally:
                 self._timers.pop(bet.id, None)
 
-        self._timers[bet.id] = asyncio.create_task(wait())
+        self._timers[bet.id] = background.run(wait(), f"Bet #{bet.id} close timer")
 
     async def _betting_closed(self, bet: Bet) -> None:
         """Betting has closed: send the card again at the bottom of the chat,

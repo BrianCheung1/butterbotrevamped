@@ -9,7 +9,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core import activity, embeds
+from butterbot.core import activity, background, embeds
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
 from butterbot.core.notice import Notice
@@ -372,7 +372,9 @@ class Music(commands.Cog):
         idle = player.current is None and not player.queue
         if idle or not _listeners(player.voice.channel):
             if guild_id not in self._idle:
-                self._idle[guild_id] = asyncio.create_task(self._leave_later(guild_id))
+                self._idle[guild_id] = background.run(
+                    self._leave_later(guild_id), "Music leave when idle"
+                )
         else:
             self._cancel_idle(guild_id)
 

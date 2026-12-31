@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable
 
 import discord
 
+from butterbot.core import background
 from butterbot.core.logger import setup_logger
 from butterbot.core.notice import Notice
 from butterbot.features.music import rules
@@ -174,4 +175,6 @@ class Player:
             logger.warning(f"Music: a song stopped with an error: {error}")
         if self.stopped:
             return
-        self._loop.call_soon_threadsafe(lambda: self._loop.create_task(self._advance()))
+        self._loop.call_soon_threadsafe(
+            lambda: background.run(self._advance(), "Music next song")
+        )

@@ -1,4 +1,5 @@
-"""Logs every slash command and answers failed ones with an error card."""
+"""Logs every slash command and answers failed ones with an error card; does
+the same for a failed button, menu or form on any panel."""
 
 import sqlite3
 
@@ -71,6 +72,23 @@ def options_text(data: dict) -> str:
     return ", ".join(f"{o['name']}: {o.get('value')}" for o in options)
 
 
+CLICK_FAILED = (
+    "That didn't work, and it's been reported. Try again in a moment, or run "
+    "the command again."
+)
+
+
+def click_name(view, interaction: discord.Interaction, item=None) -> str:
+    """'Refresh on StatsScreen', or 'Form BetForm', for the error log."""
+    if isinstance(view, discord.ui.Modal):
+        return f"Form {type(view).__name__}"
+    label = getattr(item, "label", None) or getattr(item, "placeholder", None)
+    if label is None and item is not None:
+        label = getattr(getattr(item, "item", None), "label", None)  # a DynamicItem
+    where = type(view).__name__
+    return f"{label} on {where}" if label else f"A click on {where}"
+
+
 # Refusals the user caused (on cooldown, not allowed). Logged as warnings so
 # they don't reach the error log.
 USER_ERRORS = (CommandOnCooldown, MissingPermissions, CheckFailure)
@@ -84,8 +102,60 @@ class CommandEvents(commands.Cog):
         # (/bot-stats) includes itself.
         bot.tree.interaction_check = self._count_use
 
+    async def cog_load(self) -> None:
+        # Every panel's and form's failures, unless the class answers its own
+        # (the heist lobby): discord.py's default only logs "Ignoring
+        # exception in view", and the player sees "This interaction failed".
+        self._defaults = (discord.ui.view.BaseView.on_error, discord.ui.Modal.on_error)
+        cog = self
+
+        async def view_error(view, interaction, error, item=None, /) -> None:
+            await cog.on_click_error(view, interaction, error, item)
+
+        async def form_error(form, interaction, error, /) -> None:
+            await cog.on_click_error(form, interaction, error)
+
+        discord.ui.view.BaseView.on_error = view_error
+        discord.ui.Modal.on_error = form_error
+
     async def cog_unload(self) -> None:
         self.bot.tree.__dict__.pop("interaction_check", None)
+        defaults = getattr(self, "_defaults", None)
+        if defaults is not None:
+            discord.ui.view.BaseView.on_error, discord.ui.Modal.on_error = defaults
+
+    async def on_click_error(
+        self, view, interaction: discord.Interaction, error: Exception, item=None
+    ) -> None:
+        """A button, menu or form failed: log it like a failed command, count
+        it, and tell the player privately."""
+        name = click_name(view, interaction, item)
+        if hasattr(self.bot, "command_errors"):
+            self.bot.command_errors += 1
+        logger.error(
+            f"{RED}{where(interaction)} {interaction.user}: ERROR in {name} — "
+            f"{error}{RESET}",
+            exc_info=error,
+            extra={
+                "command": name,
+                "user": activity.who(interaction),
+                "where": activity.place(interaction),
+                "options": None,
+            },
+        )
+        if isinstance(error, sqlite3.DatabaseError) and not isinstance(
+            error, sqlite3.OperationalError
+        ):
+            logger.critical(f"Critical database error in {name}: {error}")
+        embed = make(
+            f"{Icon.FAILURE} Something went wrong",
+            description=CLICK_FAILED,
+            color=Color.FAILURE,
+        )
+        try:
+            await send_private(interaction, embed)
+        except discord.HTTPException:
+            pass  # the click expired; the error is already logged
 
     async def _count_use(self, interaction: discord.Interaction) -> bool:
         if interaction.type is discord.InteractionType.application_command:

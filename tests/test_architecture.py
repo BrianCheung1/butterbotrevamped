@@ -354,6 +354,18 @@ def test_like_patterns_come_from_the_database_module():
     assert not found, f"Use core.database.like instead: {found}"
 
 
+def test_background_work_goes_through_core_background():
+    """A bare create_task's failure is reported late or never, with no name."""
+    found = [
+        _where(path, node)
+        for path, tree in _files()
+        if path.name != "background.py"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and node.attr == "create_task"
+    ]
+    assert not found, f"Use core.background.run instead: {found}"
+
+
 # ---------------- Forms ----------------
 
 

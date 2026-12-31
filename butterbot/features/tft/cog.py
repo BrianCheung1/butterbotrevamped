@@ -10,7 +10,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core import app_emojis, cache, layout
+from butterbot.core import app_emojis, background, cache, layout
 from butterbot.core import lasting as lasting_screens
 from butterbot.core.checklist import Entry, RemoveChecklist
 from butterbot.core.checks import DEV_GUILD, is_owner_or_mod_check
@@ -92,7 +92,7 @@ class Tft(commands.Cog):
             start_jobs(
                 self.bot, self.refresh_names, self.refresh_ranks, self.daily_leaderboard
             )
-            self._emojis = asyncio.create_task(self._load_emojis())
+            self._emojis = background.run(self._load_emojis(), "TFT rank emojis")
 
     async def _load_emojis(self) -> None:
         """Find the bot's TFT rank emojis, uploading any it doesn't have yet.

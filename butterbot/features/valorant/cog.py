@@ -11,7 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core import app_emojis, cache
+from butterbot.core import app_emojis, background, cache
 from butterbot.core import lasting as lasting_screens
 from butterbot.core.checklist import Entry, RemoveChecklist
 from butterbot.core.checks import DEV_GUILD, is_owner_or_mod_check
@@ -401,10 +401,12 @@ class Valorant(commands.Cog):
         finds it counted. While one runs another isn't started; a change it
         missed is counted on the next click (pi_board checks what changed)."""
         if self._counting is None or self._counting.done():
-            self._counting = asyncio.create_task(self._read_pied())
+            self._counting = background.run(
+                self._read_pied(), "Valorant Games pied count"
+            )
 
     def _track(self, coro) -> None:
-        task = asyncio.create_task(coro)
+        task = background.run(coro, "Valorant loading")
         self._loading.add(task)
         task.add_done_callback(self._loading.discard)
 

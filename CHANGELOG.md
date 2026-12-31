@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.110.1 - 2026-12-31
+
+Buttons and forms that fail now say so.
+
+### Fixed
+
+- When a button, menu or form fails, you now get a private "Something went wrong"
+  instead of Discord's "This interaction failed", and it's reported to the bot's owner.
+
 ## 1.110.0 - 2026-12-31
 
 Bets: the card moves to the bottom of the chat when betting closes; blackjack dealer stops after a bust.
