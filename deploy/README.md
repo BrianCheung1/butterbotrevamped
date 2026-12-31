@@ -78,12 +78,12 @@ systemd units.
 
 ## 5. Backups, and if the server dies
 
-Two kinds of backup run every night:
+Two kinds of backup run:
 
-- **On the server**: `deploy/backup.sh` keeps the last 14 days in
+- **On the server**, every night: `deploy/backup.sh` keeps the last 14 days in
   `~/butterbotrevamped/backups/`. Good for undoing a bad update; lost with
   the server.
-- **In Discord**: the bot posts a checked, gzipped copy (`butterbot-<date>.db.gz`)
+- **In Discord**, every 6 hours (04:45, 10:45, 16:45, 22:45 UTC): the bot posts a checked, gzipped copy (`butterbot-<date>.db.gz`)
   to the 🗄️ **Backups** channel. Connect it in `/settings notifications` (only the bot
   owner sees the option) in a channel only you can see: it holds every
   player's game data. The bot needs **Attach Files** there. Run `/backup` in
@@ -110,4 +110,4 @@ To restore from Discord on a new (or the same) server:
 
    (On Windows without `gunzip`, 7-Zip opens `.gz` files.)
 
-At most a day of progress is lost: whatever happened since the last backup.
+At most 6 hours of progress is lost: whatever happened since the last backup.

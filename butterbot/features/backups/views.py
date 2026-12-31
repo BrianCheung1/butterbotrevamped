@@ -56,7 +56,7 @@ def add_overview(embed: discord.Embed, snap: Snapshot, before: dict | None) -> N
 
 
 def backup_embed(
-    snap: Snapshot, reason: str = "Nightly backup", before: dict | None = None
+    snap: Snapshot, reason: str = "Backup every 6 hours", before: dict | None = None
 ) -> discord.Embed:
     """`before`: the last backup's counts, for the changes since."""
     embed = embeds.make(
@@ -91,7 +91,7 @@ def too_big_embed(snap: Snapshot, before: dict | None = None) -> discord.Embed:
     embed = embeds.make(
         "⚠️ Backup too big to post",
         description=(
-            f"Tonight's backup is {size_text(snap.size)} compressed, more than "
+            f"This backup is {size_text(snap.size)} compressed, more than "
             f"{MAX_PARTS} files of Discord's {size_text(MAX_UPLOAD)} limit, so it "
             "wasn't posted. "
             "The server still keeps its own daily copies; it's time to move "

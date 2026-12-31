@@ -1,5 +1,5 @@
 """Posts a copy of the database to the Backups notification channel every
-night, so the game data survives losing the server. The owner picks the
+6 hours, so losing the server loses at most that much. The owner picks the
 channel in /settings notifications, and can post one now with /backup."""
 
 import io
@@ -23,7 +23,8 @@ logger = setup_logger("Backups")
 
 KEY = "backups_channel_id"
 COUNTS_CACHE = "backup_counts"  # the last backup's counts, for the changes
-NIGHTLY = time(4, 45, tzinfo=UTC)  # after the midnight jobs, a quiet hour
+# Every 6 hours, starting after the midnight jobs (04:45 is a quiet hour).
+TIMES = [time(hour, 45, tzinfo=UTC) for hour in (4, 10, 16, 22)]
 
 
 class Backups(commands.Cog):
@@ -42,7 +43,7 @@ class Backups(commands.Cog):
             logger.warning(f"Backups channel {channel_id} is gone")
         return channels
 
-    async def post_backup(self, reason: str = "Nightly backup") -> int:
+    async def post_backup(self, reason: str = "Backup every 6 hours") -> int:
         """Snapshot the database and post it to every backups channel.
         Returns how many channels got it."""
         channels = await self._channels()
@@ -80,10 +81,10 @@ class Backups(commands.Cog):
             )
         return posted
 
-    @tasks.loop(time=NIGHTLY)
+    @tasks.loop(time=TIMES)
     @keep_running
     async def nightly(self) -> None:
-        """Posts a copy of the database to the backup channel every night."""
+        """Posts a copy of the database to the backup channel every 6 hours."""
         await self.post_backup()
 
     @nightly.before_loop

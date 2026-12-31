@@ -49,7 +49,7 @@ Two leaderboard clean-up commands live there too and mods can use them:
 | Midnight UTC | Valorant leaderboard | Leaderboard channel |
 | Midnight UTC | TFT leaderboard (skipped while nobody is ranked) | Leaderboard channel |
 | Just after midnight UTC | Lottery draw (also holds draws missed while offline), then pruning activity older than 7 days | Leaderboard channel, and DMs to winners |
-| 04:45 UTC | Database backup, checked and gzipped | Backups channel (owner only) |
+| 04:45, 10:45, 16:45, 22:45 UTC | Database backup, checked and gzipped | Backups channel (owner only) |
 | Every 6 hours | Refresh stored Valorant ranks | — |
 | Every 6 hours | Refresh stored TFT ranks | — |
 | Every 5 minutes | Valorant "Download games": leaderboard players' unsaved games in full, newest first (their match lists read every 6 hours, a new player's on the next run), then Games pied counted again in the background | — |
