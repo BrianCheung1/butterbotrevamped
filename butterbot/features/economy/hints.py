@@ -3,7 +3,7 @@
 A refusal like "you don't have enough money" ends with one small line that
 fits the player: money in their bank to withdraw, /daily if it's ready (or
 when it will be), else /mine and /fish. Money screens point the same way:
-/balance when the wallet is low, /daily to /mine and /fish, and /mine and
+your own /balance and /bank always, /daily to /mine and /fish, and /mine and
 /fish to /daily while it's ready.
 """
 

@@ -13,6 +13,7 @@ from butterbot.core.logger import setup_logger
 from butterbot.core.notice import Notice
 from butterbot.core.replies import NO_PINGS, refuse
 from butterbot.core.scheduling import keep_running, start_jobs
+from butterbot.core.views import PRIVATE
 from butterbot.features.bets import rules, views
 from butterbot.features.bets.repository import Bet, BetClosed
 from butterbot.features.bets.rules import Status
@@ -29,7 +30,11 @@ SERVER_ONLY = (
     "Bets run in a server the bot is in, so it can post the result. "
     "Add it with `/invite`."
 )
-TOOLS_FOR = "Only whoever opened this bet, or a mod, can use its tools."
+TOOLS_FOR = "Only whoever opened this bet, or a mod, can manage it or pick its result."
+EMPTY_WALLET = "Your wallet is empty, so there's nothing to bet."
+STILL_OPEN = (
+    "Betting is still open. End it first with Manage bet, then pick the result."
+)
 YOUR_STAKE = "You have money on this bet, so someone else has to settle it."
 
 
@@ -116,8 +121,14 @@ class Bets(EconomyRefusals, commands.Cog):
         if bet is None:
             await refuse(interaction, "This bet is gone.")
             return
-        if action == views.MOD:
-            await self._mod_tools(interaction, bet)
+        if action == views.MANAGE:
+            await self._manage(interaction, bet)
+            return
+        if action == views.RESULT:
+            await self._pick_result(interaction, bet)
+            return
+        if action.startswith(f"{views.RESULT}_"):  # a card drawn with answers
+            await self._pick_result(interaction, bet, action.split("_", 1)[1])
             return
         side = action.removeprefix(f"{views.STAKE}_")
         if side not in bet.sides:
@@ -131,6 +142,12 @@ class Bets(EconomyRefusals, commands.Cog):
             await refuse(interaction, OwnBet().message)
             return
         wallet = await self.bot.economy.repo.wallet(interaction.user.id)
+        if wallet <= 0:  # nothing to bet: say how to get some, before the form
+            hint = await hints.money_hint_for(
+                self.bot.economy.repo, interaction.user.id
+            )
+            await refuse(interaction, f"{EMPTY_WALLET}\n{hint}")
+            return
 
         async def stake(submitted: discord.Interaction, text: str) -> None:
             await self._stake(submitted, bet_id, side, text)
@@ -175,77 +192,107 @@ class Bets(EconomyRefusals, commands.Cog):
         logger.info(f"[BET] #{bet_id}: {user_id} on {side}, total {amount}")
         if not bet.taking(self.service.clock()):
             self._drawn_closed.discard(bet_id)  # closed meanwhile: the job redraws it
-        await interaction.followup.send(
+        message = await interaction.followup.send(
             embed=embeds.success(
                 "Bet placed", description=views.placed_line(bet, side, amount, wallet)
             ),
             ephemeral=True,
+            wait=True,
         )
+        # One "Bet placed" at a time: the next stake's replaces it.
+        await PRIVATE.keep(user_id, "bet-placed", None, message)
 
-    async def _mod_tools(self, interaction: discord.Interaction, bet: Bet) -> None:
+    async def _may_run(self, interaction: discord.Interaction, bet: Bet) -> bool:
+        """The opener or a mod, with no money on it (no settling your own bet)."""
         opener = interaction.user.id == bet.created_by
         if not opener and not is_owner_or_mod_check(interaction):
             await refuse(interaction, TOOLS_FOR)
-            return
+            return False
         if await self._has_stake(bet.id, interaction.user.id):
-            await refuse(interaction, YOUR_STAKE)  # no settling a bet you're on
+            await refuse(interaction, YOUR_STAKE)
+            return False
+        return True
+
+    def _checked(self, bet_id: int, run):
+        """A panel button that checks again: they may have bet since it opened."""
+
+        async def checked(click: discord.Interaction, *args) -> None:
+            if await self._has_stake(bet_id, click.user.id):
+                await refuse(click, YOUR_STAKE)
+                return
+            await run(click, *args)
+
+        return checked
+
+    async def _manage(self, interaction: discord.Interaction, bet: Bet) -> None:
+        if not await self._may_run(interaction, bet):
             return
         name = interaction.user.display_name
 
-        async def act(click: discord.Interaction, run) -> None:
-            """Each tool checks again: the mod may have bet since it opened."""
-            if await self._has_stake(bet.id, click.user.id):
-                await refuse(click, YOUR_STAKE)
-                return
-            await run(click)
-
-        async def cancel(click: discord.Interaction) -> None:
-            closed = await self.service.cancel(bet.id, name)
-            await self._after_mod(click, tools, closed, "This bet is already over.")
-
         async def close_betting(click: discord.Interaction) -> None:
             closed = await self.service.close_betting(bet.id)
-            tools.bet = closed or await self.service.repo.get(bet.id) or tools.bet
-            tools.notice = Notice.info(
-                "🔒 Betting ended." if closed else "Betting had already ended."
+            panel.bet = closed or await self.service.repo.get(bet.id) or panel.bet
+            panel.notice = Notice.info(
+                f"🔒 Betting ended. Press **🏁 {views.RESULT_LABEL}** on the card "
+                "once you know the answer."
+                if closed
+                else "Betting had already ended."
             )
-            await tools.show(click)  # answer first: the card edit can be slow
+            await panel.show(click)  # answer first: the card edit can be slow
             if closed is not None:
                 self._drawn_closed.add(bet.id)
                 await self._redraw(closed)
 
-        async def settle(click: discord.Interaction, winner: str) -> None:
-            closed = await self.service.settle(bet.id, winner, name)
-            await self._after_mod(
-                click, tools, closed,
-                "Betting is still open, or the bet is already over.",
-            )  # fmt: skip
+        async def cancel(click: discord.Interaction) -> None:
+            closed = await self.service.cancel(bet.id, name)
+            await self._after(click, panel, closed, "This bet is already over.")
 
-        tools = views.ModTools(
+        panel = views.ManageBet(
             interaction.user.id, bet,
-            lambda click: act(click, cancel),
-            lambda click: act(click, close_betting),
-            lambda click, winner: act(click, lambda c: settle(c, winner)),
-            lambda: self.service.can_settle(tools.bet),
+            self._checked(bet.id, close_betting), self._checked(bet.id, cancel),
+            lambda: panel.bet.taking(self.service.clock()),
         )  # fmt: skip
-        await tools.open(interaction, ephemeral=True)
+        await panel.open(interaction, ephemeral=True)
+
+    async def _pick_result(
+        self, interaction: discord.Interaction, bet: Bet, side: str | None = None
+    ) -> None:
+        if side is not None and side not in bet.sides:
+            await refuse(interaction, "That button doesn't do anything any more.")
+            return
+        if not await self._may_run(interaction, bet):
+            return
+        if bet.taking(self.service.clock()):  # a card from before betting ended
+            await refuse(interaction, STILL_OPEN)
+            return
+        name = interaction.user.display_name
+
+        async def confirm(click: discord.Interaction, winner: str) -> None:
+            closed = await self.service.settle(bet.id, winner, name)
+            await self._after(click, panel, closed, "This bet is already over.")
+
+        panel = views.BetResult(
+            interaction.user.id, bet, await self.service.repo.stakes(bet.id),
+            self._checked(bet.id, confirm), side,
+        )  # fmt: skip
+        await panel.open(interaction, ephemeral=True)
 
     async def _has_stake(self, bet_id: int, user_id: int) -> bool:
         return any(s.user_id == user_id for s in await self.service.repo.stakes(bet_id))
 
-    async def _after_mod(
-        self, click, tools: views.ModTools, closed: Closed | None, failed: str
-    ):
+    async def _after(self, click, panel, closed: Closed | None, failed: str):
         if closed is None:
-            tools.notice = Notice.info(failed)
-            tools.bet = await self.service.repo.get(tools.bet.id) or tools.bet
+            panel.notice = Notice.info(failed)
+            panel.bet = await self.service.repo.get(panel.bet.id) or panel.bet
         else:
-            tools.notice = views.closed_notice(closed)
-            tools.done = True
-        await tools.show(click)
+            panel.notice = views.closed_notice(closed)
+            panel.done = True
+        await panel.show(click)
         if closed:
             self._drawn_closed.discard(closed.bet.id)
-            logger.info(f"[BET] #{closed.bet.id} closed by a mod: {closed.bet.status}")
+            logger.info(
+                f"[BET] #{closed.bet.id} closed by {click.user.id}: {closed.bet.status}"
+            )
             await self._redraw(closed.bet, closed.result)
 
     # ---------------- Waiting bets ----------------

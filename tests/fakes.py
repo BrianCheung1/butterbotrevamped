@@ -129,6 +129,7 @@ class FakeInteraction:
         self.sent: list[dict] = []  # response.send_message
         self.edits: list[dict] = []  # response.edit_message
         self.followups: list[dict] = []  # followup.send
+        self.followup_messages: list = []  # the messages those sent
         self.original_edits: list[dict] = []  # edit_original_response
         self.modals: list = []
         self.deferred = False
@@ -142,7 +143,9 @@ class FakeInteraction:
     async def _followup(self, content=None, **kwargs) -> FakeMessage:
         self.followups.append({"content": content, **kwargs} if content else kwargs)
         FakeInteraction.next_message_id += 1
-        return FakeMessage(FakeInteraction.next_message_id)
+        message = FakeMessage(FakeInteraction.next_message_id)
+        self.followup_messages.append(message)
+        return message
 
     async def edit_original_response(self, **kwargs) -> FakeMessage:
         self.original_edits.append(kwargs)

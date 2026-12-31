@@ -13,6 +13,27 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.109.0 - 2026-12-31
+
+Bets: clearer buttons for whoever runs the bet; /balance always shows money tips.
+
+### Changed
+
+- 🎯 A bet card's title says where it's at: **Bet started**, **Betting closed**, **Bet
+  settled** or **Bet cancelled**.
+- Bet tools is gone. **⚙️ Manage bet** has End betting now and Cancel bet. Once betting
+  ends, **🏁 Bet result** takes the answers' place: whoever opened it (or a mod) picks
+  the right answer, sees what it pays out, then Confirms (or goes Back; nothing is
+  paid before Confirm).
+- Once betting closes, the card says who should press Bet result.
+- Your bet panels don't pile up: a new one replaces your last, and each "Bet placed"
+  replaces the one before.
+- Betting stays open **2 minutes** when the form's minutes are left empty (was 5).
+- Pressing an answer with an empty wallet says so right away, with how to get money
+  (/daily, /mine, /fish or your bank), instead of opening the amount form.
+- 💡 Your own `/balance` and `/bank` always end with where to earn more (/daily when it's
+  ready, /mine, /fish), not only when you're almost out of money.
+
 ## 1.108.0 - 2026-12-30
 
 Bets: ask anything, let the server bet on it.
