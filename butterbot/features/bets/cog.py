@@ -31,6 +31,9 @@ SERVER_ONLY = (
 )
 TOOLS_FOR = "Only whoever opened this bet, or a mod, can manage it or pick its result."
 EMPTY_WALLET = "Your wallet is empty, so there's nothing to bet."
+STILL_OPEN = (
+    "Betting is still open. End it first with Manage bet, then pick the result."
+)
 YOUR_STAKE = "You have money on this bet, so someone else has to settle it."
 
 
@@ -247,15 +250,14 @@ class Bets(EconomyRefusals, commands.Cog):
     async def _pick_result(self, interaction: discord.Interaction, bet: Bet) -> None:
         if not await self._may_run(interaction, bet):
             return
+        if bet.taking(self.service.clock()):  # a card from before betting ended
+            await refuse(interaction, STILL_OPEN)
+            return
         name = interaction.user.display_name
 
         async def settle(click: discord.Interaction, winner: str) -> None:
-            ended = await self.service.close_betting(bet.id)  # still open: ends now
             closed = await self.service.settle(bet.id, winner, name)
             await self._after(click, panel, closed, "This bet is already over.")
-            if closed is None and ended:  # lost a race: show betting ended
-                self._drawn_closed.add(bet.id)
-                await self._redraw(ended)
 
         panel = views.PickResult(
             interaction.user.id, bet, self._checked(bet.id, settle)

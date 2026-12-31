@@ -157,8 +157,8 @@ def card(
 def post(
     bet: Bet, stakes: list[Stake], now: datetime, result: Result | None = None
 ) -> discord.ui.LayoutView:
-    """The whole card: a button for each answer while it takes stakes, then
-    Manage bet and Pick result until it's settled, nothing after."""
+    """The whole card: a button for each answer and Manage bet while it takes
+    stakes, then Pick result and Manage bet until it's settled, nothing after."""
     shown = card(bet, stakes, now, result)
     if bet.status != Status.OPEN:
         return layout.Still(shown)
@@ -171,12 +171,18 @@ def post(
                 for side, label in bet.sides.items()
             ))
         )  # fmt: skip
-    rows.append(
-        layout.row(
-            _button(bet.id, RESULT, RESULT_LABEL, "🏁", discord.ButtonStyle.success),
-            _button(bet.id, MANAGE, MANAGE_LABEL, "⚙️", discord.ButtonStyle.secondary),
+    manage = _button(bet.id, MANAGE, MANAGE_LABEL, "⚙️", discord.ButtonStyle.secondary)
+    if bet.taking(now):
+        rows.append(layout.row(manage))
+    else:  # betting has ended: the answer can be picked
+        rows.append(
+            layout.row(
+                _button(
+                    bet.id, RESULT, RESULT_LABEL, "🏁", discord.ButtonStyle.success
+                ),
+                manage,
+            )
         )
-    )
     return layout.Post(shown, *rows)
 
 
@@ -311,8 +317,7 @@ class ManageBet(_BetPanel):
 
 
 class PickResult(_BetPanel):
-    """Pick result: the right answer pays out (ending betting if it's still
-    open)."""
+    """Pick result (once betting has ended): the right answer pays out."""
 
     def __init__(
         self,
@@ -327,8 +332,8 @@ class PickResult(_BetPanel):
         self.add_item(
             self._head(
                 f"🏁 {RESULT_LABEL}",
-                "Press the right answer: betting ends and the winners are paid "
-                "right away. This can't be undone.",
+                "Press the right answer: the winners are paid right away. "
+                "This can't be undone.",
             )
         )
         live = not self.done and self.bet.status == Status.OPEN
