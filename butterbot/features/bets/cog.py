@@ -9,7 +9,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core import background, embeds, lookup
+from butterbot.core import activity, background, embeds, lookup
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
 from butterbot.core.notice import Notice
@@ -68,7 +68,7 @@ class Bets(EconomyRefusals, commands.Cog):
         start_jobs(self.bot, self.settle_bets)
         now = self.service.clock()
         for bet in await self.service.repo.waiting():
-            if bet.taking(now) and bet.channel_id is not None:
+            if bet.taking(now) and bet.message_id is not None:
                 self._sticky[bet.id] = Sticky(bet.channel_id)
             if is_live(self.bot):  # a test bot never logs in to see them close
                 self._close_on_time(bet)
@@ -205,7 +205,8 @@ class Bets(EconomyRefusals, commands.Cog):
             bet = await self.service.repo.get(bet_id)
             stakes = await self.service.repo.stakes(bet_id)
             moved = (  # the form came from a card since sent again
-                interaction.message is not None
+                bet.message_id is not None
+                and interaction.message is not None
                 and interaction.message.id != bet.message_id
             )
             if bet.status != Status.OPEN:  # settled meanwhile: its card is drawn
@@ -462,6 +463,7 @@ class Bets(EconomyRefusals, commands.Cog):
     async def _move_down(self, bet_id: int, sticky: Sticky) -> None:
         """Send a card taking stakes again at the bottom, once STICKY_GAP has
         passed since it last moved."""
+        activity.start(activity.Activity(f"Moving bet #{bet_id}'s card down"))
         try:
             wait = rules.STICKY_GAP - (monotonic() - sticky.moved)
             if wait > 0:
@@ -475,8 +477,10 @@ class Bets(EconomyRefusals, commands.Cog):
                 if bet is None or not bet.taking(self.service.clock()):
                     self._sticky.pop(bet_id, None)
                     return
-                if await self._send_again(bet, closing=False):
-                    sticky.seen, sticky.moved = 0, monotonic()
+                # Reset first: messages sent during the send land under the
+                # new card. A failed send waits STICKY_GAP too, not one a message.
+                sticky.seen, sticky.moved = 0, monotonic()
+                await self._send_again(bet, closing=False)
         finally:
             sticky.moving = False
 

@@ -21,6 +21,7 @@ from tests.fakes import (
     FakeUser,
     assert_books_balance,
     fill,
+    http_error,
     items,
     layout_text,
     press,
@@ -556,3 +557,20 @@ async def test_a_stake_from_a_moved_card_draws_the_card_now(cog, bot, no_gap):
     await form.on_submit(submitted)
     assert "$1,000" in await shown(bot, bet.id)
     await assert_books_balance(bot, A.id)
+
+
+async def test_a_card_that_cant_be_sent_again_waits_for_more_chat(cog, bot, no_gap):
+    bet, _ = await open_bet(cog, bot)
+    sends = []
+    real = bot.channel.send
+
+    async def refused(**kwargs):
+        sends.append(kwargs)
+        raise http_error("Missing Permissions")
+
+    bot.channel.send = refused
+    await chat(cog, *[said()] * rules.STICKY_AFTER, said(), said())
+    assert len(sends) == 1  # not one try per message after the fifth
+    bot.channel.send = real
+    await chat(cog, *[said()] * rules.STICKY_AFTER)
+    assert (await bot.bets.repo.get(bet.id)).message_id != bet.message_id
