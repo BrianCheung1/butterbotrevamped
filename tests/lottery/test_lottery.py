@@ -79,8 +79,13 @@ async def test_a_jackpot_below_the_start_is_raised_to_it(setup, db):
     await db.connection.commit()
     await service.raise_to_start()
     assert await service.jackpot() == rules.JACKPOT_START
-    await service.buy(1, 2)
-    await service.raise_to_start()  # a jackpot above it is left alone
+    await service.buy(1, 2)  # tonight's tickets stay on top of the start
+    assert await service.jackpot() == rules.JACKPOT_START + 1_000
+    await db.connection.execute("UPDATE lottery_jackpot SET amount = 60000")
+    await db.connection.commit()
+    await service.raise_to_start()
+    assert await service.jackpot() == rules.JACKPOT_START + 1_000
+    await service.raise_to_start()  # already there: left alone
     assert await service.jackpot() == rules.JACKPOT_START + 1_000
 
 
@@ -106,8 +111,9 @@ def sink_per_ticket() -> float:
     return destroyed - added_back
 
 
-def test_on_average_the_lottery_puts_back_what_tickets_take_out():
+def test_paid_tickets_even_out_and_free_ones_add_about_500():
     assert sink_per_ticket() == 0
+    assert rules.JACKPOT_START / rules.WIN_ODDS == 500  # what a free ticket adds
 
 
 def test_a_split_jackpot_pays_out_all_of_it():

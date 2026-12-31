@@ -123,19 +123,17 @@ class WorkSessions:
     """
 
     def __init__(self) -> None:
-        self.open: dict[WorkType, dict[int, discord.Message]] = {
-            k: {} for k in WorkType
-        }
+        self.open: dict[WorkType, dict[int, WorkAgainView]] = {k: {} for k in WorkType}
         self.starting: set[tuple[WorkType, int]] = set()  # opening, no message yet
         self.cooldown_until: dict[int, float] = {}
         self.failures: dict[int, int] = {}
         self.passed: dict[int, int] = {}  # right answers in a row
 
-    def working(self, user_id: int) -> tuple[WorkType, discord.Message] | None:
+    def working(self, user_id: int) -> "WorkAgainView | None":
         """The player's open session, mining or fishing (one at a time)."""
         for kind in WorkType:
-            if (message := self.open[kind].get(user_id)) is not None:
-                return kind, message
+            if (view := self.open[kind].get(user_id)) is not None:
+                return view
         return None
 
     def starting_kind(self, user_id: int) -> WorkType | None:
@@ -289,7 +287,13 @@ class WorkAgainView(OwnedView):
     async def on_timeout(self) -> None:
         if self.correct_color:
             self.sessions.skip_captcha(self.user_id)
+        await self.end(f"Use `/{self.kind.command}` to start again.")
+
+    async def end(self, text: str) -> None:
+        """Close the session and say so on its message (timed out, or swapped
+        for the other kind of work)."""
         self._close()
+        self.stop()
         if self.message is None:
             return
         try:
@@ -297,7 +301,7 @@ class WorkAgainView(OwnedView):
                 content=None,
                 embed=embeds.make(
                     f"{self.kind.emoji} {self.kind.title} session ended",
-                    description=f"Use `/{self.kind.command}` to start again.",
+                    description=text,
                     color=Color.NEUTRAL,
                 ),
                 view=None,
@@ -306,13 +310,26 @@ class WorkAgainView(OwnedView):
             pass
 
 
+def answer_first(kind: WorkType, jump_url: str) -> layout.Still:
+    """/mine or /fish while the other session waits on a captcha."""
+    return layout.Still(
+        layout.card(
+            layout.section(
+                f"**Answer the check in your {kind.value} session first.**\n"
+                "Then you can switch.",
+                layout.button("Jump to session", url=jump_url),
+            ),
+            color=Color.WARNING,
+        )
+    )
+
+
 def already_working(kind: WorkType, jump_url: str) -> layout.Still:
     """/mine or /fish while a session is open: a button back to it."""
     return layout.Still(
         layout.card(
             layout.section(
-                f"**You're already {kind.value}.**\nYour session is still open: "
-                "finish it or wait for it to end to start another.",
+                f"**You're already {kind.value}.**\nYour session is still open.",
                 layout.button("Jump to session", url=jump_url),
             ),
             color=Color.WARNING,

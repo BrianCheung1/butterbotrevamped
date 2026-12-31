@@ -13,7 +13,6 @@ def test_space_doubles_each_level():
 
 
 def test_each_upgrade_pays_for_itself_in_50_days_below_the_interest_cap():
-    assert rules.upgrade_payback_days() == 50
     for level in range(1, rules.MAX_BANK_LEVEL):
         added = rules.bank_cap(level + 1) - rules.bank_cap(level)
         assert rules.bank_upgrade_price(level) == added // 4

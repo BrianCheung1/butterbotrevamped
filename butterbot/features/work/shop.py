@@ -69,11 +69,11 @@ def bank_upgrade_text(level: int) -> str:
     text += f"\nLevel {level + 1}: **{money(after)}** of space."
     if days is None:
         return text + (
-            f" Interest tops out at **{money(economy_rules.INTEREST_CAP)}** a day, "
+            f" Interest tops out at **{money(economy_rules.INTEREST_CAP)}** a night, "
             "so the extra space only keeps more money safe."
         )
     return text + (
-        f" When full it earns **{money(extra)}** more interest a day, so the "
+        f" When full it earns **{money(extra)}** more interest a night, so the "
         f"upgrade pays for itself in **{embeds.plural(days, 'day')}**."
     )
 

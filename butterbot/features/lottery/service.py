@@ -110,7 +110,12 @@ class LotteryService:
         )
 
     async def raise_to_start(self) -> None:
-        await self.repo.raise_to_start()
+        """Lift a jackpot that's below JACKPOT_START plus tonight's ticket cut up
+        to that, so raising the start reaches tonight's draw and keeps what
+        tonight's tickets added."""
+        entries = await self.repo.entries(rules.draw_date(self.clock()))
+        cut = rules.jackpot_cut(sum(entry.paid for entry in entries))
+        await self.repo.raise_jackpot(rules.JACKPOT_START + cut)
 
     async def jackpot(self) -> int:
         """Tonight's jackpot, as the panel shows it."""

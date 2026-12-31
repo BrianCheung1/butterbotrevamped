@@ -46,7 +46,7 @@ def test_bank_page_says_what_an_upgrade_earns_back():
     text = shop_text(state(bank_level=2), "bank")
     assert "level **2**: $2,000,000 of space" in text
     assert "Level 3: **$4,000,000**" in text
-    assert "**$10,000** more interest a day" in text
+    assert "**$10,000** more interest a night" in text
     assert "**50 days**" in text
 
 

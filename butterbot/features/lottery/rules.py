@@ -6,17 +6,17 @@ one hits). Most nights nobody does, and the jackpot rolls over.
 
 JACKPOT_SHARE_PERCENT of every ticket's price goes into the jackpot, so it
 grows each day people play. The rest leaves the economy. When the jackpot is
-won it resets to JACKPOT_START, the only money the bot puts in.
+won it resets to JACKPOT_START, which the bot puts in.
 
 Where the money goes: each paid ticket removes
-TICKET_PRICE * (100 - JACKPOT_SHARE_PERCENT)% ($500), while the bot only adds
-JACKPOT_START / WIN_ODDS per ticket on average ($500) through the resets. So
-on average the lottery puts back what tickets take out, however busy it gets:
-it moves money from ticket buyers to winners.
+TICKET_PRICE * (100 - JACKPOT_SHARE_PERCENT)% ($500), and the bot adds
+JACKPOT_START / WIN_ODDS per ticket on average ($500) through the resets, so
+paid tickets even out. Free tickets add the same $500 each and remove nothing,
+so overall the lottery adds a little money: about $500 per free ticket used.
 
 Each /daily gives one free ticket, saved until the player uses it in /lottery
 (up to MAX_FREE_PER_DRAW in one draw). Free tickets can hit too but add nothing
-to the jackpot. They create no money: they only change who wins it.
+to the jackpot.
 """
 
 import random

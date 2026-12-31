@@ -158,11 +158,6 @@ def bank_upgrade_price(level: int) -> int:
     return int((bank_cap(level + 1) - bank_cap(level)) * UPGRADE_SHARE)
 
 
-def upgrade_payback_days() -> int:
-    """Days of interest on the added space that pay back an upgrade, below the cap."""
-    return round(UPGRADE_SHARE / INTEREST_RATE)
-
-
 def upgrade_payback(level: int) -> int | None:
     """Days a full bank's extra interest takes to pay back upgrading from
     `level`, or None once the interest cap means it earns nothing more."""

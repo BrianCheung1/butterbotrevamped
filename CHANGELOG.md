@@ -20,8 +20,8 @@ and fewer captchas.
 
 ### Changed
 
-- ⛏️ `/mine` and `/fish` run one at a time: while you're mining, `/fish` points you
-  back to your open session (and the other way round).
+- ⛏️ `/mine` and `/fish` run one at a time: starting one ends the other session
+  (unless it's waiting on its "Are you still there?" check: answer that first).
 - ⛏️ Each right answer to the colour check in a row pushes the next one about 10
   presses further away, up to every 60-70 presses (it starts at every 20-30). It
   carries over to your next session; a wrong or unanswered check starts it over.
