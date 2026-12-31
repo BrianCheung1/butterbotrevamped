@@ -19,8 +19,8 @@ from butterbot.features.economy.views import FORM_TIMEOUT
 
 Handler = Callable[[discord.Interaction, int, str], Awaitable[None]]
 GONE = "Bets aren't running right now. Try again in a minute."
-# What a card button does (a stake's has its side after it). MANAGE is "mod"
-# so cards posted before the split keep working.
+# What a card button does (a stake's and a result's have the side after it).
+# MANAGE is "mod" so cards posted before the split keep working.
 STAKE, MANAGE, RESULT = "stake", "mod", "result"
 SHOWN_WINNERS = 5
 
@@ -60,7 +60,7 @@ def _button(
     )
 
 
-MANAGE_LABEL, RESULT_LABEL = "Manage bet", "Pick result"
+MANAGE_LABEL = "Manage bet"
 
 
 def escaped(text: str) -> str:
@@ -132,8 +132,8 @@ def card(
     else:
         title = "Betting closed"
         status = (
-            f"{Icon.TIME} Waiting for <@{bet.created_by}> to press "
-            f"**🏁 {RESULT_LABEL}** and pick the right answer"
+            f"{Icon.TIME} Waiting for <@{bet.created_by}> to press the right "
+            "answer below"
         )
         color = Color.WARNING
     head = (
@@ -148,7 +148,7 @@ def card(
         layout.small(
             "Pool bet: the other answers' money goes to the winners, so what an "
             "answer pays changes as people bet • "
-            f"Whoever opened it, or a mod, picks the result with {RESULT_LABEL}"
+            "Whoever opened it, or a mod, picks the result on the card"
         ),
         color=color,
     )
@@ -158,31 +158,29 @@ def post(
     bet: Bet, stakes: list[Stake], now: datetime, result: Result | None = None
 ) -> discord.ui.LayoutView:
     """The whole card: a button for each answer and Manage bet while it takes
-    stakes, then Pick result and Manage bet until it's settled, nothing after."""
+    stakes, then a ✅ result button for each answer (opener or mod) and Manage
+    bet until it's settled, nothing after."""
     shown = card(bet, stakes, now, result)
     if bet.status != Status.OPEN:
         return layout.Still(shown)
     rows = []
-    if bet.taking(now):
+    taking = bet.taking(now)
+    if bet.sides:  # a test bet from before answers were saved has none
         rows.append(
             layout.row(*(
                 _button(bet.id, f"{STAKE}_{side}", embeds.clip(label, 80), None,
                         style(label))
+                if taking else  # betting has ended: the answer can be picked
+                _button(bet.id, f"{RESULT}_{side}", embeds.clip(label, 80),
+                        Icon.SUCCESS, discord.ButtonStyle.secondary)
                 for side, label in bet.sides.items()
             ))
         )  # fmt: skip
-    manage = _button(bet.id, MANAGE, MANAGE_LABEL, "⚙️", discord.ButtonStyle.secondary)
-    if bet.taking(now):
-        rows.append(layout.row(manage))
-    else:  # betting has ended: the answer can be picked
-        rows.append(
-            layout.row(
-                _button(
-                    bet.id, RESULT, RESULT_LABEL, "🏁", discord.ButtonStyle.success
-                ),
-                manage,
-            )
+    rows.append(
+        layout.row(
+            _button(bet.id, MANAGE, MANAGE_LABEL, "⚙️", discord.ButtonStyle.secondary)
         )
+    )
     return layout.Post(shown, *rows)
 
 
@@ -316,39 +314,52 @@ class ManageBet(_BetPanel):
         )  # fmt: skip
 
 
-class PickResult(_BetPanel):
-    """Pick result (once betting has ended): the right answer pays out."""
+def payout_question(bet: Bet, side: str, stakes: list[Stake]) -> str:
+    """What picking `side` would do, before it's confirmed."""
+    totals = rules.totals(stakes, bet.sides)
+    pot = sum(money for money, _ in totals.values())
+    on, people = totals.get(side, (0, 0))
+    if not on or on == pot:  # no one on it, or no one against it
+        return f"Pick **{answer(bet, side)}**? No one would win anything: every stake goes back."
+    return (
+        f"Pay out **{answer(bet, side)}**? "
+        f"{embeds.plural(people, 'person', 'people')} on it "
+        f"{'shares' if people == 1 else 'share'} {money(pot)}."
+    )
+
+
+class ConfirmResult(_BetPanel):
+    """The opener's (or a mod's) press of an answer on the card: nothing is
+    paid until Confirm."""
 
     def __init__(
         self,
         owner_id: int,
         bet: Bet,
-        settle: Callable[[discord.Interaction, str], Awaitable[None]],
+        side: str,
+        stakes: list[Stake],
+        confirm: Callable[[discord.Interaction], Awaitable[None]],
     ) -> None:
         super().__init__(owner_id, bet)
-        self.settle = settle
+        self.side, self.confirm = side, confirm
+        self.notice = Notice.info(payout_question(bet, side, stakes))
+
+    async def back(self, interaction: discord.Interaction) -> None:
+        self.notice = Notice.info(
+            "Nothing was paid. Press the right answer on the card."
+        )
+        self.done = True
+        await self.show(interaction)
 
     def draw(self) -> None:
         self.add_item(
-            self._head(
-                f"🏁 {RESULT_LABEL}",
-                "Press the right answer: the winners are paid right away. "
-                "This can't be undone.",
-            )
+            self._head("🏁 Pick result", "This can't be undone once confirmed.")
         )
         live = not self.done and self.bet.status == Status.OPEN
-
-        def pick(side: str):
-            async def picked(interaction: discord.Interaction) -> None:
-                await self.settle(interaction, side)
-
-            return picked
-
-        if self.bet.sides:  # a test bet from before answers were saved has none
-            self.add_item(
-                layout.row(*(
-                    layout.button(embeds.clip(label, 80), pick(side) if live else None,
-                                  emoji=Icon.SUCCESS, style=discord.ButtonStyle.success)
-                    for side, label in self.bet.sides.items()
-                ))
-            )  # fmt: skip
+        self.add_item(
+            layout.row(
+                layout.button("Confirm", self.confirm if live else None,
+                              emoji=Icon.SUCCESS, style=discord.ButtonStyle.success),
+                layout.button("Back", self.back if live else None),
+            )
+        )  # fmt: skip

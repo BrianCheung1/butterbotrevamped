@@ -21,10 +21,11 @@ Bets: clearer buttons for whoever runs the bet; /balance always shows money tips
 
 - 🎯 A bet card's title says where it's at: **Bet started**, **Betting closed**, **Bet
   settled** or **Bet cancelled**.
-- Bet tools is now two buttons. **⚙️ Manage bet** has End betting now and Cancel bet.
-  **🏁 Pick result** shows up once betting has ended, with a button for each answer:
-  press the right one and the winners are paid.
-- Once betting closes, the card says who should press Pick result.
+- Bet tools is gone. **⚙️ Manage bet** has End betting now and Cancel bet. Once betting
+  ends, the card's answers turn into ✅ result buttons for whoever opened it (or a mod):
+  press the right one, check what it pays out, then Confirm (or Back, and nothing is
+  paid).
+- Once betting closes, the card says who should press the right answer.
 - Betting stays open **2 minutes** when the form's minutes are left empty (was 5).
 - Pressing an answer with an empty wallet says so right away, with how to get money
   (/daily, /mine, /fish or your bank), instead of opening the amount form.

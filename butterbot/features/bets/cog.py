@@ -32,7 +32,7 @@ SERVER_ONLY = (
 TOOLS_FOR = "Only whoever opened this bet, or a mod, can manage it or pick its result."
 EMPTY_WALLET = "Your wallet is empty, so there's nothing to bet."
 STILL_OPEN = (
-    "Betting is still open. End it first with Manage bet, then pick the result."
+    "Betting is still open. End it first with Manage bet, then press the answer."
 )
 YOUR_STAKE = "You have money on this bet, so someone else has to settle it."
 
@@ -123,8 +123,12 @@ class Bets(EconomyRefusals, commands.Cog):
         if action == views.MANAGE:
             await self._manage(interaction, bet)
             return
-        if action == views.RESULT:
-            await self._pick_result(interaction, bet)
+        if action == views.RESULT:  # an old card's Pick result: draw it again
+            await refuse(interaction, "Press the right answer on the card.")
+            await self._redraw(bet)
+            return
+        if action.startswith(f"{views.RESULT}_"):
+            await self._pick_result(interaction, bet, action.split("_", 1)[1])
             return
         side = action.removeprefix(f"{views.STAKE}_")
         if side not in bet.sides:
@@ -226,8 +230,7 @@ class Bets(EconomyRefusals, commands.Cog):
             closed = await self.service.close_betting(bet.id)
             panel.bet = closed or await self.service.repo.get(bet.id) or panel.bet
             panel.notice = Notice.info(
-                "🔒 Betting ended. Press **🏁 Pick result** on the card once you "
-                "know the answer."
+                "🔒 Betting ended. Press the right answer on the card once you know it."
                 if closed
                 else "Betting had already ended."
             )
@@ -247,7 +250,12 @@ class Bets(EconomyRefusals, commands.Cog):
         )  # fmt: skip
         await panel.open(interaction, ephemeral=True)
 
-    async def _pick_result(self, interaction: discord.Interaction, bet: Bet) -> None:
+    async def _pick_result(
+        self, interaction: discord.Interaction, bet: Bet, side: str
+    ) -> None:
+        if side not in bet.sides:
+            await refuse(interaction, "That button doesn't do anything any more.")
+            return
         if not await self._may_run(interaction, bet):
             return
         if bet.taking(self.service.clock()):  # a card from before betting ended
@@ -255,13 +263,14 @@ class Bets(EconomyRefusals, commands.Cog):
             return
         name = interaction.user.display_name
 
-        async def settle(click: discord.Interaction, winner: str) -> None:
-            closed = await self.service.settle(bet.id, winner, name)
+        async def confirm(click: discord.Interaction) -> None:
+            closed = await self.service.settle(bet.id, side, name)
             await self._after(click, panel, closed, "This bet is already over.")
 
-        panel = views.PickResult(
-            interaction.user.id, bet, self._checked(bet.id, settle)
-        )
+        panel = views.ConfirmResult(
+            interaction.user.id, bet, side,
+            await self.service.repo.stakes(bet.id), self._checked(bet.id, confirm),
+        )  # fmt: skip
         await panel.open(interaction, ephemeral=True)
 
     async def _has_stake(self, bet_id: int, user_id: int) -> bool:

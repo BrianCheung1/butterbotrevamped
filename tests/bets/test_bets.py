@@ -103,13 +103,16 @@ async def tools_for(cog, bot, card, user=MOD):
     return click.sent[0]["view"]
 
 
-async def results_for(cog, bot, card, user=MOD):
-    """The Pick result panel, from the card as it's drawn now (the button
-    shows once betting has ended)."""
+async def pick(cog, bot, answer, user=MOD, confirm=True):
+    """Press `answer` on the card as it's drawn now (the result buttons show
+    once betting has ended), then Confirm; returns the private panel."""
     bet = (await bot.bets.repo.waiting())[-1]
     card = views.post(bet, await bot.bets.repo.stakes(bet.id), bot.bets.clock())
-    await press(card, "Pick result", click := interaction(bot, user))
-    return click.sent[0]["view"]
+    await press(card, answer, click := interaction(bot, user))
+    panel = click.sent[0]["view"]
+    if confirm:
+        await press(panel, "Confirm", interaction(bot, user))
+    return panel
 
 
 def labels(view) -> dict[str, bool]:
@@ -150,8 +153,10 @@ async def test_anyone_opens_a_bet_with_their_own_answers(cog, bot):
 
     tools = await tools_for(cog, bot, card, OPENER)  # the opener runs it
     await press(tools, "End betting now", interaction(bot, OPENER))
-    picker = await results_for(cog, bot, card, OPENER)
-    await press(picker, "Jett", interaction(bot, OPENER))
+    asked = await pick(cog, bot, "Jett", OPENER, confirm=False)
+    assert "Pay out **Jett**? 1 person on it shares $4,000" in layout_text(asked)
+    assert await bot.wallet(A.id) == 9_000  # nothing paid before Confirm
+    await press(asked, "Confirm", interaction(bot, OPENER))
     assert await bot.wallet(A.id) == 9_000 + 4_000
     assert "✅ **Jett** • Settled by Opener" in await shown(bot)
     await assert_books_balance(bot, A.id, B.id, C.id, OPENER.id)
@@ -247,12 +252,11 @@ async def test_closing_betting_takes_the_answers_off_the_card(cog, bot):
     assert "Betting ended" in layout_text(tools)
     assert labels(tools)["End betting now"]  # greyed: it has ended
     text = await shown(bot)
-    assert "Betting closed" in text and "Pick result" in text
+    assert "Betting closed" in text and "press the right answer below" in text
     bet = await bot.bets.repo.get(1)
     redrawn = bot.channel.messages[bet.message_id].edits[-1]["view"]
-    assert list(labels(redrawn)) == ["Pick result", "Manage bet"]  # no stakes
-    picker = await results_for(cog, bot, card)
-    await press(picker, "Lose", interaction(bot, MOD))
+    assert list(labels(redrawn)) == ["Win", "Lose", "Manage bet"]  # results now
+    picker = await pick(cog, bot, "Lose")
     assert "Settled: **Lose**" in layout_text(picker)
     assert "Bet settled" in await shown(bot)
     assert await bot.wallet(B.id) == 7_000 + 4_000
@@ -265,8 +269,7 @@ async def test_a_one_sided_bet_says_why_it_was_given_back(cog, bot):
     _, card = await open_bet(cog, bot)
     await stake(cog, bot, card, A, "Win", "1000")
     bot.bets.clock.now = T0 + 6 * MIN
-    picker = await results_for(cog, bot, card)
-    await press(picker, "Win", interaction(bot, MOD))
+    picker = await pick(cog, bot, "Win")
     bet = await bot.bets.repo.get(1)
     assert bet.status == Status.REFUNDED and bet.winner == WIN
     assert bet.note == "No one bet against it • Settled by Mod"
@@ -367,10 +370,29 @@ async def test_the_amount_form_shows_the_wallet(cog, bot):
     assert "$10,000" in form.children[0].description
 
 
-async def test_pick_result_waits_for_betting_to_end(cog, bot):
+async def test_a_result_waits_for_betting_to_end(cog, bot):
     _, card = await open_bet(cog, bot)
-    assert "Pick result" not in labels(card)
     bet = await bot.bets.repo.get(1)
     stale = views.post(bet, [], bot.bets.clock.now + 6 * MIN)  # drawn as ended
-    await press(stale, "Pick result", click := interaction(bot, MOD))
+    await press(stale, "Win", click := interaction(bot, MOD))
     assert "still open" in click.sent[0]["embed"].description
+
+
+async def test_back_pays_nothing(cog, bot):
+    _, card = await open_bet(cog, bot)
+    await stake(cog, bot, card, A, "Win", "1000")
+    await stake(cog, bot, card, B, "Lose", "1000")
+    bot.bets.clock.now = T0 + 6 * MIN
+    asked = await pick(cog, bot, "Win", confirm=False)
+    await press(asked, "Back", interaction(bot, MOD))
+    assert "Nothing was paid" in layout_text(asked)
+    assert (await bot.bets.repo.get(1)).status == Status.OPEN
+    assert await bot.wallet(A.id) == 9_000
+
+
+async def test_only_the_opener_or_a_mod_picks_the_result(cog, bot):
+    bet, _ = await open_bet(cog, bot, by=OPENER)
+    bot.bets.clock.now = T0 + 6 * MIN
+    card = views.post(bet, [], bot.bets.clock.now)
+    await press(card, "Win", click := interaction(bot, C))
+    assert "Only whoever opened" in click.sent[0]["embed"].description
