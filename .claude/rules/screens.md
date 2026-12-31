@@ -26,6 +26,8 @@ paths:
   `docs/screens.md`; read it before writing or changing a screen.
   A private panel replaces its owner's last one of the same kind (decision 0013): give
   panels that should replace each other one `private_kind`.
+  A private reply with no buttons that repeats on every click (a "Bet placed") does the
+  same with `PRIVATE.keep(user_id, kind, None, message)`.
   `limited = False` keeps a no-timer panel out of `PANEL_LIMIT`: only for one there's at
   most one of per server that ends on its own (the music player); each needs a reason in
   `UNLIMITED` in `tests/test_architecture.py`.

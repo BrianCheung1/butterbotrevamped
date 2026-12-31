@@ -60,7 +60,7 @@ def _button(
     )
 
 
-MANAGE_LABEL = "Manage bet"
+MANAGE_LABEL, RESULT_LABEL = "Manage bet", "Bet result"
 
 
 def escaped(text: str) -> str:
@@ -132,8 +132,8 @@ def card(
     else:
         title = "Betting closed"
         status = (
-            f"{Icon.TIME} Waiting for <@{bet.created_by}> to press the right "
-            "answer below"
+            f"{Icon.TIME} Waiting for <@{bet.created_by}> to press "
+            f"**🏁 {RESULT_LABEL}** and pick the right answer"
         )
         color = Color.WARNING
     head = (
@@ -148,7 +148,7 @@ def card(
         layout.small(
             "Pool bet: the other answers' money goes to the winners, so what an "
             "answer pays changes as people bet • "
-            "Whoever opened it, or a mod, picks the result on the card"
+            f"Whoever opened it, or a mod, picks the result with {RESULT_LABEL}"
         ),
         color=color,
     )
@@ -158,29 +158,27 @@ def post(
     bet: Bet, stakes: list[Stake], now: datetime, result: Result | None = None
 ) -> discord.ui.LayoutView:
     """The whole card: a button for each answer and Manage bet while it takes
-    stakes, then a ✅ result button for each answer (opener or mod) and Manage
-    bet until it's settled, nothing after."""
+    stakes, then Bet result and Manage bet until it's settled, nothing after."""
     shown = card(bet, stakes, now, result)
     if bet.status != Status.OPEN:
         return layout.Still(shown)
     rows = []
-    taking = bet.taking(now)
-    if bet.sides:  # a test bet from before answers were saved has none
-        rows.append(
-            layout.row(*(
-                _button(bet.id, f"{STAKE}_{side}", embeds.clip(label, 80), None,
-                        style(label))
-                if taking else  # betting has ended: the answer can be picked
-                _button(bet.id, f"{RESULT}_{side}", embeds.clip(label, 80),
-                        Icon.SUCCESS, discord.ButtonStyle.secondary)
-                for side, label in bet.sides.items()
-            ))
-        )  # fmt: skip
-    rows.append(
-        layout.row(
-            _button(bet.id, MANAGE, MANAGE_LABEL, "⚙️", discord.ButtonStyle.secondary)
+    manage = _button(bet.id, MANAGE, MANAGE_LABEL, "⚙️", discord.ButtonStyle.secondary)
+    if bet.taking(now):
+        if bet.sides:  # a test bet from before answers were saved has none
+            rows.append(
+                layout.row(*(
+                    _button(bet.id, f"{STAKE}_{side}", embeds.clip(label, 80),
+                            None, style(label))
+                    for side, label in bet.sides.items()
+                ))
+            )  # fmt: skip
+        rows.append(layout.row(manage))
+    else:  # betting has ended: the answer can be picked
+        result = _button(
+            bet.id, RESULT, RESULT_LABEL, "🏁", discord.ButtonStyle.success
         )
-    )
+        rows.append(layout.row(result, manage))
     return layout.Post(shown, *rows)
 
 
@@ -267,6 +265,8 @@ def closed_notice(closed) -> Notice:
 class _BetPanel(OwnedLayout):
     """A private panel for a bet's opener (or a mod)."""
 
+    private_kind = "bet"  # Manage bet and a result's Confirm replace each other
+
     def __init__(self, owner_id: int, bet: Bet) -> None:
         super().__init__(owner_id, timeout=300)
         self.bet = bet
@@ -328,38 +328,63 @@ def payout_question(bet: Bet, side: str, stakes: list[Stake]) -> str:
     )
 
 
-class ConfirmResult(_BetPanel):
-    """The opener's (or a mod's) press of an answer on the card: nothing is
-    paid until Confirm."""
+class BetResult(_BetPanel):
+    """Bet result (once betting has ended): pick the right answer, then
+    Confirm what it pays out (or Back). Nothing is paid before Confirm."""
 
     def __init__(
         self,
         owner_id: int,
         bet: Bet,
-        side: str,
         stakes: list[Stake],
-        confirm: Callable[[discord.Interaction], Awaitable[None]],
+        confirm: Callable[[discord.Interaction, str], Awaitable[None]],
+        side: str | None = None,
     ) -> None:
         super().__init__(owner_id, bet)
-        self.side, self.confirm = side, confirm
-        self.notice = Notice.info(payout_question(bet, side, stakes))
+        self.stakes, self.confirm = stakes, confirm
+        self.side = side  # the answer waiting for Confirm, if one was picked
 
-    async def back(self, interaction: discord.Interaction) -> None:
-        self.notice = Notice.info(
-            "Nothing was paid. Press the right answer on the card."
-        )
-        self.done = True
-        await self.show(interaction)
+    def _pick(self, side: str | None):
+        async def picked(interaction: discord.Interaction) -> None:
+            self.side = side
+            self.notice = None
+            await self.show(interaction)
+
+        return picked
+
+    async def _confirm(self, interaction: discord.Interaction) -> None:
+        await self.confirm(interaction, self.side)
 
     def draw(self) -> None:
-        self.add_item(
-            self._head("🏁 Pick result", "This can't be undone once confirmed.")
-        )
         live = not self.done and self.bet.status == Status.OPEN
+        if self.side is None or not live:
+            if self.notice is None and live:
+                self.notice = Notice.info("Which answer is right?")
+            self.add_item(
+                self._head(
+                    f"🏁 {RESULT_LABEL}",
+                    "Press the right answer: you'll see what it pays out before "
+                    "anything is paid.",
+                )
+            )
+            if self.bet.sides:  # a test bet from before answers were saved has none
+                self.add_item(
+                    layout.row(*(
+                        layout.button(embeds.clip(label, 80),
+                                      self._pick(side) if live else None,
+                                      style=discord.ButtonStyle.primary)
+                        for side, label in self.bet.sides.items()
+                    ))
+                )  # fmt: skip
+            return
+        self.notice = Notice.info(payout_question(self.bet, self.side, self.stakes))
+        self.add_item(
+            self._head(f"🏁 {RESULT_LABEL}", "This can't be undone once confirmed.")
+        )
         self.add_item(
             layout.row(
-                layout.button("Confirm", self.confirm if live else None,
-                              emoji=Icon.SUCCESS, style=discord.ButtonStyle.success),
-                layout.button("Back", self.back if live else None),
+                layout.button("Confirm", self._confirm, emoji=Icon.SUCCESS,
+                              style=discord.ButtonStyle.success),
+                layout.button("Back", self._pick(None)),
             )
         )  # fmt: skip

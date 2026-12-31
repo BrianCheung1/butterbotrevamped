@@ -13,6 +13,7 @@ from butterbot.core.logger import setup_logger
 from butterbot.core.notice import Notice
 from butterbot.core.replies import NO_PINGS, refuse
 from butterbot.core.scheduling import keep_running, start_jobs
+from butterbot.core.views import PRIVATE
 from butterbot.features.bets import rules, views
 from butterbot.features.bets.repository import Bet, BetClosed
 from butterbot.features.bets.rules import Status
@@ -32,7 +33,7 @@ SERVER_ONLY = (
 TOOLS_FOR = "Only whoever opened this bet, or a mod, can manage it or pick its result."
 EMPTY_WALLET = "Your wallet is empty, so there's nothing to bet."
 STILL_OPEN = (
-    "Betting is still open. End it first with Manage bet, then press the answer."
+    "Betting is still open. End it first with Manage bet, then pick the result."
 )
 YOUR_STAKE = "You have money on this bet, so someone else has to settle it."
 
@@ -123,11 +124,10 @@ class Bets(EconomyRefusals, commands.Cog):
         if action == views.MANAGE:
             await self._manage(interaction, bet)
             return
-        if action == views.RESULT:  # an old card's Pick result: draw it again
-            await refuse(interaction, "Press the right answer on the card.")
-            await self._redraw(bet)
+        if action == views.RESULT:
+            await self._pick_result(interaction, bet)
             return
-        if action.startswith(f"{views.RESULT}_"):
+        if action.startswith(f"{views.RESULT}_"):  # a card drawn with answers
             await self._pick_result(interaction, bet, action.split("_", 1)[1])
             return
         side = action.removeprefix(f"{views.STAKE}_")
@@ -192,12 +192,15 @@ class Bets(EconomyRefusals, commands.Cog):
         logger.info(f"[BET] #{bet_id}: {user_id} on {side}, total {amount}")
         if not bet.taking(self.service.clock()):
             self._drawn_closed.discard(bet_id)  # closed meanwhile: the job redraws it
-        await interaction.followup.send(
+        message = await interaction.followup.send(
             embed=embeds.success(
                 "Bet placed", description=views.placed_line(bet, side, amount, wallet)
             ),
             ephemeral=True,
+            wait=True,
         )
+        # One "Bet placed" at a time: the next stake's replaces it.
+        await PRIVATE.keep(user_id, "bet-placed", None, message)
 
     async def _may_run(self, interaction: discord.Interaction, bet: Bet) -> bool:
         """The opener or a mod, with no money on it (no settling your own bet)."""
@@ -230,7 +233,8 @@ class Bets(EconomyRefusals, commands.Cog):
             closed = await self.service.close_betting(bet.id)
             panel.bet = closed or await self.service.repo.get(bet.id) or panel.bet
             panel.notice = Notice.info(
-                "🔒 Betting ended. Press the right answer on the card once you know it."
+                f"🔒 Betting ended. Press **🏁 {views.RESULT_LABEL}** on the card "
+                "once you know the answer."
                 if closed
                 else "Betting had already ended."
             )
@@ -251,9 +255,9 @@ class Bets(EconomyRefusals, commands.Cog):
         await panel.open(interaction, ephemeral=True)
 
     async def _pick_result(
-        self, interaction: discord.Interaction, bet: Bet, side: str
+        self, interaction: discord.Interaction, bet: Bet, side: str | None = None
     ) -> None:
-        if side not in bet.sides:
+        if side is not None and side not in bet.sides:
             await refuse(interaction, "That button doesn't do anything any more.")
             return
         if not await self._may_run(interaction, bet):
@@ -263,13 +267,13 @@ class Bets(EconomyRefusals, commands.Cog):
             return
         name = interaction.user.display_name
 
-        async def confirm(click: discord.Interaction) -> None:
-            closed = await self.service.settle(bet.id, side, name)
+        async def confirm(click: discord.Interaction, winner: str) -> None:
+            closed = await self.service.settle(bet.id, winner, name)
             await self._after(click, panel, closed, "This bet is already over.")
 
-        panel = views.ConfirmResult(
-            interaction.user.id, bet, side,
-            await self.service.repo.stakes(bet.id), self._checked(bet.id, confirm),
+        panel = views.BetResult(
+            interaction.user.id, bet, await self.service.repo.stakes(bet.id),
+            self._checked(bet.id, confirm), side,
         )  # fmt: skip
         await panel.open(interaction, ephemeral=True)
 

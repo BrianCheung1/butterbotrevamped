@@ -320,8 +320,9 @@ class PrivatePanels:
         await self.keep(panel.owner_id, kind, panel, message)
 
     async def keep(self, owner_id: int, kind: str, panel, message) -> None:
-        """`panel` (any view) was just sent privately to `owner_id` on
-        `message`: delete their previous one of `kind`."""
+        """`panel` (any view, or None for a message with no buttons) was just
+        sent privately to `owner_id` on `message`: delete their previous one
+        of `kind`."""
         now = utcnow()
         # Past its token's life an old one can't be deleted: forget it, so
         # what the panels hold (a player's whole stats) isn't kept for good.
@@ -331,10 +332,11 @@ class PrivatePanels:
         key = (owner_id, kind)
         old = self._latest.get(key)
         self._latest[key] = (panel, message, now)
-        if old is None or old[0] is panel:
+        if old is None or old[1] is message or (panel and old[0] is panel):
             return
         old_panel, old_message, _ = old
-        old_panel.stop()  # it won't time out onto a deleted message
+        if old_panel is not None:
+            old_panel.stop()  # it won't time out onto a deleted message
         try:
             await old_message.delete()
         except discord.HTTPException:
