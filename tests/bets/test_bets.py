@@ -49,8 +49,10 @@ async def bot(db):
         await bot.economy.repo.set_wallet(user.id, 10_000)
     bot.channel = FakeChannel(7)
     bot.channel.guild = SimpleNamespace(
-        id=5, name="Server", get_member=lambda user_id: None
-    )
+        id=5, name="Server", get_member=lambda user_id: None,
+        get_channel_or_thread=lambda channel_id: bot.channel,
+    )  # fmt: skip
+    bot.channel.permissions_for = lambda member: SimpleNamespace(view_channel=True)
     bot.get_channel = lambda channel_id: bot.channel
     bot.bets.clock = Clock()
     return bot
@@ -657,10 +659,29 @@ async def test_bets_lists_whats_going_on_with_links(cog, bot):
     assert reply["ephemeral"]
     assert text.count("**Will we win?**") == 2
     assert "Betting closes" in text and "waiting for its bet result" in text
-    assert "$3,000 from 2 people" in text and "$0 from 0 people" in text
+    assert "$3,000 from 2 people" in text and "No bets on it yet" in text
     assert "You have $2,000 on Win" in text  # only on the one A bet on
     links = [c.url for c in items(reply["view"]) if getattr(c, "url", None)]
     assert links == [
         f"https://discord.com/channels/5/7/{first.message_id}",
         f"https://discord.com/channels/5/7/{second.message_id}",
     ]
+    await assert_books_balance(bot, A.id, B.id)
+
+
+async def test_bets_hides_bets_in_channels_you_cant_see(cog, bot):
+    await open_bet(cog, bot)
+    bot.channel.permissions_for = lambda member: SimpleNamespace(view_channel=False)
+    await cog.bets.callback(cog, listed := interaction(bot, A))
+    assert "No bets right now" in layout_text(listed.sent[0]["view"])
+
+
+async def test_bets_fits_a_full_server_of_long_bets(cog, bot):
+    long = "Will " + "*" * 190 + "?"  # escaping doubles it
+    for n in range(rules.OPEN_LIMIT):
+        await open_question(cog, bot, long, "Yes\nNo", by=[MOD, A, B, C, OPENER][n % 5])
+    await cog.bets.callback(cog, listed := interaction(bot, A))
+    assert layout_text(listed.sent[0]["view"]).count("Jump to bet") == 0  # links
+    assert (
+        len([c for c in items(listed.sent[0]["view"]) if getattr(c, "url", None)]) == 10
+    )

@@ -24,6 +24,7 @@ GONE = "Bets aren't running right now. Try again in a minute."
 STAKE, MANAGE, RESULT = "stake", "mod", "result"
 SHOWN_WINNERS = 5
 SHOWN_BETTORS = 8  # names under each answer; the rest are counted
+LISTED_QUESTION = 80  # a question's length in /bets, so ten bets fit
 
 
 class BetButton(
@@ -424,31 +425,36 @@ def card_url(guild_id: int, bet: Bet) -> str | None:
 def _ongoing_line(bet: Bet, stakes: list[Stake], now: datetime, viewer: int) -> str:
     pot = sum(s.amount for s in stakes)
     people = len({s.user_id for s in stakes})
+    money_line = (
+        f"{Icon.WALLET} {money(pot)} from {embeds.plural(people, 'person', 'people')}"
+        if stakes
+        else f"{Icon.WALLET} No bets on it yet"
+    )
+    asked = escaped(embeds.clip(bet.question, LISTED_QUESTION)) if bet.question else "-"
     stage = (
         f"{Icon.TIME} Betting closes {embeds.relative(bet.closes_at)}"
         if bet.taking(now)
         else f"🏁 Betting closed, waiting for its {RESULT_LABEL.lower()}"
     )
-    line = (
-        f"{question(bet) or '-'}\n{stage}\n"
-        f"{Icon.WALLET} {money(pot)} from {embeds.plural(people, 'person', 'people')}"
-    )
+    line = f"**{asked}**\n{stage}\n{money_line}"
     mine = [s for s in stakes if s.user_id == viewer]
     if mine:
         have = money(sum(s.amount for s in mine))
-        line += f"\n-# You have {have} on {answer(bet, mine[0].side)}"
+        side = escaped(embeds.clip(bet.sides.get(mine[0].side, mine[0].side), 40))
+        line += f"\n-# You have {have} on {side}"
     return line
 
 
 def ongoing(
     guild_id: int, bets: list[tuple[Bet, list[Stake]]], now: datetime, viewer: int
 ) -> layout.Still:
-    """/bets: each bet not settled yet in this server, with a link to its card."""
+    """/bets: each bet not settled yet in this server, with a link to its card.
+    Up to OPEN_LIMIT (10) bets: 3 parts each, under Discord's 40, and
+    questions shortened so the text fits."""
     items: list[discord.ui.Item] = [layout.heading(f"{Icon.DICE} Bets going on")]
     if not bets:
         items.append(layout.text("No bets right now. Open one with `/bet`."))
     for bet, stakes in bets:
-        items.append(layout.divider())
         line = _ongoing_line(bet, stakes, now, viewer)
         url = card_url(guild_id, bet)
         items.append(

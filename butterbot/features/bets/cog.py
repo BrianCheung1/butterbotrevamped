@@ -43,6 +43,15 @@ YOUR_STAKE = (
 )
 
 
+def _can_see(interaction: discord.Interaction, bet: Bet) -> bool:
+    """Whether the viewer can see the bet's channel (a mods-only bet stays
+    hidden from /bets)."""
+    channel = interaction.guild.get_channel_or_thread(bet.channel_id or 0)
+    return (
+        channel is not None and channel.permissions_for(interaction.user).view_channel
+    )
+
+
 @dataclass
 class Sticky:
     """A bet's card, kept near the bottom of its chat until the bet ends
@@ -106,6 +115,7 @@ class Bets(EconomyRefusals, commands.Cog):
         found = [
             (bet, await self.service.repo.stakes(bet.id))
             for bet in await self.service.repo.open_in(interaction.guild.id)
+            if _can_see(interaction, bet)
         ]
         await interaction.response.send_message(
             view=views.ongoing(
