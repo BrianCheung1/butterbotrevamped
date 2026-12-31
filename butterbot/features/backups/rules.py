@@ -1,7 +1,7 @@
 """Database backups posted to Discord: what a snapshot is and its limits.
 No Discord, no database."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 # Discord's upload limit without server boosts is 10 MB; leave room for the
@@ -11,13 +11,20 @@ MAX_UPLOAD = 9_500_000
 # many it's time to move backups somewhere bigger.
 MAX_PARTS = 10
 
+LARGEST = 3  # tables listed by size
+
 
 @dataclass(frozen=True)
 class Snapshot:
     data: bytes  # the gzipped database
     raw_size: int  # bytes before compressing
-    players: int
     made_at: datetime
+    counts: dict[str, int] = field(default_factory=dict)  # COUNTS' keys
+    largest: list[tuple[str, int]] = field(default_factory=list)  # (table, bytes)
+
+    @property
+    def players(self) -> int:
+        return self.counts.get("players", 0)
 
     @property
     def size(self) -> int:
@@ -50,3 +57,14 @@ def size_text(size: int) -> str:
     if size < 1_000_000:
         return f"{size / 1000:.0f} KB"
     return f"{size / 1_000_000:.1f} MB"
+
+
+def change(key: str, now: dict[str, int], before: dict | None) -> str:
+    """ " (+42)" or " (-3)" since the last backup; "" when it's the same, or
+    there's nothing to compare with."""
+    if not before or key not in before or key not in now:
+        return ""
+    moved = now[key] - before[key]
+    if not moved:
+        return ""
+    return f" ({moved:+,})"

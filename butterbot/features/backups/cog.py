@@ -9,7 +9,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core import embeds
+from butterbot.core import cache, embeds
 from butterbot.core.checks import owner_command
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
@@ -22,6 +22,7 @@ from butterbot.features.backups.views import backup_embed, too_big_embed
 logger = setup_logger("Backups")
 
 KEY = "backups_channel_id"
+COUNTS_CACHE = "backup_counts"  # the last backup's counts, for the changes
 NIGHTLY = time(4, 45, tzinfo=UTC)  # after the midnight jobs, a quiet hour
 
 
@@ -48,6 +49,9 @@ class Backups(commands.Cog):
         if not channels:
             return 0
         snap = await snapshot(self.bot.database.connection, utcnow())
+        before = await cache.kept(COUNTS_CACHE)
+        if not isinstance(before, dict):
+            before = None
         if not snap.fits:
             logger.warning(
                 f"Backup is {size_text(snap.size)}, too big for Discord; not posted"
@@ -56,16 +60,18 @@ class Backups(commands.Cog):
         for channel in channels:
             try:
                 if snap.fits:
-                    embed = backup_embed(snap, reason)
+                    embed = backup_embed(snap, reason, before)
                     for name, data in snap.parts():  # the embed goes with the first
                         file = discord.File(io.BytesIO(data), name)
                         await channel.send(embed=embed, file=file)
                         embed = None
                 else:
-                    await channel.send(embed=too_big_embed(snap))
+                    await channel.send(embed=too_big_embed(snap, before))
                 posted += 1
             except discord.HTTPException as e:
                 logger.error(f"Couldn't post the backup in {channel.id}: {e}")
+        if posted:
+            await cache.keep(COUNTS_CACHE, snap.counts)  # the next one compares
         if snap.fits:
             logger.info(
                 f"Backup posted to {embeds.plural(posted, 'channel')}: {size_text(snap.size)}"
