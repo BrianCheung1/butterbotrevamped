@@ -116,7 +116,23 @@ def _backups() -> list[discord.Embed]:
     from butterbot.features.backups.rules import Snapshot
     from butterbot.features.backups.views import backup_embed
 
-    snap = Snapshot(b"0" * 480_000, 1_950_000, 7, utcnow())
+    counts = {
+        "players": 7,
+        "servers": 1,
+        "money": 84_200,
+        "valorant_players": 12,
+        "valorant_games": 940,
+        "tft_players": 3,
+        "tft_games": 40,
+        "movies": 5,
+        "bets": 2,
+        "lottery_tickets": 9,
+        "ledger": 310,
+    }
+    snap = Snapshot(
+        b"0" * 480_000, 1_950_000, utcnow(), counts,
+        [("valorant_rounds", 1_200_000), ("valorant_games", 600_000)],
+    )  # fmt: skip
     return [backup_embed(snap)]
 
 

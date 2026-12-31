@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import discord
 import pytest
 
+from butterbot.core import cache
 from butterbot.core.checks import is_owner_check
 from butterbot.features.backups import repository, rules
 from butterbot.features.backups.cog import KEY, Backups
@@ -21,12 +22,18 @@ from tests.fakes import FakeChannel
 NOW = datetime(2026, 12, 11, 4, 45, tzinfo=UTC)
 
 
+@pytest.fixture(autouse=True)
+def kept_counts(monkeypatch, tmp_path):
+    """The last backup's counts go to a temporary folder, not database/cache."""
+    monkeypatch.setattr(cache, "CACHE_DIR", tmp_path)
+
+
 async def test_a_snapshot_is_a_checked_gzipped_copy(db):
     economy = EconomyRepository(db)
     await economy.set_wallet(1, 500)
     await economy.set_wallet(2, 900)
     snap = await snapshot(db.connection, NOW)
-    assert snap.players == 2 and snap.fits
+    assert snap.players == 2 and snap.fits()
     assert snap.size < snap.raw_size  # compressed
     assert snap.filename() == "butterbot-2026-12-11-0445.db.gz"
 
@@ -101,7 +108,11 @@ async def test_the_backup_is_posted_as_a_file(setup):
     with closing(repository.unpack(file.fp.read())) as restored:
         assert restored.execute("SELECT balance FROM users").fetchone() == (500,)
     fields = {f.name: f.value for f in post["embed"].fields}
-    assert fields["👥 Players"] == "1" and "Integrity" in fields["✅ Check"]
+    assert fields["👥 People"] == "1 player • 1 server"
+    assert fields["💰 Money (wallets + banks)"] == "$500"
+    assert fields["🎯 Valorant"] == "0 players • 0 games"
+    assert fields["🧾 Money ledger"] == "1 entry"
+    assert "Integrity" in fields["✅ Check"]
     assert "deploy/README.md" in post["embed"].footer.text
 
 
@@ -123,9 +134,10 @@ async def test_a_big_backup_is_posted_in_parts_that_join_back(setup, monkeypatch
 
 def test_parts_cover_the_file_exactly(monkeypatch):
     monkeypatch.setattr(rules, "MAX_UPLOAD", 4)
-    snap = rules.Snapshot(b"0123456789", 20, 1, NOW)
-    assert snap.part_count == 3 and snap.fits
+    snap = rules.Snapshot(b"0123456789", 20, NOW)
+    assert snap.part_count() == 3 and snap.fits()
     assert [d for _, d in snap.parts()] == [b"0123", b"4567", b"89"]
+    assert snap.part_count(5) == 2
     monkeypatch.setattr(rules, "MAX_UPLOAD", 10)
     assert snap.parts() == [(snap.filename(), b"0123456789")]  # exactly one
 
@@ -161,3 +173,56 @@ def test_the_backups_type_is_owner_only_and_needs_attach_files():
     perms = discord.Permissions(view_channel=True, send_messages=True, embed_links=True)
     assert channel_rules.missing_permissions(perms) == []
     assert channel_rules.missing_permissions(perms, files=True) == ["Attach Files"]
+
+
+async def test_the_next_backup_shows_what_changed(setup):
+    cog, repo, channel = setup
+    await repo.set(1, KEY, 50)
+    await cog.post_backup()
+    first = {f.name: f.value for f in channel.sent[0]["embed"].fields}
+    assert "(" not in first["👥 People"]  # nothing to compare with yet
+    await EconomyRepository(cog.bot.database).set_wallet(2, 700)
+    await cog.post_backup()
+    embed = channel.sent[-1]["embed"]
+    fields = {f.name: f.value for f in embed.fields}
+    assert fields["👥 People"] == "2 players (+1) • 1 server"
+    assert fields["💰 Money (wallets + banks)"] == "$1,200 (+$700)"
+    assert "since the last backup" in embed.description
+
+
+def test_a_change_reads_as_a_signed_number():
+    assert rules.change("a", {"a": 50}, {"a": 8}) == " (+42)"
+    assert rules.change("a", {"a": 5}, {"a": 8}) == " (-3)"
+    assert rules.change("a", {"a": 5}, {"a": 5}) == ""
+    assert rules.change("a", {"a": 5}, None) == ""
+    assert rules.change("a", {"a": 5}, {"b": 1}) == ""
+
+
+async def test_the_biggest_tables_are_listed(db):
+    snap = await snapshot(db.connection, NOW)
+    assert len(snap.largest) <= rules.LARGEST
+    assert all(isinstance(t, str) and size > 0 for t, size in snap.largest)
+
+
+async def test_parts_too_big_for_discord_go_again_smaller(setup, monkeypatch):
+    """Discord refusing a part as too big (a server on the old 10 MB limit):
+    the backup goes again in the old, smaller parts."""
+    cog, repo, channel = setup
+    await repo.set(1, KEY, 50)
+    monkeypatch.setattr(rules, "MAX_UPLOAD", 100_000)
+    monkeypatch.setattr(rules, "OLD_UPLOAD", 4000)
+    sent = channel.send
+
+    async def send(**kwargs):
+        if len(kwargs["file"].fp.getvalue()) > 4000:
+            raise discord.HTTPException(
+                SimpleNamespace(status=413, reason="too big"), "too big"
+            )
+        return await sent(**kwargs)
+
+    channel.send = send
+    assert await cog.post_backup() == 1
+    assert len(channel.sent) > 1  # all in the smaller parts
+    joined = b"".join(p["file"].fp.read() for p in channel.sent)
+    with closing(repository.unpack(joined)) as restored:
+        assert restored.execute("SELECT balance FROM users").fetchone() == (500,)

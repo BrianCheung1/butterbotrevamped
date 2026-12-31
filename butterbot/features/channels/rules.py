@@ -116,7 +116,7 @@ TYPES = (
         "backups_channel_id",
         "Backups",
         "🗄️",
-        "A copy of the bot's database every night, so nothing is "
+        "A copy of the bot's database every 6 hours, so little is "
         "lost if the server goes down.",
         "It holds every player's game data: use a channel only you can see. "
         + OWNER_NOTE,
