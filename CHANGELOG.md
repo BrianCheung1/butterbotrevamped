@@ -24,6 +24,7 @@ A tidier /daily, and pick how many free lottery tickets to use.
   "Tonight's lottery jackpot is …".
 - 🎫 `/lottery`'s **Use free tickets** asks how many to use (all of them to start),
   and your own panel adds **Use amount…** between Use 1 free and Use all.
+
 ## 1.110.1 - 2026-12-31
 
 Buttons and forms that fail now say so.
