@@ -13,6 +13,16 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.114.0 - 2026-12-31
+
+Bet cards follow the chat while betting is open.
+
+### Changed
+
+- 🎲 While a bet takes stakes, its card moves back to the bottom of the chat once a
+  few messages have pushed it up (at most every 30 seconds), so it doesn't get lost
+  while people talk.
+
 ## 1.113.0 - 2026-12-31
 
 Bets: the result is posted at the bottom of the chat, and openers can bet too.

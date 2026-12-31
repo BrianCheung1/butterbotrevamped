@@ -17,6 +17,11 @@ WINDOW_MIN, WINDOW_MAX = 2, 60
 # so money can't stay stuck in a forgotten bet.
 GIVE_BACK_AFTER = timedelta(hours=6)
 CHECK_EVERY = 2  # minutes between the job's looks at waiting bets
+# While betting is open the card stays near the bottom of the chat: once this
+# many messages are under it, it's sent again (at most once per STICKY_GAP
+# seconds, so a busy chat doesn't churn it).
+STICKY_AFTER = 5
+STICKY_GAP = 30
 OPEN_LIMIT = 10  # bets waiting in one server at a time
 PER_PERSON = 2  # bets one person has waiting at a time
 MIN_ANSWERS, MAX_ANSWERS = 2, 5  # five fit in one row of buttons
