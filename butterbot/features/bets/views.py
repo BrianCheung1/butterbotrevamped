@@ -205,14 +205,19 @@ def placed_line(bet: Bet, side: str, amount: int, wallet: int) -> str:
     )
 
 
-def stake_title(bet: Bet, side: str) -> str:
-    return embeds.clip(f"Bet on {bet.sides.get(side, side)}", 45)  # a form's limit
+def stake_title(bet: Bet, side: str, have: int = 0) -> str:
+    """The stake form's title; `have`: what they already have on it."""
+    verb = "Add to" if have else "Bet on"
+    return embeds.clip(f"{verb} {bet.sides.get(side, side)}", 45)  # a form's limit
 
 
-def stake_description(bet: Bet, side: str, wallet: int) -> str:
-    return embeds.clip(
-        f"On {bet.sides.get(side, side)} • In your wallet: {money(wallet)}", 100
-    )
+def stake_description(bet: Bet, side: str, wallet: int, have: int = 0) -> str:
+    label = bet.sides.get(side, side)
+    if have:
+        text = f"You have {money(have)} on {label} • Wallet: {money(wallet)}"
+    else:
+        text = f"On {label} • In your wallet: {money(wallet)}"
+    return embeds.clip(text, 100)
 
 
 class BetForm(discord.ui.Modal):

@@ -17,7 +17,7 @@ from butterbot.core.replies import NO_PINGS, refuse
 from butterbot.core.scheduling import is_live, keep_running, start_jobs
 from butterbot.core.views import PRIVATE
 from butterbot.features.bets import rules, views
-from butterbot.features.bets.repository import Bet, BetClosed
+from butterbot.features.bets.repository import Bet, BetClosed, OtherSide
 from butterbot.features.bets.rules import Status
 from butterbot.features.bets.service import BetService, Closed
 from butterbot.features.economy import hints
@@ -167,6 +167,16 @@ class Bets(EconomyRefusals, commands.Cog):
             await refuse(interaction, BetClosed().message)
             await self._betting_closed(bet)  # if its timer hasn't yet
             return
+        mine = [
+            s for s in await self.service.repo.stakes(bet_id)
+            if s.user_id == interaction.user.id
+        ]  # fmt: skip
+        if mine and mine[0].side != side:  # before the form, not after it
+            await refuse(
+                interaction, OtherSide(views.answer(bet, mine[0].side)).message
+            )
+            return
+        have = sum(s.amount for s in mine)
         wallet = await self.bot.economy.repo.wallet(interaction.user.id)
         if wallet <= 0:  # nothing to bet: say how to get some, before the form
             hint = await hints.money_hint_for(
@@ -180,8 +190,8 @@ class Bets(EconomyRefusals, commands.Cog):
 
         await interaction.response.send_modal(
             AmountModal(
-                views.stake_title(bet, side),
-                views.stake_description(bet, side, wallet),
+                views.stake_title(bet, side, have),
+                views.stake_description(bet, side, wallet, have),
                 stake,
             )
         )

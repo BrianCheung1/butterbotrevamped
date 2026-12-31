@@ -284,8 +284,13 @@ async def test_minutes_out_of_range_are_refused(cog, bot):
 async def test_you_can_add_to_your_side_but_not_switch(cog, bot):
     _, card = await open_bet(cog, bot)
     await stake(cog, bot, card, A, "Win", "100")
+    await press(card, "Win", again := interaction(bot, A))
+    [form] = again.modals  # says what they already have
+    assert form.title == "Add to Win"
+    assert form.children[0].description == "You have $100 on Win • Wallet: $9,900"
     await stake(cog, bot, card, A, "Win", "100")
     switched = await stake(cog, bot, card, A, "Lose", "100")
+    assert not switched.modals  # refused at the click, before typing an amount
     [refusal] = switched.sent
     assert (
         refusal["ephemeral"]

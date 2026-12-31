@@ -24,6 +24,9 @@ Bet cards follow the chat until the result is in, and list who bet.
   for its result, so it doesn't get lost while people talk.
 - 🎲 The card lists who's on each answer and how much, biggest first (up to 8 names,
   then "and N more"). Nobody is pinged.
+- 🎲 Pressing your answer again says what you already have on it ("Add to Yes • You
+  have $1,000 on Yes"), and pressing the other answer is refused straight away,
+  before the form.
 
 ## 1.113.0 - 2026-12-31
 
