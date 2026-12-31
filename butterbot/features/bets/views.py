@@ -24,7 +24,7 @@ GONE = "Bets aren't running right now. Try again in a minute."
 STAKE, MANAGE, RESULT = "stake", "mod", "result"
 SHOWN_WINNERS = 5
 SHOWN_BETTORS = 8  # names under each answer; the rest are counted
-LISTED_QUESTION = 80  # a question's length in /bets, so ten bets fit
+LISTED_QUESTION = 80  # a question's length in /bet list, so ten bets fit
 
 
 class BetButton(
@@ -223,7 +223,7 @@ def stake_description(bet: Bet, side: str, wallet: int, have: int = 0) -> str:
 
 
 class BetForm(discord.ui.Modal):
-    """/bet: the question, its answers and how long betting stays open."""
+    """/bet start: the question, its answers and how long betting stays open."""
 
     def __init__(
         self,
@@ -413,7 +413,7 @@ class BetResult(_BetPanel):
         )  # fmt: skip
 
 
-# ---------------- /bets: the bets going on in a server ----------------
+# ---------------- /bet list: the bets going on in a server ----------------
 
 
 def card_url(guild_id: int, bet: Bet) -> str | None:
@@ -448,12 +448,12 @@ def _ongoing_line(bet: Bet, stakes: list[Stake], now: datetime, viewer: int) -> 
 def ongoing(
     guild_id: int, bets: list[tuple[Bet, list[Stake]]], now: datetime, viewer: int
 ) -> layout.Still:
-    """/bets: each bet not settled yet in this server, with a link to its card.
+    """/bet list: each bet not settled yet in this server, with a link to its card.
     Up to OPEN_LIMIT (10) bets: 3 parts each, under Discord's 40, and
     questions shortened so the text fits."""
     items: list[discord.ui.Item] = [layout.heading(f"{Icon.DICE} Bets going on")]
     if not bets:
-        items.append(layout.text("No bets right now. Open one with `/bet`."))
+        items.append(layout.text("No bets right now. Open one with `/bet start`."))
     for bet, stakes in bets:
         line = _ongoing_line(bet, stakes, now, viewer)
         url = card_url(guild_id, bet)

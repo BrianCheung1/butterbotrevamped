@@ -1,4 +1,4 @@
-"""/bet: anyone opens a pool bet from a form (question, choices, minutes);
+"""/bet start: anyone opens a pool bet from a form (question, choices, minutes);
 anyone bets from the card; whoever opened it (or a mod) posts the result."""
 
 import asyncio
@@ -45,7 +45,7 @@ YOUR_STAKE = (
 
 def _can_see(interaction: discord.Interaction, bet: Bet) -> bool:
     """Whether the viewer can see the bet's channel (a mods-only bet stays
-    hidden from /bets)."""
+    hidden from /bet list)."""
     channel = interaction.guild.get_channel_or_thread(bet.channel_id or 0)
     return (
         channel is not None and channel.permissions_for(interaction.user).view_channel
@@ -64,6 +64,10 @@ class Sticky:
 
 
 class Bets(EconomyRefusals, commands.Cog):
+    group = app_commands.Group(
+        name="bet", description="Pool bets on any question", guild_only=True
+    )
+
     def __init__(self, bot) -> None:
         self.bot = bot
         self.service: BetService = bot.bets
@@ -91,11 +95,10 @@ class Bets(EconomyRefusals, commands.Cog):
 
     # ---------------- Opening ----------------
 
-    @app_commands.command(
-        name="bet", description="Open a pool bet: your question and its choices."
+    @group.command(
+        name="start", description="Open a pool bet: your question and its choices."
     )
-    @app_commands.guild_only()
-    async def bet(self, interaction: discord.Interaction) -> None:
+    async def start(self, interaction: discord.Interaction) -> None:
         # The card is edited for hours: the bot itself must be in the server
         # (not only installed by someone).
         if not interaction.is_guild_integration() or interaction.channel is None:
@@ -104,11 +107,8 @@ class Bets(EconomyRefusals, commands.Cog):
         await self.service.check_can_open(interaction.guild.id, interaction.user.id)
         await interaction.response.send_modal(views.BetForm(self._open))
 
-    @app_commands.command(
-        name="bets", description="See the bets going on in this server."
-    )
-    @app_commands.guild_only()
-    async def bets(self, interaction: discord.Interaction) -> None:
+    @group.command(name="list", description="See the bets going on in this server.")
+    async def list_bets(self, interaction: discord.Interaction) -> None:
         if interaction.guild is None:
             await refuse(interaction, SERVER_ONLY)
             return

@@ -83,7 +83,7 @@ async def open_bet(cog, bot, minutes="", by=MOD):
 
 async def open_question(cog, bot, question, answers=None, by=OPENER, minutes=""):
     """A bet through the form; answers None keeps the form's Yes / No."""
-    await cog.bet.callback(cog, i := interaction(bot, by))
+    await cog.start.callback(cog, i := interaction(bot, by))
     [form] = i.modals
     fill(form, "question", question)
     if answers is not None:
@@ -250,7 +250,7 @@ async def refused_open(cog, bot, user):
     from butterbot.features.bets.service import TooManyOfYours
 
     with pytest.raises(TooManyOfYours):
-        await cog.bet.callback(cog, interaction(bot, user))
+        await cog.start.callback(cog, interaction(bot, user))
 
 
 async def test_the_form_starts_with_yes_no_and_five_minutes(cog, bot):
@@ -642,7 +642,7 @@ async def test_a_given_back_card_lists_nobody(cog, bot):
 
 
 async def test_bets_lists_whats_going_on_with_links(cog, bot):
-    await cog.bets.callback(cog, empty := interaction(bot, A))
+    await cog.list_bets.callback(cog, empty := interaction(bot, A))
     assert "No bets right now" in layout_text(empty.sent[0]["view"])
 
     first, card = await open_bet(cog, bot, minutes="30")
@@ -653,7 +653,7 @@ async def test_bets_lists_whats_going_on_with_links(cog, bot):
     await press(tools, "End betting now", interaction(bot, MOD))
     second = await bot.bets.repo.get(second.id)
 
-    await cog.bets.callback(cog, listed := interaction(bot, A))
+    await cog.list_bets.callback(cog, listed := interaction(bot, A))
     [reply] = listed.sent
     text = layout_text(reply["view"])
     assert reply["ephemeral"]
@@ -672,7 +672,7 @@ async def test_bets_lists_whats_going_on_with_links(cog, bot):
 async def test_bets_hides_bets_in_channels_you_cant_see(cog, bot):
     await open_bet(cog, bot)
     bot.channel.permissions_for = lambda member: SimpleNamespace(view_channel=False)
-    await cog.bets.callback(cog, listed := interaction(bot, A))
+    await cog.list_bets.callback(cog, listed := interaction(bot, A))
     assert "No bets right now" in layout_text(listed.sent[0]["view"])
 
 
@@ -680,7 +680,7 @@ async def test_bets_fits_a_full_server_of_long_bets(cog, bot):
     long = "Will " + "*" * 190 + "?"  # escaping doubles it
     for n in range(rules.OPEN_LIMIT):
         await open_question(cog, bot, long, "Yes\nNo", by=[MOD, A, B, C, OPENER][n % 5])
-    await cog.bets.callback(cog, listed := interaction(bot, A))
+    await cog.list_bets.callback(cog, listed := interaction(bot, A))
     assert layout_text(listed.sent[0]["view"]).count("Jump to bet") == 0  # links
     assert (
         len([c for c in items(listed.sent[0]["view"]) if getattr(c, "url", None)]) == 10
