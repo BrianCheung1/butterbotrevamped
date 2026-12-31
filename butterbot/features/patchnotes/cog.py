@@ -11,7 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from butterbot.core import embeds, lasting
+from butterbot.core import background, embeds, lasting
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
 from butterbot.features.patchnotes.service import PatchNoteService
@@ -47,7 +47,7 @@ class PatchNotes(commands.Cog):
         if self.started:
             return  # on_ready fires again on reconnects
         self.started = True
-        task = asyncio.create_task(self.announce())
+        task = background.run(self.announce(), "Patch notes announcement")
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 

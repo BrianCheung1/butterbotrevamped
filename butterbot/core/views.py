@@ -18,7 +18,7 @@ from functools import partial
 
 import discord
 
-from butterbot.core import activity
+from butterbot.core import activity, background
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import NO_PINGS, refuse
@@ -225,7 +225,7 @@ class OpenPanels:
         for old in lasting[: max(0, len(lasting) - self.limit)]:
             del self._open[id(old)]
             old.stop()
-            task = asyncio.get_running_loop().create_task(old.close())
+            task = background.run(old.close(), "Grey out an old panel")
             self._closing.add(task)
             task.add_done_callback(self._closing.discard)
 

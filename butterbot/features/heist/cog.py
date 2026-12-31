@@ -8,6 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core import background
 from butterbot.core.clock import utcnow
 from butterbot.core.logger import setup_logger
 from butterbot.core.replies import refuse
@@ -58,7 +59,7 @@ class HeistCog(commands.Cog, name="Heist"):
         except Exception:
             await self.service.call_off(heist)
             raise
-        task = asyncio.create_task(self._run(heist, view))
+        task = background.run(self._run(heist, view), "Heist countdown")
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
 

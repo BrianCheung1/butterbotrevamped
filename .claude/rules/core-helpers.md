@@ -55,6 +55,11 @@ Reuse these instead of writing them again. `tests/test_architecture.py` checks m
   (`features/valorant/emojis/`), uploaded by `load(bot, folder)` at startup;
   `get(name)` gives `"<:name:id>"` or "" until loaded, so put the icon beside the
   name (`labelled(icon, text)`), never instead of it. Never write an emoji id in code
+- `core.background.run(coro, name)` for work started outside a command or job (a
+  countdown, an announcement, a timer), never a bare `asyncio.create_task`: it keeps the
+  task and logs a failure at once as "Background: {name}" (a bare task's error is
+  reported late or never). A failed button, menu or form is answered and logged by
+  `admin/events.py` for every panel; a class that defines `on_error` handles its own
 - `core.activity` tells the error log what was running (command, panel click, job) and
   who started it: commands, `Owned` clicks and `keep_running` jobs set it, so an error a
   feature logs itself (`logger.error`) gets Who/Where/Options on its card. New ways in

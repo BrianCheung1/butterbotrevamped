@@ -111,3 +111,36 @@ def test_where_names_the_server_and_channel():
     i.guild = SimpleNamespace(name="Nostromo")
     i.channel = SimpleNamespace(name="general")
     assert where(i).startswith("[Nostromo][#general][")
+
+
+# ---------------- Buttons, menus and forms ----------------
+
+
+async def test_a_failed_click_is_logged_counted_and_answered(events, caplog):
+    await events.cog_load()
+    view = discord.ui.View()
+    button = discord.ui.Button(label="Refresh")
+    i = FakeInteraction()
+    await view.on_error(i, RuntimeError("boom"), button)  # what discord.py calls
+    [record] = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert record.command == "Refresh on View" and record.exc_info
+    assert events.bot.command_errors == 1
+    assert i.sent[0]["ephemeral"] and "reported" in i.sent[0]["embed"].description
+    await events.cog_unload()
+    assert discord.ui.View.on_error is not None
+
+
+async def test_a_failed_form_is_answered_too(events, caplog):
+    await events.cog_load()
+
+    class AskForm(discord.ui.Modal, title="Ask"):
+        pass
+
+    i = FakeInteraction()
+    await AskForm().on_error(i, sqlite3.DatabaseError("malformed"))
+    assert any(
+        r.command == "Form AskForm" for r in caplog.records if r.levelname == "ERROR"
+    )
+    assert any(r.levelname == "CRITICAL" for r in caplog.records)
+    assert i.sent[0]["ephemeral"]
+    await events.cog_unload()
