@@ -537,13 +537,20 @@ async def test_what_counts_as_chat_under_a_card(cog, bot, no_gap):
     assert (await bot.bets.repo.get(bet.id)).message_id != first  # /mine replies
 
 
-async def test_a_closed_bet_stays_where_it_was_sent(cog, bot, no_gap):
+async def test_a_card_waiting_for_its_result_follows_the_chat_too(cog, bot, no_gap):
     bet, card = await open_bet(cog, bot)
     tools = await tools_for(cog, bot, card, MOD)
     await press(tools, "End betting now", interaction(bot, MOD))
     closed = (await bot.bets.repo.get(bet.id)).message_id
+    await chat(cog, *[said()] * rules.STICKY_AFTER)
+    moved = await bot.bets.repo.get(bet.id)
+    assert moved.message_id != closed and moved.reposted
+    assert "Betting closed" in layout_text(bot.channel.sent[-1]["view"])
+    await pick(cog, bot, "Win", MOD)  # ended: the card stays put now
+    settled = (await bot.bets.repo.get(bet.id)).message_id
     await chat(cog, *[said()] * (rules.STICKY_AFTER * 2))
-    assert (await bot.bets.repo.get(bet.id)).message_id == closed
+    assert (await bot.bets.repo.get(bet.id)).message_id == settled
+    assert not cog._sticky
 
 
 async def test_a_stake_from_a_moved_card_draws_the_card_now(cog, bot, no_gap):

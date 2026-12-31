@@ -45,8 +45,8 @@ YOUR_STAKE = (
 
 @dataclass
 class Sticky:
-    """A card taking stakes, kept near the bottom of its chat (in memory: after
-    a restart it starts counting again)."""
+    """A bet's card, kept near the bottom of its chat until the bet ends
+    (in memory: after a restart it starts counting again)."""
 
     channel_id: int
     seen: int = 0  # messages under the card since it was sent
@@ -60,15 +60,14 @@ class Bets(EconomyRefusals, commands.Cog):
         self.service: BetService = bot.bets
         self._locks: dict[int, asyncio.Lock] = {}  # one card edit at a time
         self._timers: dict[int, asyncio.Task] = {}  # each bet's close, on time
-        self._sticky: dict[int, Sticky] = {}  # bets taking stakes, by id
+        self._sticky: dict[int, Sticky] = {}  # bets not ended yet, by id
 
     async def cog_load(self) -> None:
         views.BetButton.handler = self.pressed
         self.bot.add_dynamic_items(views.BetButton)
         start_jobs(self.bot, self.settle_bets)
-        now = self.service.clock()
         for bet in await self.service.repo.waiting():
-            if bet.taking(now) and bet.message_id is not None:
+            if bet.message_id is not None:
                 self._sticky[bet.id] = Sticky(bet.channel_id)
             if is_live(self.bot):  # a test bot never logs in to see them close
                 self._close_on_time(bet)
@@ -399,9 +398,10 @@ class Bets(EconomyRefusals, commands.Cog):
             now = self.service.clock()
             if bet.status != Status.OPEN or bet.taking(now) or bet.reposted:
                 return
-            self._sticky.pop(bet.id, None)  # moved once more, then left there
             if await self._send_again(bet):
                 logger.info(f"[BET] #{bet.id}: betting closed, card sent again")
+                if (sticky := self._sticky.get(bet.id)) is not None:
+                    sticky.seen, sticky.moved = 0, monotonic()
 
     async def _ended(self, closed: Closed) -> None:
         """Settled, cancelled or given back: send the card again at the bottom
@@ -445,8 +445,8 @@ class Bets(EconomyRefusals, commands.Cog):
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
-        """Count messages under each card taking stakes; enough of them send
-        it again at the bottom."""
+        """Count messages under each bet's card until the bet ends; enough of
+        them send it again at the bottom."""
         if not self._sticky:
             return
         own = self.bot.user is not None and message.author.id == self.bot.user.id
@@ -461,8 +461,8 @@ class Bets(EconomyRefusals, commands.Cog):
                 background.run(self._move_down(bet_id, sticky), f"Bet #{bet_id} card")
 
     async def _move_down(self, bet_id: int, sticky: Sticky) -> None:
-        """Send a card taking stakes again at the bottom, once STICKY_GAP has
-        passed since it last moved."""
+        """Send a bet's card again at the bottom, once STICKY_GAP has passed
+        since it last moved."""
         activity.start(activity.Activity(f"Moving bet #{bet_id}'s card down"))
         try:
             wait = rules.STICKY_GAP - (monotonic() - sticky.moved)
@@ -474,13 +474,15 @@ class Bets(EconomyRefusals, commands.Cog):
                 if self._sticky.get(bet_id) is not sticky:
                     return  # betting closed or the bet ended meanwhile
                 bet = await self.service.repo.get(bet_id)
-                if bet is None or not bet.taking(self.service.clock()):
+                if bet is None or bet.status != Status.OPEN:
                     self._sticky.pop(bet_id, None)
                     return
                 # Reset first: messages sent during the send land under the
                 # new card. A failed send waits STICKY_GAP too, not one a message.
                 sticky.seen, sticky.moved = 0, monotonic()
-                await self._send_again(bet, closing=False)
+                # Betting closed with no close repost yet: this one is it.
+                closing = not bet.taking(self.service.clock())
+                await self._send_again(bet, closing=closing)
         finally:
             sticky.moving = False
 
