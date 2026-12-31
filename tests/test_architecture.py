@@ -366,6 +366,24 @@ def test_background_work_goes_through_core_background():
     assert not found, f"Use core.background.run instead: {found}"
 
 
+def test_writes_commit_through_transactions():
+    """A bare commit() means a write outside db.transaction(): on the shared
+    connection it opens a transaction another task's BEGIN then trips over.
+    Migrations run alone, before anything else starts."""
+    found = [
+        _where(path, node)
+        for path, tree in _files()
+        if path.name not in ("database.py", "migrations.py")
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "commit"
+        and ast.unparse(node.func.value).split(".")[-1]
+        in ("connection", "conn", "_conn")
+    ]
+    assert not found, f"Write inside db.transaction() instead: {found}"
+
+
 # ---------------- Forms ----------------
 
 
