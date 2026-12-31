@@ -102,12 +102,13 @@ class BetService:
         """Add the typed minutes to betting (rules.BadForm if they don't
         fit); None once betting has stopped."""
         bet, now = await self.repo.get(bet_id), self.clock()
-        if bet is None or not bet.taking(now):
+        if bet is None or not bet.taking(now) or bet.reposted:
             return None
         left = (bet.closes_at - now).total_seconds() / 60
-        extra = rules.parse_extra(text, left)
+        since_open = (now - bet.opened_at).total_seconds() / 60
+        extra = rules.parse_extra(text, left, since_open)
         closes_at = bet.closes_at + timedelta(minutes=extra)
-        if not await self.repo.extend(bet_id, closes_at, now):
+        if not await self.repo.extend(bet_id, bet.closes_at, closes_at, now):
             return None
         return await self.repo.get(bet_id)
 

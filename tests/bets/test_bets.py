@@ -699,6 +699,11 @@ def test_add_time_fits_betting_within_an_hour_from_now():
             rules.parse_extra(typed, left=2)
     with pytest.raises(rules.BadForm):
         rules.parse_extra("1", left=60)
+    assert rules.parse_extra("10 mins", left=2) == 10
+    # at most 3 hours in all: 170 minutes in with 5 left, 5 more fit
+    assert rules.parse_extra("", left=5, since_open=170) == 5
+    with pytest.raises(rules.BadForm):
+        rules.parse_extra("1", left=5, since_open=175)
 
 
 async def add_time(cog, bot, card, typed: str, user=MOD):
@@ -744,3 +749,17 @@ async def test_a_new_close_time_gets_a_new_timer(cog, bot, monkeypatch):
     await asyncio.sleep(0)  # the old timer's cleanup runs
     assert old.cancelled() and cog._timers.get(bet.id) is new
     new.cancel()
+
+
+async def test_add_time_never_reopens_betting_a_mod_ended(cog, bot):
+    bet, card = await open_bet(cog, bot, by=OPENER)
+    tools = await tools_for(cog, bot, card, OPENER)
+    await press(tools, "Add time", click := interaction(bot, OPENER))
+    [form] = click.modals  # the form is open...
+    mod_tools = await tools_for(cog, bot, card, MOD)
+    await press(mod_tools, "End betting now", interaction(bot, MOD))  # ...meanwhile
+    ended = await bot.bets.repo.get(bet.id)
+    fill(form, "minutes", "10")
+    await form.on_submit(interaction(bot, OPENER))
+    assert (await bot.bets.repo.get(bet.id)).closes_at == ended.closes_at
+    assert "already ended" in layout_text(tools)

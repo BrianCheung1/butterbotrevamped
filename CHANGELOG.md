@@ -23,7 +23,8 @@ the rebuilt bot.
   when betting closes (or that it's waiting for its result), the pot, what you have
   on it, and a **Jump to bet** button to its card.
 - ⏱️ **Add time** in Manage bet keeps betting open longer: type the minutes (5 if
-  empty), up to an hour from now. The card shows the new closing time.
+  empty), up to an hour from now and 3 hours after the bet opened. The card shows
+  the new closing time.
 
 ### Changed
 

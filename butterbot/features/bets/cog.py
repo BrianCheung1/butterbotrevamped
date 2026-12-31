@@ -314,17 +314,25 @@ class Bets(EconomyRefusals, commands.Cog):
 
         async def add_time(click: discord.Interaction) -> None:
             now = await self.service.repo.get(bet.id) or panel.bet
+            if not now.taking(self.service.clock()) or now.reposted:
+                await refuse(click, "Betting has already ended.")
+                return
             left = views.time_left(now, self.service.clock())
             await click.response.send_modal(
                 views.AddTimeForm(left, self._checked(bet.id, added))
             )
 
         async def added(submitted: discord.Interaction, text: str) -> None:
-            try:
-                extended = await self.service.extend(bet.id, text)
-            except rules.BadForm as e:
-                await refuse(submitted, str(e))
-                return
+            # Under the bet's lock: the close timer and End betting now can't
+            # run halfway through, and the timer is replaced in the same step.
+            async with self._lock(bet.id):
+                try:
+                    extended = await self.service.extend(bet.id, text)
+                except rules.BadForm as e:
+                    await refuse(submitted, str(e))
+                    return
+                if extended is not None:
+                    self._retime(extended)
             panel.bet = extended or await self.service.repo.get(bet.id) or panel.bet
             panel.notice = Notice.info(
                 f"⏱️ Betting now closes {embeds.relative(extended.closes_at)}."
@@ -336,7 +344,6 @@ class Bets(EconomyRefusals, commands.Cog):
                 logger.info(
                     f"[BET] #{bet.id}: betting extended to {extended.closes_at}"
                 )
-                self._retime(extended)
                 await self._redraw(extended)
 
         panel = views.ManageBet(

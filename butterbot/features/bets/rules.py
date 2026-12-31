@@ -38,9 +38,18 @@ class BadForm(ValueError):
     """A form that can't open a bet; the message says what to fix."""
 
 
+def _minutes_text(text: str) -> str:
+    """'10', '10m', '10 min', '10 mins', '10 minutes' -> '10'."""
+    text = text.strip().lower()
+    for unit in ("minutes", "minute", "mins", "min", "m"):
+        if text.endswith(unit):
+            return text.removesuffix(unit).strip()
+    return text
+
+
 def parse_minutes(text: str) -> int:
     """The form's minutes; empty: WINDOW."""
-    text = text.strip().lower().removesuffix("m").removesuffix("min").strip()
+    text = _minutes_text(text)
     if not text:
         return WINDOW
     if not text.isdigit() or not WINDOW_MIN <= int(text) <= WINDOW_MAX:
@@ -52,23 +61,26 @@ def parse_minutes(text: str) -> int:
 
 
 EXTEND_BY = 5  # Add time's minutes when left empty
+# Add time keeps betting open at most WINDOW_MAX minutes from now, and at most
+# OPEN_AT_MOST after the bet opened, so a bet can't be kept open for good.
+OPEN_AT_MOST = timedelta(hours=3)
 
 
-def parse_extra(text: str, left: float) -> int:
-    """Add time's minutes (empty: EXTEND_BY), so betting closes at most
-    WINDOW_MAX minutes from now; `left`: minutes it has left now."""
-    text = text.strip().lower().removesuffix("m").removesuffix("min").strip()
-    most = max(int(WINDOW_MAX - left), 0)
+def parse_extra(text: str, left: float, since_open: float = 0) -> int:
+    """Add time's minutes (empty: EXTEND_BY); `left`: minutes betting has
+    left now; `since_open`: minutes since the bet opened."""
+    text = _minutes_text(text)
+    total = OPEN_AT_MOST.total_seconds() / 60
+    most = max(int(min(WINDOW_MAX - left, total - since_open - left)), 0)
     if most < 1:
         raise BadForm(
-            f"Betting already closes {WINDOW_MAX} minutes from now, the most."
+            f"Betting can't stay open longer: {WINDOW_MAX} minutes from now and "
+            f"{int(total // 60)} hours in all are the most."
         )
     if not text:
         return min(EXTEND_BY, most)
     if not text.isdigit() or not 1 <= int(text) <= most:
-        raise BadForm(
-            f"Add 1 to {most} minutes (betting stays open {WINDOW_MAX} at most)."
-        )
+        raise BadForm(f"Add 1 to {most} minutes.")
     return int(text)
 
 
