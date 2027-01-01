@@ -13,6 +13,22 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.123.0 - 2027-01-01
+
+Butterbot says hello when it joins a server, and `/help` has an invite button.
+
+### New
+
+- 👋 When Butterbot joins a server, it posts a welcome card: what it does, four commands
+  to try first, and a note for mods that nothing is posted until they pick channels.
+  **Set up channels** opens the notifications settings for mods, and **All commands**
+  opens `/help` for anyone.
+
+### Changed
+
+- 📖 The `/help` overview has an **Add to your server** button and says how many servers
+  Butterbot is in.
+
 ## 1.122.0 - 2027-01-01
 
 `/daily`, `/balance` and other replies are split into parts, so they're easier to read.

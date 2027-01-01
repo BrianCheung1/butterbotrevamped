@@ -54,7 +54,7 @@ GLOBAL_COMMANDS = {
 # plus the Valorant and TFT clean-up commands that moderators can use too.
 OWNER_COMMANDS = {
     "reload", "sync", "error-test", "restart", "backup", "bot-stats",
-    "player",
+    "player", "welcome",
 }  # fmt: skip
 MOD_COMMANDS = {"valorant-remove", "tft-remove"}
 DEV_COMMANDS = OWNER_COMMANDS | MOD_COMMANDS
