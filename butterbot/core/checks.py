@@ -53,7 +53,6 @@ DEV_GUILD = _dev_guild()
 
 
 OWNER_TAG = "🔒 Owner only: "  # starts an owner tool's description in Discord's list
-DEV_MOD_TAG = "🛡️ Mods: "  # a dev-server tool mods can use too
 
 
 def owner_command(command):

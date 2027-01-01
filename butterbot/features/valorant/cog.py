@@ -14,7 +14,7 @@ from discord.ext import commands, tasks
 from butterbot.core import app_emojis, background, cache
 from butterbot.core import lasting as lasting_screens
 from butterbot.core.checklist import Entry, RemoveChecklist
-from butterbot.core.checks import DEV_GUILD, DEV_MOD_TAG, is_owner_or_mod_check
+from butterbot.core.checks import owner_command
 from butterbot.core.clock import utcnow
 from butterbot.core.embeds import plural, relative, when
 from butterbot.core.layout import begin_refresh
@@ -748,12 +748,11 @@ class Valorant(commands.Cog):
         pied = await self.service.pi_board() if shown.counted else None
         return views.leaderboard_post(board, pied, shown, owner)
 
+    @owner_command
     @app_commands.command(
         name="valorant-remove",
-        description=DEV_MOD_TAG + "Remove players from the Valorant leaderboard.",
+        description="Remove players from the Valorant leaderboard.",
     )
-    @app_commands.guilds(DEV_GUILD)
-    @app_commands.check(is_owner_or_mod_check)
     async def remove(self, interaction: discord.Interaction) -> None:
         board = await self.service.leaderboard()
         entries = [

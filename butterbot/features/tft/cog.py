@@ -13,7 +13,7 @@ from discord.ext import commands, tasks
 from butterbot.core import app_emojis, background, cache, layout
 from butterbot.core import lasting as lasting_screens
 from butterbot.core.checklist import Entry, RemoveChecklist
-from butterbot.core.checks import DEV_GUILD, DEV_MOD_TAG, is_owner_or_mod_check
+from butterbot.core.checks import owner_command
 from butterbot.core.layout import begin_refresh
 from butterbot.core.logger import setup_logger
 from butterbot.core.pagination import forget, lasting
@@ -306,12 +306,10 @@ class Tft(commands.Cog):
         board = await self.service.leaderboard()
         return views.leaderboard_post(board, owner, layout.page_number(state))
 
+    @owner_command
     @app_commands.command(
-        name="tft-remove",
-        description=DEV_MOD_TAG + "Remove players from the TFT leaderboard.",
+        name="tft-remove", description="Remove players from the TFT leaderboard."
     )
-    @app_commands.guilds(DEV_GUILD)
-    @app_commands.check(is_owner_or_mod_check)
     async def remove(self, interaction: discord.Interaction) -> None:
         players = sorted(await self.repo.players(), key=lambda p: p["key"])
         entries = [

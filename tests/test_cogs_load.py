@@ -50,14 +50,12 @@ GLOBAL_COMMANDS = {
     "tft stats",
 }  # fmt: skip
 
-# Registered only in the development server: owner tools (owner_command),
-# plus the Valorant and TFT clean-up commands that moderators can use too.
+# Registered only in the development server: owner tools (owner_command).
 OWNER_COMMANDS = {
     "reload", "sync", "error-test", "restart", "backup", "bot-stats",
-    "player", "welcome",
+    "player", "welcome", "valorant-remove", "tft-remove",
 }  # fmt: skip
-MOD_COMMANDS = {"valorant-remove", "tft-remove"}
-DEV_COMMANDS = OWNER_COMMANDS | MOD_COMMANDS
+DEV_COMMANDS = OWNER_COMMANDS
 
 
 async def test_every_cog_loads_with_every_command(tmp_path):
@@ -136,7 +134,7 @@ async def test_settings_is_hidden_from_members_who_cant_time_out(tmp_path):
 
 
 async def test_owner_tools_are_owner_only_and_hidden(tmp_path):
-    from butterbot.core.checks import DEV_MOD_TAG, OWNER_TAG, is_owner_check
+    from butterbot.core.checks import OWNER_TAG, is_owner_check
 
     bot = MyBot(db_path=str(tmp_path / "test.db"))
     try:
@@ -152,9 +150,6 @@ async def test_owner_tools_are_owner_only_and_hidden(tmp_path):
             ), name
             assert command.description.startswith(OWNER_TAG), name  # in the list
             assert len(command.description) <= 100, name  # Discord's limit
-        for name in MOD_COMMANDS:
-            assert is_owner_check not in dev[name].checks
-            assert dev[name].description.startswith(DEV_MOD_TAG), name
     finally:
         await bot.close()
 
