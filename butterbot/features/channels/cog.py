@@ -1,10 +1,13 @@
-"""/settings notifications: choose what the bot posts where (panel in views.py)."""
+"""/settings notifications: choose what the bot posts where (panel in views.py),
+and the welcome card a server gets when the bot joins (welcome.py)."""
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
-from butterbot.core.checks import is_owner, is_owner_or_mod_check
+from butterbot.core import activity, replies
+from butterbot.core.checks import is_owner, is_owner_or_mod_check, owner_command
+from butterbot.core.logger import setup_logger
 from butterbot.features.channels import rules
 from butterbot.features.channels.service import ChannelService
 from butterbot.features.channels.views import (
@@ -12,12 +15,65 @@ from butterbot.features.channels.views import (
     Panel,
     fetch_uncached,
 )
+from butterbot.features.channels.welcome import WelcomeCard, welcome_channel
+
+logger = setup_logger("Channels")
 
 
 class Channels(commands.Cog):
     def __init__(self, bot) -> None:
         self.bot = bot
         self.service: ChannelService = bot.channels
+
+    async def cog_load(self) -> None:
+        # One copy, so old welcome cards' buttons still answer after a restart.
+        self.bot.add_view(self._welcome())
+
+    def _welcome(self) -> WelcomeCard:
+        return WelcomeCard(self._setup_click, self._help_click)
+
+    @commands.Cog.listener()
+    async def on_guild_join(self, guild: discord.Guild) -> None:
+        """A new server gets the welcome card, once."""
+        activity.start(activity.Activity("Welcoming a new server", where=guild.name))
+        logger.info(f"Joined {guild.name} ({guild.id}), {guild.member_count} members")
+        channel = welcome_channel(guild)
+        if channel is None:
+            logger.info(f"No channel to welcome {guild.id} in")
+            return
+        try:
+            await channel.send(view=self._welcome())
+        except discord.HTTPException as e:
+            logger.warning(f"Couldn't welcome {guild.id}: {e}")
+
+    @owner_command
+    @app_commands.command(
+        name="welcome", description="Post the card a new server gets, here."
+    )
+    async def welcome(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_message(view=self._welcome())
+
+    async def _setup_click(self, interaction: discord.Interaction) -> None:
+        if interaction.guild is None or not is_owner_or_mod_check(interaction):
+            await replies.refuse(
+                interaction,
+                "Only mods (members who can time people out) can set up the "
+                "bot's channels. Ask one to press this or run "
+                "`/settings notifications`.",
+            )
+            return
+        await self._open_panel(interaction)
+
+    async def _help_click(self, interaction: discord.Interaction) -> None:
+        info = self.bot.get_cog("Info")  # /help's screen, as the clicker's own
+        if info is None:
+            await replies.refuse(
+                interaction, "Help isn't loaded right now: try `/help`."
+            )
+            return
+        await interaction.response.send_message(
+            view=info.help(interaction.user.id), ephemeral=True
+        )
 
     # Hidden from members who can't time people out, matching each command's
     # check. Discord sets who sees a command on the group, never a subcommand;
@@ -35,6 +91,11 @@ class Channels(commands.Cog):
     )
     @app_commands.check(is_owner_or_mod_check)
     async def notifications(self, interaction: discord.Interaction) -> None:
+        await self._open_panel(interaction)
+
+    async def _open_panel(self, interaction: discord.Interaction) -> None:
+        """The notifications panel, privately (from the command or the welcome
+        card's Set up channels)."""
         # Looking up uncached channels can take longer than Discord waits.
         await interaction.response.defer(ephemeral=True, thinking=True)
         guild = interaction.guild

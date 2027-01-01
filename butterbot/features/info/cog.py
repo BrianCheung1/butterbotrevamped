@@ -6,7 +6,13 @@ from discord.ext import commands, tasks
 
 from butterbot.core import activity, embeds, lasting, layout
 from butterbot.core.scheduling import keep_running, start_jobs
-from butterbot.features.info.help import HELP_KEY, command_groups, help_post
+from butterbot.features.info.help import (
+    HELP_KEY,
+    OVERVIEW,
+    command_groups,
+    help_post,
+    invite_url,
+)
 from butterbot.features.info.rules import status_lines
 
 STATUS_EVERY = 3  # minutes each status line shows
@@ -57,14 +63,24 @@ class Info(commands.Cog):
     @app_commands.allowed_installs(guilds=True, users=True)
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
     async def help_command(self, interaction: discord.Interaction) -> None:
-        groups = command_groups(self.bot.tree)
-        await interaction.response.send_message(
-            view=help_post(interaction.user.id, groups, self.bot.version)
-        )
+        await interaction.response.send_message(view=self.help(interaction.user.id))
 
     async def _help_page(self, interaction: discord.Interaction, owner: int, key):
         """A section picked on /help, maybe after a restart."""
-        return help_post(owner, command_groups(self.bot.tree), self.bot.version, key)
+        return self.help(owner, key)
+
+    def help(self, owner: int, key: str = OVERVIEW) -> layout.Post:
+        """/help's screen, also opened by the welcome card's All commands."""
+        return help_post(
+            owner,
+            command_groups(self.bot.tree),
+            self.bot.version,
+            key,
+            servers=len(self.bot.guilds),
+            invite=invite_url(self.bot.application_id)
+            if self.bot.application_id
+            else None,
+        )
 
     @app_commands.command(name="ping", description="Check the bot's latency.")
     async def ping(self, interaction: discord.Interaction) -> None:
@@ -80,12 +96,7 @@ class Info(commands.Cog):
     @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
     async def invite(self, interaction: discord.Interaction) -> None:
         app = await self.bot.application_info()
-        url = discord.utils.oauth_url(
-            client_id=app.id,
-            permissions=discord.Permissions(administrator=True),
-            scopes=("bot", "applications.commands"),
-        )
-        await interaction.response.send_message(view=invite_card(url))
+        await interaction.response.send_message(view=invite_card(invite_url(app.id)))
 
 
 def invite_card(url: str) -> layout.Still:

@@ -6,7 +6,7 @@ from collections import defaultdict
 import discord
 from discord import app_commands
 
-from butterbot.core import lasting, layout
+from butterbot.core import embeds, lasting, layout
 from butterbot.core.checks import is_owner_or_mod_check
 
 OVERVIEW = "overview"  # Discord needs a non-empty option value
@@ -106,7 +106,9 @@ GETTING_STARTED = (  # shown on the overview
 )
 
 
-def overview_items(groups: dict[str, list], version: str | None = None) -> list:
+def overview_items(
+    groups: dict[str, list], version: str | None = None, servers: int = 0
+) -> list:
     """Getting started, then one short line per section (its commands are a
     pick away in the menu, so it fits a phone on one line), then the
     right-click menus."""
@@ -116,6 +118,8 @@ def overview_items(groups: dict[str, list], version: str | None = None) -> list:
     ]
     total = sum(len(c) for c in groups.values())
     about = f"Butterbot v{version} • " if version else ""
+    if servers:
+        about += f"In {embeds.plural(servers, 'server')} • "
     return [
         layout.heading("📖 Butterbot Help"),
         layout.text(GETTING_STARTED),
@@ -161,16 +165,21 @@ HELP_KEY = "help"  # /help's lasting screen (decision 0015)
 
 
 def help_post(
-    owner: int, groups: dict[str, list], version: str | None, key: str = OVERVIEW
+    owner: int,
+    groups: dict[str, list],
+    version: str | None,
+    key: str = OVERVIEW,
+    servers: int = 0,
+    invite: str | None = None,
 ) -> layout.Post:
-    """The overview, or one section's commands, with a menu to switch.
-    Lasting: the menu still works after a restart (its option is the section
-    it opens)."""
+    """The overview, or one section's commands, with a menu to switch, and on
+    the overview an Add to your server link. Lasting: the menu still works
+    after a restart (its option is the section it opens)."""
     found = sections(groups)
     if key not in found:
         key = OVERVIEW  # an old menu's section that has no commands now
     items = (
-        overview_items(groups, version)
+        overview_items(groups, version, servers)
         if key == OVERVIEW
         else section_items(key, groups)
     )
@@ -184,7 +193,20 @@ def help_post(
         for k, (icon, name, about) in choices[:25]
     ]  # fmt: skip
     menu = lasting.menu(HELP_KEY, owner, "s", options, "Choose a category...")
-    return layout.Post(layout.card(*items, layout.row(menu)))
+    rows = [layout.row(menu)]
+    if invite and key == OVERVIEW:
+        rows.append(layout.row(layout.button("Add to your server", url=invite)))
+    return layout.Post(layout.card(*items, *rows))
+
+
+def invite_url(app_id: int) -> str:
+    """Discord's add-a-bot page for Butterbot (Administrator, by the owner's
+    choice)."""
+    return discord.utils.oauth_url(
+        client_id=app_id,
+        permissions=discord.Permissions(administrator=True),
+        scopes=("bot", "applications.commands"),
+    )
 
 
 def command_groups(tree: app_commands.CommandTree) -> dict[str, list]:

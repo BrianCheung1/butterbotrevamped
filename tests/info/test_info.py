@@ -74,6 +74,14 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
 
         for key in ["overview", *found]:  # every page fits Discord's limits
             assert text(help_post(1, groups, "1.17.0", key))
+
+        url = "https://discord.com/oauth2/authorize?client_id=5"
+        home = help_post(1, groups, "1.17.0", servers=3, invite=url)
+        assert "-# Butterbot v1.17.0 • In 3 servers • " in text(home)
+        links = [c for c in home.walk_children() if getattr(c, "url", None)]
+        assert [(c.label, c.url) for c in links] == [("Add to your server", url)]
+        economy_page = help_post(1, groups, "1.17.0", "economy", 3, url)
+        assert not any(getattr(c, "url", None) for c in economy_page.walk_children())
     finally:
         for name in list(bot.extensions):
             await bot.unload_extension(name)
