@@ -10,7 +10,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from butterbot.core import activity, background, embeds, lookup
-from butterbot.core.checks import is_owner_or_mod_check
+from butterbot.core.checks import is_owner_check, is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
 from butterbot.core.notice import Notice
 from butterbot.core.replies import NO_PINGS, refuse
@@ -269,7 +269,10 @@ class Bets(EconomyRefusals, commands.Cog):
         await PRIVATE.keep(user_id, "bet-placed", None, message)
 
     async def _may_run(self, interaction: discord.Interaction, bet: Bet) -> bool:
-        """The opener or a mod, with no money on it (no settling your own bet)."""
+        """The opener or a mod, with no money on it (no settling your own bet),
+        or the bot owner, even with money on it."""
+        if is_owner_check(interaction):
+            return True
         opener = interaction.user.id == bet.created_by
         if not opener and not is_owner_or_mod_check(interaction):
             await refuse(interaction, TOOLS_FOR)
@@ -283,7 +286,9 @@ class Bets(EconomyRefusals, commands.Cog):
         """A panel button that checks again: they may have bet since it opened."""
 
         async def checked(click: discord.Interaction, *args) -> None:
-            if await self._has_stake(bet_id, click.user.id):
+            if not is_owner_check(click) and await self._has_stake(
+                bet_id, click.user.id
+            ):
                 await refuse(click, YOUR_STAKE)
                 return
             await run(click, *args)
