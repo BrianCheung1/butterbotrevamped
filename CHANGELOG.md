@@ -13,6 +13,23 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.122.0 - 2027-01-01
+
+`/daily`, `/balance` and other replies are split into parts, so they're easier to read.
+
+### Changed
+
+- 🎁 `/daily` is split into parts: what you got and your wallet, then your streak with
+  when the next claim is and what it pays, then the lottery. Without a streak bonus it
+  no longer shows a table that only repeats the reward.
+- 🏦 `/balance` and `/bank` put your money first, then the interest, then your daily
+  streak, with a line between each. The tip is at the bottom.
+- ⛏️ `/fish` and `/mine` show your wallet right after the pay, then your level and tool
+  after a gap. Without bonuses, the pay is on the same line as the find instead of a table.
+- 🕵️ `/steal` shows both wallets first, then the odds and the cooldowns after a gap.
+- 🎟️ The `/lottery` panel sets the last draw and past jackpots apart from tonight's
+  activity, and heist results set apart who escaped and who got caught.
+
 ## 1.121.0 - 2027-01-01
 
 `/valorant stats`, `/valorant mmr` and `/tft stats` say how to pick an account instead of opening a form.

@@ -7,7 +7,7 @@ import discord
 
 from butterbot.core import embeds, layout
 from butterbot.core.clock import utcnow
-from butterbot.core.embeds import Color, Icon, money, signed
+from butterbot.core.embeds import Color, Icon, money
 from butterbot.core.layout import OwnedLayout
 from butterbot.core.logger import setup_logger
 from butterbot.core.notice import Notice
@@ -118,57 +118,71 @@ class GiveConfirm(OwnedView):
         )
 
 
-def daily_embed(user: discord.abc.User, claim: DailyClaim) -> discord.Embed:
-    rows = [["Base", money(claim.base)]]
+def daily_card(
+    claim: DailyClaim, lottery: str | None = None, tip: str | None = None
+) -> layout.Still:
+    """/daily's public card, in parts: what was paid and the wallet, the
+    streak and the next claim, then the lottery's free ticket."""
+    paid = f"You got **{money(claim.total)}**"
     if claim.bonus:
-        rows.append(["Streak bonus", signed(claim.bonus)])
-    rows.append(["Total", money(claim.total)])
-    embed = embeds.success(
-        f"{Icon.GIFT} Daily reward claimed",
-        description=f"You received **{money(claim.total)}**!\n"
-        + embeds.table(rows, right={1}),
-        stamped=False,
-    )
-    streak_lines(embed, claim.streak, claim.best)
-    embeds.add_balance(embed, wallet=claim.balance, before=claim.balance - claim.total)
-    embeds.add_lines(
-        embed, embeds.fact(f"{Icon.TIME} Next claim", embeds.when(claim.next_claim_at))
-    )
+        paid += f" • {money(claim.base)} + {money(claim.bonus)} streak bonus"
+    top = [paid, f"**{Icon.WALLET} Wallet** " + embeds.wallet_line(
+        claim.balance, claim.balance - claim.total
+    )]  # fmt: skip
     if claim.streak_reset:
-        embed.color = Color.WARNING
-        embed.set_footer(text="⚠️ You missed a day, so your streak started over.")
-    return embed
-
-
-def streak_lines(embed: discord.Embed, streak: int, best: int = 0) -> None:
-    """The streak on one line; what tomorrow's claim pays and the best
-    streak in small text under it."""
-    base, next_bonus = rules.daily_reward(streak)
-    under = (
-        "Max streak bonus reached"
-        if streak > STREAK_GOAL
-        else f"Tomorrow's daily: {money(base + next_bonus)}"
-    )
-    if best > streak:
-        under += f" • best {embeds.plural(best, 'day')}"
-    embeds.add_lines(
-        embed,
-        embeds.fact(f"{Icon.STREAK} Streak", f"**{embeds.plural(streak, 'day')}**"),
-        f"-# {under}",
+        top.append("⚠️ You missed a day, so your streak started over.")
+    color = Color.WARNING if claim.streak_reset else Color.SUCCESS
+    return _daily(
+        f"{Icon.GIFT} Daily reward claimed",
+        top,
+        streak_text(claim.streak, claim.best, claim.next_claim_at),
+        lottery,
+        tip,
+        color,
     )
 
 
-def already_claimed_embed(
-    user: discord.abc.User, next_claim_at: datetime, profile: Profile
-) -> discord.Embed:
-    embed = embeds.make(
+def already_claimed_card(
+    next_claim_at: datetime,
+    profile: Profile,
+    lottery: str | None = None,
+    tip: str | None = None,
+) -> layout.Still:
+    """/daily again the same day, privately: where they stand instead."""
+    return _daily(
         f"{Icon.TIME} Already claimed today",
-        description=f"Come back {embeds.when(next_claim_at)}.",
-        color=Color.WARNING,
-        stamped=False,
+        [f"**{Icon.WALLET} Wallet** " + embeds.wallet_line(profile.wallet)],
+        streak_text(profile.streak, profile.best, next_claim_at),
+        lottery,
+        tip,
+        Color.WARNING,
     )
-    streak_lines(embed, profile.streak, profile.best)
-    return embeds.add_balance(embed, wallet=profile.wallet)
+
+
+def _daily(title, top, streak, lottery, tip, color) -> layout.Still:
+    # Parts: the money (and where more is), the streak, then the lottery.
+    items = [layout.heading(title), layout.text("\n".join(top))]
+    if tip:
+        items.append(layout.small(f"💡 {tip}"))
+    items += [layout.divider(), layout.text(streak)]
+    if lottery:
+        items += [layout.divider(), layout.text(lottery)]
+    return layout.Still(layout.card(*items, color=color))
+
+
+def streak_text(streak: int, best: int, next_claim_at: datetime) -> str:
+    """The streak (and the best one), then when the next claim is and what
+    it pays."""
+    base, next_bonus = rules.daily_reward(streak)
+    line = f"**{Icon.STREAK} Streak** **{embeds.plural(streak, 'day')}**"
+    if best > streak:
+        line += f" • best {embeds.plural(best, 'day')}"
+    if streak > STREAK_GOAL:
+        line += " • max bonus"
+    return (
+        f"{line}\n**{Icon.TIME} Next claim** {embeds.when(next_claim_at)} • "
+        f"pays {money(base + next_bonus)}"
+    )
 
 
 def interest_card(paid: InterestPaid) -> layout.Still:
@@ -288,33 +302,38 @@ def bank_card(
             head += f"\n**{shown.label}**"
     if notice:
         head += f"\n{notice}"
-    lines = (
-        f"**{Icon.WALLET} Wallet** {embeds.wallet_line(wallet, wallet + change)}\n"
+    money_lines = [
+        f"**{Icon.WALLET} Wallet** {embeds.wallet_line(wallet, wallet + change)}",
         f"**{Icon.BANK} Bank (Level {bank.level})** "
-        + embeds.bank_line(bank.balance, bank.cap, before=bank.balance - change)
-    )
+        + embeds.bank_line(bank.balance, bank.cap, before=bank.balance - change),
+    ]
     if profile is not None:
-        streak = embeds.plural(profile.streak, "day")
-        if profile.best > profile.streak:
-            streak += f" (best {profile.best})"
-        lines += (
-            f"\n**{Icon.NET_WORTH} Net worth** **{money(wallet + bank.balance)}**"
-            f"\n**{Icon.STREAK} Daily streak** {streak}"
+        money_lines.append(
+            f"**{Icon.NET_WORTH} Net worth** **{money(wallet + bank.balance)}**"
         )
-    hint = None
-    if daily_ready is not None:
-        hint = rules.balance_tip(daily_ready)
-    return layout.card(
+    items = [
         layout.top(head, user.display_avatar.url, f"{user.display_name}'s avatar"),
         layout.divider(),
-        layout.text(lines),
-        *([layout.text(f"💡 {hint}")] if hint else []),
+        layout.text("\n".join(money_lines)),
+        layout.divider(),  # the bank's interest, with how the bank works
         layout.text(f"**📈 Interest** {interest_line(bank, now or utcnow())}"),
         layout.small(
-            "Interest is paid every night • Steals can't touch your bank • "
-            "Bigger banks are in /shop"
+            "Paid every night • Steals can't touch your bank • Bigger banks are "
+            "in /shop"
         ),
-    )
+    ]
+    if profile is not None:
+        streak = (
+            f"**{Icon.STREAK} Daily streak** {embeds.plural(profile.streak, 'day')}"
+        )
+        if profile.best > profile.streak:
+            streak += f" • best {embeds.plural(profile.best, 'day')}"
+        items += [layout.divider(), layout.text(streak)]
+    if daily_ready is not None:  # your own: where more money is
+        if profile is None:
+            items.append(layout.divider())
+        items.append(layout.small(f"💡 {rules.balance_tip(daily_ready)}"))
+    return layout.card(*items)
 
 
 def moved_notice(action: str, moved: Moved, asked: int, bank: BankAccount) -> str:

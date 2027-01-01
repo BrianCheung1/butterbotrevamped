@@ -6,8 +6,7 @@ from datetime import UTC, datetime, timedelta
 from butterbot.core import embeds
 from butterbot.core.embeds import Color
 from butterbot.features.economy.repository import BankAccount
-from butterbot.features.economy.service import DailyClaim
-from butterbot.features.economy.views import bank_card, daily_embed, give_embed
+from butterbot.features.economy.views import bank_card, give_embed
 from butterbot.features.heist.service import Heist, HeistResult
 from butterbot.features.heist.views import lobby_items, results_card
 from butterbot.features.steal.repository import StealOutcome
@@ -80,17 +79,6 @@ def test_give_shows_both_wallets():
     assert embed.author.name is None and embed.timestamp is None  # Discord shows both
     assert values["💰 Your wallet"] == "**$450** (−$50)"
     assert values["💰 bob's wallet"] == "**$150** (+$50)"
-
-
-def test_daily_shows_next_claim_and_reset_warning():
-    next_claim = datetime(2026, 12, 10, tzinfo=UTC)
-    claim = DailyClaim(1000, 0, 1, 5000, True, next_claim)
-    embed = daily_embed(FakeUser(), claim)
-    values = facts(embed)
-    assert "Total  $1,000" in embed.description  # the reward table
-    assert f"<t:{int(next_claim.timestamp())}:R>" in values["⏳ Next claim"]
-    assert embed.color == Color.WARNING
-    assert "streak started over" in embed.footer.text
 
 
 def test_steal_shows_both_wallets_and_cooldowns():
@@ -230,3 +218,11 @@ def test_ranks_are_cut_short_for_a_board_box():
     assert embeds.short_rank("Platinum II") == "Plat II"
     assert embeds.short_rank("Radiant") == "Radiant"
     assert embeds.player_name("b_o_b#NA1") == "b\\_o\\_b#NA1"  # no italics
+
+
+def test_a_new_part_starts_after_a_blank_line():
+    embed = embeds.make(description="Top")
+    embeds.add_part(embed, "a", "", "b")
+    assert embed.description == "Top\n\na\nb"
+    assert embeds.add_part(embeds.make(), "only").description == "only"
+    assert embeds.add_part(embeds.make(description="x"), "").description == "x"

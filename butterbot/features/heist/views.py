@@ -76,6 +76,8 @@ def results_card(results: list[HeistResult], rng: random.Random) -> layout.Still
             )
         )
     if losers:
+        if winners:
+            items.append(layout.divider())
         items.append(
             layout.text(
                 f"**🚔 Caught ({len(losers)})**\n"

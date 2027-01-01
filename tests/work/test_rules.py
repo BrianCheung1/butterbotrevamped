@@ -112,3 +112,22 @@ def test_screens_show_the_real_level_bonus():
     assert "Level 40%  +$40" in earnings
     assert "\nCoal       $100\n" in earnings  # the find, not "Catch"
     assert "**40%**" in views.level_up_embed(FakeUser(), result).description
+
+
+def test_a_find_without_bonuses_says_its_worth_in_the_line():
+    """No bonuses: no table that only repeats the pay. The wallet follows
+    the pay, then the level and tool after a blank line."""
+    from butterbot.features.work import views
+    from butterbot.features.work.repository import WorkRecord
+    from butterbot.features.work.service import WorkResult
+    from tests.fakes import FakeUser
+
+    record = WorkRecord(0, 0, 100, True, rules.pay(100, 0, 0.0), 1_000)
+    result = WorkResult(
+        rules.WorkType.MINING, rules.Catch("Coal", 100, 5), record, None
+    )
+    text = views.work_embed(FakeUser(), result).description
+    assert text.startswith("You mined a **Coal** worth **$100**!\n💰 Wallet")
+    assert "```" not in text
+    money_part, level_part = text.split("\n\n")
+    assert "Level 0" in level_part and "Tool" in level_part
