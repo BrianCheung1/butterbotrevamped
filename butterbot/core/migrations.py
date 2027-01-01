@@ -45,6 +45,7 @@ ADDED_COLUMNS = {
         "error_log_channel_id": "INTEGER",
         "crash_log_channel_id": "INTEGER",
         "backups_channel_id": "INTEGER",
+        "servers_channel_id": "INTEGER",
         "mod_log_events": "TEXT",
         "leaderboard_events": "TEXT",
         "movie_board_channel_id": "INTEGER",

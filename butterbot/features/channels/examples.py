@@ -112,6 +112,17 @@ def _crash_log(guild) -> list[discord.Embed]:
     ]
 
 
+def _servers(guild) -> list[discord.Embed]:
+    """A made-up server joining (not this one: it's already here)."""
+    from types import SimpleNamespace
+
+    from butterbot.features.channels.welcome import server_note
+
+    owner = getattr(guild, "owner_id", None)
+    other = SimpleNamespace(name="Pizza Friends", id=1, member_count=42, owner_id=owner)
+    return [server_note(other, joined=True, servers=4, added_by=owner)]
+
+
 def _backups() -> list[discord.Embed]:
     from butterbot.features.backups.rules import Snapshot
     from butterbot.features.backups.views import backup_embed
@@ -152,6 +163,8 @@ async def example_posts(key: str, bot=None, guild=None) -> list[Example]:
         found = _crash_log(guild)
     elif key == "backups_channel_id":
         found = _backups()  # the real post also has the .db.gz file
+    elif key == "servers_channel_id":
+        found = _servers(guild)
     else:
         found = []
     name = channel_type(key).name

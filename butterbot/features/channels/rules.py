@@ -57,6 +57,8 @@ class ChannelType:
 
 
 MOD_LOG = "mod_log_channel_id"
+SERVERS = "servers_channel_id"
+ERROR_LOG = "error_log_channel_id"
 LEADERBOARDS = "leaderboard_announcements_channel_id"
 OWNER_NOTE = "Only you, the bot owner, see this option."
 TYPES = (
@@ -123,6 +125,16 @@ TYPES = (
         private=True,
         owner_only=True,
         needs_files=True,
+    ),
+    ChannelType(
+        SERVERS,
+        "Servers",
+        "🌐",
+        "A note when Butterbot joins or leaves a server: its name, members, "
+        "owner and who added it.",
+        f"Until it's set, these go to the error log. {OWNER_NOTE}",
+        private=True,
+        owner_only=True,
     ),
 )
 BY_KEY = {t.key: t for t in TYPES}
