@@ -330,6 +330,7 @@ CREATE TABLE IF NOT EXISTS guild_settings (
     error_log_channel_id INTEGER,
     crash_log_channel_id INTEGER,
     backups_channel_id INTEGER,
+    servers_channel_id INTEGER,  -- the owner's: the bot joined or left a server
     mod_log_events TEXT,  -- comma-separated event keys; NULL: every event
     leaderboard_events TEXT,  -- the same, for the Daily leaderboards posts
     movie_board_channel_id INTEGER,  -- the board from before movie_boards,

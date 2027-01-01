@@ -1,11 +1,12 @@
 """The card a server gets when Butterbot joins: what it does, what to try
-first, and that nothing is posted until a mod picks channels."""
+first, and that nothing is posted until a mod picks channels. Also the note
+the owner gets when the bot joins or leaves a server."""
 
 from collections.abc import Awaitable, Callable
 
 import discord
 
-from butterbot.core import layout
+from butterbot.core import embeds, layout
 from butterbot.core.embeds import Color
 
 SETUP_ID = "welcome:setup"  # fixed: the card's buttons work after a restart
@@ -79,3 +80,32 @@ def welcome_channel(guild: discord.Guild) -> discord.TextChannel | None:
         if perms.view_channel and perms.send_messages:
             return channel
     return None
+
+
+def server_note(
+    guild: discord.Guild,
+    *,
+    joined: bool,
+    servers: int,
+    added_by: int | None = None,
+) -> discord.Embed:
+    """For the owner's Servers channel: which server, how big, whose, and
+    how many the bot is in now."""
+    fact = embeds.fact
+    if joined:
+        embed = embeds.success("Joined a server", stamped=False)
+    else:
+        embed = embeds.warning("Left a server", stamped=False)
+    since = getattr(guild.me, "joined_at", None) if not joined else None
+    return embeds.add_lines(
+        embed,
+        fact(
+            "🏠 Server",
+            f"**{discord.utils.escape_markdown(guild.name)}** (`{guild.id}`)",
+        ),
+        fact("👥 Members", f"**{guild.member_count or 0:,}**"),
+        fact("👑 Owner", f"<@{guild.owner_id}>") if guild.owner_id else "",
+        fact("➕ Added by", f"<@{added_by}>") if added_by else "",
+        fact("⏳ Here since", embeds.date(since)) if since else "",
+        fact("🌐 Now in", f"**{embeds.plural(servers, 'server')}**"),
+    )

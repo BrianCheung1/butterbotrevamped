@@ -15,7 +15,11 @@ from butterbot.features.channels.views import (
     Panel,
     fetch_uncached,
 )
-from butterbot.features.channels.welcome import WelcomeCard, welcome_channel
+from butterbot.features.channels.welcome import (
+    WelcomeCard,
+    server_note,
+    welcome_channel,
+)
 
 logger = setup_logger("Channels")
 
@@ -34,17 +38,54 @@ class Channels(commands.Cog):
 
     @commands.Cog.listener()
     async def on_guild_join(self, guild: discord.Guild) -> None:
-        """A new server gets the welcome card, once."""
+        """A new server gets the welcome card, once, and the owner hears."""
         activity.start(activity.Activity("Welcoming a new server", where=guild.name))
         logger.info(f"Joined {guild.name} ({guild.id}), {guild.member_count} members")
         channel = welcome_channel(guild)
         if channel is None:
             logger.info(f"No channel to welcome {guild.id} in")
-            return
+        else:
+            try:
+                await channel.send(view=self._welcome())
+            except discord.HTTPException as e:
+                logger.warning(f"Couldn't welcome {guild.id}: {e}")
+        added_by = await self._added_by(guild)
+        await self._tell_owner(server_note(
+            guild, joined=True, servers=len(self.bot.guilds), added_by=added_by
+        ))  # fmt: skip
+
+    @commands.Cog.listener()
+    async def on_guild_remove(self, guild: discord.Guild) -> None:
+        """Kicked, or the server was deleted: the owner hears. The server's
+        data stays, in case it adds the bot back."""
+        activity.start(activity.Activity("A server removed the bot", where=guild.name))
+        logger.info(f"Left {guild.name} ({guild.id})")
+        await self._tell_owner(
+            server_note(guild, joined=False, servers=len(self.bot.guilds))
+        )
+
+    async def _added_by(self, guild: discord.Guild) -> int | None:
+        """Who added the bot, from the audit log (None without View Audit Log)."""
         try:
-            await channel.send(view=self._welcome())
-        except discord.HTTPException as e:
-            logger.warning(f"Couldn't welcome {guild.id}: {e}")
+            async for entry in guild.audit_logs(
+                limit=5, action=discord.AuditLogAction.bot_add
+            ):
+                if entry.target and entry.target.id == self.bot.user.id:
+                    return entry.user.id if entry.user else None
+        except discord.HTTPException:
+            pass
+        return None
+
+    async def _tell_owner(self, note: discord.Embed) -> None:
+        """The owner's Servers channel, or the error log until one is set."""
+        channels, _ = await self.service.channels_for(
+            self.bot, rules.SERVERS, rules.ERROR_LOG
+        )
+        for channel in channels:
+            try:
+                await channel.send(embed=note)
+            except discord.HTTPException as e:
+                logger.warning(f"Couldn't post a server note: {e}")
 
     @owner_command
     @app_commands.command(

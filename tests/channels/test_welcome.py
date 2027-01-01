@@ -40,6 +40,14 @@ class Guild:
     def get_member(self, user_id):
         return next((m for m in self.members if m.id == user_id), None)
 
+    owner_id, adder = 50, None
+
+    async def audit_logs(self, limit, action):
+        """Who added the bot: the adder, or Forbidden (no View Audit Log)."""
+        if self.adder is None:
+            raise discord.Forbidden(SimpleNamespace(status=403, reason=""), "no")
+        yield SimpleNamespace(target=SimpleNamespace(id=999), user=self.adder)
+
 
 def test_the_card_goes_to_the_system_channel_first():
     first, system = Channel(1, 0), Channel(2, 5)
@@ -104,3 +112,35 @@ async def test_all_commands_opens_help_privately(db):
     i = _click(bot, Guild(Channel(1, 0)), FakeUser(7))
     await press(cog._welcome(), "All commands", i)
     assert i.sent[0] == {"view": help_screen, "ephemeral": True}
+
+
+async def test_the_owner_hears_when_the_bot_joins_or_leaves(db):
+    """The note goes to the owner's Servers channel, or the error log."""
+    from butterbot.features.channels import rules
+
+    bot = FakeBot(db)
+    bot.guilds = [object(), object()]
+    log = Channel(77, 0)
+    posted = []
+
+    async def channels_for(client, key, fallback=None):
+        posted.append((key, fallback))
+        return [log], []
+
+    bot.channels.channels_for = channels_for
+    cog = Channels(bot)
+    guild = Guild(Channel(1, 0))
+    guild.adder = SimpleNamespace(id=8)
+    await cog.on_guild_join(guild)
+    assert posted == [(rules.SERVERS, rules.ERROR_LOG)]
+    [note] = [m["embed"] for m in log.sent]
+    assert note.title.endswith("Joined a server")
+    assert "**Test server** (`1`)" in note.description
+    assert "➕ Added by • <@8>" in note.description
+    assert "👑 Owner • <@50>" in note.description
+    assert "🌐 Now in • **2 servers**" in note.description
+
+    guild.me = SimpleNamespace(joined_at=None)
+    await cog.on_guild_remove(Guild(Channel(1, 0)))  # no audit log: no adder
+    left = log.sent[-1]["embed"]
+    assert left.title.endswith("Left a server") and "Added by" not in left.description
