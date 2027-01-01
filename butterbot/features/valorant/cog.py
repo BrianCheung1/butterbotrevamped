@@ -100,7 +100,7 @@ def error_title(error: Exception) -> str:
 
 
 async def _answer(interaction: discord.Interaction, **send) -> discord.Message:
-    """Reply, also after a defer (the form's "Save as my account" links first)."""
+    """Reply as the interaction's answer, or as a follow-up if it's answered."""
     if interaction.response.is_done():
         return await interaction.followup.send(wait=True, **send)
     await interaction.response.send_message(**send)
