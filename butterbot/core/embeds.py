@@ -375,6 +375,15 @@ def add_lines(embed: discord.Embed, *lines: str) -> discord.Embed:
     return embed
 
 
+def add_part(embed: discord.Embed, *lines: str) -> discord.Embed:
+    """Lines starting a new part of a one-off reply, after a blank line:
+    an embed has no dividers, so this is where a card would put one."""
+    text = "\n".join(line for line in lines if line)
+    if text and embed.description:
+        embed.description += "\n"
+    return add_lines(embed, text)
+
+
 def add_balance(
     embed: discord.Embed,
     *,

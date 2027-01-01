@@ -11,7 +11,6 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from butterbot.core import embeds
 from butterbot.core.embeds import money
 from butterbot.core.layout import Still
 from butterbot.core.logger import setup_logger
@@ -28,12 +27,10 @@ from butterbot.features.lottery import views as lottery_views
 logger = setup_logger("Economy")
 
 
-def _lottery_section(embed: discord.Embed, status, new: bool) -> None:
-    """The /daily card's lottery part, in its own section under the streak."""
-    embed.add_field(
-        name=lottery_views.DAILY_TITLE,
-        value=lottery_views.daily_line(status, new=new),
-        inline=False,
+def _lottery_text(status, new: bool) -> str:
+    """The /daily card's lottery part: its heading, then the free ticket."""
+    return f"**{lottery_views.DAILY_TITLE}**\n" + lottery_views.daily_line(
+        status, new=new
     )
 
 
@@ -157,19 +154,21 @@ class Economy(EconomyRefusals, commands.Cog):
         except AlreadyClaimed as e:
             # Not a bare error: show where they stand, privately.
             profile = await self.economy.profile(user_id)
-            embed = views.already_claimed_embed(interaction.user, e.next_reset, profile)
-            embeds.add_lines(embed, rules.tip(f"{rules.EARN_MORE} until then"))
+            lottery_text = None
             if lottery is not None:
                 new = await lottery.catch_up_daily_ticket(user_id)
-                _lottery_section(embed, await lottery.status(user_id), new)
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+                lottery_text = _lottery_text(await lottery.status(user_id), new)
+            card = views.already_claimed_card(
+                e.next_reset, profile, lottery_text, f"{rules.EARN_MORE} until then"
+            )
+            await interaction.response.send_message(view=card, ephemeral=True)
             return False
         logger.info(f"[DAILY] {user_id}: {claim.total}, streak {claim.streak}")
-        embed = views.daily_embed(interaction.user, claim)
-        embeds.add_lines(embed, rules.tip(rules.EARN_MORE))
+        lottery_text = None
         if lottery is not None:
-            _lottery_section(embed, await lottery.daily_ticket(user_id), new=True)
-        await interaction.response.send_message(embed=embed)
+            lottery_text = _lottery_text(await lottery.daily_ticket(user_id), new=True)
+        card = views.daily_card(claim, lottery_text, rules.EARN_MORE)
+        await interaction.response.send_message(view=card)
         return True
 
     async def _claim_from_reminder(self, interaction: discord.Interaction) -> None:

@@ -18,8 +18,8 @@ from butterbot.features.work.service import Purchase, WorkResult, WorkService
 
 
 def work_embed(user: discord.abc.User, result: WorkResult) -> discord.Embed:
-    """What they caught, the pay adding up in a small table, then one line
-    each for the level, the wallet and the tool."""
+    """Two parts: what they caught, the pay (a small table when bonuses add
+    up to it) and the wallet; then the level and the tool."""
     kind, rec, catch = result.kind, result.record, result.catch
     # The find itself names the first row ("Coal", "Tropical fish"): "Catch"
     # made no sense for mining
@@ -31,28 +31,30 @@ def work_embed(user: discord.abc.User, result: WorkResult) -> discord.Embed:
     if rec.pay.tool_bonus:
         tool_pct = int(rules.tool_bonus(result.tool) * 100)
         rows.append([f"Tool {tool_pct}%", signed(rec.pay.tool_bonus)])
-    rows.append(["Total", money(rec.pay.total)])
+    found = f"You {kind.past_tense} a **{catch.item}**"
+    if len(rows) > 1:  # bonuses: show the sum
+        rows.append(["Total", money(rec.pay.total)])
+        found += "!\n" + embeds.table(rows, right={1})
+    else:
+        found += f" worth **{money(rec.pay.total)}**!"
     embed = embeds.success(
-        f"{kind.emoji} {kind.title}",
-        description=f"You {kind.past_tense} a **{catch.item}**!\n"
-        + embeds.table(rows, right={1}),
-        stamped=False,
+        f"{kind.emoji} {kind.title}", description=found, stamped=False
     )
+    embeds.add_balance(embed, wallet=rec.balance, before=result.prev_balance)
     tool = (
         rules.tool_display_name(result.tool)
         if result.tool
         else "none, buy one in /shop"
     )
-    embeds.add_lines(
+    embeds.add_part(
         embed,
         embeds.fact(
             f"{Icon.XP} Level {rec.level}",
             f"`{embeds.progress_bar(rec.xp, rec.next_level_xp)}` +{catch.xp} XP",
         ),
         f"-# {rec.xp:,} / {rec.next_level_xp:,} XP to level {rec.level + 1}",
+        embeds.fact(f"{Icon.TOOL} Tool", tool),
     )
-    embeds.add_balance(embed, wallet=rec.balance, before=result.prev_balance)
-    embeds.add_lines(embed, embeds.fact(f"{Icon.TOOL} Tool", tool))
     if result.daily_ready:
         embeds.add_lines(embed, economy_rules.tip("/daily is ready too"))
     return embed

@@ -1,6 +1,7 @@
 """/give, /daily, /balance and /bank run end to end against a test
 database: who sees what, and that the money ledger matches every wallet."""
 
+import discord
 import pytest
 
 from butterbot.core.layout import Still
@@ -122,18 +123,30 @@ async def test_daily_pays_once_a_day(cog, bot):
 
 async def test_daily_shows_the_lottery_in_its_own_section(cog):
     await cog.daily.callback(cog, first := FakeInteraction(ME))
-    embed = first.sent[0]["embed"]
-    [section] = [f for f in embed.fields if "Lottery" in f.name]
-    assert "**+1 free ticket** • you now have **1 free ticket** saved" in section.value
-    assert "Tonight's lottery jackpot is **$" in section.value
-    assert "free ticket" not in embed.description  # apart from the streak
+    card = first.sent[0]["view"]
+    parts = [layout_text(part) for part in _parts(card)]
+    [section] = [p for p in parts if "Lottery" in p]
+    assert "**+1 free ticket** • you now have **1 free ticket** saved" in section
+    assert "Tonight's lottery jackpot is **$" in section
+    assert "Streak" not in section  # the streak is its own part
+
+
+def _parts(card) -> list[list]:
+    """A card's items split at its dividers."""
+    parts = [[]]
+    for item in card.children[0].children:
+        if isinstance(item, discord.ui.Separator):
+            parts.append([])
+        else:
+            parts[-1].append(item)
+    return parts
 
 
 async def test_daily_points_to_mine_and_fish(cog):
     await cog.daily.callback(cog, first := FakeInteraction(ME))
-    assert "Earn more with /mine or /fish" in first.sent[0]["embed"].description
+    assert "-# 💡 Earn more with /mine or /fish" in layout_text(first.sent[0]["view"])
     await cog.daily.callback(cog, second := FakeInteraction(ME))
-    assert "/mine or /fish until then" in second.sent[0]["embed"].description
+    assert "/mine or /fish until then" in layout_text(second.sent[0]["view"])
 
 
 async def test_a_streak_reminder_dm_has_a_claim_daily_button(cog, bot, monkeypatch):

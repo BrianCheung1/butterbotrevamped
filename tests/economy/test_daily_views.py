@@ -4,12 +4,11 @@ streak, tomorrow's reward, the wallet and the lottery tickets."""
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
-import discord
-
+from butterbot.core.embeds import Color
 from butterbot.features.economy import rules, views
 from butterbot.features.economy.repository import BankAccount
-from butterbot.features.economy.service import Profile
-from tests.fakes import facts
+from butterbot.features.economy.service import DailyClaim, Profile
+from tests.fakes import layout_text
 
 USER = SimpleNamespace(
     id=1, display_name="Tester", display_avatar=SimpleNamespace(url="https://x")
@@ -22,26 +21,35 @@ def profile(streak: int) -> Profile:
 
 
 def test_already_claimed_shows_when_to_come_back_and_the_streak():
-    embed = views.already_claimed_embed(USER, NEXT, profile(4))
-    assert embed.title.endswith("Already claimed today")
-    assert embed.description.startswith("Come back <t:")
-    assert f"<t:{int(NEXT.timestamp())}:R>" in embed.description
-    found = facts(embed)
+    text = layout_text(views.already_claimed_card(NEXT, profile(4)))
+    assert "## ⏳ Already claimed today" in text
+    assert f"**⏳ Next claim** <t:{int(NEXT.timestamp())}:R>" in text
     base, bonus = rules.daily_reward(4)
-    assert found["🔥 Streak"] == "**4 days**"  # no bar beside it
-    assert f"-# Tomorrow's daily: ${base + bonus:,}" in embed.description
-    assert found["💰 Wallet"] == "**$12,345**"
+    assert "**🔥 Streak** **4 days**" in text  # no bar beside it
+    assert f"pays ${base + bonus:,}" in text
+    assert "**💰 Wallet** **$12,345**" in text
 
 
 def test_already_claimed_at_the_max_streak():
-    embed = views.already_claimed_embed(USER, NEXT, profile(40))
-    assert "Max streak bonus reached" in embed.description
+    assert "max bonus" in layout_text(views.already_claimed_card(NEXT, profile(40)))
 
 
 def test_the_best_streak_shows_once_the_streak_is_below_it():
-    embed = discord.Embed()
-    views.streak_lines(embed, 2, best=9)
-    assert "• best 9 days" in embed.description
-    current = discord.Embed()
-    views.streak_lines(current, 9, best=9)
-    assert "best" not in current.description
+    assert "• best 9 days" in views.streak_text(2, 9, NEXT)
+    assert "best" not in views.streak_text(9, 9, NEXT)
+
+
+def test_a_claim_says_what_it_paid_in_one_line():
+    claim = DailyClaim(2_000, 1_000, 2, 5_000, False, NEXT)
+    text = layout_text(views.daily_card(claim))
+    assert "You got **$3,000** • $2,000 + $1,000 streak bonus" in text
+    assert "**💰 Wallet** **$5,000** (+$3,000)" in text
+    plain = layout_text(views.daily_card(DailyClaim(2_000, 0, 1, 5_000, False, NEXT)))
+    assert "You got **$2,000**\n" in plain  # no bonus: no sum
+
+
+def test_a_reset_streak_is_a_warning():
+    claim = DailyClaim(1_000, 0, 1, 5_000, True, NEXT)
+    card = views.daily_card(claim).children[0]
+    assert "streak started over" in layout_text(views.daily_card(claim))
+    assert card.accent_colour == Color.WARNING

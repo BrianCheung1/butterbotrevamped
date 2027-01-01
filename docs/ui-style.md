@@ -141,6 +141,9 @@ code blocks and embeds on phones (checked 2026-12-24).
   (decision 0005), built like a card: the result in the description, a small
   `embeds.table` only where numbers add up (catch + bonuses = total), then one
   `embeds.fact(label, value)` line per fact added with `embeds.add_lines` (and
-  `add_balance` for the wallet). Never a field per fact: a field puts its label on one line and
+  `add_balance` for the wallet). An embed has no dividers: start each new part with
+  `embeds.add_part` (a blank line), like a card's divider (/fish: the pay and wallet,
+  then the level and tool). A reply with three or more parts is a `layout.Still` card
+  with dividers instead (/daily: the money, the streak, the lottery). Never a field per fact: a field puts its label on one line and
   its value on the next, twice as tall on a phone. Make it with `stamped=False` and no
   `user=`: Discord already shows who used the command and when.

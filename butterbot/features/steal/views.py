@@ -44,7 +44,7 @@ def steal_embed(
             stamped=False,
         )
     fact = embeds.fact
-    return embeds.add_lines(
+    embeds.add_lines(
         embed,
         fact(
             f"{Icon.WALLET} Your wallet",
@@ -54,6 +54,9 @@ def steal_embed(
             f"{Icon.WALLET} {target.display_name}'s wallet",
             embeds.wallet_line(outcome.target_after, outcome.target_balance),
         ),
+    )
+    return embeds.add_part(  # then the odds and what happens next
+        embed,
         fact("🎯 Odds", f"**{outcome.chance:.0%}**"),
         fact(f"{Icon.TIME} Steal again", embeds.relative(outcome.next_steal_at))
         if outcome.next_steal_at

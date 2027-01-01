@@ -169,6 +169,8 @@ def public_card(
             )
         ),
     ]
+    if status.last or winners:  # past draws, apart from tonight's
+        items.append(layout.divider())
     if status.last:
         items.append(layout.text(f"**🗓️ Last draw**\n{last_draw_text(status.last)}"))
     if winners:
