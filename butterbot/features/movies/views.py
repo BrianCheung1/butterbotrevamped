@@ -16,7 +16,7 @@ from butterbot.core.clock import parse_stored_time, utcnow
 from butterbot.core.embeds import Color, clip
 from butterbot.core.layout import LastingLayout, OwnedLayout
 from butterbot.core.notice import Notice
-from butterbot.core.pagination import page_buttons, page_count
+from butterbot.core.pagination import STEPS, page_buttons, page_count
 from butterbot.core.replies import refuse
 from butterbot.core.views import tab_button
 from butterbot.features.economy.views import FORM_TIMEOUT
@@ -35,13 +35,11 @@ from butterbot.features.movies.repository import (
 )
 
 PICKER_TIMEOUT = 180
-PER_PAGE = 10
+PER_PAGE = 5  # a page of the Full list, and of each section on the board
 SHOWN_RATINGS = 15  # names on a card; the rest are counted
 NO_SCORE = 0  # the rating form's "None": remove my rating
 RATINGS_TEXT = 2600  # characters of ratings and comments a card shows at most
 PRIVATE_TIMEOUT = 600  # a private message can only be edited for 15 minutes
-BOARD_TO_WATCH = 10  # movies on the board; the rest are in the Full list
-BOARD_WATCHED = 5
 WATCHING_ICON = "▶️"
 BOARD_WATCHING = 5  # movies under Now watching on the board
 # longer titles and names are cut on board and list lines, so 20 movies fit
@@ -509,7 +507,7 @@ async def nothing_changed() -> None:
 
 class MovieHub(OwnedLayout):
     """The movie board's Full list and a movie's own card, private to whoever
-    opened it: To watch and Watched tabs, ten a page, with a menu inside the
+    opened it: Now watching, To watch and Watched tabs, five a page, with a menu inside the
     card to open one. On a movie's card anyone can rate it 1-10; whoever
     added it or a mod can mark it watched (or not) and change the date;
     Remove is theirs while it's to watch, a mod's after."""
@@ -976,6 +974,8 @@ class BoardActions:
     tonight: Callable[[discord.Interaction], Awaitable[None]]
     add: Callable[[discord.Interaction], Awaitable[None]]
     full: Callable[[discord.Interaction], Awaitable[None]]
+    # Next under a section: the Full list on that tab's page 2, privately
+    more: Callable[[discord.Interaction, str], Awaitable[None]]
 
 
 class MovieBoard(LastingLayout):
@@ -994,15 +994,14 @@ class MovieBoard(LastingLayout):
         super().__init__()
         self.actions, self.guild_name = actions, guild_name
         self.movies = movies or []
+        # cog_load's copy (no movies) holds every control, so each is heard
+        self.listening = movies is None
         self.redraw()
 
     def draw(self) -> None:
         on_now = now_watching(self.movies)
         waiting, seen = to_watch(self.movies), watched(self.movies)
-        shown, recent = waiting[:BOARD_TO_WATCH], seen[:BOARD_WATCHED]
-        lines = [list_line(n, m) for n, m in enumerate(shown, 1)]
-        if len(waiting) > len(shown):
-            lines.append(f"-# and {len(waiting) - len(shown)} more in the Full list")
+        shown, recent = waiting[:PER_PAGE], seen[:PER_PAGE]
         items = [layout.heading(f"🎬 {self.guild_name}'s movies")]
         if on_now:  # first: what's on right now
             now_lines = [now_line(m) for m in on_now[:BOARD_WATCHING]]
@@ -1013,19 +1012,22 @@ class MovieBoard(LastingLayout):
                 layout.block(f"{WATCHING_ICON} Now watching", "\n".join(now_lines)),
                 layout.divider(),
             ]
+        lines = [list_line(n, m) for n, m in enumerate(shown, 1)]
         items.append(
             layout.block(
                 f"🍿 To watch ({len(waiting)})",
                 "\n".join(lines) or "Nothing yet. Press **Add a movie**.",
             )
         )
-        if recent:
+        items += self._pager(TO_WATCH, len(waiting))
+        if recent or self.listening:
             items += [
                 layout.divider(),
                 layout.block(
-                    "✅ Recently watched",
+                    f"✅ Watched ({len(seen)})",
                     "\n".join(watched_line(m) for m in recent),
                 ),
+                *self._pager(WATCHED, len(seen)),
             ]
         picks = on_now[:BOARD_WATCHING] + shown + recent
         items.append(layout.row(movie_menu(picks, self._open, custom_id="movie:open")))
@@ -1048,6 +1050,25 @@ class MovieBoard(LastingLayout):
                               custom_id="movie:full"),
             )
         )  # fmt: skip
+
+    def _pager(self, tab: str, count: int) -> list[discord.ui.Item]:
+        """Previous and Next under a section with more than a page: the board
+        stays on page 1 for everyone, so Next opens the presser's own Full
+        list on that tab's page 2."""
+        if count <= PER_PAGE and not self.listening:
+            return []
+        (back, back_icon, _), (ahead, ahead_icon, _) = STEPS
+        return [
+            layout.row(
+                layout.button(back, emoji=back_icon),  # always page 1 here
+                layout.button(
+                    ahead,
+                    partial(self.actions.more, tab=tab),
+                    emoji=ahead_icon,
+                    custom_id=f"movie:next:{tab}",
+                ),
+            )
+        ]
 
     async def _open(self, interaction: discord.Interaction) -> None:
         await self.actions.open(interaction, interaction.data["values"][0])

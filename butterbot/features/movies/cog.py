@@ -32,7 +32,11 @@ class Movies(commands.Cog):
         self.api = OmdbClient()
         self.repo = MovieRepository(bot.database)
         self.actions = BoardActions(
-            open=self._open, tonight=self._tonight, add=self._ask_add, full=self._full
+            open=self._open,
+            tonight=self._tonight,
+            add=self._ask_add,
+            full=self._full,
+            more=self._more,
         )
         self._stale: set[int] = set()  # servers whose board needs a redraw
         self._redrawing: set[int] = set()
@@ -171,6 +175,13 @@ class Movies(commands.Cog):
     async def _full(self, interaction: discord.Interaction) -> None:
         movies = await self.repo.for_guild(interaction.guild_id)
         await self._hub(interaction, movies).open(interaction, ephemeral=True)
+
+    async def _more(self, interaction: discord.Interaction, tab: str) -> None:
+        """Next under a board section: the Full list on that tab, page 2."""
+        movies = await self.repo.for_guild(interaction.guild_id)
+        hub = self._hub(interaction, movies)
+        hub.tab, hub.page = tab, 1  # drawing clamps it if the list shrank
+        await hub.open(interaction, ephemeral=True)
 
     async def _tonight(self, interaction: discord.Interaction) -> None:
         movies = await self.repo.for_guild(interaction.guild_id)
