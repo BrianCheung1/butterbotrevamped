@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.124.0 - 2027-01-01
+
+A settled bet shows what the winners won, not the whole pot.
+
+### Changed
+
+- 🎲 A settled bet now says how much the losing side bet and what each winner won
+  from it ("3 winners shared the $5,000 bet on **Yes**: +$4,558, +$278, +$164").
+  Before, it showed the whole pot, including the winners' own stakes, which came back
+  to them anyway. Picking a result says the same before you confirm.
+
 ## 1.123.0 - 2027-01-01
 
 Butterbot says hello when it joins a server, and `/help` has an invite button.

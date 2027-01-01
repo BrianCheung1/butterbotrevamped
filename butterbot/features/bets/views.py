@@ -120,13 +120,29 @@ def _ended(bet: Bet, result: Result | None, stakes: list[Stake]) -> str:
         if bet.note:
             line += f" • {escaped(bet.note)}"
         if result is not None and result.payouts:
-            pot = sum(s.amount for s in stakes) - sum(result.refunds.values())
-            won = sorted(result.payouts.items(), key=lambda p: -p[1])
-            shown = [f"<@{user}> {money(paid)}" for user, paid in won[:SHOWN_WINNERS]]
+            # What each winner won: their payout less their own stake, which
+            # only came back. Together, the money bet on the other answers.
+            own = {}
+            for stake in stakes:
+                if stake.side == bet.winner:
+                    own[stake.user_id] = own.get(stake.user_id, 0) + stake.amount
+            won = sorted(
+                (
+                    (user, paid - own.get(user, 0))
+                    for user, paid in result.payouts.items()
+                ),
+                key=lambda p: -p[1],
+            )
+            lost = sum(s.amount for s in stakes if s.side != bet.winner)
+            shown = [f"<@{user}> +{money(gain)}" for user, gain in won[:SHOWN_WINNERS]]
             if len(won) > SHOWN_WINNERS:
                 shown.append(f"and {len(won) - SHOWN_WINNERS} more")
-            line += f"\n{embeds.plural(len(won), 'winner')} shared {money(pot)}: "
-            line += ", ".join(shown)
+            line += (
+                f"\n{embeds.plural(len(won), 'winner')} shared the {money(lost)} "
+                f"{losing_side(bet, stakes)}: "
+                + ", ".join(shown)
+                + "\n-# Winners got their own stakes back too"
+            )
         return line
     why = escaped(bet.note) if bet.note else "Cancelled"
     return f"↩️ **Every stake was given back**: {why}."
@@ -388,11 +404,24 @@ def payout_question(bet: Bet, side: str, stakes: list[Stake]) -> str:
     on, people = totals.get(side, (0, 0))
     if not on or on == pot:  # no one on it, or no one against it
         return f"Pick **{answer(bet, side)}**? No one would win anything: every stake goes back."
+    lost = [s for s in stakes if s.side != side]
     return (
         f"Pay out **{answer(bet, side)}**? "
         f"{embeds.plural(people, 'person', 'people')} on it "
-        f"{'shares' if people == 1 else 'share'} {money(pot)}."
+        f"{'shares' if people == 1 else 'share'} the {money(pot - on)} "
+        f"{losing_side(bet, lost, side)}, and "
+        f"{'gets their own stake' if people == 1 else 'get their own stakes'} back."
     )
+
+
+def losing_side(bet: Bet, stakes: list[Stake], winner: str | None = None) -> str:
+    """Where the winnings came from: "bet on **No**" when one answer lost
+    money, else "bet on the other answers"."""
+    winner = bet.winner if winner is None else winner
+    sides = {s.side for s in stakes if s.side != winner}
+    if len(sides) == 1:
+        return f"bet on **{answer(bet, sides.pop())}**"
+    return "bet on the other answers"
 
 
 class BetResult(_BetPanel):

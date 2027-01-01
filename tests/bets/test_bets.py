@@ -182,11 +182,17 @@ async def test_anyone_opens_a_bet_with_their_own_answers(cog, bot):
     tools = await tools_for(cog, bot, card, OPENER)  # the opener runs it
     await press(tools, "End betting now", interaction(bot, OPENER))
     asked = await pick(cog, bot, "Jett", OPENER, confirm=False)
-    assert "Pay out **Jett**? 1 person on it shares $4,000" in layout_text(asked)
+    assert (
+        "Pay out **Jett**? 1 person on it shares the $3,000 bet on the other "
+        "answers, and gets their own stake back."
+    ) in layout_text(asked)
     assert await bot.wallet(A.id) == 9_000  # nothing paid before Confirm
     await press(asked, "Confirm", interaction(bot, OPENER))
     assert await bot.wallet(A.id) == 9_000 + 4_000
     assert "✅ **Jett** • Settled by Opener" in await shown(bot)
+    assert "1 winner shared the $3,000 bet on the other answers: <@2> +$3,000" in (
+        await shown(bot)
+    )
     await assert_books_balance(bot, A.id, B.id, C.id, OPENER.id)
 
 
@@ -782,3 +788,27 @@ async def test_add_time_never_reopens_betting_a_mod_ended(cog, bot):
     await form.on_submit(interaction(bot, OPENER))
     assert (await bot.bets.repo.get(bet.id)).closes_at == ended.closes_at
     assert "already ended" in layout_text(tools)
+
+
+async def test_winners_share_what_the_losing_side_bet(cog, bot):
+    """The $7,194 bet of 2027-01-01: $5,000 on Yes, $2,194 on No. The card
+    names the $5,000 and each winner's gain, not the whole pot."""
+    _, card = await open_bet(cog, bot, by=OPENER)
+    await stake(cog, bot, card, A, "Win", "5000")
+    await stake(cog, bot, card, B, "Lose", "2000")
+    await stake(cog, bot, card, C, "Lose", "122")
+    await stake(cog, bot, card, MOD, "Lose", "72")
+    tools = await tools_for(cog, bot, card, OPENER)
+    await press(tools, "End betting now", interaction(bot, OPENER))
+    asked = await pick(cog, bot, "Lose", OPENER, confirm=False)
+    assert (
+        "3 people on it share the $5,000 bet on **Win**, and get their own stakes back."
+    ) in layout_text(asked)
+    await press(asked, "Confirm", interaction(bot, OPENER))
+    text = await shown(bot)
+    assert (
+        "3 winners shared the $5,000 bet on **Win**: <@3> +$4,558, <@4> +$278, "
+        "<@1> +$164"
+    ) in text
+    assert "own stakes back too" in text
+    await assert_books_balance(bot, A.id, B.id, C.id, MOD.id, OPENER.id)
