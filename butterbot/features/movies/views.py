@@ -263,7 +263,9 @@ def score_text(saved: SavedMovie) -> str:
 def _linked(saved: SavedMovie) -> str:
     """The title as an IMDb link, cut to TITLE_SHOWN so a full board stays
     under Discord's text limit whatever was added."""
-    return f"**[{embeds.clip(saved.title, TITLE_SHOWN)}]({saved.imdb_link})**"
+    shown = discord.utils.escape_markdown(clip(saved.title, TITLE_SHOWN))
+    shown = shown.replace("[", "\\[").replace("]", "\\]")  # would end the link
+    return f"**[{shown}]({saved.imdb_link})**"
 
 
 def _year(saved: SavedMovie) -> str:
@@ -275,7 +277,8 @@ def list_line(n: int, saved: SavedMovie) -> str:
     score = score_text(saved)
     title = f"`{n}.` {_linked(saved)}{_year(saved)}"
     title += f" • {score}" if score else ""
-    return f"{title}\n-# added by {_name(saved.added_by_name)}{_added(saved)}"
+    by = _name(saved.added_by_name, NAME_SHOWN)
+    return f"{title}\n-# added by {by}{_added(saved)}"
 
 
 def watching_text(saved: SavedMovie) -> str:
@@ -286,10 +289,11 @@ def watching_text(saved: SavedMovie) -> str:
     )
 
 
-def _name(name: str | None) -> str:
-    """A display name as typed, cut to NAME_SHOWN: no formatting, mentions
-    or links."""
-    shown = embeds.clip(name or "someone", NAME_SHOWN)
+def _name(name: str | None, cut: int | None = None) -> str:
+    """A display name as typed, cut to `cut` characters on board and list
+    lines: no formatting, mentions or links."""
+    shown = name or "someone"
+    shown = clip(shown, cut) if cut else shown
     return discord.utils.escape_mentions(discord.utils.escape_markdown(shown))
 
 
@@ -1060,7 +1064,8 @@ class MovieBoard(LastingLayout):
         (back, back_icon, _), (ahead, ahead_icon, _) = STEPS
         return [
             layout.row(
-                layout.button(back, emoji=back_icon),  # always page 1 here
+                # always page 1 here; a fixed id, as every lasting control has
+                layout.button(back, emoji=back_icon, custom_id=f"movie:prev:{tab}"),
                 layout.button(
                     ahead,
                     partial(self.actions.more, tab=tab),
@@ -1079,7 +1084,7 @@ def now_line(saved: SavedMovie) -> str:
     return (
         f"{_linked(saved)}{_year(saved)}\n"
         f"-# started {embeds.relative(saved.watching_at)} by "
-        f"{_name(saved.watching_by_name)}"
+        f"{_name(saved.watching_by_name, NAME_SHOWN)}"
     )
 
 

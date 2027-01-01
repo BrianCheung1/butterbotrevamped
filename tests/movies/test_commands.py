@@ -699,7 +699,7 @@ async def test_a_full_board_of_long_titles_fits_discords_text_limit(cog, channel
     name = "*" * 32  # Discord's longest display name, doubled by escaping
     for k in range(40):
         film = Movie(
-            f"tt{k:08}", "A" * 250, "2000", None, None, None, None, None, None, None
+            f"tt{k:08}", "*" * 250, "2000", None, None, None, None, None, None, None
         )
         await cog.repo.add(1, film, 7, name)
         await cog.repo.review(1, f"tt{k:08}", 7, name, 10, None)
@@ -708,7 +708,7 @@ async def test_a_full_board_of_long_titles_fits_discords_text_limit(cog, channel
     for k in range(8, 20):
         await cog.repo.set_watched(1, f"tt{k:08}", datetime.now(UTC), 7, name)
     board, _ = await post_board(cog)  # a board over the limit raises here
-    assert "A" * 49 + "…" in layout_text(board)
+    assert "\\*" * 49 + "…](" in layout_text(board)  # cut, then escaped
     await press(board, "Full list", i := member())
     hub = i.sent[0]["view"]
     for tab in ("Now watching (8)", "To watch (20)", "Watched (12)"):
@@ -750,3 +750,18 @@ async def test_a_short_board_has_no_pages_but_old_posts_hear_next(cog, channel):
     registered = MovieBoard(cog.actions)  # what cog_load adds for old posts
     for tab in ("to_watch", "watched"):
         assert section_button(registered, f"movie:next:{tab}")
+
+
+async def test_titles_are_escaped_in_board_and_list_lines(cog, channel):
+    film = Movie("tt9", "*batteries [not] included", "1987", *[None] * 7)
+    await cog.repo.add(1, film, 7, "Ripley")
+    board, _ = await post_board(cog)
+    assert "**[\\*batteries \\[not\\] included](" in layout_text(board)
+
+
+async def test_startup_redraws_every_posted_board(cog, channel):
+    await save(cog, 1)
+    _, message_id = await post_board(cog)
+    await cog._redraw_boards()
+    [edit] = board_edits(channel, message_id)
+    assert "Movie 00" in layout_text(edit["view"])

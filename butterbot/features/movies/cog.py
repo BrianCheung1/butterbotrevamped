@@ -7,6 +7,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core import background
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import LOOKUP_ERRORS, find_channel
@@ -40,6 +41,8 @@ class Movies(commands.Cog):
         )
         self._stale: set[int] = set()  # servers whose board needs a redraw
         self._redrawing: set[int] = set()
+        self._started = False
+        self._tasks: set = set()
 
     async def cog_load(self) -> None:
         if not self.api.configured:
@@ -47,7 +50,24 @@ class Movies(commands.Cog):
         self.bot.add_view(MovieBoard(self.actions))  # old boards keep working
 
     async def cog_unload(self) -> None:
+        for task in self._tasks:
+            task.cancel()
         await self.api.close()
+
+    @commands.Cog.listener()
+    async def on_ready(self) -> None:
+        if self._started:
+            return  # on_ready fires again on reconnects
+        self._started = True
+        task = background.run(self._redraw_boards(), "Movie boards redraw")
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _redraw_boards(self) -> None:
+        """Every posted board drawn once at startup, so a new version's look
+        shows before anyone changes the list."""
+        for guild_id in await self.repo.boarded_guilds():
+            await self.refresh(guild_id)
 
     # ---------------- adding ----------------
 
