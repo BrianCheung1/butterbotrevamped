@@ -525,6 +525,7 @@ class MovieHub(OwnedLayout):
         interaction: discord.Interaction,
         actions: "BoardActions",
         on_change: Changed = nothing_changed,
+        on_turn: Callable[[dict[str, int]], None] = lambda pages: None,
     ) -> None:
         super().__init__(
             interaction.user.id,
@@ -534,6 +535,7 @@ class MovieHub(OwnedLayout):
         )
         self.repo, self.details, self.on_change = repo, details, on_change
         self.actions = actions  # Pick for tonight and Add a movie, as on the board
+        self.on_turn = on_turn  # told each section's page after a turn
         self.guild_id = interaction.guild_id
         self.guild_name = interaction.guild.name
         self.is_mod = is_owner_or_mod_check(interaction)
@@ -652,6 +654,7 @@ class MovieHub(OwnedLayout):
     def _turn(self, tab: str):
         async def go(interaction: discord.Interaction, page: int) -> None:
             self.pages[tab], self.status = page, None
+            self.on_turn(self.pages)
             await self.reload()  # others may have watched or added some
             await self.show(interaction)
 

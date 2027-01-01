@@ -25,9 +25,13 @@ Option 1 (owner, 2027-01-01). Anyone can run `/movies` (not only mods), one boar
 person a server. On your own board, Previous and Next turn it (the pages are saved, so
 a redraw or a restart keeps them). On anyone else's board you get your own private copy
 a page on, and its Home buttons bring you back to the pages you left. The board from
-before this change moves into the table with owner 0 at startup: nobody turns it, and
-the next `/movies` in that server replaces it. The two `guild_settings` columns are
-left empty, not dropped.
+before this change is copied into the table with owner 0 at startup. Nobody turns it,
+and a mod's next `/movies` in that server replaces it (a member's doesn't). Its two
+`guild_settings` columns are kept until then, so going back to an older version still
+finds it. A server holds at most 10 boards (`BOARDS_PER_SERVER`), because every change
+redraws each one. Someone who already has a board can always move it. A page turn
+edits only that board, and a board the bot can no longer reach (deleted, or no
+permission) is forgotten.
 
 ## Why
 

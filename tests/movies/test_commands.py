@@ -791,15 +791,55 @@ async def test_the_poster_turns_their_own_board_and_it_keeps_its_pages(cog, chan
     board, board_id = await post_board(cog)  # posted by Ripley (7)
     await turn(board, board_id, "next:to_watch", owner := member(mod=True))
     assert owner.sent == []  # no private copy: the board itself turned
-    [edit] = board_edits(channel, board_id)
+    [edit] = owner.edits
     turned = edit["view"]
     assert "Page 2/3" in layout_text(turned)
     assert not section_button(turned, "movie:prev:to_watch").disabled
+    assert board_edits(channel, board_id) == []  # no other board redrawn
     await cog.repo.review(1, "tt0", 8, "Dallas", 9, None)
     await cog.refresh(1)  # a change redraws it on the same page
     assert "Page 2/3" in layout_text(board_edits(channel, board_id)[-1]["view"])
-    await turn(turned, board_id, "prev:to_watch", member(mod=True))
-    assert "Page 1/3" in layout_text(board_edits(channel, board_id)[-1]["view"])
+    await turn(turned, board_id, "prev:to_watch", back := member(mod=True))
+    assert "Page 1/3" in layout_text(back.edits[0]["view"])
+
+
+async def test_previous_after_the_list_shrinks_goes_back_a_page(cog, channel):
+    await save(cog, 12)
+    _, board_id = await post_board(cog)
+    pages = {"watching": 0, "to_watch": 2, "watched": 0}
+    await cog.repo.set_pages(board_id, pages)
+    board = cog._board(1, await cog.repo.for_guild(1), pages)  # as posted
+    for k in range(6):  # To watch down to 6: 2 pages, page 3 is gone
+        await cog.repo.remove(1, f"tt{k}")
+    await turn(board, board_id, "prev:to_watch", owner := member(mod=True))
+    assert "Page 1/2" in layout_text(owner.edits[0]["view"])
+
+
+async def test_home_from_a_card_goes_back_to_the_boards_pages(cog, channel):
+    await save(cog, 12)
+    _, board_id = await post_board(cog)
+    pages = {"watching": 0, "to_watch": 1, "watched": 0}
+    await cog.repo.set_pages(board_id, pages)
+    board = cog._board(1, await cog.repo.for_guild(1), pages)  # as posted
+    i = member(8, "Dallas")
+    i.message = FakeMessage(board_id)
+    await pick(board, "tt5", i)  # a movie on the board's page 2
+    view = i.sent[0]["view"]
+    await press(view, "Home", member(8, "Dallas"))
+    assert "Page 2/3" in layout_text(view)
+
+
+async def test_a_full_server_refuses_new_boards_but_yours_moves(cog, channel):
+    from butterbot.features.movies.cog import BOARDS_PER_SERVER
+
+    for user in range(100, 100 + BOARDS_PER_SERVER):
+        await post_board(cog, member(user, "Someone"))
+    await cog.board.callback(cog, late := member(999, "Late"))
+    assert late.sent[0]["ephemeral"] and "has 10 movie boards" in (
+        late.sent[0]["embed"].description
+    )
+    _, moved = await post_board(cog, member(100, "Someone"))  # theirs moves
+    assert moved in [b.message_id for b in await cog.repo.boards(1)]
 
 
 async def test_everyone_posts_their_own_board_of_the_same_list(cog, channel):
@@ -827,6 +867,9 @@ async def test_the_board_from_before_goes_when_someone_posts(cog, channel, db):
     [old] = await cog.repo.boards(1)
     assert (old.message_id, old.owner_id) == (4242, 0)  # nobody turns it
     await cog.repo.adopt_old_board()  # twice is fine
-    _, mine = await post_board(cog)
+    _, theirs = await post_board(cog, member(8, "Dallas"))  # not a mod: it stays
+    assert not channel.get_partial_message(4242).deleted
+    await cog.repo.drop_board(theirs)
+    _, mine = await post_board(cog)  # a mod's replaces it
     assert channel.get_partial_message(4242).deleted
     assert [b.message_id for b in await cog.repo.boards(1)] == [mine]

@@ -31,8 +31,8 @@ COMMENT_LIMIT = 120  # characters in a comment or note: 15 fit on a card
 
 @dataclass(frozen=True)
 class Board:
-    """A posted movie board: whoever posted it turns its pages (0: a board
-    from before each mod had their own, which nobody turns)."""
+    """A posted movie board: whoever posted it turns its pages (0: the
+    board from before everyone had their own, which nobody turns)."""
 
     message_id: int
     guild_id: int
@@ -288,18 +288,31 @@ class MovieRepository:
         return _board(row) if row else None
 
     async def add_board(
-        self, guild_id: int, channel_id: int, message_id: int, owner_id: int
+        self,
+        guild_id: int,
+        channel_id: int,
+        message_id: int,
+        owner_id: int,
+        replaces_old: bool = False,
     ) -> list[Board]:
-        """Save a newly posted board. Returns the boards it replaces: the
-        poster's earlier one in this server, and the board from before each
-        mod had their own (owner 0), which the caller deletes."""
+        """Save a newly posted board. Returns the boards it replaces, which
+        the caller deletes: the poster's earlier one in this server and, when
+        replaces_old (a mod posted), the board from before everyone had their
+        own (owner 0)."""
+        owners = (owner_id, 0) if replaces_old else (owner_id, owner_id)
         async with self.db.transaction():
             async with self._conn.execute(
                 f"SELECT {BOARD_COLUMNS} FROM movie_boards WHERE guild_id = ? "
-                "AND owner_id IN (?, 0) AND message_id != ?",
-                (guild_id, owner_id, message_id),
+                "AND owner_id IN (?, ?) AND message_id != ?",
+                (guild_id, *owners, message_id),
             ) as cursor:
                 replaced = [_board(row) async for row in cursor]
+            if any(b.owner_id == 0 for b in replaced):  # gone for good now
+                await self._conn.execute(
+                    "UPDATE guild_settings SET movie_board_channel_id = NULL, "
+                    "movie_board_message_id = NULL WHERE guild_id = ?",
+                    (guild_id,),
+                )
             await self._conn.executemany(
                 "DELETE FROM movie_boards WHERE message_id = ?",
                 [(b.message_id,) for b in replaced],
@@ -328,9 +341,10 @@ class MovieRepository:
             )
 
     async def adopt_old_board(self) -> None:
-        """Move the one board a server had before (two guild_settings
+        """Copy the one board a server had before (two guild_settings
         columns) into movie_boards, with no owner: everyone gets their own
-        copy from it, and the next /movies there replaces it."""
+        copy from it, and a mod's next /movies there replaces it. The columns
+        stay until then, so an older version still finds its board."""
         async with self.db.transaction():
             await self._conn.execute(
                 "INSERT OR IGNORE INTO movie_boards (message_id, guild_id, "
@@ -338,9 +352,4 @@ class MovieRepository:
                 "movie_board_channel_id, 0 FROM guild_settings "
                 "WHERE movie_board_channel_id IS NOT NULL "
                 "AND movie_board_message_id IS NOT NULL"
-            )
-            await self._conn.execute(
-                "UPDATE guild_settings SET movie_board_channel_id = NULL, "
-                "movie_board_message_id = NULL "
-                "WHERE movie_board_message_id IS NOT NULL"
             )
