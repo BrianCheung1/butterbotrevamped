@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.120.0 - 2027-01-01
+
+No more bars on `/daily` and `/balance`.
+
+### Changed
+
+- 🔥 `/daily` shows your streak as a number, without the bar beside it.
+- 🏦 `/balance` and `/bank` show your bank as "$600 / $1,000", without the bar under it.
+
 ## 1.119.0 - 2027-01-01
 
 /stats: see how many times people tried to steal from you.

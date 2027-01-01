@@ -355,8 +355,6 @@ def bank_line(balance: int, cap: int | None = None, before: int | None = None) -
         line += f" / {money(cap)}"
     if before is not None and before != balance:
         line += f" ({signed(balance - before)})"
-    if cap:
-        line += f"\n`{progress_bar(balance, cap)}`"
     return line
 
 
