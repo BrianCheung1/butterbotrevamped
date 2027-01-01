@@ -44,6 +44,9 @@ BOARD_TO_WATCH = 10  # movies on the board; the rest are in the Full list
 BOARD_WATCHED = 5
 WATCHING_ICON = "▶️"
 BOARD_WATCHING = 5  # movies under Now watching on the board
+# longer titles and names are cut on board and list lines, so 20 movies fit
+# Discord's text limit whatever was typed
+TITLE_SHOWN, NAME_SHOWN = 50, 20
 TO_WATCH, WATCHING, WATCHED = "to_watch", "watching", "watched"
 TABS = {
     WATCHING: ("Now watching", "▶️"),
@@ -259,18 +262,22 @@ def score_text(saved: SavedMovie) -> str:
     return f"⭐ {saved.average:.1f} ({embeds.plural(saved.ratings, 'rating')})"
 
 
+def _linked(saved: SavedMovie) -> str:
+    """The title as an IMDb link, cut to TITLE_SHOWN so a full board stays
+    under Discord's text limit whatever was added."""
+    return f"**[{embeds.clip(saved.title, TITLE_SHOWN)}]({saved.imdb_link})**"
+
+
+def _year(saved: SavedMovie) -> str:
+    return f" ({saved.details.year})" if saved.details and saved.details.year else ""
+
+
 def list_line(n: int, saved: SavedMovie) -> str:
-    """A movie in a list: title and year, its score, then who added it (To
-    watch) or when it was watched."""
-    year = f" ({saved.details.year})" if saved.details and saved.details.year else ""
+    """A movie to watch: number, title and year, its score, then who added it."""
     score = score_text(saved)
-    title = f"`{n}.` **[{saved.title}]({saved.imdb_link})**{year}"
+    title = f"`{n}.` {_linked(saved)}{_year(saved)}"
     title += f" • {score}" if score else ""
-    if saved.watching:
-        return f"{title}\n-# {watching_text(saved)}"
-    if saved.watched_at is None:
-        return f"{title}\n-# added by {saved.added_by_name}{_added(saved)}"
-    return f"{title}\n-# watched {embeds.date(saved.watched_at)}"
+    return f"{title}\n-# added by {_name(saved.added_by_name)}{_added(saved)}"
 
 
 def watching_text(saved: SavedMovie) -> str:
@@ -282,10 +289,10 @@ def watching_text(saved: SavedMovie) -> str:
 
 
 def _name(name: str | None) -> str:
-    """A display name as typed: no formatting, mentions or links."""
-    return discord.utils.escape_mentions(
-        discord.utils.escape_markdown(name or "someone")
-    )
+    """A display name as typed, cut to NAME_SHOWN: no formatting, mentions
+    or links."""
+    shown = embeds.clip(name or "someone", NAME_SHOWN)
+    return discord.utils.escape_mentions(discord.utils.escape_markdown(shown))
 
 
 def quoted(comment: str) -> str:
@@ -561,11 +568,7 @@ class MovieHub(OwnedLayout):
             layout.small(f"{icon} {name}"),
         ]
         if shown:
-            items.append(
-                layout.text(
-                    "\n".join(list_line(n, m) for n, m in enumerate(shown, start + 1))
-                )
-            )
+            items.append(layout.text("\n".join(self._lines(shown, start))))
             items.append(layout.row(movie_menu(shown, self._picked)))
         elif self.tab == TO_WATCH:
             items.append(
@@ -601,6 +604,14 @@ class MovieHub(OwnedLayout):
         )
         if self.pages > 1:
             self.add_item(layout.row(*page_buttons(self.page, self.pages, self._turn)))
+
+    def _lines(self, shown: list[SavedMovie], start: int) -> list[str]:
+        """Each tab's lines, the same as on the board."""
+        if self.tab == TO_WATCH:
+            return [list_line(n, m) for n, m in enumerate(shown, start + 1)]
+        if self.tab == WATCHING:
+            return [now_line(m) for m in shown]
+        return [watched_line(m) for m in shown]
 
     def _draw_card(self, saved: SavedMovie) -> None:
         status = self.status
@@ -1043,18 +1054,19 @@ class MovieBoard(LastingLayout):
 
 
 def now_line(saved: SavedMovie) -> str:
-    year = f" ({saved.details.year})" if saved.details and saved.details.year else ""
+    """A movie on now: title and year, then when it started and who started it."""
     return (
-        f"**[{saved.title}]({saved.imdb_link})**{year}\n"
+        f"{_linked(saved)}{_year(saved)}\n"
         f"-# started {embeds.relative(saved.watching_at)} by "
         f"{_name(saved.watching_by_name)}"
     )
 
 
 def watched_line(saved: SavedMovie) -> str:
+    """A watched movie on one line: title, the date, its score."""
     score = score_text(saved)
     return (
-        f"**[{saved.title}]({saved.imdb_link})** • "
+        f"{_linked(saved)} • "
         f"{embeds.date(saved.watched_at)}{f' • {score}' if score else ''}"
     )
 

@@ -691,3 +691,26 @@ async def test_many_on_now_are_all_findable(cog, channel):
     assert "Movie 06" in layout_text(hub)
     await press(board, "Pick for tonight", t := member())
     assert "Everything left is on now" in t.sent[0]["embed"].description
+
+
+async def test_a_full_board_of_long_titles_fits_discords_text_limit(cog, channel):
+    """However many movies and however long their titles and names, the board
+    and every Full list page stay under 4000 characters: titles are cut."""
+    name = "*" * 32  # Discord's longest display name, doubled by escaping
+    for k in range(40):
+        film = Movie(
+            f"tt{k:08}", "A" * 250, "2000", None, None, None, None, None, None, None
+        )
+        await cog.repo.add(1, film, 7, name)
+        await cog.repo.review(1, f"tt{k:08}", 7, name, 10, None)
+    for k in range(8):
+        await cog.repo.set_watching(1, f"tt{k:08}", datetime.now(UTC), name)
+    for k in range(8, 20):
+        await cog.repo.set_watched(1, f"tt{k:08}", datetime.now(UTC), 7, name)
+    board, _ = await post_board(cog)  # a board over the limit raises here
+    assert "A" * 49 + "…" in layout_text(board)
+    await press(board, "Full list", i := member())
+    hub = i.sent[0]["view"]
+    for tab in ("Now watching (8)", "To watch (20)", "Watched (12)"):
+        await press(hub, tab, member())
+        assert hub.content_length() <= 4000
