@@ -23,7 +23,7 @@ It runs on discord.py slash commands with a single SQLite database.
 | 🔗 Riot account | `/link` (Valorant and TFT then show yours by default) |
 | 🧩 TFT | `/tft stats` (placements, your comps and units, the best comp, and every game's board), `/tft leaderboard` |
 | 🎵 Music | `/play` (a song name to pick from SoundCloud's results, or YouTube's when SoundCloud has none; or a SoundCloud or YouTube link), `/music` (the player panel: pause, skip, stop, volume, queue) |
-| 🎬 Movies | `/movies` (mods post the server's board: anyone adds and rates movies 1-10 with an optional comment, whoever added one or a mod marks it watched, Add a movie, Pick for tonight, Full list) |
+| 🎬 Movies | `/movies` (mods post the server's board: anyone adds and rates movies 1-10 with an optional comment and marks one Now watching (shown first on the board), whoever added one or a mod marks it watched, Add a movie, Pick for tonight, Full list) |
 | 😀 Emotes | `/emote copy` (moderators approve), `/emote delete` (Manage Emojis) |
 | 🔇 Moderation | `/mute`, `/unmute` (mods; only shown to members with Timeout Members) |
 | ⚙️ Server settings | `/settings notifications` (mods): an overview of what the bot posts where, with a page to set up each notification |

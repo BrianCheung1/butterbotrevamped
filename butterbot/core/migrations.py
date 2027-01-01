@@ -67,6 +67,8 @@ ADDED_COLUMNS = {
         "watched_by_id": "INTEGER",
         "watched_by_name": "TEXT",
         "added_note": "TEXT",
+        "watching_at": "TIMESTAMP",
+        "watching_by_name": "TEXT",
     },  # fmt: skip
     "movie_ratings": {"comment": "TEXT"},
 }

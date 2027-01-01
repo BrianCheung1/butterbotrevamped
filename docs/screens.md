@@ -111,7 +111,7 @@ the bot redraws it without a click.
 | Panel | Edits itself | How it lasts |
 |---|---|---|
 | Lottery public panel | After a ticket is bought, each new day, at startup | `LastingLayout`; where they are kept in `database/cache/lottery_panels.json`; one live per channel, past `LIVE_LIMIT` (50) the oldest freezes with its buttons off |
-| Movie board | After any add, rating, watched or remove | `LastingLayout`; its message is saved in the database, forgotten if deleted |
+| Movie board | After any add, rating, Now watching, watched or remove | `LastingLayout`; its message is saved in the database, forgotten if deleted |
 | Nightly leaderboards (server, Valorant, TFT) | No: a new post each night | `pagination.lasting`: the custom_id holds board, part and page, a click draws it fresh |
 | Streak reminder DM | Once, when Claim daily takes its button off | `LastingLayout` |
 | `/profile` Stats buttons | No | Dynamic item (`riot/cog.py`) |

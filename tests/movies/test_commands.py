@@ -613,3 +613,45 @@ async def test_none_removes_your_rating_and_comment(cog, channel):
     assert "⭐ 5.0 (1 rating)" in layout_text(
         board_edits(channel, message_id)[-1]["view"]
     )
+
+
+# ---------------- Now watching ----------------
+
+
+async def test_anyone_marks_now_watching_and_the_board_shows_it_first(cog, channel):
+    await save(cog, 3)
+    board, message_id = await post_board(cog)
+    view = await card(cog, "tt1", who=member(9, "Dallas"), board=board)
+    assert "Watched" not in labels(view)  # Dallas didn't add it...
+    await press(view, "Now watching", member(9, "Dallas"))  # ...but can say it's on
+    text = layout_text(view)
+    assert "▶️ Now watching • started <t:" in text and "by Dallas" in text
+    assert "Stop watching" in labels(view)
+    drawn = layout_text(board_edits(channel, message_id)[-1]["view"])
+    assert drawn.index("▶️ Now watching") < drawn.index("🍿 To watch (2)")
+    assert "**[Movie 01]" in drawn.split("🍿 To watch")[0]  # on top, not twice
+    assert "Movie 01" not in drawn.split("🍿 To watch")[1].split("\n-#")[0]
+
+    await press(view, "Stop watching", member(9, "Dallas"))
+    assert "back on To watch" in layout_text(view)
+    assert not (await cog.repo.get(1, "tt1")).watching
+
+
+async def test_watched_clears_now_watching(cog, channel):
+    await save(cog, 1)
+    view = await card(cog)
+    await press(view, "Now watching", member())
+    await press(view, "Watched", member())
+    saved = await cog.repo.get(1, "tt0")
+    assert saved.watched_at is not None and saved.watching_at is None
+    assert "Now watching" not in labels(view) and "Stop watching" not in labels(view)
+    assert not await cog.repo.set_watching(1, "tt0", datetime.now(UTC), "Ash")
+
+
+async def test_tonight_never_picks_what_is_on_now(cog, channel):
+    await save(cog, 2)
+    await cog.repo.set_watching(1, "tt0", datetime.now(UTC), "Ash")
+    board, _ = await post_board(cog)
+    for _ in range(5):
+        await press(board, "Pick for tonight", i := member())
+        assert i.sent[0]["view"].pick.imdb_id == "tt1"

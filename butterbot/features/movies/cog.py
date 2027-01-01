@@ -173,7 +173,8 @@ class Movies(commands.Cog):
         await self._hub(interaction, movies).open(interaction, ephemeral=True)
 
     async def _tonight(self, interaction: discord.Interaction) -> None:
-        waiting = to_watch(await self.repo.for_guild(interaction.guild_id))
+        movies = await self.repo.for_guild(interaction.guild_id)
+        waiting = [m for m in to_watch(movies) if not m.watching]  # not on now
         if not waiting:
             await refuse(
                 interaction, "Nothing left to watch. Press **Add a movie** first."

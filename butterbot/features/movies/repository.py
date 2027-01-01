@@ -19,7 +19,7 @@ COLUMNS = (
     "(SELECT avg(score) FROM movie_ratings r WHERE r.guild_id = m.guild_id "
     "AND r.imdb_id = m.imdb_id), "
     "(SELECT count(*) FROM movie_ratings r WHERE r.guild_id = m.guild_id "
-    "AND r.imdb_id = m.imdb_id), m.added_note"
+    "AND r.imdb_id = m.imdb_id), m.added_note, m.watching_at, m.watching_by_name"
 )
 COMMENT_LIMIT = 120  # characters in a comment or note: 15 fit on a card
 
@@ -39,6 +39,12 @@ class SavedMovie:
     average: float | None = None  # the server's mean rating
     ratings: int = 0
     added_note: str | None = None  # what the adder wrote about it
+    watching_at: datetime | None = None  # Now watching since (not watched yet)
+    watching_by_name: str | None = None
+
+    @property
+    def watching(self) -> bool:
+        return self.watching_at is not None and self.watched_at is None
 
 
 @dataclass(frozen=True)
@@ -55,11 +61,12 @@ def _movie(row) -> SavedMovie:
     details = (
         Movie(imdb_id, title, *detail[:7], rating=detail[7]) if any(detail) else None
     )
-    watched = row[14]
+    watched, watching = row[14], row[20]
     return SavedMovie(
         title, imdb_id, row[2] or "", int(row[3]), row[4], row[5], details,
         parse_stored_time(watched) if watched else None,
         row[15], row[16], row[17], row[18], row[19],
+        parse_stored_time(watching) if watching else None, row[21],
     )  # fmt: skip
 
 
@@ -150,9 +157,24 @@ class MovieRepository:
         async with self.db.transaction():
             cursor = await self._conn.execute(
                 "UPDATE movies SET watched_at = ?, watched_by_id = ?, "
-                "watched_by_name = ? WHERE guild_id = ? AND imdb_id = ?",
+                "watched_by_name = ?, watching_at = NULL, watching_by_name = NULL "
+                "WHERE guild_id = ? AND imdb_id = ?",
                 (to_db_time(when) if when else None, by_id if when else None,
                  by_name if when else None, guild_id, imdb_id),
+            )  # fmt: skip
+        return cursor.rowcount > 0
+
+    async def set_watching(
+        self, guild_id: int, imdb_id: str, when: datetime | None, by_name: str = ""
+    ) -> bool:
+        """Mark a movie being watched now (None: not any more). False if it's
+        gone or already watched."""
+        async with self.db.transaction():
+            cursor = await self._conn.execute(
+                "UPDATE movies SET watching_at = ?, watching_by_name = ? "
+                "WHERE guild_id = ? AND imdb_id = ? AND watched_at IS NULL",
+                (to_db_time(when) if when else None, by_name if when else None,
+                 guild_id, imdb_id),
             )  # fmt: skip
         return cursor.rowcount > 0
 

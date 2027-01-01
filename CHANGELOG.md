@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.116.0 - 2026-12-31
+
+Movies: mark what you're watching right now.
+
+### New
+
+- ▶️ A movie's card has **Now watching**: anyone can press it, and the movie board
+  shows it first, under **Now watching**, with who started it and when. **Stop
+  watching** puts it back on To watch, and **Watched** takes it off for good.
+  Pick for tonight skips movies that are on now.
+
 ## 1.115.0 - 2026-12-31
 
 `/bet start` opens a bet, `/bet list` shows the bets going on, and Add time.
