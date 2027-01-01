@@ -297,6 +297,19 @@ CREATE TABLE IF NOT EXISTS movies (
 );
 
 -- Each person's score for a movie on their server's list, 1 to 10.
+-- Each posted movie board (/movies): every mod who posts one has their own and
+-- turns its pages; owner_id 0 is a board from before (decision 0018).
+CREATE TABLE IF NOT EXISTS movie_boards (
+    message_id INTEGER PRIMARY KEY,
+    guild_id INTEGER NOT NULL,
+    channel_id INTEGER NOT NULL,
+    owner_id INTEGER NOT NULL,
+    page_watching INTEGER NOT NULL DEFAULT 0,
+    page_to_watch INTEGER NOT NULL DEFAULT 0,
+    page_watched INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS movie_boards_guild ON movie_boards (guild_id);
+
 CREATE TABLE IF NOT EXISTS movie_ratings (
     guild_id INTEGER NOT NULL,
     imdb_id TEXT NOT NULL,
@@ -319,7 +332,7 @@ CREATE TABLE IF NOT EXISTS guild_settings (
     backups_channel_id INTEGER,
     mod_log_events TEXT,  -- comma-separated event keys; NULL: every event
     leaderboard_events TEXT,  -- the same, for the Daily leaderboards posts
-    movie_board_channel_id INTEGER,  -- where /movie board was posted
+    movie_board_channel_id INTEGER,  -- unused: boards are in movie_boards now
     movie_board_message_id INTEGER
 );
 

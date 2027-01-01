@@ -1,5 +1,7 @@
 # 0012: Movies remember when they were watched and how people rated them
 
+Partly replaced by 0018 (a board per person, anyone posts one).
+
 ## Context
 
 `/movie list` was one list of titles to watch. The owner wanted it to be a watch list:

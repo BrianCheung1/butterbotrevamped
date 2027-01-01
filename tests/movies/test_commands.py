@@ -15,6 +15,7 @@ from tests.fakes import (
     FakeBot,
     FakeChannel,
     FakeInteraction,
+    FakeMessage,
     FakeUser,
     choose,
     fill,
@@ -256,7 +257,7 @@ async def test_the_board_shows_what_to_watch_and_what_was_watched(cog, channel):
     assert "## 🎬 Nostromo's movies" in text and "🍿 To watch (11)" in text
     assert "**[Movie 04]" in text and "Movie 05" not in text  # five a section
     assert "✅ Watched (1)" in text and "⭐ 9.0 (1 rating)" in text
-    assert await cog.repo.board(1) == (55, message_id)
+    assert [b.message_id for b in await cog.repo.boards(1)] == [message_id]
     assert {"Pick for tonight", "Add a movie"} <= set(labels(board))
     assert "Full list" not in labels(board)  # the board is the full list
 
@@ -265,14 +266,13 @@ async def test_posting_again_moves_the_board(cog, channel):
     _, first = await post_board(cog)
     _, second = await post_board(cog)
     assert channel.get_partial_message(first).deleted
-    assert await cog.repo.board(1) == (55, second)
+    assert [b.message_id for b in await cog.repo.boards(1)] == [second]
 
 
-async def test_only_mods_post_the_board():
+def test_anyone_posts_a_board():
     from butterbot.features.movies.cog import Movies
 
-    [check] = Movies.board.checks
-    assert check(member(mod=True)) and not check(member())
+    assert Movies.board.checks == []
 
 
 async def test_an_empty_board_says_how_to_add_one(cog, channel):
@@ -382,8 +382,8 @@ async def test_a_movie_removed_elsewhere_says_so(cog, channel):
 async def test_next_opens_your_own_copy_of_the_board(cog, channel):
     await save(cog, 12)
     await cog.repo.set_watched(1, "tt3", datetime(2026, 12, 1, tzinfo=UTC), 7, "R")
-    board, _ = await post_board(cog)
-    await section_button(board, "movie:next:to_watch").callback(i := member())
+    board, board_id = await post_board(cog)
+    await turn(board, board_id, "next:to_watch", i := member(8, "Dallas"))
     [reply] = i.sent
     view = reply["view"]
     assert reply["ephemeral"]
@@ -399,7 +399,7 @@ async def test_next_opens_your_own_copy_of_the_board(cog, channel):
     assert "**[Movie 03]" in text  # Watched stays where it was
     await pick(view, "tt3", member())
     assert layout_text(view).startswith("## 🎬 Movie 03")
-    await press(view, "Movie list", member())
+    await press(view, "Home", member())
     assert "Page 3/3" in layout_text(view)  # back where you were
 
 
@@ -457,18 +457,17 @@ async def test_a_deleted_board_is_forgotten(cog, channel):
 
     message.edit = gone
     await cog.refresh(1)
-    assert await cog.repo.board(1) is None
+    assert await cog.repo.boards(1) == []
 
 
 async def test_a_new_click_replaces_the_old_private_panel(cog, channel):
     await save(cog, 7)
-    board, _ = await post_board(cog)
-    more = section_button(board, "movie:next:to_watch")
-    await pick(board, "tt0", first := member())
-    await more.callback(second := member())
+    board, board_id = await post_board(cog)
+    await pick(board, "tt0", first := member(8, "Dallas"))
+    await turn(board, board_id, "next:to_watch", second := member(8, "Dallas"))
     assert (await first.original_response()).deleted  # one private panel
     assert first.sent[0]["view"].is_finished()
-    await more.callback(member(8, "Dallas"))
+    await turn(board, board_id, "next:to_watch", member(9, "Ash"))
     assert not (await second.original_response()).deleted  # someone else's stays
 
 
@@ -584,7 +583,7 @@ async def test_the_adder_edits_their_note_others_cannot(cog, channel):
 async def test_movie_list_goes_from_a_search_to_the_list(cog, channel):
     await save(cog, 2)
     view = (await search(cog)).followups[0]["view"]
-    await press(view, "Movie list", i := member())
+    await press(view, "Home", i := member())
     [edit] = i.edits
     hub = edit["view"]
     assert view.is_finished() and hub is not view
@@ -594,7 +593,7 @@ async def test_movie_list_goes_from_a_search_to_the_list(cog, channel):
 
     view = (await search(cog)).followups[0]["view"]
     await pick(view, "tt1", in_server())  # a search result's card has it too
-    await press(view, "Movie list", i := member())
+    await press(view, "Home", i := member())
     assert "Movie 00" in layout_text(i.edits[0]["view"])
 
 
@@ -688,11 +687,11 @@ async def test_many_on_now_are_all_findable(cog, channel):
     await save(cog, 7)
     for k in range(7):
         await cog.repo.set_watching(1, f"tt{k}", datetime.now(UTC), "**Ash**")
-    board, _ = await post_board(cog)
+    board, board_id = await post_board(cog)
     text = layout_text(board)
     assert "▶️ Now watching (7)" in text and "by \\*\\*Ash\\*\\*" in text
     assert "Movie 05" not in text
-    await section_button(board, "movie:next:watching").callback(i := member())
+    await turn(board, board_id, "next:watching", i := member(8, "Dallas"))
     hub = i.sent[0]["view"]
     assert "Movie 06" in layout_text(hub)
     await pick(hub, "tt6", member())  # its own menu opens it
@@ -716,9 +715,9 @@ async def test_a_full_board_of_long_titles_fits_discords_text_limit(cog, channel
         await cog.repo.set_watching(1, f"tt{k:08}", datetime.now(UTC), name)
     for k in range(8, 20):
         await cog.repo.set_watched(1, f"tt{k:08}", datetime.now(UTC), 7, name)
-    board, _ = await post_board(cog)  # a board over the limit raises here
+    board, board_id = await post_board(cog)  # a board over the limit raises here
     assert "\\*" * 49 + "…](" in layout_text(board)  # cut, then escaped
-    await section_button(board, "movie:next:to_watch").callback(i := member())
+    await turn(board, board_id, "next:to_watch", i := member(8, "Dallas"))
     hub = i.sent[0]["view"]
     for _ in range(3):  # every section past page 1
         nexts = [c for c in hub.walk_children() if getattr(c, "label", "") == "Next"]
@@ -734,23 +733,30 @@ def section_button(board, custom_id):
     )
 
 
+async def turn(board, board_id, way_tab, who):
+    """Press Previous or Next ("next:to_watch") under a section of the
+    posted board `board_id`."""
+    who.message = FakeMessage(board_id)
+    await section_button(board, f"movie:{way_tab}").callback(who)
+
+
 async def test_next_under_a_board_section_opens_its_page_2_privately(cog, channel):
     await save(cog, 13)
     for k in range(7, 13):
         when = datetime(2026, 12, k, tzinfo=UTC)
         await cog.repo.set_watched(1, f"tt{k}", when, 7, "R")
-    board, _ = await post_board(cog)
+    board, board_id = await post_board(cog)
     text = layout_text(board)
     assert "🍿 To watch (7)" in text and "✅ Watched (6)" in text
     backs = [c for c in board.walk_children() if getattr(c, "label", "") == "Previous"]
-    assert len(backs) == 2 and all(b.disabled for b in backs)  # always page 1
-    await section_button(board, "movie:next:to_watch").callback(i := member())
+    assert len(backs) == 2 and all(b.disabled for b in backs)  # on page 1
+    await turn(board, board_id, "next:to_watch", i := member(8, "Dallas"))
     [reply] = i.sent
     hub = reply["view"]
     text = layout_text(hub)
     assert reply["ephemeral"] and "`6.` **[Movie 05]" in text and "Page 2/2" in text
     assert "**[Movie 12]" in text  # other sections on page 1
-    await section_button(board, "movie:next:watched").callback(w := member())
+    await turn(board, board_id, "next:watched", w := member(8, "Dallas"))
     text = layout_text(w.sent[0]["view"])
     assert "**[Movie 07]" in text and "**[Movie 12]" not in text  # oldest last
     assert "**[Movie 07]" not in layout_text(board)  # the board stays on page 1
@@ -778,3 +784,49 @@ async def test_startup_redraws_every_posted_board(cog, channel):
     await cog._redraw_boards()
     [edit] = board_edits(channel, message_id)
     assert "Movie 00" in layout_text(edit["view"])
+
+
+async def test_the_poster_turns_their_own_board_and_it_keeps_its_pages(cog, channel):
+    await save(cog, 12)
+    board, board_id = await post_board(cog)  # posted by Ripley (7)
+    await turn(board, board_id, "next:to_watch", owner := member(mod=True))
+    assert owner.sent == []  # no private copy: the board itself turned
+    [edit] = board_edits(channel, board_id)
+    turned = edit["view"]
+    assert "Page 2/3" in layout_text(turned)
+    assert not section_button(turned, "movie:prev:to_watch").disabled
+    await cog.repo.review(1, "tt0", 8, "Dallas", 9, None)
+    await cog.refresh(1)  # a change redraws it on the same page
+    assert "Page 2/3" in layout_text(board_edits(channel, board_id)[-1]["view"])
+    await turn(turned, board_id, "prev:to_watch", member(mod=True))
+    assert "Page 1/3" in layout_text(board_edits(channel, board_id)[-1]["view"])
+
+
+async def test_everyone_posts_their_own_board_of_the_same_list(cog, channel):
+    await save(cog, 7)
+    _, ripley = await post_board(cog)
+    _, dallas = await post_board(cog, member(8, "Dallas"))  # anyone, not a mod
+    assert not channel.get_partial_message(ripley).deleted  # both stay
+    await cog.repo.review(1, "tt0", 9, "Ash", 9, None)
+    await cog.refresh(1)
+    for board_id in (ripley, dallas):  # both show the new rating
+        assert "⭐ 9.0" in layout_text(board_edits(channel, board_id)[-1]["view"])
+    _, again = await post_board(cog, member(8, "Dallas"))
+    assert channel.get_partial_message(dallas).deleted  # one board a person
+    ids = [b.message_id for b in await cog.repo.boards(1)]
+    assert ids == [ripley, again]
+
+
+async def test_the_board_from_before_goes_when_someone_posts(cog, channel, db):
+    async with db.transaction():
+        await db.connection.execute(
+            "INSERT INTO guild_settings (guild_id, movie_board_channel_id, "
+            "movie_board_message_id) VALUES (1, 55, 4242)"
+        )
+    await cog.repo.adopt_old_board()
+    [old] = await cog.repo.boards(1)
+    assert (old.message_id, old.owner_id) == (4242, 0)  # nobody turns it
+    await cog.repo.adopt_old_board()  # twice is fine
+    _, mine = await post_board(cog)
+    assert channel.get_partial_message(4242).deleted
+    assert [b.message_id for b in await cog.repo.boards(1)] == [mine]

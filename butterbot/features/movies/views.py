@@ -145,7 +145,7 @@ class MoviePicker(OwnedLayout):
 
     def draw(self) -> None:
         again = layout.button("Search again", self._ask, emoji="🔍")
-        listed = layout.button("Movie list", self._list, emoji="📋")
+        listed = layout.button("Home", self._list, emoji="🏠")
         if self.movie is None:
             items = results_items(self.query, self.results) if self.results else [
                 layout.heading(f"🎬 Searching for “{clip(self.query, 80)}”")
@@ -185,7 +185,7 @@ class MoviePicker(OwnedLayout):
         await interaction.response.send_modal(AddMovieModal(self._searched))
 
     async def _list(self, interaction: discord.Interaction) -> None:
-        """Movie list: the server's list (a copy of the board) takes this
+        """Home: the server's list (a copy of the board) takes this
         message's place."""
         self.stop()
         await self.open_list(interaction)
@@ -553,8 +553,7 @@ class MovieHub(OwnedLayout):
             self._draw_list()
 
     def _draw_list(self) -> None:
-        for tab, count in section_counts(self.movies).items():
-            self.pages[tab] = min(self.pages[tab], page_count(count, PER_PAGE) - 1)
+        self.pages = fit_pages(self.movies, self.pages)
         items = board_items(
             self.guild_name,
             self.movies,
@@ -644,7 +643,7 @@ class MovieHub(OwnedLayout):
                     style=discord.ButtonStyle.danger,
                 )
             )
-        buttons.append(layout.button("Movie list", self._back, emoji="📋"))
+        buttons.append(layout.button("Home", self._back, emoji="🏠"))
         buttons.append(discord.ui.Button(label="IMDb", url=saved.imdb_link))
         self.add_item(layout.row(*buttons))
 
@@ -936,8 +935,16 @@ def movie_menu(
     return menu
 
 
-def section_counts(movies: list[SavedMovie]) -> dict[str, int]:
-    return {tab: len(rows) for tab, rows in _sections(movies).items()}
+def fit_pages(
+    movies: list[SavedMovie], pages: dict[str, int] | None = None
+) -> dict[str, int]:
+    """Each section's page, kept within its pages (the list may have
+    shrunk); page 1 for any not given."""
+    pages = pages or {}
+    return {
+        tab: max(0, min(pages.get(tab, 0), page_count(len(rows), PER_PAGE) - 1))
+        for tab, rows in _sections(movies).items()
+    }
 
 
 def _sections(movies: list[SavedMovie]) -> dict[str, list[SavedMovie]]:
@@ -1004,8 +1011,9 @@ class BoardActions:
     tonight: Callable[[discord.Interaction], Awaitable[None]]
     add: Callable[[discord.Interaction], Awaitable[None]]
     full: Callable[[discord.Interaction], Awaitable[None]]
-    # Next under a section: your own copy of the board, that section on page 2
-    more: Callable[[discord.Interaction, str], Awaitable[None]]
+    # Previous or Next under a section (tab, step): the poster's board turns,
+    # anyone else gets their own copy a page on
+    turn: Callable[[discord.Interaction, str, int], Awaitable[None]]
 
 
 class MovieBoard(LastingLayout):
@@ -1020,10 +1028,12 @@ class MovieBoard(LastingLayout):
         actions: BoardActions,
         guild_name: str = "",
         movies: list[SavedMovie] | None = None,
+        pages: dict[str, int] | None = None,
     ) -> None:
         super().__init__()
         self.actions, self.guild_name = actions, guild_name
         self.movies = movies or []
+        self.pages = fit_pages(self.movies, pages)
         # cog_load's copy (no movies) holds every control, so each is heard
         self.listening = movies is None
         self.redraw()
@@ -1034,7 +1044,7 @@ class MovieBoard(LastingLayout):
                 *board_items(
                     self.guild_name,
                     self.movies,
-                    dict.fromkeys(SECTIONS, 0),  # page 1 for everyone
+                    self.pages,
                     menu=lambda tab, shown: movie_menu(
                         shown,
                         self._open,
@@ -1065,24 +1075,27 @@ class MovieBoard(LastingLayout):
         self.add_item(layout.row(*buttons))
 
     def _pager(self, tab: str, count: int) -> list[discord.ui.Item]:
-        """Previous and Next under a section with more than a page: the board
-        stays on page 1 for everyone, so Next opens the presser's own copy
-        with that section on page 2."""
-        if count <= PER_PAGE and not self.listening:
+        """Previous and Next under a section with more than a page, with fixed
+        ids so they work after a restart. cog_load's copy has both, pressable."""
+        pages = page_count(count, PER_PAGE)
+        if pages <= 1 and not self.listening:
             return []
-        (back, back_icon, _), (ahead, ahead_icon, _) = STEPS
-        return [
-            layout.row(
-                # always page 1 here; a fixed id, as every lasting control has
-                layout.button(back, emoji=back_icon, custom_id=f"movie:prev:{tab}"),
+        page = self.pages[tab]
+        buttons = []
+        for (label, icon, step), way, end in zip(
+            STEPS, ("prev", "next"), (0, pages - 1), strict=True
+        ):
+            press = partial(self.actions.turn, tab=tab, step=step)
+            at_end = page == end and not self.listening
+            buttons.append(
                 layout.button(
-                    ahead,
-                    partial(self.actions.more, tab=tab),
-                    emoji=ahead_icon,
-                    custom_id=f"movie:next:{tab}",
-                ),
+                    label,
+                    None if at_end else press,
+                    emoji=icon,
+                    custom_id=f"movie:{way}:{tab}",
+                )
             )
-        ]
+        return [layout.row(*buttons)]
 
     async def _open(self, interaction: discord.Interaction) -> None:
         await self.actions.open(interaction, interaction.data["values"][0])

@@ -15,16 +15,18 @@ the rebuilt bot.
 
 ## 1.118.0 - 2027-01-01
 
-Movies: the board is the full list, with a menu and pages for each section.
+Movies: your own movie board, with a menu and pages for each section.
 
 ### Changed
 
-- 🎬 Now watching, To watch and Watched each have their own menu to open a movie, and
-  **Previous** and **Next** under them once they have more than 5. **Next** opens your
-  own copy of the board, with **Pick for tonight** and **Add a movie**, where each
-  section's pages turn right there.
-- 📋 The **Full list** button is gone: the board shows every movie now. On a movie's
-  card, **Movie list** takes you back to your copy, on the pages you left.
+- 🎬 Anyone can run `/movies` to post their own movie board. Every board shows the same
+  movies, ratings and comments. Posting again moves yours; other people's boards stay.
+- ◀️ Now watching, To watch and Watched each have their own menu to open a movie, and
+  **Previous** and **Next** once they have more than 5. On your own board they turn
+  the page. On someone else's you get your own copy, so their board never moves.
+- 🏠 The **Full list** button is gone, because the board shows every movie. A movie's
+  card and the Add a movie search have **Home**, which takes you back to the pages you
+  left.
 
 ## 1.117.0 - 2026-12-31
 

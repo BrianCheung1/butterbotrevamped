@@ -1,6 +1,6 @@
 """Each server's saved movies (the movies table), their ratings
-(movie_ratings) and where its movie board is (two guild_settings columns),
-decision 0012."""
+(movie_ratings) and its posted movie boards (movie_boards), decisions 0012
+and 0018."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -21,7 +21,28 @@ COLUMNS = (
     "(SELECT count(*) FROM movie_ratings r WHERE r.guild_id = m.guild_id "
     "AND r.imdb_id = m.imdb_id), m.added_note, m.watching_at, m.watching_by_name"
 )
+PAGE_KEYS = ("watching", "to_watch", "watched")  # the board's sections
+BOARD_COLUMNS = (
+    "message_id, guild_id, channel_id, owner_id, page_watching, page_to_watch, "
+    "page_watched"
+)
 COMMENT_LIMIT = 120  # characters in a comment or note: 15 fit on a card
+
+
+@dataclass(frozen=True)
+class Board:
+    """A posted movie board: whoever posted it turns its pages (0: a board
+    from before each mod had their own, which nobody turns)."""
+
+    message_id: int
+    guild_id: int
+    channel_id: int
+    owner_id: int
+    pages: dict[str, int]
+
+
+def _board(row) -> Board:
+    return Board(*row[:4], dict(zip(PAGE_KEYS, row[4:], strict=True)))
 
 
 @dataclass(frozen=True)
@@ -247,34 +268,79 @@ class MovieRepository:
         ) as cursor:
             return [Rating(*r) for r in await cursor.fetchall()]
 
-    async def board(self, guild_id: int) -> tuple[int, int] | None:
-        """(channel id, message id) of the server's movie board, if posted."""
+    # ---------------- boards (movie_boards, decision 0018) ----------------
+
+    async def boards(self, guild_id: int | None = None) -> list[Board]:
+        """The server's posted boards, or every server's."""
+        where, args = ("WHERE guild_id = ?", (guild_id,)) if guild_id else ("", ())
         async with self._conn.execute(
-            "SELECT movie_board_channel_id, movie_board_message_id "
-            "FROM guild_settings WHERE guild_id = ?",
-            (guild_id,),
+            f"SELECT {BOARD_COLUMNS} FROM movie_boards {where} ORDER BY message_id",
+            args,
+        ) as cursor:
+            return [_board(row) async for row in cursor]
+
+    async def board_at(self, message_id: int) -> Board | None:
+        async with self._conn.execute(
+            f"SELECT {BOARD_COLUMNS} FROM movie_boards WHERE message_id = ?",
+            (message_id,),
         ) as cursor:
             row = await cursor.fetchone()
-        return (row[0], row[1]) if row and row[0] and row[1] else None
+        return _board(row) if row else None
 
-    async def boarded_guilds(self) -> list[int]:
-        """Every server with a movie board posted."""
-        async with self._conn.execute(
-            "SELECT guild_id FROM guild_settings WHERE movie_board_channel_id "
-            "IS NOT NULL AND movie_board_message_id IS NOT NULL"
-        ) as cursor:
-            return [row[0] async for row in cursor]
+    async def add_board(
+        self, guild_id: int, channel_id: int, message_id: int, owner_id: int
+    ) -> list[Board]:
+        """Save a newly posted board. Returns the boards it replaces: the
+        poster's earlier one in this server, and the board from before each
+        mod had their own (owner 0), which the caller deletes."""
+        async with self.db.transaction():
+            async with self._conn.execute(
+                f"SELECT {BOARD_COLUMNS} FROM movie_boards WHERE guild_id = ? "
+                "AND owner_id IN (?, 0) AND message_id != ?",
+                (guild_id, owner_id, message_id),
+            ) as cursor:
+                replaced = [_board(row) async for row in cursor]
+            await self._conn.executemany(
+                "DELETE FROM movie_boards WHERE message_id = ?",
+                [(b.message_id,) for b in replaced],
+            )
+            await self._conn.execute(
+                "INSERT INTO movie_boards (message_id, guild_id, channel_id, "
+                "owner_id) VALUES (?, ?, ?, ?)",
+                (message_id, guild_id, channel_id, owner_id),
+            )
+        return replaced
 
-    async def set_board(
-        self, guild_id: int, channel_id: int | None, message_id: int | None
-    ) -> None:
-        """Remember the server's board (None, None: it's gone)."""
+    async def set_pages(self, message_id: int, pages: dict[str, int]) -> None:
+        """The pages a board's owner turned it to."""
         async with self.db.transaction():
             await self._conn.execute(
-                "INSERT INTO guild_settings (guild_id, movie_board_channel_id, "
-                "movie_board_message_id) VALUES (?, ?, ?) ON CONFLICT(guild_id) "
-                "DO UPDATE SET "
-                "movie_board_channel_id = excluded.movie_board_channel_id, "
-                "movie_board_message_id = excluded.movie_board_message_id",
-                (guild_id, channel_id, message_id),
+                "UPDATE movie_boards SET page_watching = ?, page_to_watch = ?, "
+                "page_watched = ? WHERE message_id = ?",
+                (*(pages[tab] for tab in PAGE_KEYS), message_id),
+            )
+
+    async def drop_board(self, message_id: int) -> None:
+        """Forget a board that was deleted."""
+        async with self.db.transaction():
+            await self._conn.execute(
+                "DELETE FROM movie_boards WHERE message_id = ?", (message_id,)
+            )
+
+    async def adopt_old_board(self) -> None:
+        """Move the one board a server had before (two guild_settings
+        columns) into movie_boards, with no owner: everyone gets their own
+        copy from it, and the next /movies there replaces it."""
+        async with self.db.transaction():
+            await self._conn.execute(
+                "INSERT OR IGNORE INTO movie_boards (message_id, guild_id, "
+                "channel_id, owner_id) SELECT movie_board_message_id, guild_id, "
+                "movie_board_channel_id, 0 FROM guild_settings "
+                "WHERE movie_board_channel_id IS NOT NULL "
+                "AND movie_board_message_id IS NOT NULL"
+            )
+            await self._conn.execute(
+                "UPDATE guild_settings SET movie_board_channel_id = NULL, "
+                "movie_board_message_id = NULL "
+                "WHERE movie_board_message_id IS NOT NULL"
             )

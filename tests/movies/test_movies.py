@@ -250,12 +250,20 @@ async def test_ratings_average_change_and_go_with_the_movie(repo):
     assert await repo.ratings(1, "tt1") == []  # removed with the movie
 
 
-async def test_the_board_is_remembered(repo):
-    assert await repo.board(1) is None
-    await repo.set_board(1, 10, 20)
-    assert await repo.board(1) == (10, 20)
-    await repo.set_board(1, None, None)
-    assert await repo.board(1) is None
+async def test_boards_are_remembered_one_a_person(repo):
+    assert await repo.boards(1) == []
+    assert await repo.add_board(1, 10, 20, owner_id=7) == []
+    assert await repo.add_board(1, 11, 21, owner_id=8) == []
+    [replaced] = await repo.add_board(1, 12, 22, owner_id=7)
+    assert replaced.message_id == 20
+    assert [(b.message_id, b.owner_id) for b in await repo.boards(1)] == [
+        (21, 8), (22, 7),
+    ]  # fmt: skip
+    await repo.set_pages(22, {"watching": 0, "to_watch": 2, "watched": 1})
+    assert (await repo.board_at(22)).pages["to_watch"] == 2
+    await repo.drop_board(22)
+    assert await repo.board_at(22) is None
+    assert [b.guild_id for b in await repo.boards()] == [1]
 
 
 def test_error_text_explains_key_and_limit_problems():
