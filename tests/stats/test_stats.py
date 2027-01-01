@@ -242,3 +242,38 @@ async def test_equal_scores_share_a_place_on_the_leaderboards(db):
     assert rank_of(rows, 3) == 2 and rank_of(rows, 4) == 3
     body = board_body(rows, "balance", 0, None)
     assert [line.split()[0] for line in body.splitlines()] == ["🥇", "🥈", "🥈", "🥉"]
+
+
+async def test_heists_and_steals_shows_tries_against_you(db):
+    """A caught thief's try counts as a try against you, not a robbery: one
+    success and one failure on the same target read as 2 tries."""
+    from datetime import UTC, datetime, timedelta
+
+    from butterbot.features.stats.views import heist_steal_page
+    from butterbot.features.steal.repository import StealRepository
+    from tests.steal.test_steal import FixedRng
+
+    economy = EconomyRepository(db)
+    steals = StealRepository(db, economy)
+    for user in (1, 2, 3):
+        await economy.set_wallet(user, 500_000)
+    start = datetime.now(UTC) - timedelta(hours=8)
+    worked = await steals.steal(1, 2, FixedRng(0.0), start)
+    caught = await steals.steal(3, 2, FixedRng(0.999), start + timedelta(hours=4))
+    assert worked.success and not caught.success
+    repo = StatsRepository(db)
+
+    text = layout_text(
+        heist_steal_page(await repo.heist_stats(2), await repo.steal_stats(2)).body
+    )
+    assert "**Steals against you**" in text and "Robbed" not in text
+    assert "Tried to steal from you **2 times** • last <t:" in text
+    assert (
+        f"Lost {embeds.money_short(worked.amount)} to thieves • got "
+        f"{embeds.money_short(caught.amount)} from caught ones"
+    ) in text
+
+    nobody = layout_text(
+        heist_steal_page(await repo.heist_stats(1), await repo.steal_stats(1)).body
+    )
+    assert "Nobody has tried to steal from you yet" in nobody

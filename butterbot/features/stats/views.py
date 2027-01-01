@@ -478,18 +478,11 @@ def heist_steal_page(heist: dict, steal: dict) -> Page:
         ["Heists", f"{joined:,}", f"{won:,}", signed_short(gained - lost)],
         ["Steals", f"{tried:,}", f"{worked:,}", signed_short(stole - failed)],
     ]
-    robbed = steal.get("times_stolen_from", 0)
-    last = from_db_time(steal.get("last_stolen_from_at"))
     lines = [
         f"{Icon.HEIST} Heist loot • got {money_short(gained)} • lost "
         f"{money_short(lost)}",
         f"{Icon.STEAL} Stole {money_short(stole)} • lost {money_short(failed)} "
         "on failed tries",
-        f"🚨 Robbed **{embeds.plural(robbed, 'time')}** for "
-        f"{money_short(steal.get('amount_stolen_by_others', 0))}"
-        + (f" • last {embeds.relative(last)}" if last else ""),
-        "🛡️ Caught thieves for "
-        f"{money_short(steal.get('amount_gained_from_failed_steals', 0))}",
     ]
     return Page(
         "Heists & steals",
@@ -498,8 +491,27 @@ def heist_steal_page(heist: dict, steal: dict) -> Page:
         "worked",
         [
             layout.text(embeds.table(rows, right={1, 2, 3})),
-            layout.text("\n".join(lines)),
+            layout.block("Your heists and steals", "\n".join(lines)),
+            layout.block("Steals against you", against_you(steal)),
         ],
+    )
+
+
+def against_you(steal: dict) -> str:
+    """Others' tries to steal from you: how many (tries, not people: one
+    thief may try again), when the last was, and what they cost or paid you.
+    A caught thief counts too, so it's never "robbed"."""
+    tries = steal.get("times_stolen_from", 0)
+    if not tries:
+        return "🛡️ Nobody has tried to steal from you yet"
+    last = from_db_time(steal.get("last_stolen_from_at"))
+    return (
+        f"🚨 Tried to steal from you **{embeds.plural(tries, 'time')}**"
+        + (f" • last {embeds.relative(last)}" if last else "")
+        + f"\n💸 Lost {money_short(steal.get('amount_stolen_by_others', 0))} to "
+        "thieves • got "
+        f"{money_short(steal.get('amount_gained_from_failed_steals', 0))} from "
+        "caught ones"
     )
 
 
