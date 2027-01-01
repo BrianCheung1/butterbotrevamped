@@ -13,6 +13,21 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.117.0 - 2026-12-31
+
+Movies: pages on the board, and a Full list that looks like it.
+
+### Changed
+
+- 🎬 The movie board shows 5 movies under To watch and 5 under Watched, with
+  **Previous** and **Next** under each. **Next** opens your own copy of that list on
+  page 2, so the board stays on page 1 for everyone else.
+- 📋 The **Full list** shows 5 a page, each tab the way the board does: Now watching
+  with who started it, To watch numbered with who added it, and Watched on one line
+  with its date and score.
+- ✂️ Very long movie titles and names are cut short on the board and the Full list,
+  so a busy board always fits. A movie's card still shows the whole title.
+
 ## 1.116.0 - 2026-12-31
 
 Movies: mark what you're watching right now.

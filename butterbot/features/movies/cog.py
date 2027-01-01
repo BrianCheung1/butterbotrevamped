@@ -7,6 +7,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from butterbot.core import background
 from butterbot.core.checks import is_owner_or_mod_check
 from butterbot.core.logger import setup_logger
 from butterbot.core.lookup import LOOKUP_ERRORS, find_channel
@@ -32,10 +33,16 @@ class Movies(commands.Cog):
         self.api = OmdbClient()
         self.repo = MovieRepository(bot.database)
         self.actions = BoardActions(
-            open=self._open, tonight=self._tonight, add=self._ask_add, full=self._full
+            open=self._open,
+            tonight=self._tonight,
+            add=self._ask_add,
+            full=self._full,
+            more=self._more,
         )
         self._stale: set[int] = set()  # servers whose board needs a redraw
         self._redrawing: set[int] = set()
+        self._started = False
+        self._tasks: set = set()
 
     async def cog_load(self) -> None:
         if not self.api.configured:
@@ -43,7 +50,24 @@ class Movies(commands.Cog):
         self.bot.add_view(MovieBoard(self.actions))  # old boards keep working
 
     async def cog_unload(self) -> None:
+        for task in self._tasks:
+            task.cancel()
         await self.api.close()
+
+    @commands.Cog.listener()
+    async def on_ready(self) -> None:
+        if self._started:
+            return  # on_ready fires again on reconnects
+        self._started = True
+        task = background.run(self._redraw_boards(), "Movie boards redraw")
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _redraw_boards(self) -> None:
+        """Every posted board drawn once at startup, so a new version's look
+        shows before anyone changes the list."""
+        for guild_id in await self.repo.boarded_guilds():
+            await self.refresh(guild_id)
 
     # ---------------- adding ----------------
 
@@ -171,6 +195,13 @@ class Movies(commands.Cog):
     async def _full(self, interaction: discord.Interaction) -> None:
         movies = await self.repo.for_guild(interaction.guild_id)
         await self._hub(interaction, movies).open(interaction, ephemeral=True)
+
+    async def _more(self, interaction: discord.Interaction, tab: str) -> None:
+        """Next under a board section: the Full list on that tab, page 2."""
+        movies = await self.repo.for_guild(interaction.guild_id)
+        hub = self._hub(interaction, movies)
+        hub.tab, hub.page = tab, 1  # drawing clamps it if the list shrank
+        await hub.open(interaction, ephemeral=True)
 
     async def _tonight(self, interaction: discord.Interaction) -> None:
         movies = await self.repo.for_guild(interaction.guild_id)

@@ -10,6 +10,7 @@ import pytest
 from butterbot.features.movies.api import Movie, MovieNotFound, OmdbUnavailable
 from butterbot.features.movies.api import SearchResult as Result
 from butterbot.features.movies.cog import Movies
+from butterbot.features.movies.views import MovieBoard
 from tests.fakes import (
     FakeBot,
     FakeChannel,
@@ -253,9 +254,8 @@ async def test_the_board_shows_what_to_watch_and_what_was_watched(cog, channel):
     board, message_id = await post_board(cog)
     text = layout_text(board)
     assert "## 🎬 Nostromo's movies" in text and "🍿 To watch (11)" in text
-    assert "**[Movie 00]" in text and "Movie 10" not in text
-    assert "and 1 more in the Full list" in text
-    assert "✅ Recently watched" in text and "⭐ 9.0 (1 rating)" in text
+    assert "**[Movie 04]" in text and "Movie 05" not in text  # five a section
+    assert "✅ Watched (1)" in text and "⭐ 9.0 (1 rating)" in text
     assert await cog.repo.board(1) == (55, message_id)
     assert {"Pick for tonight", "Add a movie", "Full list"} <= set(labels(board))
 
@@ -308,9 +308,7 @@ async def test_whoever_added_it_marks_it_watched(cog, channel):
     text = layout_text(view)
     assert "✅ Watched <t:" in text and "marked by Ripley" in text
     assert "Remove" not in labels(view)  # watched: a mod's call now
-    assert "✅ Recently watched" in layout_text(
-        board_edits(channel, message_id)[-1]["view"]
-    )
+    assert "✅ Watched (1)" in layout_text(board_edits(channel, message_id)[-1]["view"])
     await press(view, "Not watched", member())
     assert "Back on the To watch list" in layout_text(view)
     assert (await cog.repo.get(1, "tt0")).watched_at is None
@@ -390,7 +388,8 @@ async def test_full_list_has_tabs_and_pages(cog, channel):
     view = reply["view"]
     assert reply["ephemeral"]
     text = layout_text(view)
-    assert "Page 1/2 • 11 movies" in text and "added by Ripley" in text
+    assert "Page 1/3 • 11 movies" in text and "added by Ripley" in text
+    await press(view, "Next", member())
     await press(view, "Next", member())
     assert "Movie 11" in layout_text(view)
     await press(view, "Watched (1)", member())
@@ -688,6 +687,81 @@ async def test_many_on_now_are_all_findable(cog, channel):
     await press(board, "Full list", i := member())
     hub = i.sent[0]["view"]
     await press(hub, "Now watching (7)", member())
+    await press(hub, "Next", member())
     assert "Movie 06" in layout_text(hub)
     await press(board, "Pick for tonight", t := member())
     assert "Everything left is on now" in t.sent[0]["embed"].description
+
+
+async def test_a_full_board_of_long_titles_fits_discords_text_limit(cog, channel):
+    """However many movies and however long their titles and names, the board
+    and every Full list page stay under 4000 characters: titles are cut."""
+    name = "*" * 32  # Discord's longest display name, doubled by escaping
+    for k in range(40):
+        film = Movie(
+            f"tt{k:08}", "*" * 250, "2000", None, None, None, None, None, None, None
+        )
+        await cog.repo.add(1, film, 7, name)
+        await cog.repo.review(1, f"tt{k:08}", 7, name, 10, None)
+    for k in range(8):
+        await cog.repo.set_watching(1, f"tt{k:08}", datetime.now(UTC), name)
+    for k in range(8, 20):
+        await cog.repo.set_watched(1, f"tt{k:08}", datetime.now(UTC), 7, name)
+    board, _ = await post_board(cog)  # a board over the limit raises here
+    assert "\\*" * 49 + "…](" in layout_text(board)  # cut, then escaped
+    await press(board, "Full list", i := member())
+    hub = i.sent[0]["view"]
+    for tab in ("Now watching (8)", "To watch (20)", "Watched (12)"):
+        await press(hub, tab, member())
+        assert hub.content_length() <= 4000
+
+
+def section_button(board, custom_id):
+    return next(
+        c for c in board.walk_children() if getattr(c, "custom_id", "") == custom_id
+    )
+
+
+async def test_next_under_a_board_section_opens_its_page_2_privately(cog, channel):
+    await save(cog, 13)
+    for k in range(7, 13):
+        when = datetime(2026, 12, k, tzinfo=UTC)
+        await cog.repo.set_watched(1, f"tt{k}", when, 7, "R")
+    board, _ = await post_board(cog)
+    text = layout_text(board)
+    assert "🍿 To watch (7)" in text and "✅ Watched (6)" in text
+    backs = [c for c in board.walk_children() if getattr(c, "label", "") == "Previous"]
+    assert len(backs) == 2 and all(b.disabled for b in backs)  # always page 1
+    await section_button(board, "movie:next:to_watch").callback(i := member())
+    [reply] = i.sent
+    hub = reply["view"]
+    assert reply["ephemeral"] and "Page 2/2 • 7 movies" in layout_text(hub)
+    assert "`6.` **[Movie 05]" in layout_text(hub)
+    await section_button(board, "movie:next:watched").callback(w := member())
+    text = layout_text(w.sent[0]["view"])
+    assert "Page 2/2 • 6 movies" in text and "Movie 07" in text  # oldest last
+    assert "**[Movie 07]" not in layout_text(board)  # the board stays on page 1
+
+
+async def test_a_short_board_has_no_pages_but_old_posts_hear_next(cog, channel):
+    await save(cog, 5)
+    board, _ = await post_board(cog)
+    assert "Next" not in labels(board)
+    registered = MovieBoard(cog.actions)  # what cog_load adds for old posts
+    for tab in ("to_watch", "watched"):
+        assert section_button(registered, f"movie:next:{tab}")
+
+
+async def test_titles_are_escaped_in_board_and_list_lines(cog, channel):
+    film = Movie("tt9", "*batteries [not] included", "1987", *[None] * 7)
+    await cog.repo.add(1, film, 7, "Ripley")
+    board, _ = await post_board(cog)
+    assert "**[\\*batteries \\[not\\] included](" in layout_text(board)
+
+
+async def test_startup_redraws_every_posted_board(cog, channel):
+    await save(cog, 1)
+    _, message_id = await post_board(cog)
+    await cog._redraw_boards()
+    [edit] = board_edits(channel, message_id)
+    assert "Movie 00" in layout_text(edit["view"])

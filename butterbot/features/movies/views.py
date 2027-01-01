@@ -16,7 +16,7 @@ from butterbot.core.clock import parse_stored_time, utcnow
 from butterbot.core.embeds import Color, clip
 from butterbot.core.layout import LastingLayout, OwnedLayout
 from butterbot.core.notice import Notice
-from butterbot.core.pagination import page_buttons, page_count
+from butterbot.core.pagination import STEPS, page_buttons, page_count
 from butterbot.core.replies import refuse
 from butterbot.core.views import tab_button
 from butterbot.features.economy.views import FORM_TIMEOUT
@@ -35,15 +35,16 @@ from butterbot.features.movies.repository import (
 )
 
 PICKER_TIMEOUT = 180
-PER_PAGE = 10
+PER_PAGE = 5  # a page of the Full list, and of each section on the board
 SHOWN_RATINGS = 15  # names on a card; the rest are counted
 NO_SCORE = 0  # the rating form's "None": remove my rating
 RATINGS_TEXT = 2600  # characters of ratings and comments a card shows at most
 PRIVATE_TIMEOUT = 600  # a private message can only be edited for 15 minutes
-BOARD_TO_WATCH = 10  # movies on the board; the rest are in the Full list
-BOARD_WATCHED = 5
 WATCHING_ICON = "▶️"
 BOARD_WATCHING = 5  # movies under Now watching on the board
+# longer titles and names are cut on board and list lines, so 20 movies fit
+# Discord's text limit whatever was typed
+TITLE_SHOWN, NAME_SHOWN = 50, 20
 TO_WATCH, WATCHING, WATCHED = "to_watch", "watching", "watched"
 TABS = {
     WATCHING: ("Now watching", "▶️"),
@@ -259,18 +260,25 @@ def score_text(saved: SavedMovie) -> str:
     return f"⭐ {saved.average:.1f} ({embeds.plural(saved.ratings, 'rating')})"
 
 
+def _linked(saved: SavedMovie) -> str:
+    """The title as an IMDb link, cut to TITLE_SHOWN so a full board stays
+    under Discord's text limit whatever was added."""
+    shown = discord.utils.escape_markdown(clip(saved.title, TITLE_SHOWN))
+    shown = shown.replace("[", "\\[").replace("]", "\\]")  # would end the link
+    return f"**[{shown}]({saved.imdb_link})**"
+
+
+def _year(saved: SavedMovie) -> str:
+    return f" ({saved.details.year})" if saved.details and saved.details.year else ""
+
+
 def list_line(n: int, saved: SavedMovie) -> str:
-    """A movie in a list: title and year, its score, then who added it (To
-    watch) or when it was watched."""
-    year = f" ({saved.details.year})" if saved.details and saved.details.year else ""
+    """A movie to watch: number, title and year, its score, then who added it."""
     score = score_text(saved)
-    title = f"`{n}.` **[{saved.title}]({saved.imdb_link})**{year}"
+    title = f"`{n}.` {_linked(saved)}{_year(saved)}"
     title += f" • {score}" if score else ""
-    if saved.watching:
-        return f"{title}\n-# {watching_text(saved)}"
-    if saved.watched_at is None:
-        return f"{title}\n-# added by {saved.added_by_name}{_added(saved)}"
-    return f"{title}\n-# watched {embeds.date(saved.watched_at)}"
+    by = _name(saved.added_by_name, NAME_SHOWN)
+    return f"{title}\n-# added by {by}{_added(saved)}"
 
 
 def watching_text(saved: SavedMovie) -> str:
@@ -281,11 +289,12 @@ def watching_text(saved: SavedMovie) -> str:
     )
 
 
-def _name(name: str | None) -> str:
-    """A display name as typed: no formatting, mentions or links."""
-    return discord.utils.escape_mentions(
-        discord.utils.escape_markdown(name or "someone")
-    )
+def _name(name: str | None, cut: int | None = None) -> str:
+    """A display name as typed, cut to `cut` characters on board and list
+    lines: no formatting, mentions or links."""
+    shown = name or "someone"
+    shown = clip(shown, cut) if cut else shown
+    return discord.utils.escape_mentions(discord.utils.escape_markdown(shown))
 
 
 def quoted(comment: str) -> str:
@@ -502,7 +511,7 @@ async def nothing_changed() -> None:
 
 class MovieHub(OwnedLayout):
     """The movie board's Full list and a movie's own card, private to whoever
-    opened it: To watch and Watched tabs, ten a page, with a menu inside the
+    opened it: Now watching, To watch and Watched tabs, five a page, with a menu inside the
     card to open one. On a movie's card anyone can rate it 1-10; whoever
     added it or a mod can mark it watched (or not) and change the date;
     Remove is theirs while it's to watch, a mod's after."""
@@ -561,11 +570,7 @@ class MovieHub(OwnedLayout):
             layout.small(f"{icon} {name}"),
         ]
         if shown:
-            items.append(
-                layout.text(
-                    "\n".join(list_line(n, m) for n, m in enumerate(shown, start + 1))
-                )
-            )
+            items.append(layout.text("\n".join(self._lines(shown, start))))
             items.append(layout.row(movie_menu(shown, self._picked)))
         elif self.tab == TO_WATCH:
             items.append(
@@ -601,6 +606,14 @@ class MovieHub(OwnedLayout):
         )
         if self.pages > 1:
             self.add_item(layout.row(*page_buttons(self.page, self.pages, self._turn)))
+
+    def _lines(self, shown: list[SavedMovie], start: int) -> list[str]:
+        """Each tab's lines, the same as on the board."""
+        if self.tab == TO_WATCH:
+            return [list_line(n, m) for n, m in enumerate(shown, start + 1)]
+        if self.tab == WATCHING:
+            return [now_line(m) for m in shown]
+        return [watched_line(m) for m in shown]
 
     def _draw_card(self, saved: SavedMovie) -> None:
         status = self.status
@@ -965,6 +978,8 @@ class BoardActions:
     tonight: Callable[[discord.Interaction], Awaitable[None]]
     add: Callable[[discord.Interaction], Awaitable[None]]
     full: Callable[[discord.Interaction], Awaitable[None]]
+    # Next under a section: the Full list on that tab's page 2, privately
+    more: Callable[[discord.Interaction, str], Awaitable[None]]
 
 
 class MovieBoard(LastingLayout):
@@ -983,15 +998,14 @@ class MovieBoard(LastingLayout):
         super().__init__()
         self.actions, self.guild_name = actions, guild_name
         self.movies = movies or []
+        # cog_load's copy (no movies) holds every control, so each is heard
+        self.listening = movies is None
         self.redraw()
 
     def draw(self) -> None:
         on_now = now_watching(self.movies)
         waiting, seen = to_watch(self.movies), watched(self.movies)
-        shown, recent = waiting[:BOARD_TO_WATCH], seen[:BOARD_WATCHED]
-        lines = [list_line(n, m) for n, m in enumerate(shown, 1)]
-        if len(waiting) > len(shown):
-            lines.append(f"-# and {len(waiting) - len(shown)} more in the Full list")
+        shown, recent = waiting[:PER_PAGE], seen[:PER_PAGE]
         items = [layout.heading(f"🎬 {self.guild_name}'s movies")]
         if on_now:  # first: what's on right now
             now_lines = [now_line(m) for m in on_now[:BOARD_WATCHING]]
@@ -1002,19 +1016,22 @@ class MovieBoard(LastingLayout):
                 layout.block(f"{WATCHING_ICON} Now watching", "\n".join(now_lines)),
                 layout.divider(),
             ]
+        lines = [list_line(n, m) for n, m in enumerate(shown, 1)]
         items.append(
             layout.block(
                 f"🍿 To watch ({len(waiting)})",
                 "\n".join(lines) or "Nothing yet. Press **Add a movie**.",
             )
         )
-        if recent:
+        items += self._pager(TO_WATCH, len(waiting))
+        if recent or self.listening:
             items += [
                 layout.divider(),
                 layout.block(
-                    "✅ Recently watched",
+                    f"✅ Watched ({len(seen)})",
                     "\n".join(watched_line(m) for m in recent),
                 ),
+                *self._pager(WATCHED, len(seen)),
             ]
         picks = on_now[:BOARD_WATCHING] + shown + recent
         items.append(layout.row(movie_menu(picks, self._open, custom_id="movie:open")))
@@ -1038,23 +1055,44 @@ class MovieBoard(LastingLayout):
             )
         )  # fmt: skip
 
+    def _pager(self, tab: str, count: int) -> list[discord.ui.Item]:
+        """Previous and Next under a section with more than a page: the board
+        stays on page 1 for everyone, so Next opens the presser's own Full
+        list on that tab's page 2."""
+        if count <= PER_PAGE and not self.listening:
+            return []
+        (back, back_icon, _), (ahead, ahead_icon, _) = STEPS
+        return [
+            layout.row(
+                # always page 1 here; a fixed id, as every lasting control has
+                layout.button(back, emoji=back_icon, custom_id=f"movie:prev:{tab}"),
+                layout.button(
+                    ahead,
+                    partial(self.actions.more, tab=tab),
+                    emoji=ahead_icon,
+                    custom_id=f"movie:next:{tab}",
+                ),
+            )
+        ]
+
     async def _open(self, interaction: discord.Interaction) -> None:
         await self.actions.open(interaction, interaction.data["values"][0])
 
 
 def now_line(saved: SavedMovie) -> str:
-    year = f" ({saved.details.year})" if saved.details and saved.details.year else ""
+    """A movie on now: title and year, then when it started and who started it."""
     return (
-        f"**[{saved.title}]({saved.imdb_link})**{year}\n"
+        f"{_linked(saved)}{_year(saved)}\n"
         f"-# started {embeds.relative(saved.watching_at)} by "
-        f"{_name(saved.watching_by_name)}"
+        f"{_name(saved.watching_by_name, NAME_SHOWN)}"
     )
 
 
 def watched_line(saved: SavedMovie) -> str:
+    """A watched movie on one line: title, the date, its score."""
     score = score_text(saved)
     return (
-        f"**[{saved.title}]({saved.imdb_link})** • "
+        f"{_linked(saved)} • "
         f"{embeds.date(saved.watched_at)}{f' • {score}' if score else ''}"
     )
 

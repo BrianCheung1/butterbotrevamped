@@ -257,6 +257,14 @@ class MovieRepository:
             row = await cursor.fetchone()
         return (row[0], row[1]) if row and row[0] and row[1] else None
 
+    async def boarded_guilds(self) -> list[int]:
+        """Every server with a movie board posted."""
+        async with self._conn.execute(
+            "SELECT guild_id FROM guild_settings WHERE movie_board_channel_id "
+            "IS NOT NULL AND movie_board_message_id IS NOT NULL"
+        ) as cursor:
+            return [row[0] async for row in cursor]
+
     async def set_board(
         self, guild_id: int, channel_id: int | None, message_id: int | None
     ) -> None:
