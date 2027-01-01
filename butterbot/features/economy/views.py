@@ -20,7 +20,7 @@ from butterbot.features.economy.service import DailyClaim, EconomyService, Profi
 
 logger = setup_logger("Economy")
 
-STREAK_GOAL = rules.STREAK_BONUS_DAYS  # the bar fills as the bonus grows
+STREAK_GOAL = rules.STREAK_BONUS_DAYS  # the bonus stops growing after this
 
 
 def give_embed(
@@ -141,10 +141,9 @@ def daily_embed(user: discord.abc.User, claim: DailyClaim) -> discord.Embed:
 
 
 def streak_lines(embed: discord.Embed, streak: int, best: int = 0) -> None:
-    """The streak and its bar on one line; what tomorrow's claim pays and
-    the best streak in small text under it."""
+    """The streak on one line; what tomorrow's claim pays and the best
+    streak in small text under it."""
     base, next_bonus = rules.daily_reward(streak)
-    bar = embeds.progress_bar(min(streak, STREAK_GOAL), STREAK_GOAL)
     under = (
         "Max streak bonus reached"
         if streak > STREAK_GOAL
@@ -154,9 +153,7 @@ def streak_lines(embed: discord.Embed, streak: int, best: int = 0) -> None:
         under += f" • best {embeds.plural(best, 'day')}"
     embeds.add_lines(
         embed,
-        embeds.fact(
-            f"{Icon.STREAK} Streak", f"**{embeds.plural(streak, 'day')}** `{bar}`"
-        ),
+        embeds.fact(f"{Icon.STREAK} Streak", f"**{embeds.plural(streak, 'day')}**"),
         f"-# {under}",
     )
 

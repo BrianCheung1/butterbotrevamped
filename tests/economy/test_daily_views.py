@@ -28,7 +28,7 @@ def test_already_claimed_shows_when_to_come_back_and_the_streak():
     assert f"<t:{int(NEXT.timestamp())}:R>" in embed.description
     found = facts(embed)
     base, bonus = rules.daily_reward(4)
-    assert found["🔥 Streak"].startswith("**4 days** `")
+    assert found["🔥 Streak"] == "**4 days**"  # no bar beside it
     assert f"-# Tomorrow's daily: ${base + bonus:,}" in embed.description
     assert found["💰 Wallet"] == "**$12,345**"
 

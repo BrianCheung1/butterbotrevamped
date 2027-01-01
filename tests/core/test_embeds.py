@@ -53,8 +53,8 @@ def test_add_balance_shows_changes_and_capacity():
     )
     values = facts(embed)
     assert values["💰 Wallet"] == "**$900** (−$100)"
-    assert values["🏦 Bank"].startswith("**$600** / $1,000 (+$100)")
-    assert "60%" in embed.description and not embed.fields
+    assert values["🏦 Bank"] == "**$600** / $1,000 (+$100)"  # no bar under it
+    assert "▰" not in embed.description and not embed.fields
 
 
 def test_error_embed_drops_a_duplicate_cross():
