@@ -34,11 +34,11 @@ It runs on discord.py slash commands with a single SQLite database.
 
 Owner tools are registered only in the development server (`DEV_GUILD_ID`), hidden from
 non-administrators and refused for anyone but the owner: `/reload`, `/sync`, `/restart`,
-`/error-test`, `/backup`, `/bot-stats`, `/player`. The bot owner is whoever owns the app in the
+`/error-test`, `/backup`, `/bot-stats`, `/player`, `/welcome`, and the leaderboard
+clean-ups `/valorant-remove` and `/tft-remove` (each a checklist of the board's players).
+The bot owner is whoever owns the app in the
 Discord Developer Portal (for a team app, its admins and developers), plus the account in
 `OWNER_ID` if it's set.
-Two leaderboard clean-up commands live there too and mods can use them:
-`/valorant-remove` and `/tft-remove`, each a checklist of the board's players.
 
 ### Scheduled jobs
 
