@@ -170,8 +170,8 @@ class Movies(commands.Cog):
             self.api.details,
             movies,
             interaction,
+            self.actions,
             on_change=partial(self.refresh, interaction.guild_id),
-            actions=self.actions,
         )
 
     async def _open(self, interaction: discord.Interaction, imdb_id: str) -> None:

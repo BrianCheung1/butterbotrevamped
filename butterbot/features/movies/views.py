@@ -46,7 +46,7 @@ TITLE_SHOWN, NAME_SHOWN = 50, 20
 TO_WATCH, WATCHING, WATCHED = "to_watch", "watching", "watched"
 # the board's sections, in order: (heading, icon, menu placeholder)
 SECTIONS = {
-    WATCHING: ("Now watching", WATCHING_ICON, "Open a movie on now"),
+    WATCHING: ("Now watching", WATCHING_ICON, "Open a movie that's on now"),
     TO_WATCH: ("To watch", "🍿", "Open a movie to watch"),
     WATCHED: ("Watched", "✅", "Open a watched movie"),
 }
@@ -509,10 +509,11 @@ async def nothing_changed() -> None:
 
 
 class MovieHub(OwnedLayout):
-    """The Full list and a movie's own card, private to whoever opened it:
-    the movie board itself, with each section's pages turning here. On a movie's card anyone can rate it 1-10; whoever
-    added it or a mod can mark it watched (or not) and change the date;
-    Remove is theirs while it's to watch, a mod's after."""
+    """The Full list and a movie's own card, private to whoever opened it.
+    The Full list is a copy of the movie board whose sections' pages turn
+    here. On a movie's card anyone can rate it 1-10; whoever added it or a
+    mod can mark it watched (or not) and change the date; Remove is theirs
+    while it's to watch, a mod's after."""
 
     private_kind = "movies"  # replaces the person's last movie card or search
 
@@ -522,8 +523,8 @@ class MovieHub(OwnedLayout):
         details: Callable[[str], Awaitable[Movie]],
         movies: list[SavedMovie],
         interaction: discord.Interaction,
+        actions: "BoardActions",
         on_change: Changed = nothing_changed,
-        actions: "BoardActions | None" = None,
     ) -> None:
         super().__init__(
             interaction.user.id,
@@ -566,15 +567,14 @@ class MovieHub(OwnedLayout):
         if self.status:
             items.insert(1, layout.text(self.status.text))
         self.add_item(layout.card(*items))
-        if self.actions is not None:
-            self.add_item(
-                layout.row(
-                    layout.button("Pick for tonight", self.actions.tonight,
-                                  emoji="🎲", style=discord.ButtonStyle.success),
-                    layout.button("Add a movie", self.actions.add, emoji="➕",
-                                  style=discord.ButtonStyle.primary),
-                )
-            )  # fmt: skip
+        self.add_item(
+            layout.row(
+                layout.button("Pick for tonight", self.actions.tonight, emoji="🎲",
+                              style=discord.ButtonStyle.success),
+                layout.button("Add a movie", self.actions.add, emoji="➕",
+                              style=discord.ButtonStyle.primary),
+            )
+        )  # fmt: skip
 
     def _pager(self, tab: str, count: int) -> list[discord.ui.Item]:
         pages = page_count(count, PER_PAGE)

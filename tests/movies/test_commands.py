@@ -378,7 +378,7 @@ async def test_a_movie_removed_elsewhere_says_so(cog, channel):
     assert "removed from the list" in stale.sent[0]["embed"].description
 
 
-async def test_full_list_has_tabs_and_pages(cog, channel):
+async def test_full_list_is_your_own_copy_of_the_board(cog, channel):
     await save(cog, 12)
     await cog.repo.set_watched(1, "tt3", datetime(2026, 12, 1, tzinfo=UTC), 7, "R")
     board, _ = await post_board(cog)
