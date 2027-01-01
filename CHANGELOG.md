@@ -13,6 +13,21 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.118.0 - 2027-01-01
+
+Movies: your own movie board, with a menu and pages for each section.
+
+### Changed
+
+- 🎬 Anyone can run `/movies` to post their own movie board. Every board shows the same
+  movies, ratings and comments. Posting again moves yours; other people's boards stay.
+- ◀️ Now watching, To watch and Watched each have their own menu to open a movie, and
+  **Previous** and **Next** once they have more than 5. On your own board they turn
+  the page. On someone else's you get your own copy, so their board never moves.
+- 🏠 The **Full list** button is gone, because the board shows every movie. A movie's
+  card and the Add a movie search have **Home**, which takes you back to the pages you
+  left.
+
 ## 1.117.0 - 2026-12-31
 
 Movies: pages on the board, and a Full list that looks like it.

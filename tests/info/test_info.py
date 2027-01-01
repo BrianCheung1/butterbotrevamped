@@ -40,7 +40,6 @@ async def test_help_marks_mod_only_and_permission_commands(tmp_path):
             "mute",
             "unmute",
             "settings notifications",
-            "movies",
         }
         assert tags["emote delete"] == "🔒 Needs Manage Emojis"
         assert tags["emote copy"] is None and tags["daily"] is None

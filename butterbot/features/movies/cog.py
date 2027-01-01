@@ -1,6 +1,7 @@
 """/movies: each server's movie board, where anyone adds and rates
 movies, and whoever added one (or a mod) marks it watched (decision 0012)."""
 
+import asyncio
 from functools import partial
 
 import discord
@@ -21,10 +22,12 @@ from butterbot.features.movies.views import (
     MovieHub,
     MoviePicker,
     TonightPick,
+    fit_pages,
     to_watch,
 )
 
 logger = setup_logger("Movies")
+BOARDS_PER_SERVER = 10  # each change redraws every board in the server
 
 
 class Movies(commands.Cog):
@@ -37,16 +40,20 @@ class Movies(commands.Cog):
             tonight=self._tonight,
             add=self._ask_add,
             full=self._full,
-            more=self._more,
+            turn=self._turn,
         )
         self._stale: set[int] = set()  # servers whose board needs a redraw
         self._redrawing: set[int] = set()
         self._started = False
+        self._turning: dict[int, asyncio.Lock] = {}  # a board's page turns
+        # each person's copy's pages, so Home from a search finds them again
+        self._seen: dict[tuple[int, int], dict[str, int]] = {}
         self._tasks: set = set()
 
     async def cog_load(self) -> None:
         if not self.api.configured:
             logger.warning("OMDBAPI_KEY is not set; adding movies will say so.")
+        await self.repo.adopt_old_board()  # the one board from before 1.118.0
         self.bot.add_view(MovieBoard(self.actions))  # old boards keep working
 
     async def cog_unload(self) -> None:
@@ -66,7 +73,7 @@ class Movies(commands.Cog):
     async def _redraw_boards(self) -> None:
         """Every posted board drawn once at startup, so a new version's look
         shows before anyone changes the list."""
-        for guild_id in await self.repo.boarded_guilds():
+        for guild_id in sorted({b.guild_id for b in await self.repo.boards()}):
             await self.refresh(guild_id)
 
     # ---------------- adding ----------------
@@ -106,34 +113,48 @@ class Movies(commands.Cog):
 
     # ---------------- the board ----------------
 
-    def _board(self, guild_id: int, movies) -> MovieBoard:
+    def _board(self, guild_id: int, movies, pages=None) -> MovieBoard:
         guild = self.bot.get_guild(guild_id)
-        return MovieBoard(self.actions, guild.name if guild else "This server", movies)
+        name = guild.name if guild else "This server"
+        return MovieBoard(self.actions, name, movies, pages)
 
     @app_commands.command(
         name="movies",
-        description="Post the server's movie board here (it moves if posted before).",
+        description="Post the server's movie board here: yours to page (your old one goes).",
     )
     @app_commands.guild_only()
-    @app_commands.check(is_owner_or_mod_check)
     async def board(self, interaction: discord.Interaction) -> None:
         guild_id = interaction.guild_id
+        boards = await self.repo.boards(guild_id)
+        mine = any(b.owner_id == interaction.user.id for b in boards)
+        if len(boards) >= BOARDS_PER_SERVER and not mine:
+            await refuse(
+                interaction,
+                f"This server has {BOARDS_PER_SERVER} movie boards already. Use one "
+                "of them: any board opens your own copy.",
+            )
+            return
         movies = await self.repo.for_guild(guild_id)
         board = MovieBoard(self.actions, interaction.guild.name, movies)
         await interaction.response.send_message(view=board)
         sent = await interaction.original_response()
-        old = await self.repo.board(guild_id)
-        await self.repo.set_board(guild_id, interaction.channel_id, sent.id)
-        if old is not None and old[1] != sent.id:
-            try:  # one board a server: the old one goes
-                channel = await find_channel(self.bot, old[0])
-                await channel.get_partial_message(old[1]).delete()
+        replaced = await self.repo.add_board(
+            guild_id,
+            interaction.channel_id,
+            sent.id,
+            interaction.user.id,
+            replaces_old=is_owner_or_mod_check(interaction),
+        )
+        for old in replaced:  # one board a person: their old one goes
+            try:
+                channel = await find_channel(self.bot, old.channel_id)
+                await channel.get_partial_message(old.message_id).delete()
             except LOOKUP_ERRORS:
                 pass
         logger.info(f"[MOVIE] {interaction.user.id} posted the board in {guild_id}")
 
     async def refresh(self, guild_id: int) -> None:
-        """Redraw the server's board with the latest list. One redraw at a
+        """Redraw each of the server's boards with the latest list. One redraw at a
         time: a change during one makes it go round once more, so the board
         never ends on older numbers."""
         self._stale.add(guild_id)
@@ -148,30 +169,44 @@ class Movies(commands.Cog):
             self._redrawing.discard(guild_id)
 
     async def _redraw(self, guild_id: int) -> None:
-        if (where := await self.repo.board(guild_id)) is None:
-            return
-        channel_id, message_id = where
-        board = self._board(guild_id, await self.repo.for_guild(guild_id))
-        try:
-            channel = await find_channel(self.bot, channel_id)
-            await channel.get_partial_message(message_id).edit(
-                view=board, allowed_mentions=NO_PINGS
-            )
-        except discord.NotFound:  # the board or its channel was deleted
-            await self.repo.set_board(guild_id, None, None)
-        except LOOKUP_ERRORS as e:
-            logger.warning(f"Movie board in {guild_id} can't update: {e}")
+        movies = await self.repo.for_guild(guild_id)
+        for where in await self.repo.boards(guild_id):
+            board = self._board(guild_id, movies, where.pages)
+            try:
+                channel = await find_channel(self.bot, where.channel_id)
+                await channel.get_partial_message(where.message_id).edit(
+                    view=board, allowed_mentions=NO_PINGS
+                )
+            except (discord.NotFound, discord.Forbidden):  # deleted, or can't
+                await self.repo.drop_board(where.message_id)  # be reached
+            except LOOKUP_ERRORS as e:
+                logger.warning(f"Movie board in {guild_id} can't update: {e}")
 
     # ---------------- the board's controls ----------------
 
-    def _hub(self, interaction: discord.Interaction, movies) -> MovieHub:
-        return MovieHub(
+    def _hub(self, interaction: discord.Interaction, movies, pages=None) -> MovieHub:
+        """Someone's own copy of the board, on `pages` or where they left
+        their last copy."""
+        seen = (interaction.guild_id, interaction.user.id)
+        hub = MovieHub(
             self.repo,
             self.api.details,
             movies,
             interaction,
+            self.actions,
             on_change=partial(self.refresh, interaction.guild_id),
+            on_turn=partial(self._seen.__setitem__, seen),
         )
+        hub.pages = fit_pages(movies, pages or self._seen.get(seen))
+        self._seen[seen] = hub.pages
+        return hub
+
+    async def _pages_of(self, interaction: discord.Interaction) -> dict | None:
+        """The pages of the board a click came from, if it's a saved board."""
+        if interaction.message is None:
+            return None
+        where = await self.repo.board_at(interaction.message.id)
+        return where.pages if where else None
 
     async def _open(self, interaction: discord.Interaction, imdb_id: str) -> None:
         """Open a movie's card, privately."""
@@ -183,12 +218,12 @@ class Movies(commands.Cog):
             return
         if saved.details is None:  # loaded from OMDb once: can be slow
             await interaction.response.defer(ephemeral=True, thinking=True)
-        hub = self._hub(interaction, movies)
+        hub = self._hub(interaction, movies, await self._pages_of(interaction))
         await hub.load(imdb_id)
         await hub.open(interaction, ephemeral=True)
 
     async def _list_here(self, interaction: discord.Interaction) -> None:
-        """A search's Movie list: the Full list, on the search's message."""
+        """A search's Home: their copy of the board, on the search's message."""
         movies = await self.repo.for_guild(interaction.guild_id)
         await self._hub(interaction, movies).show(interaction)
 
@@ -196,12 +231,27 @@ class Movies(commands.Cog):
         movies = await self.repo.for_guild(interaction.guild_id)
         await self._hub(interaction, movies).open(interaction, ephemeral=True)
 
-    async def _more(self, interaction: discord.Interaction, tab: str) -> None:
-        """Next under a board section: the Full list on that tab, page 2."""
-        movies = await self.repo.for_guild(interaction.guild_id)
-        hub = self._hub(interaction, movies)
-        hub.tab, hub.page = tab, 1  # drawing clamps it if the list shrank
-        await hub.open(interaction, ephemeral=True)
+    async def _turn(
+        self, interaction: discord.Interaction, tab: str, step: int
+    ) -> None:
+        """Previous or Next under a board section. Whoever posted the board
+        turns it; anyone else gets their own copy, that section a page on."""
+        lock = self._turning.setdefault(interaction.message.id, asyncio.Lock())
+        async with lock:  # two quick presses turn two pages
+            movies = await self.repo.for_guild(interaction.guild_id)
+            where = await self.repo.board_at(interaction.message.id)
+            pages = fit_pages(movies, where.pages if where else None)  # as shown
+            pages[tab] += step
+            pages = fit_pages(movies, pages)
+            if where is None or where.owner_id != interaction.user.id:
+                hub = self._hub(interaction, movies, pages)
+                await hub.open(interaction, ephemeral=True)
+                return
+            await self.repo.set_pages(where.message_id, pages)
+            board = self._board(interaction.guild_id, movies, pages)
+            await interaction.response.edit_message(view=board)  # this board only
+        if interaction.guild_id in self._redrawing:  # one may have read old pages
+            self._stale.add(interaction.guild_id)
 
     async def _tonight(self, interaction: discord.Interaction) -> None:
         movies = await self.repo.for_guild(interaction.guild_id)
