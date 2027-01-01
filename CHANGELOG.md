@@ -15,14 +15,16 @@ the rebuilt bot.
 
 ## 1.118.0 - 2027-01-01
 
-Movies: the Full list is your own copy of the board.
+Movies: the board is the full list, with a menu and pages for each section.
 
 ### Changed
 
-- 📋 **Full list** opens your own copy of the movie board: the same sections, with
-  **Pick for tonight** and **Add a movie**, and each section's pages turn right there.
 - 🎬 Now watching, To watch and Watched each have their own menu to open a movie, and
-  **Previous** and **Next** under them once they have more than 5.
+  **Previous** and **Next** under them once they have more than 5. **Next** opens your
+  own copy of the board, with **Pick for tonight** and **Add a movie**, where each
+  section's pages turn right there.
+- 📋 The **Full list** button is gone: the board shows every movie now. On a movie's
+  card, **Movie list** takes you back to your copy, on the pages you left.
 
 ## 1.117.0 - 2026-12-31
 

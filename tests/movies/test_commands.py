@@ -257,7 +257,8 @@ async def test_the_board_shows_what_to_watch_and_what_was_watched(cog, channel):
     assert "**[Movie 04]" in text and "Movie 05" not in text  # five a section
     assert "✅ Watched (1)" in text and "⭐ 9.0 (1 rating)" in text
     assert await cog.repo.board(1) == (55, message_id)
-    assert {"Pick for tonight", "Add a movie", "Full list"} <= set(labels(board))
+    assert {"Pick for tonight", "Add a movie"} <= set(labels(board))
+    assert "Full list" not in labels(board)  # the board is the full list
 
 
 async def test_posting_again_moves_the_board(cog, channel):
@@ -378,28 +379,27 @@ async def test_a_movie_removed_elsewhere_says_so(cog, channel):
     assert "removed from the list" in stale.sent[0]["embed"].description
 
 
-async def test_full_list_is_your_own_copy_of_the_board(cog, channel):
+async def test_next_opens_your_own_copy_of_the_board(cog, channel):
     await save(cog, 12)
     await cog.repo.set_watched(1, "tt3", datetime(2026, 12, 1, tzinfo=UTC), 7, "R")
     board, _ = await post_board(cog)
-    await press(board, "Full list", i := member())
+    await section_button(board, "movie:next:to_watch").callback(i := member())
     [reply] = i.sent
     view = reply["view"]
     assert reply["ephemeral"]
     text = layout_text(view)
     assert text.startswith("## 🎬 Nostromo's movies")  # the board, privately
-    assert "🍿 To watch (11)" in text and "Page 1/3" in text
+    assert "🍿 To watch (11)" in text and "Page 2/3" in text
     assert "✅ Watched (1)" in text and "**[Movie 03]" in text
     assert {"Pick for tonight", "Add a movie"} <= set(labels(view))
-    assert "Full list" not in labels(view)  # this is it
-    await press(view, "Next", member())
+    assert "Full list" not in labels(view)
     await press(view, "Next", member())
     text = layout_text(view)
     assert "`11.` **[Movie 11]" in text and "Page 3/3" in text
     assert "**[Movie 03]" in text  # Watched stays where it was
     await pick(view, "tt3", member())
     assert layout_text(view).startswith("## 🎬 Movie 03")
-    await press(view, "Full list", member())
+    await press(view, "Movie list", member())
     assert "Page 3/3" in layout_text(view)  # back where you were
 
 
@@ -461,13 +461,14 @@ async def test_a_deleted_board_is_forgotten(cog, channel):
 
 
 async def test_a_new_click_replaces_the_old_private_panel(cog, channel):
-    await save(cog, 2)
+    await save(cog, 7)
     board, _ = await post_board(cog)
+    more = section_button(board, "movie:next:to_watch")
     await pick(board, "tt0", first := member())
-    await press(board, "Full list", second := member())
+    await more.callback(second := member())
     assert (await first.original_response()).deleted  # one private panel
     assert first.sent[0]["view"].is_finished()
-    await press(board, "Full list", member(8, "Dallas"))
+    await more.callback(member(8, "Dallas"))
     assert not (await second.original_response()).deleted  # someone else's stays
 
 
@@ -702,7 +703,8 @@ async def test_many_on_now_are_all_findable(cog, channel):
 
 async def test_a_full_board_of_long_titles_fits_discords_text_limit(cog, channel):
     """However many movies and however long their titles and names, the board
-    and every Full list page stay under 4000 characters: titles are cut."""
+    and every page of someone's copy stay under 4000 characters: titles are
+    cut."""
     name = "*" * 32  # Discord's longest display name, doubled by escaping
     for k in range(40):
         film = Movie(
@@ -716,7 +718,7 @@ async def test_a_full_board_of_long_titles_fits_discords_text_limit(cog, channel
         await cog.repo.set_watched(1, f"tt{k:08}", datetime.now(UTC), 7, name)
     board, _ = await post_board(cog)  # a board over the limit raises here
     assert "\\*" * 49 + "…](" in layout_text(board)  # cut, then escaped
-    await press(board, "Full list", i := member())
+    await section_button(board, "movie:next:to_watch").callback(i := member())
     hub = i.sent[0]["view"]
     for _ in range(3):  # every section past page 1
         nexts = [c for c in hub.walk_children() if getattr(c, "label", "") == "Next"]

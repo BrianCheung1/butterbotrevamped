@@ -185,7 +185,7 @@ class MoviePicker(OwnedLayout):
         await interaction.response.send_modal(AddMovieModal(self._searched))
 
     async def _list(self, interaction: discord.Interaction) -> None:
-        """Movie list: the server's list (the board's Full list) takes this
+        """Movie list: the server's list (a copy of the board) takes this
         message's place."""
         self.stop()
         await self.open_list(interaction)
@@ -509,9 +509,9 @@ async def nothing_changed() -> None:
 
 
 class MovieHub(OwnedLayout):
-    """The Full list and a movie's own card, private to whoever opened it.
-    The Full list is a copy of the movie board whose sections' pages turn
-    here. On a movie's card anyone can rate it 1-10; whoever added it or a
+    """Someone's own copy of the movie board (opened by Next under a
+    section), whose sections' pages turn here, and a movie's own card,
+    private to whoever opened it. On a movie's card anyone can rate it 1-10; whoever added it or a
     mod can mark it watched (or not) and change the date; Remove is theirs
     while it's to watch, a mod's after."""
 
@@ -644,7 +644,7 @@ class MovieHub(OwnedLayout):
                     style=discord.ButtonStyle.danger,
                 )
             )
-        buttons.append(layout.button("Full list", self._back, emoji="📋"))
+        buttons.append(layout.button("Movie list", self._back, emoji="📋"))
         buttons.append(discord.ui.Button(label="IMDb", url=saved.imdb_link))
         self.add_item(layout.row(*buttons))
 
@@ -1050,18 +1050,19 @@ class MovieBoard(LastingLayout):
             self.add_item(
                 layout.row(movie_menu([], self._open, custom_id="movie:open"))
             )
-        self.add_item(
-            layout.row(
-                layout.button("Pick for tonight", self.actions.tonight, emoji="🎲",
-                              style=discord.ButtonStyle.success,
-                              custom_id="movie:tonight"),
-                layout.button("Add a movie", self.actions.add, emoji="➕",
-                              style=discord.ButtonStyle.primary,
-                              custom_id="movie:add"),
-                layout.button("Full list", self.actions.full, emoji="📋",
-                              custom_id="movie:full"),
+        buttons = [
+            layout.button("Pick for tonight", self.actions.tonight, emoji="🎲",
+                          style=discord.ButtonStyle.success,
+                          custom_id="movie:tonight"),
+            layout.button("Add a movie", self.actions.add, emoji="➕",
+                          style=discord.ButtonStyle.primary,
+                          custom_id="movie:add"),
+        ]  # fmt: skip
+        if self.listening:  # boards posted before the board was the full list
+            buttons.append(
+                layout.button("Full list", self.actions.full, custom_id="movie:full")
             )
-        )  # fmt: skip
+        self.add_item(layout.row(*buttons))
 
     def _pager(self, tab: str, count: int) -> list[discord.ui.Item]:
         """Previous and Next under a section with more than a page: the board

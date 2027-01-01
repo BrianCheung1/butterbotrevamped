@@ -189,7 +189,7 @@ class Movies(commands.Cog):
         await hub.open(interaction, ephemeral=True)
 
     async def _list_here(self, interaction: discord.Interaction) -> None:
-        """A search's Movie list: the Full list, on the search's message."""
+        """A search's Movie list: a copy of the board, on the search's message."""
         movies = await self.repo.for_guild(interaction.guild_id)
         await self._hub(interaction, movies).show(interaction)
 
