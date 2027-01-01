@@ -19,10 +19,11 @@ the rebuilt bot.
 
 ### Changed
 
-- 🚨 `/stats` **Heists & steals** now has a part for steals against you: how many times
-  people tried to steal from you and when the last try was, what thieves took, and what
-  caught thieves paid you. It used to say "Robbed" for every try, even the ones where
-  the thief was caught. Your own heists and steals have their own part above it.
+- 🚨 `/stats` **Heists & steals** now has a part for steals against the player: how
+  many times people tried to steal from them and when the last try was, what thieves
+  took, and what caught thieves paid. It used to say "Robbed" for every try, even the
+  ones where the thief was caught. The player's own heists and steals have their own
+  part above it.
 
 ## 1.118.0 - 2027-01-01
 

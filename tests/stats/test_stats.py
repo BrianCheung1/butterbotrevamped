@@ -222,7 +222,9 @@ async def test_records_page_and_new_leaderboards(db):
     assert (await repo.leaderboard("biggest_win"))[0]["biggest_win_game"] == "roll"
     assert isinstance(await repo.leaderboard("best_win_streak"), list)
 
-    heist = heist_steal_page(await repo.heist_stats(1), await repo.steal_stats(1))
+    heist = heist_steal_page(
+        await repo.heist_stats(1), await repo.steal_stats(1), "Ripley"
+    )
     assert heist.headline == "Heists **–** won • Steals **–** worked"
     rows = layout_text(heist.body).split("```")[1].splitlines()
     assert rows[2].split() == ["Heists", "0", "0", "$0"]
@@ -264,16 +266,21 @@ async def test_heists_and_steals_shows_tries_against_you(db):
     repo = StatsRepository(db)
 
     text = layout_text(
-        heist_steal_page(await repo.heist_stats(2), await repo.steal_stats(2)).body
+        heist_steal_page(
+            await repo.heist_stats(2), await repo.steal_stats(2), "Dallas_"
+        ).body
     )
-    assert "**Steals against you**" in text and "Robbed" not in text
-    assert "Tried to steal from you **2 times** • last <t:" in text
+    assert "**By Dallas\\_**" in text and "**Steals against Dallas\\_**" in text
+    assert "Robbed" not in text and " you" not in text  # others see it too
+    assert "🚨 **2 tries** • last <t:" in text
     assert (
         f"Lost {embeds.money_short(worked.amount)} to thieves • got "
         f"{embeds.money_short(caught.amount)} from caught ones"
     ) in text
 
     nobody = layout_text(
-        heist_steal_page(await repo.heist_stats(1), await repo.steal_stats(1)).body
+        heist_steal_page(
+            await repo.heist_stats(1), await repo.steal_stats(1), "Ripley"
+        ).body
     )
-    assert "Nobody has tried to steal from you yet" in nobody
+    assert "**Steals against Ripley**\n🛡️ Nobody has tried yet" in nobody

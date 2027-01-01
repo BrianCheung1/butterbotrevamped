@@ -53,6 +53,15 @@ async def test_stats_can_open_on_another_page_for_someone_else(bot):
     assert next(c for c in items(view) if getattr(c, "label", 0) == "Work").disabled
 
 
+async def test_someone_elses_heists_and_steals_name_them_not_you(bot):
+    stats = Stats(bot)
+    page = discord.app_commands.Choice(name="Heists & steals", value="heist")
+    await stats.stats.callback(stats, i := FakeInteraction(ALICE), BOB, page)
+    text = layout_text(i.sent[0]["view"])
+    assert "**By Bob**" in text and "**Steals against Bob**" in text
+    assert " you" not in text and "Your" not in text
+
+
 def test_human_ids_leaves_out_bots():
     assert human_ids(None) is None
     assert human_ids(FakeGuild(ALICE, BOB, ROBOT)) == {1, 2}

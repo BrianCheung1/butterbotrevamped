@@ -142,6 +142,7 @@ class Stats(commands.Cog):
                 return heist_steal_page(
                     await self.repo.heist_stats(user.id),
                     await self.repo.steal_stats(user.id),
+                    user.display_name,
                 )
             if show == "lottery":
                 return lottery_stats_page(await self.repo.lottery_stats(user.id))
