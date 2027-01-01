@@ -136,7 +136,7 @@ async def test_settings_is_hidden_from_members_who_cant_time_out(tmp_path):
 
 
 async def test_owner_tools_are_owner_only_and_hidden(tmp_path):
-    from butterbot.core.checks import is_owner_check
+    from butterbot.core.checks import DEV_MOD_TAG, OWNER_TAG, is_owner_check
 
     bot = MyBot(db_path=str(tmp_path / "test.db"))
     try:
@@ -150,8 +150,11 @@ async def test_owner_tools_are_owner_only_and_hidden(tmp_path):
                 command.default_permissions.value
                 == discord.Permissions(administrator=True).value
             ), name
+            assert command.description.startswith(OWNER_TAG), name  # in the list
+            assert len(command.description) <= 100, name  # Discord's limit
         for name in MOD_COMMANDS:
             assert is_owner_check not in dev[name].checks
+            assert dev[name].description.startswith(DEV_MOD_TAG), name
     finally:
         await bot.close()
 

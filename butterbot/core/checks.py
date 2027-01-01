@@ -52,11 +52,18 @@ def _dev_guild() -> discord.Object:
 DEV_GUILD = _dev_guild()
 
 
+OWNER_TAG = "🔒 Owner only: "  # starts an owner tool's description in Discord's list
+DEV_MOD_TAG = "🛡️ Mods: "  # a dev-server tool mods can use too
+
+
 def owner_command(command):
     """For owner tools: only the bot owner can run it, it's registered only in
-    the development server, and it's hidden there from anyone who isn't an
-    administrator. Put it above @app_commands.command."""
+    the development server, it's hidden there from anyone who isn't an
+    administrator, and its description starts with OWNER_TAG, so the command
+    list shows it's yours. Put it above @app_commands.command."""
     from discord import app_commands
+
+    command.description = OWNER_TAG + command.description
 
     command = app_commands.check(is_owner_check)(command)
     command = app_commands.default_permissions(administrator=True)(command)

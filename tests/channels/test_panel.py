@@ -394,3 +394,27 @@ async def test_the_command_answers_first_then_sends_the_overview(db):
     assert "Error log" not in row_buttons(view)  # owner only
     assert view.origin is i  # greys itself out on the right message
     assert overview_lines(view.panel)["Patch notes"] == "❌ Channel deleted"
+
+
+def test_the_owners_logs_are_apart_and_marked():
+    """Error log, Crash log and Backups sit under their own Owner only
+    heading; a mod's panel has neither."""
+    from butterbot.features.channels.views import OWNER_ONLY
+
+    here = FakeChannel(10)
+    owner = Panel(
+        None, FakeGuild(here), here, settings_with(), 7, rules.visible_types(owner=True)
+    )
+    text = layout_text(overview_items(owner))
+    heading = text.index(f"**{OWNER_ONLY}**")
+    assert text.index("**Mod log**") < heading < text.index("**Error log**")
+    assert text.index("**Crash log**") > heading and text.index("**Backups**") > heading
+    view = NotificationsPanel(owner)
+    assert sum(1 for _ in view.walk_children()) <= 40  # Discord's limit
+    error_log = next(k for k in owner.kinds if k.name == "Error log")
+    assert OWNER_ONLY in layout_text(page_items(owner, error_log))
+
+    mod = Panel(None, FakeGuild(here), here, settings_with(), 7)
+    assert OWNER_ONLY not in layout_text(overview_items(mod))
+    patch_notes = next(k for k in mod.kinds if k.name == "Patch notes")
+    assert OWNER_ONLY not in layout_text(page_items(mod, patch_notes))

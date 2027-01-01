@@ -169,11 +169,15 @@ def _notice(notice: Notice | None) -> list:
     return [layout.text(str(notice))] if notice else []
 
 
+OWNER_ONLY = "🔒 Owner only"
+OWNER_ONLY_NOTE = "Only you see these, as the bot's owner: mods never do"
+
+
 def overview_items(panel: Panel, notice: Notice | None = None, open_page=None) -> list:
     """Page one: a row per notification with its status and a button beside it.
     Each button runs `open_page(kind, interaction)` (None: greyed, for tests)."""
-    rows = []
-    for kind in panel.kinds:
+
+    def row(kind: ChannelType) -> discord.ui.Section:
         state = panel.state(kind)
         button = layout.button(
             LABEL[state],
@@ -181,14 +185,23 @@ def overview_items(panel: Panel, notice: Notice | None = None, open_page=None) -
             style=STYLE[state],
         )
         line = f"{kind.emoji} **{kind.name}** {status(panel, kind, short=True)}"
-        rows.append(layout.section(line, button))
-    return [
+        return layout.section(line, button)
+
+    items = [
         layout.heading("📋 Notifications"),
         *_notice(notice),
         layout.text("Choose what the bot posts, and where."),
         layout.divider(),
-        *rows,
+        *(row(k) for k in panel.kinds if not k.owner_only),
     ]
+    yours = [k for k in panel.kinds if k.owner_only]
+    if yours:  # the bot owner's own logs, apart from the server's
+        items += [
+            layout.divider(),
+            layout.text(f"**{OWNER_ONLY}**\n-# {OWNER_ONLY_NOTE}"),
+            *(row(k) for k in yours),
+        ]
+    return items
 
 
 def page_items(panel: Panel, kind: ChannelType, notice: Notice | None = None) -> list:
@@ -197,6 +210,11 @@ def page_items(panel: Panel, kind: ChannelType, notice: Notice | None = None) ->
         layout.heading(f"{kind.emoji} {kind.name}"),
         *_notice(notice),
         layout.text(kind.description),
+        *(
+            [layout.small(f"{OWNER_ONLY} • {OWNER_ONLY_NOTE}")]
+            if kind.owner_only
+            else []
+        ),
         layout.divider(),
         layout.text(f"**Status**\n{status(panel, kind)}"),
     ]
