@@ -340,7 +340,7 @@ class Valorant(commands.Cog):
             tag,
             region,
             run,
-            hint="/valorant stats",
+            "/valorant stats",
         )
 
     async def _stats(
@@ -618,7 +618,7 @@ class Valorant(commands.Cog):
             tag,
             region,
             run,
-            hint="/valorant mmr",
+            "/valorant mmr",
         )
 
     async def _mmr(

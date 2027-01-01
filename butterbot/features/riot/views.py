@@ -1,5 +1,4 @@
-"""/link's card, the Riot account form, the "which account?" card, and the
-lasting stats buttons (/profile's Valorant stats and TFT stats)."""
+"""/link's card, the "which account?" card, and the lasting stats buttons (/profile's Valorant stats and TFT stats)."""
 
 from collections.abc import Awaitable, Callable
 
@@ -12,7 +11,7 @@ from butterbot.core.replies import refuse
 from butterbot.features.riot.rules import Link
 
 BUTTONS = {"valorant": ("🎯", "Valorant stats"), "tft": ("🧩", "TFT stats")}
-FORM_TIMEOUT = 600  # a closed form never answers: let discord.py forget it
+PANEL_TIMEOUT = 600  # /link's card: a private message lasts 15 minutes
 NOT_LINKED = "Not linked yet. Link yours with `/link name tag`."
 HOW = (
     "Leave the name out of `/valorant stats`, `/valorant mmr` and `/tft stats` "
@@ -79,7 +78,7 @@ class LinkPanel(OwnedLayout):
         unlink: Callable[[], Awaitable[None]],
         note: str = "",
     ) -> None:
-        super().__init__(owner_id, timeout=FORM_TIMEOUT)
+        super().__init__(owner_id, timeout=PANEL_TIMEOUT)
         self.link, self.unlink, self.note = link, unlink, note
 
     def draw(self) -> None:
@@ -105,49 +104,6 @@ class LinkPanel(OwnedLayout):
         self.link, self.note = None, "Unlinked. Your leaderboard spots stay."
         await self.show(interaction)
         self.stop()
-
-
-class AccountForm(discord.ui.Modal):
-    """The Riot account a command should show, filled with whatever was
-    typed; ticking "Save as my account" links it too."""
-
-    def __init__(
-        self,
-        submit: Callable[[discord.Interaction, str, str, str | None, bool], Awaitable],
-        name: str = "",
-        tag: str = "",
-        save: bool = True,
-        title: str = "Link your Riot account",
-    ) -> None:
-        super().__init__(title=title, timeout=FORM_TIMEOUT)
-        self.submit = submit
-        self.name = discord.ui.TextInput(
-            default=name or None, max_length=16, placeholder="Your Riot name"
-        )
-        self.tag = discord.ui.TextInput(
-            default=tag or None, max_length=5, placeholder="e.g. NA1"
-        )
-        self.region = discord.ui.TextInput(
-            required=False, max_length=5, placeholder="e.g. eu"
-        )
-        self.save = discord.ui.Checkbox(default=save)
-        for text, description, component in (
-            ("Riot name", "Without the #tag", self.name),
-            ("Tag", "The part after #", self.tag),
-            ("Region", "na, eu, ap, kr, latam or br; empty finds it", self.region),
-            ("Save as my account", "Leave the name out next time", self.save),
-        ):
-            self.add_item(
-                discord.ui.Label(
-                    text=text, description=description, component=component
-                )
-            )
-
-    async def on_submit(self, interaction: discord.Interaction) -> None:
-        region = self.region.value.strip().lower() or None
-        await self.submit(
-            interaction, self.name.value, self.tag.value, region, self.save.value
-        )
 
 
 class StatsButton(

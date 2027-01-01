@@ -198,7 +198,7 @@ class Tft(commands.Cog):
 
         await with_account(
             interaction, self.bot.riot_links, "tft", name, tag,
-            region.value if region else None, run,
+            region.value if region else None, run, "/tft stats",
         )  # fmt: skip
 
     async def _stats(

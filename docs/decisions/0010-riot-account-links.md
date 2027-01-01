@@ -37,9 +37,10 @@ Option 1 (owner, 2026-12-24), worked through question by question:
   your link; with no link, or half a Riot ID typed, a form asks for it (filled
   with what was typed) with a "Save as my account" box, ticked when you have no
   link. No private hints and no tips on cards. *Changed 2027-01-01 (owner):*
-  `/valorant stats` and `/valorant mmr` no longer open the form. They answer with
-  a private "Which Riot account?" card: type the name and tag in the command, or
-  `/link` yours, with examples. `/tft stats` still opens the form.
+  `/valorant stats`, `/valorant mmr` and `/tft stats` no longer open a form. They
+  answer with a private "Which Riot account?" card: type the name and tag in the
+  command, or `/link` yours, with examples. The form, and its "Save as my
+  account" box, are gone.
 - Unlink only removes the link: leaderboard spots and saved games stay, and the
   leaderboard clean-up commands don't unlink.
 - Links are visible: a "Valorant stats" right-click (Discord's fifth and last

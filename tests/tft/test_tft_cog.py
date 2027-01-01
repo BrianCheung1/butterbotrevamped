@@ -146,6 +146,15 @@ async def test_stats_posts_the_overview_with_tabs(cog):
     )
 
 
+async def test_stats_without_a_name_or_a_link_says_how_to_name_one(cog):
+    i = FakeInteraction()
+    await cog.stats.callback(cog, i, None, None, None, None)
+    [reply] = i.sent
+    text = layout_text(reply["view"])
+    assert reply["ephemeral"] and i.modals == []  # a card, not a form
+    assert "`/tft stats name:Sam tag:NA1`" in text and "`/link" in text
+
+
 async def test_refresh_looks_up_again_once_per_cooldown(cog):
     i = FakeInteraction()
     await cog.stats.callback(cog, i, "Me", "NA1", None, None)

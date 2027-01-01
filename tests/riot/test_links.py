@@ -8,8 +8,8 @@ from butterbot.features.riot.cog import Riot
 from butterbot.features.riot.repository import LinkRepository
 from butterbot.features.riot.rules import Found, Link, Pick
 from butterbot.features.riot.service import Game, LinkError, LinkService
-from butterbot.features.riot.views import AccountForm, LinkPanel
-from tests.fakes import FakeBot, FakeInteraction, fill, labels, layout_text, press, tick
+from butterbot.features.riot.views import LinkPanel
+from tests.fakes import FakeBot, FakeInteraction, layout_text, press
 
 LINK = Link(1, "HeyGMoney", "Broke", "vp", "na", "tp", "na")
 
@@ -37,13 +37,13 @@ def test_leaving_the_name_out_means_your_link():
     assert rules.pick(None, None, LINK) == Pick("HeyGMoney", "Broke", linked=True)
 
 
-def test_leaving_the_name_out_without_a_link_asks_and_offers_to_save():
-    assert rules.pick(None, None, None) == Pick(form=True, save=True)
+def test_leaving_the_name_out_without_a_link_asks():
+    assert rules.pick(None, None, None) == Pick(ask=True)
 
 
 def test_half_a_riot_id_asks_for_the_rest_without_replacing_a_link():
-    assert rules.pick("Amy", None, LINK) == Pick("Amy", "", form=True, save=False)
-    assert rules.pick(None, "EU2", None) == Pick("", "EU2", form=True, save=True)
+    assert rules.pick("Amy", None, LINK) == Pick("Amy", "", ask=True)
+    assert rules.pick(None, "EU2", None) == Pick("", "EU2", ask=True)
 
 
 # ---------------- The table ----------------
@@ -198,26 +198,6 @@ def test_the_link_card_says_what_linking_does():
     panel = LinkPanel(LINK, 1, unlink=None)
     panel.redraw()
     assert "doesn't prove you own it" in layout_text(panel)
-
-
-# ---------------- The form ----------------
-
-
-async def test_the_form_hands_back_what_was_typed():
-    got = []
-
-    async def submit(interaction, name, tag, region, save):
-        got.append((name, tag, region, save))
-
-    form = AccountForm(submit, name="Amy", save=False)
-    assert "Save as my account" in labels(form)
-    assert form.name.default == "Amy" and form.tag.default is None
-    fill(form, "name", "Amy")
-    fill(form, "tag", "EU2")
-    fill(form, "region", " EU ")
-    tick(form, "save")
-    await form.on_submit(FakeInteraction())
-    assert got == [("Amy", "EU2", "eu", True)]
 
 
 # ---------------- /profile's buttons ----------------

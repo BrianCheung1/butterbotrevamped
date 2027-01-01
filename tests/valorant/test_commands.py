@@ -701,38 +701,6 @@ async def test_half_a_riot_id_with_a_link_points_to_the_link(cog):
     assert "/link" not in text  # never offers to replace it
 
 
-async def test_the_forms_save_box_links_before_showing(cog):
-    """The form (still /tft stats' way to ask) links when its box is ticked."""
-    from butterbot.features.riot.accounts import with_account
-    from butterbot.features.riot.rules import Found
-    from butterbot.features.riot.service import Game
-    from tests.fakes import fill
-
-    async def find(name, tag, region):
-        return Found("Amy", "EU2", "vp", "eu")
-
-    shown = []
-
-    async def run(answered, name, tag, region, link):
-        shown.append((name, tag))
-        await answered.followup.send("shown")
-
-    cog.bot.riot_links.register("valorant", Game(find, None))
-    i = FakeInteraction()
-    links = cog.bot.riot_links
-    await with_account(i, links, "valorant", "Amy", None, None, run)  # half typed
-    [form] = i.modals
-    assert form.name.default == "Amy"
-    fill(form, "name", "amy")
-    fill(form, "tag", "eu2")
-    fill(form, "region", "")
-    form.save._value = True
-    answered = FakeInteraction()
-    await form.on_submit(answered)
-    assert (await cog.bot.riot_links.get(1)).riot_id == "Amy#EU2"
-    assert answered.deferred and shown == [("amy", "eu2")]  # answered, then shown
-
-
 async def test_a_linked_player_who_renamed_is_followed(cog):
     await link(cog)
     cog.service = Service([PlayerNotFound(), await saved_report()])
