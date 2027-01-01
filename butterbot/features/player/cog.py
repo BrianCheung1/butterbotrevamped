@@ -62,6 +62,7 @@ class Player(commands.Cog):
                 stats_views.heist_steal_page(
                     await stats.heist_stats(user.id),
                     await stats.steal_stats(user.id),
+                    user.display_name,
                 ),
             ]
 

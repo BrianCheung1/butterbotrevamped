@@ -467,7 +467,10 @@ def records_page(
     )
 
 
-def heist_steal_page(heist: dict, steal: dict) -> Page:
+def heist_steal_page(heist: dict, steal: dict, name: str) -> Page:
+    """`name`'s heists and steals, then others' tries to steal from them.
+    Named, not "you": others see it too (`/stats user:`, a copy, `/player`)."""
+    shown = discord.utils.escape_markdown(name)
     joined, won = heist.get("heists_joined", 0), heist.get("heists_won", 0)
     gained, lost = heist.get("total_loot_gained", 0), heist.get("total_loot_lost", 0)
     tried, worked = steal.get("steals_attempted", 0), steal.get("steals_successful", 0)
@@ -478,18 +481,11 @@ def heist_steal_page(heist: dict, steal: dict) -> Page:
         ["Heists", f"{joined:,}", f"{won:,}", signed_short(gained - lost)],
         ["Steals", f"{tried:,}", f"{worked:,}", signed_short(stole - failed)],
     ]
-    robbed = steal.get("times_stolen_from", 0)
-    last = from_db_time(steal.get("last_stolen_from_at"))
     lines = [
         f"{Icon.HEIST} Heist loot • got {money_short(gained)} • lost "
         f"{money_short(lost)}",
         f"{Icon.STEAL} Stole {money_short(stole)} • lost {money_short(failed)} "
         "on failed tries",
-        f"🚨 Robbed **{embeds.plural(robbed, 'time')}** for "
-        f"{money_short(steal.get('amount_stolen_by_others', 0))}"
-        + (f" • last {embeds.relative(last)}" if last else ""),
-        "🛡️ Caught thieves for "
-        f"{money_short(steal.get('amount_gained_from_failed_steals', 0))}",
     ]
     return Page(
         "Heists & steals",
@@ -498,8 +494,29 @@ def heist_steal_page(heist: dict, steal: dict) -> Page:
         "worked",
         [
             layout.text(embeds.table(rows, right={1, 2, 3})),
-            layout.text("\n".join(lines)),
+            layout.block(f"By {shown}", "\n".join(lines)),
+            layout.divider(),
+            layout.block(f"Steals against {shown}", against(steal)),
         ],
+    )
+
+
+def against(steal: dict) -> str:
+    """Others' tries to steal from a player: how many (tries, not people:
+    one thief may try again), when the last was, and what they cost or paid.
+    A caught thief counts too, so it's never "robbed". The last try's time
+    is the steal protection's, so a mod's Clear steal cooldowns hides it."""
+    tries = steal.get("times_stolen_from", 0)
+    if not tries:
+        return "🛡️ Nobody has tried yet"
+    last = from_db_time(steal.get("last_stolen_from_at"))
+    return (
+        f"🚨 **{embeds.plural(tries, 'try', 'tries')}**"
+        + (f" • last {embeds.relative(last)}" if last else "")
+        + f"\n💸 Lost {money_short(steal.get('amount_stolen_by_others', 0))} to "
+        "thieves • got "
+        f"{money_short(steal.get('amount_gained_from_failed_steals', 0))} from "
+        "caught ones"
     )
 
 

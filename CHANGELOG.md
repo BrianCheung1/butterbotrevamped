@@ -13,6 +13,18 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.119.0 - 2027-01-01
+
+/stats: see how many times people tried to steal from you.
+
+### Changed
+
+- 🚨 `/stats` **Heists & steals** now has a part for steals against the player: how
+  many times people tried to steal from them and when the last try was, what thieves
+  took, and what caught thieves paid. It used to say "Robbed" for every try, even the
+  ones where the thief was caught. The player's own heists and steals have their own
+  part above it.
+
 ## 1.118.0 - 2027-01-01
 
 Movies: your own movie board, with a menu and pages for each section.

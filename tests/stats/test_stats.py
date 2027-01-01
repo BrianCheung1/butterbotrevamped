@@ -222,7 +222,9 @@ async def test_records_page_and_new_leaderboards(db):
     assert (await repo.leaderboard("biggest_win"))[0]["biggest_win_game"] == "roll"
     assert isinstance(await repo.leaderboard("best_win_streak"), list)
 
-    heist = heist_steal_page(await repo.heist_stats(1), await repo.steal_stats(1))
+    heist = heist_steal_page(
+        await repo.heist_stats(1), await repo.steal_stats(1), "Ripley"
+    )
     assert heist.headline == "Heists **–** won • Steals **–** worked"
     rows = layout_text(heist.body).split("```")[1].splitlines()
     assert rows[2].split() == ["Heists", "0", "0", "$0"]
@@ -242,3 +244,43 @@ async def test_equal_scores_share_a_place_on_the_leaderboards(db):
     assert rank_of(rows, 3) == 2 and rank_of(rows, 4) == 3
     body = board_body(rows, "balance", 0, None)
     assert [line.split()[0] for line in body.splitlines()] == ["🥇", "🥈", "🥈", "🥉"]
+
+
+async def test_heists_and_steals_shows_tries_against_you(db):
+    """A caught thief's try counts as a try against you, not a robbery: one
+    success and one failure on the same target read as 2 tries."""
+    from datetime import UTC, datetime, timedelta
+
+    from butterbot.features.stats.views import heist_steal_page
+    from butterbot.features.steal.repository import StealRepository
+    from tests.steal.test_steal import FixedRng
+
+    economy = EconomyRepository(db)
+    steals = StealRepository(db, economy)
+    for user in (1, 2, 3):
+        await economy.set_wallet(user, 500_000)
+    start = datetime.now(UTC) - timedelta(hours=8)
+    worked = await steals.steal(1, 2, FixedRng(0.0), start)
+    caught = await steals.steal(3, 2, FixedRng(0.999), start + timedelta(hours=4))
+    assert worked.success and not caught.success
+    repo = StatsRepository(db)
+
+    text = layout_text(
+        heist_steal_page(
+            await repo.heist_stats(2), await repo.steal_stats(2), "Dallas_"
+        ).body
+    )
+    assert "**By Dallas\\_**" in text and "**Steals against Dallas\\_**" in text
+    assert "Robbed" not in text and " you" not in text  # others see it too
+    assert "🚨 **2 tries** • last <t:" in text
+    assert (
+        f"Lost {embeds.money_short(worked.amount)} to thieves • got "
+        f"{embeds.money_short(caught.amount)} from caught ones"
+    ) in text
+
+    nobody = layout_text(
+        heist_steal_page(
+            await repo.heist_stats(1), await repo.steal_stats(1), "Ripley"
+        ).body
+    )
+    assert "**Steals against Ripley**\n🛡️ Nobody has tried yet" in nobody
