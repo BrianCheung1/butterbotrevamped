@@ -13,6 +13,18 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.121.0 - 2027-01-01
+
+`/valorant stats` and `/valorant mmr` say how to pick an account instead of opening a form.
+
+### Changed
+
+- 🎮 With no Riot account linked and no name typed, `/valorant stats` and
+  `/valorant mmr` now show a private card instead of opening a form. It says how to
+  type the Riot ID in the command (`/valorant stats name:Sam tag:NA1`), or how to link
+  yours once with `/link`. If you typed only the name or only the tag, it says which
+  part is missing.
+
 ## 1.120.0 - 2027-01-01
 
 No more bars on `/daily` and `/balance`.

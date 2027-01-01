@@ -1,5 +1,5 @@
-"""/link's card, the Riot account form, and the lasting stats buttons
-(/profile's Valorant stats and TFT stats)."""
+"""/link's card, the Riot account form, the "which account?" card, and the
+lasting stats buttons (/profile's Valorant stats and TFT stats)."""
 
 from collections.abc import Awaitable, Callable
 
@@ -19,6 +19,31 @@ HOW = (
     "to see this account. Linking doesn't prove you own it; it only changes "
     "your own commands."
 )
+
+
+def account_hint(command: str, name: str, tag: str) -> layout.Still:
+    """What `command` needs when it can't tell whose account to show: no
+    Riot ID typed and no link, or half of one typed (`name` or `tag`)."""
+    if name or tag:  # half a Riot ID: say which half is missing
+        missing = "tag" if name else "name"
+        first = f"Add the **{missing}** too: a Riot ID has both, like `Sam#NA1`."
+    else:
+        first = "You haven't linked a Riot account, so say whose to show."
+    example_name = name.replace("`", "") or "Sam"  # shown in code
+    example_tag = tag.replace("`", "") or "NA1"
+    return layout.Still(
+        layout.card(
+            layout.heading("🎮 Which Riot account?"),
+            layout.text(
+                f"{first}\n"
+                f"- Type it in the command: `{command} name:{example_name} "
+                f"tag:{example_tag}`\n"
+                f"- Or link yours once: `/link name:{example_name} "
+                f"tag:{example_tag}`, then `{command}` shows it on its own"
+            ),
+            layout.small("The tag is the part after # in a Riot ID (Sam#NA1)"),
+        )
+    )
 
 
 def ranks(link: Link) -> list[str]:

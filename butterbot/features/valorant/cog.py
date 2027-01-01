@@ -333,7 +333,14 @@ class Valorant(commands.Cog):
             await self._stats(answered, name, tag, region, period, link)
 
         await with_account(
-            interaction, self.bot.riot_links, "valorant", name, tag, region, run
+            interaction,
+            self.bot.riot_links,
+            "valorant",
+            name,
+            tag,
+            region,
+            run,
+            hint="/valorant stats",
         )
 
     async def _stats(
@@ -604,7 +611,14 @@ class Valorant(commands.Cog):
             await self._mmr(answered, name, tag, region, period, link)
 
         await with_account(
-            interaction, self.bot.riot_links, "valorant", name, tag, region, run
+            interaction,
+            self.bot.riot_links,
+            "valorant",
+            name,
+            tag,
+            region,
+            run,
+            hint="/valorant mmr",
         )
 
     async def _mmr(

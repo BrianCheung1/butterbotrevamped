@@ -10,7 +10,7 @@ from butterbot.core.logger import setup_logger
 from butterbot.features.riot import rules
 from butterbot.features.riot.rules import Link
 from butterbot.features.riot.service import LinkError, LinkService
-from butterbot.features.riot.views import AccountForm
+from butterbot.features.riot.views import AccountForm, account_hint
 
 logger = setup_logger("Riot")
 
@@ -28,7 +28,12 @@ async def with_account(
     tag: str | None,
     region: str | None,
     run: Run,
+    hint: str | None = None,
 ) -> None:
+    """Run the lookup for the account to show. When it can't tell which
+    (nothing typed and no link, or half a Riot ID), the form asks; with
+    `hint` (the command, "/valorant stats"), a private card says how to
+    name one or link yours instead."""
     link = await links.get(interaction.user.id)
     choice = rules.pick(name, tag, link)
     if not choice.form:
@@ -41,6 +46,10 @@ async def with_account(
             region,
             link if choice.linked else None,
         )
+        return
+    if hint is not None:
+        view = account_hint(hint, choice.name, choice.tag)
+        await interaction.response.send_message(view=view, ephemeral=True)
         return
 
     async def submit(answered, typed_name, typed_tag, typed_region, save) -> None:
