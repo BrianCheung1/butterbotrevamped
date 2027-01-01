@@ -291,6 +291,8 @@ CREATE TABLE IF NOT EXISTS movies (
     watched_by_id INTEGER,
     watched_by_name TEXT,
     added_note TEXT,  -- what the adder wrote about it (optional)
+    watching_at TIMESTAMP,  -- when someone pressed Now watching (cleared once watched)
+    watching_by_name TEXT,
     UNIQUE (guild_id, imdb_id)
 );
 

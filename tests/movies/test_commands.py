@@ -613,3 +613,81 @@ async def test_none_removes_your_rating_and_comment(cog, channel):
     assert "⭐ 5.0 (1 rating)" in layout_text(
         board_edits(channel, message_id)[-1]["view"]
     )
+
+
+# ---------------- Now watching ----------------
+
+
+async def test_anyone_marks_now_watching_and_the_board_shows_it_first(cog, channel):
+    await save(cog, 3)
+    board, message_id = await post_board(cog)
+    view = await card(cog, "tt1", who=member(9, "Dallas"), board=board)
+    assert "Watched" not in labels(view)  # Dallas didn't add it...
+    await press(view, "Now watching", member(9, "Dallas"))  # ...but can say it's on
+    text = layout_text(view)
+    assert "▶️ Now watching • started <t:" in text and "by Dallas" in text
+    assert "Stop watching" in labels(view)
+    drawn = layout_text(board_edits(channel, message_id)[-1]["view"])
+    assert drawn.index("▶️ Now watching") < drawn.index("🍿 To watch (2)")
+    assert "**[Movie 01]" in drawn.split("🍿 To watch")[0]  # on top, not twice
+    assert "Movie 01" not in drawn.split("🍿 To watch")[1].split("\n-#")[0]
+
+    await press(view, "Stop watching", member(9, "Dallas"))
+    assert "back on To watch" in layout_text(view)
+    assert not (await cog.repo.get(1, "tt1")).watching
+
+
+async def test_watched_clears_now_watching(cog, channel):
+    await save(cog, 1)
+    view = await card(cog)
+    await press(view, "Now watching", member())
+    await press(view, "Watched", member())
+    saved = await cog.repo.get(1, "tt0")
+    assert saved.watched_at is not None and saved.watching_at is None
+    assert "Now watching" not in labels(view) and "Stop watching" not in labels(view)
+    assert not await cog.repo.set_watching(1, "tt0", datetime.now(UTC), "Ash")
+
+
+async def test_tonight_never_picks_what_is_on_now(cog, channel):
+    await save(cog, 2)
+    await cog.repo.set_watching(1, "tt0", datetime.now(UTC), "Ash")
+    board, _ = await post_board(cog)
+    for _ in range(5):
+        await press(board, "Pick for tonight", i := member())
+        assert i.sent[0]["view"].pick.imdb_id == "tt1"
+
+
+async def test_the_first_now_watching_stays(cog, channel):
+    await save(cog, 1)
+    ash = await card(cog, who=member(9, "Ash"))
+    sam = await card(cog, who=member(8, "Sam"))  # both cards show Now watching
+    await press(ash, "Now watching", member(9, "Ash"))
+    await press(sam, "Now watching", r := member(8, "Sam"))
+    assert r.sent[0]["ephemeral"] and "already on" in r.sent[0]["embed"].description
+    assert (await cog.repo.get(1, "tt0")).watching_by_name == "Ash"
+
+
+async def test_stop_watching_on_a_stale_card_says_so(cog, channel):
+    await save(cog, 1)
+    view = await card(cog)
+    await press(view, "Now watching", member())
+    stale = await card(cog, who=member(9, "Dallas"))
+    await press(view, "Watched", member())  # the adder finished it meanwhile
+    await press(stale, "Stop watching", r := member(9, "Dallas"))
+    assert "isn't on right now" in r.sent[0]["embed"].description
+    assert (await cog.repo.get(1, "tt0")).watched_at is not None
+
+
+async def test_many_on_now_are_all_findable(cog, channel):
+    await save(cog, 7)
+    for k in range(7):
+        await cog.repo.set_watching(1, f"tt{k}", datetime.now(UTC), "**Ash**")
+    board, _ = await post_board(cog)
+    text = layout_text(board)
+    assert "and 2 more in the Full list" in text and "by \\*\\*Ash\\*\\*" in text
+    await press(board, "Full list", i := member())
+    hub = i.sent[0]["view"]
+    await press(hub, "Now watching (7)", member())
+    assert "Movie 06" in layout_text(hub)
+    await press(board, "Pick for tonight", t := member())
+    assert "Everything left is on now" in t.sent[0]["embed"].description
