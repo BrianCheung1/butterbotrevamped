@@ -44,8 +44,12 @@ BOARD_TO_WATCH = 10  # movies on the board; the rest are in the Full list
 BOARD_WATCHED = 5
 WATCHING_ICON = "▶️"
 BOARD_WATCHING = 5  # movies under Now watching on the board
-TO_WATCH, WATCHED = "to_watch", "watched"
-TABS = {TO_WATCH: ("To watch", "🍿"), WATCHED: ("Watched", "✅")}
+TO_WATCH, WATCHING, WATCHED = "to_watch", "watching", "watched"
+TABS = {
+    WATCHING: ("Now watching", "▶️"),
+    TO_WATCH: ("To watch", "🍿"),
+    WATCHED: ("Watched", "✅"),
+}
 
 
 def error_text(error: MoviesError, query: str = "") -> str:
@@ -273,7 +277,14 @@ def watching_text(saved: SavedMovie) -> str:
     """'▶️ Now watching • started 20 minutes ago by Sam'."""
     return (
         f"{WATCHING_ICON} Now watching • started "
-        f"{embeds.relative(saved.watching_at)} by {saved.watching_by_name}"
+        f"{embeds.relative(saved.watching_at)} by {_name(saved.watching_by_name)}"
+    )
+
+
+def _name(name: str | None) -> str:
+    """A display name as typed: no formatting, mentions or links."""
+    return discord.utils.escape_mentions(
+        discord.utils.escape_markdown(name or "someone")
     )
 
 
@@ -526,11 +537,8 @@ class MovieHub(OwnedLayout):
     # ---------------- what's shown ----------------
 
     def rows(self, tab: str | None = None) -> list[SavedMovie]:
-        return (
-            to_watch(self.movies)
-            if (tab or self.tab) == TO_WATCH
-            else watched(self.movies)
-        )
+        listed = {TO_WATCH: to_watch, WATCHING: now_watching, WATCHED: watched}
+        return listed[tab or self.tab](self.movies)
 
     @property
     def pages(self) -> int:
@@ -562,6 +570,12 @@ class MovieHub(OwnedLayout):
         elif self.tab == TO_WATCH:
             items.append(
                 layout.text("Nothing to watch yet. Press **Add a movie** on the board.")
+            )
+        elif self.tab == WATCHING:
+            items.append(
+                layout.text(
+                    "Nothing on right now. Open a movie and press **Now watching**."
+                )
             )
         else:
             items.append(layout.text("Nothing watched yet."))
@@ -757,10 +771,19 @@ class MovieHub(OwnedLayout):
     async def _start_watching(self, interaction: discord.Interaction) -> None:
         if (saved := await self._current(interaction)) is None:
             return
+        if saved.watching:  # pressed on a card drawn before someone else did
+            await refuse(
+                interaction,
+                f"**{saved.title}** is already on: "
+                f"{watching_text(saved).removeprefix(WATCHING_ICON + ' ')}.",
+            )
+            return
         if not await self.repo.set_watching(
             self.guild_id, saved.imdb_id, utcnow(), interaction.user.display_name
         ):
-            await refuse(interaction, f"**{saved.title}** is already watched.")
+            await refuse(
+                interaction, f"**{saved.title}** is already on, or already watched."
+            )
             return
         await self._done(
             interaction,
@@ -772,12 +795,16 @@ class MovieHub(OwnedLayout):
     async def _stop_watching(self, interaction: discord.Interaction) -> None:
         if (saved := await self._current(interaction)) is None:
             return
-        await self.repo.set_watching(self.guild_id, saved.imdb_id, None)
+        if not saved.watching or not await self.repo.set_watching(
+            self.guild_id, saved.imdb_id, None
+        ):
+            await refuse(interaction, f"**{saved.title}** isn't on right now.")
+            return
         await self._done(
             interaction,
             Notice.info(
-                "ℹ️ Not being watched any more: back on To watch. Press "
-                "**Watched** once it's finished."
+                "ℹ️ Not on any more: back on To watch. Once it's finished, whoever "
+                "added it or a mod marks it **Watched**."
             ),
         )
 
@@ -894,9 +921,8 @@ class MovieHub(OwnedLayout):
 
 
 def to_watch(movies: list[SavedMovie]) -> list[SavedMovie]:
-    """Not watched yet: the ones being watched now first."""
-    waiting = [m for m in movies if m.watched_at is None]
-    return now_watching(waiting) + [m for m in waiting if not m.watching]
+    """Not watched yet, and not on right now."""
+    return [m for m in movies if m.watched_at is None and not m.watching]
 
 
 def now_watching(movies: list[SavedMovie]) -> list[SavedMovie]:
@@ -961,19 +987,19 @@ class MovieBoard(LastingLayout):
 
     def draw(self) -> None:
         on_now = now_watching(self.movies)
-        waiting = [m for m in to_watch(self.movies) if not m.watching]
-        seen = watched(self.movies)
+        waiting, seen = to_watch(self.movies), watched(self.movies)
         shown, recent = waiting[:BOARD_TO_WATCH], seen[:BOARD_WATCHED]
         lines = [list_line(n, m) for n, m in enumerate(shown, 1)]
         if len(waiting) > len(shown):
             lines.append(f"-# and {len(waiting) - len(shown)} more in the Full list")
         items = [layout.heading(f"🎬 {self.guild_name}'s movies")]
         if on_now:  # first: what's on right now
+            now_lines = [now_line(m) for m in on_now[:BOARD_WATCHING]]
+            if len(on_now) > BOARD_WATCHING:
+                more = len(on_now) - BOARD_WATCHING
+                now_lines.append(f"-# and {more} more in the Full list")
             items += [
-                layout.block(
-                    f"{WATCHING_ICON} Now watching",
-                    "\n".join(now_line(m) for m in on_now[:BOARD_WATCHING]),
-                ),
+                layout.block(f"{WATCHING_ICON} Now watching", "\n".join(now_lines)),
                 layout.divider(),
             ]
         items.append(
@@ -1020,7 +1046,8 @@ def now_line(saved: SavedMovie) -> str:
     year = f" ({saved.details.year})" if saved.details and saved.details.year else ""
     return (
         f"**[{saved.title}]({saved.imdb_link})**{year}\n"
-        f"-# started {embeds.relative(saved.watching_at)} by {saved.watching_by_name}"
+        f"-# started {embeds.relative(saved.watching_at)} by "
+        f"{_name(saved.watching_by_name)}"
     )
 
 

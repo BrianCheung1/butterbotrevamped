@@ -22,7 +22,8 @@ Movies: mark what you're watching right now.
 - ▶️ A movie's card has **Now watching**: anyone can press it, and the movie board
   shows it first, under **Now watching**, with who started it and when. **Stop
   watching** puts it back on To watch, and **Watched** takes it off for good.
-  Pick for tonight skips movies that are on now.
+  The Full list has a **Now watching** tab too, and Pick for tonight skips movies
+  that are on now.
 
 ## 1.115.0 - 2026-12-31
 

@@ -168,11 +168,14 @@ class MovieRepository:
         self, guild_id: int, imdb_id: str, when: datetime | None, by_name: str = ""
     ) -> bool:
         """Mark a movie being watched now (None: not any more). False if it's
-        gone or already watched."""
+        gone, already watched, already on (starting) or not on (stopping)."""
         async with self.db.transaction():
+            # Starting: only if nobody has (the first start stays);
+            # stopping: only if it's on.
+            on = "watching_at IS NULL" if when else "watching_at IS NOT NULL"
             cursor = await self._conn.execute(
                 "UPDATE movies SET watching_at = ?, watching_by_name = ? "
-                "WHERE guild_id = ? AND imdb_id = ? AND watched_at IS NULL",
+                f"WHERE guild_id = ? AND imdb_id = ? AND watched_at IS NULL AND {on}",
                 (to_db_time(when) if when else None, by_name if when else None,
                  guild_id, imdb_id),
             )  # fmt: skip

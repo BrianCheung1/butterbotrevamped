@@ -174,10 +174,14 @@ class Movies(commands.Cog):
 
     async def _tonight(self, interaction: discord.Interaction) -> None:
         movies = await self.repo.for_guild(interaction.guild_id)
-        waiting = [m for m in to_watch(movies) if not m.watching]  # not on now
+        waiting = to_watch(movies)  # not watched and not on now
         if not waiting:
+            on_now = any(m.watching for m in movies)
             await refuse(
-                interaction, "Nothing left to watch. Press **Add a movie** first."
+                interaction,
+                "Everything left is on now. Add another with **Add a movie**."
+                if on_now
+                else "Nothing left to watch. Press **Add a movie** first.",
             )
             return
         await TonightPick(interaction.user.id, waiting).open(interaction)
