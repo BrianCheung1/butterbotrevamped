@@ -31,6 +31,7 @@ T0 = datetime(2026, 12, 30, 20, 0, tzinfo=UTC)
 MIN = timedelta(minutes=1)
 MOD, A, B, C = FakeUser(1, "Mod"), FakeUser(2, "A"), FakeUser(3, "B"), FakeUser(4, "C")
 OPENER = FakeUser(5, "Opener")  # not a mod: anyone can open a bet
+SERVER_MOD = FakeUser(6, "ServerMod")  # a mod here, but not the bot owner (MOD)
 WIN, LOSE = "0", "1"  # the answers' keys in open_bet's Win / Lose bet
 
 
@@ -45,11 +46,14 @@ class Clock:
 @pytest.fixture
 async def bot(db):
     bot = FakeBot(db)
-    for user in (MOD, A, B, C, OPENER):
+    for user in (MOD, A, B, C, OPENER, SERVER_MOD):
         await bot.economy.repo.set_wallet(user.id, 10_000)
     bot.channel = FakeChannel(7)
     bot.channel.guild = SimpleNamespace(
-        id=5, name="Server", get_member=lambda user_id: None,
+        id=5, name="Server", get_member=lambda user_id: (
+            SimpleNamespace(guild_permissions=SimpleNamespace(moderate_members=True))
+            if user_id == SERVER_MOD.id else None
+        ),
         get_channel_or_thread=lambda channel_id: bot.channel,
     )  # fmt: skip
     bot.channel.permissions_for = lambda member: SimpleNamespace(view_channel=True)
@@ -194,10 +198,10 @@ async def test_the_opener_may_bet_and_then_a_mod_settles_it(cog, bot):
     assert len(await bot.bets.repo.stakes(1)) == 2  # the opener's stake counts
     await press(card, "Manage bet", click := interaction(bot, OPENER))
     assert "a mod with no money on it" in click.sent[0]["embed"].description
-    tools = await tools_for(cog, bot, card, MOD)
-    await press(tools, "End betting now", interaction(bot, MOD))
+    tools = await tools_for(cog, bot, card, SERVER_MOD)
+    await press(tools, "End betting now", interaction(bot, SERVER_MOD))
     assert "Waiting for a mod with no money on it" in await shown(bot)
-    await pick(cog, bot, "Yes", MOD)
+    await pick(cog, bot, "Yes", SERVER_MOD)
     assert "✅ **Yes**" in await shown(bot)
     await assert_books_balance(bot, OPENER.id, A.id)
 
@@ -405,13 +409,26 @@ async def test_a_server_can_have_only_a_few_bets_waiting(cog, bot):
 async def test_someone_with_money_on_it_cant_settle_it(cog, bot):
     _, card = await open_bet(cog, bot, by=OPENER)
     await stake(cog, bot, card, B, "Lose", "1000")
-    tools = await tools_for(cog, bot, card, MOD)  # no stake yet: it opens
-    await stake(cog, bot, card, MOD, "Win", "1000")
-    await press(tools, "End betting now", click := interaction(bot, MOD))
+    tools = await tools_for(cog, bot, card, SERVER_MOD)  # no stake yet: it opens
+    await stake(cog, bot, card, SERVER_MOD, "Win", "1000")
+    await press(tools, "End betting now", click := interaction(bot, SERVER_MOD))
     assert "money on this bet" in click.sent[0]["embed"].description
     assert (await bot.bets.repo.get(1)).taking(bot.bets.clock.now)
-    await press(card, "Manage bet", again := interaction(bot, MOD))
+    await press(card, "Manage bet", again := interaction(bot, SERVER_MOD))
     assert "money on this bet" in again.sent[0]["embed"].description
+
+
+async def test_the_bot_owner_settles_a_bet_even_with_money_on_it(cog, bot):
+    """Only the owner: a server mod with a stake still can't (above)."""
+    _, card = await open_bet(cog, bot, by=OPENER)
+    await stake(cog, bot, card, MOD, "Win", "1000")  # MOD is the bot owner
+    await stake(cog, bot, card, B, "Lose", "1000")
+    tools = await tools_for(cog, bot, card, MOD)
+    await press(tools, "End betting now", interaction(bot, MOD))
+    await pick(cog, bot, "Win", MOD)
+    assert "✅ **Win**" in await shown(bot)
+    assert await bot.wallet(MOD.id) == 10_000 + 1_000
+    await assert_books_balance(bot, MOD.id, B.id, OPENER.id)
 
 
 async def test_an_empty_wallet_is_told_how_to_get_money(cog, bot):
