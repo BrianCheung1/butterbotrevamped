@@ -18,7 +18,6 @@ from butterbot.core.layout import LastingLayout, OwnedLayout
 from butterbot.core.notice import Notice
 from butterbot.core.pagination import STEPS, page_buttons, page_count
 from butterbot.core.replies import refuse
-from butterbot.core.views import tab_button
 from butterbot.features.economy.views import FORM_TIMEOUT
 from butterbot.features.movies.api import (
     Movie,
@@ -35,21 +34,21 @@ from butterbot.features.movies.repository import (
 )
 
 PICKER_TIMEOUT = 180
-PER_PAGE = 5  # a page of the Full list, and of each section on the board
+PER_PAGE = 5  # movies a page in each section of the board
 SHOWN_RATINGS = 15  # names on a card; the rest are counted
 NO_SCORE = 0  # the rating form's "None": remove my rating
 RATINGS_TEXT = 2600  # characters of ratings and comments a card shows at most
 PRIVATE_TIMEOUT = 600  # a private message can only be edited for 15 minutes
 WATCHING_ICON = "▶️"
-BOARD_WATCHING = 5  # movies under Now watching on the board
 # longer titles and names are cut on board and list lines, so 20 movies fit
 # Discord's text limit whatever was typed
 TITLE_SHOWN, NAME_SHOWN = 50, 20
 TO_WATCH, WATCHING, WATCHED = "to_watch", "watching", "watched"
-TABS = {
-    WATCHING: ("Now watching", "▶️"),
-    TO_WATCH: ("To watch", "🍿"),
-    WATCHED: ("Watched", "✅"),
+# the board's sections, in order: (heading, icon, menu placeholder)
+SECTIONS = {
+    WATCHING: ("Now watching", WATCHING_ICON, "Open a movie on now"),
+    TO_WATCH: ("To watch", "🍿", "Open a movie to watch"),
+    WATCHED: ("Watched", "✅", "Open a watched movie"),
 }
 
 
@@ -510,9 +509,8 @@ async def nothing_changed() -> None:
 
 
 class MovieHub(OwnedLayout):
-    """The movie board's Full list and a movie's own card, private to whoever
-    opened it: Now watching, To watch and Watched tabs, five a page, with a menu inside the
-    card to open one. On a movie's card anyone can rate it 1-10; whoever
+    """The Full list and a movie's own card, private to whoever opened it:
+    the movie board itself, with each section's pages turning here. On a movie's card anyone can rate it 1-10; whoever
     added it or a mod can mark it watched (or not) and change the date;
     Remove is theirs while it's to watch, a mod's after."""
 
@@ -525,6 +523,7 @@ class MovieHub(OwnedLayout):
         movies: list[SavedMovie],
         interaction: discord.Interaction,
         on_change: Changed = nothing_changed,
+        actions: "BoardActions | None" = None,
     ) -> None:
         super().__init__(
             interaction.user.id,
@@ -533,25 +532,18 @@ class MovieHub(OwnedLayout):
             origin=interaction,
         )
         self.repo, self.details, self.on_change = repo, details, on_change
+        self.actions = actions  # Pick for tonight and Add a movie, as on the board
         self.guild_id = interaction.guild_id
         self.guild_name = interaction.guild.name
         self.is_mod = is_owner_or_mod_check(interaction)
         self.movies = movies
-        self.tab, self.page = TO_WATCH, 0
+        self.pages = dict.fromkeys(SECTIONS, 0)  # each section's page
         self.open_movie: SavedMovie | None = None
         self.ratings: list[Rating] = []
         self.removing = False  # Remove pressed once: asks to press again
         self.status: Notice | None = None
 
     # ---------------- what's shown ----------------
-
-    def rows(self, tab: str | None = None) -> list[SavedMovie]:
-        listed = {TO_WATCH: to_watch, WATCHING: now_watching, WATCHED: watched}
-        return listed[tab or self.tab](self.movies)
-
-    @property
-    def pages(self) -> int:
-        return page_count(len(self.rows()), PER_PAGE)
 
     def draw(self) -> None:
         if self.open_movie is not None:
@@ -560,60 +552,35 @@ class MovieHub(OwnedLayout):
             self._draw_list()
 
     def _draw_list(self) -> None:
-        rows = self.rows()
-        self.page = min(self.page, self.pages - 1) if rows else 0
-        start = self.page * PER_PAGE
-        shown = rows[start : start + PER_PAGE]
-        name, icon = TABS[self.tab]
-        items = [
-            layout.heading(f"🎬 {self.guild_name}'s movies"),
-            layout.small(f"{icon} {name}"),
-        ]
-        if shown:
-            items.append(layout.text("\n".join(self._lines(shown, start))))
-            items.append(layout.row(movie_menu(shown, self._picked)))
-        elif self.tab == TO_WATCH:
-            items.append(
-                layout.text("Nothing to watch yet. Press **Add a movie** on the board.")
-            )
-        elif self.tab == WATCHING:
-            items.append(
-                layout.text(
-                    "Nothing on right now. Open a movie and press **Now watching**."
-                )
-            )
-        else:
-            items.append(layout.text("Nothing watched yet."))
-        if self.status:
-            items.append(layout.text(self.status.text))
-        parts = [embeds.plural(len(rows), "movie")]
-        if self.pages > 1:
-            parts.insert(0, f"Page {self.page + 1}/{self.pages}")
-        items.append(layout.small(" • ".join(parts)))
-        self.add_item(layout.card(*items))
-        self.add_item(
-            layout.row(
-                *(
-                    tab_button(
-                        f"{label} ({len(self.rows(key))})",
-                        icon,
-                        key == self.tab,
-                        self._tab(key),
-                    )
-                    for key, (label, icon) in TABS.items()
-                )
-            )
+        for tab, count in section_counts(self.movies).items():
+            self.pages[tab] = min(self.pages[tab], page_count(count, PER_PAGE) - 1)
+        items = board_items(
+            self.guild_name,
+            self.movies,
+            self.pages,
+            menu=lambda tab, shown: movie_menu(
+                shown, self._picked, placeholder=SECTIONS[tab][2]
+            ),
+            pager=self._pager,
         )
-        if self.pages > 1:
-            self.add_item(layout.row(*page_buttons(self.page, self.pages, self._turn)))
+        if self.status:
+            items.insert(1, layout.text(self.status.text))
+        self.add_item(layout.card(*items))
+        if self.actions is not None:
+            self.add_item(
+                layout.row(
+                    layout.button("Pick for tonight", self.actions.tonight,
+                                  emoji="🎲", style=discord.ButtonStyle.success),
+                    layout.button("Add a movie", self.actions.add, emoji="➕",
+                                  style=discord.ButtonStyle.primary),
+                )
+            )  # fmt: skip
 
-    def _lines(self, shown: list[SavedMovie], start: int) -> list[str]:
-        """Each tab's lines, the same as on the board."""
-        if self.tab == TO_WATCH:
-            return [list_line(n, m) for n, m in enumerate(shown, start + 1)]
-        if self.tab == WATCHING:
-            return [now_line(m) for m in shown]
-        return [watched_line(m) for m in shown]
+    def _pager(self, tab: str, count: int) -> list[discord.ui.Item]:
+        pages = page_count(count, PER_PAGE)
+        if pages <= 1:
+            return []
+        return [layout.row(*page_buttons(self.pages[tab], pages, self._turn(tab)))]
 
     def _draw_card(self, saved: SavedMovie) -> None:
         status = self.status
@@ -683,17 +650,13 @@ class MovieHub(OwnedLayout):
 
     # ---------------- moving around ----------------
 
-    def _tab(self, tab: str):
-        async def go(interaction: discord.Interaction) -> None:
-            self.tab, self.page, self.status = tab, 0, None
+    def _turn(self, tab: str):
+        async def go(interaction: discord.Interaction, page: int) -> None:
+            self.pages[tab], self.status = page, None
             await self.reload()  # others may have watched or added some
             await self.show(interaction)
 
         return go
-
-    async def _turn(self, interaction: discord.Interaction, page: int) -> None:
-        self.page, self.status = page, None
-        await self.show(interaction)
 
     async def _back(self, interaction: discord.Interaction) -> None:
         self.open_movie, self.removing, self.status = None, False, None
@@ -953,11 +916,14 @@ def watched(movies: list[SavedMovie]) -> list[SavedMovie]:
 
 
 def movie_menu(
-    movies: list[SavedMovie], callback, custom_id: str | None = None
+    movies: list[SavedMovie],
+    callback,
+    custom_id: str | None = None,
+    placeholder: str = "Open a movie: its card, rating and more",
 ) -> discord.ui.Select:
     """A menu of these movies (at most 25) that opens the one picked."""
     menu = discord.ui.Select(
-        placeholder="Open a movie: its card, rating and more",
+        placeholder=placeholder,
         options=[
             discord.SelectOption(label=clip(m.title, 100), value=m.imdb_id)
             for m in movies[:25]
@@ -970,6 +936,66 @@ def movie_menu(
     return menu
 
 
+def section_counts(movies: list[SavedMovie]) -> dict[str, int]:
+    return {tab: len(rows) for tab, rows in _sections(movies).items()}
+
+
+def _sections(movies: list[SavedMovie]) -> dict[str, list[SavedMovie]]:
+    return {
+        WATCHING: now_watching(movies),
+        TO_WATCH: to_watch(movies),
+        WATCHED: watched(movies),
+    }
+
+
+def board_items(
+    guild_name: str,
+    movies: list[SavedMovie],
+    pages: dict[str, int],
+    menu: Callable[[str, list[SavedMovie]], discord.ui.Select],
+    pager: Callable[[str, int], list[discord.ui.Item]],
+    every_section: bool = False,
+) -> list[discord.ui.Item]:
+    """The movie board's card, public or someone's own copy: Now watching
+    (when something is on), To watch and Watched (once something is), each
+    showing page `pages[tab]` with its own menu and, from `pager`, its
+    Previous and Next. every_section: all three, even empty."""
+    items: list[discord.ui.Item] = [layout.heading(f"🎬 {guild_name}'s movies")]
+    for tab, rows in _sections(movies).items():
+        if not rows and tab != TO_WATCH and not every_section:
+            continue
+        name, icon, _ = SECTIONS[tab]
+        start = pages[tab] * PER_PAGE
+        shown = rows[start : start + PER_PAGE]
+        if tab == TO_WATCH:
+            lines = [list_line(n, m) for n, m in enumerate(shown, start + 1)]
+        elif tab == WATCHING:
+            lines = [now_line(m) for m in shown]
+        else:
+            lines = [watched_line(m) for m in shown]
+        total = page_count(len(rows), PER_PAGE)
+        if total > 1:
+            lines.append(f"-# Page {pages[tab] + 1}/{total}")
+        if len(items) > 1:
+            items.append(layout.divider())
+        items.append(
+            layout.block(
+                f"{icon} {name} ({len(rows)})",
+                "\n".join(lines) or "Nothing yet. Press **Add a movie**.",
+            )
+        )
+        if shown or every_section:
+            items.append(layout.row(menu(tab, shown)))
+        items += pager(tab, len(rows))
+    items.append(
+        layout.small(
+            "Anyone can add and rate movies, and mark one Now watching • "
+            "whoever added one, or a mod, marks it watched"
+        )
+    )
+    return items
+
+
 @dataclass(frozen=True)
 class BoardActions:
     """What the board's controls do (the cog's methods), for any post."""
@@ -978,7 +1004,7 @@ class BoardActions:
     tonight: Callable[[discord.Interaction], Awaitable[None]]
     add: Callable[[discord.Interaction], Awaitable[None]]
     full: Callable[[discord.Interaction], Awaitable[None]]
-    # Next under a section: the Full list on that tab's page 2, privately
+    # Next under a section: your own copy of the board, that section on page 2
     more: Callable[[discord.Interaction, str], Awaitable[None]]
 
 
@@ -1003,45 +1029,27 @@ class MovieBoard(LastingLayout):
         self.redraw()
 
     def draw(self) -> None:
-        on_now = now_watching(self.movies)
-        waiting, seen = to_watch(self.movies), watched(self.movies)
-        shown, recent = waiting[:PER_PAGE], seen[:PER_PAGE]
-        items = [layout.heading(f"🎬 {self.guild_name}'s movies")]
-        if on_now:  # first: what's on right now
-            now_lines = [now_line(m) for m in on_now[:BOARD_WATCHING]]
-            if len(on_now) > BOARD_WATCHING:
-                more = len(on_now) - BOARD_WATCHING
-                now_lines.append(f"-# and {more} more in the Full list")
-            items += [
-                layout.block(f"{WATCHING_ICON} Now watching", "\n".join(now_lines)),
-                layout.divider(),
-            ]
-        lines = [list_line(n, m) for n, m in enumerate(shown, 1)]
-        items.append(
-            layout.block(
-                f"🍿 To watch ({len(waiting)})",
-                "\n".join(lines) or "Nothing yet. Press **Add a movie**.",
+        self.add_item(
+            layout.card(
+                *board_items(
+                    self.guild_name,
+                    self.movies,
+                    dict.fromkeys(SECTIONS, 0),  # page 1 for everyone
+                    menu=lambda tab, shown: movie_menu(
+                        shown,
+                        self._open,
+                        custom_id=f"movie:open:{tab}",
+                        placeholder=SECTIONS[tab][2],
+                    ),
+                    pager=self._pager,
+                    every_section=self.listening,
+                )
             )
         )
-        items += self._pager(TO_WATCH, len(waiting))
-        if recent or self.listening:
-            items += [
-                layout.divider(),
-                layout.block(
-                    f"✅ Watched ({len(seen)})",
-                    "\n".join(watched_line(m) for m in recent),
-                ),
-                *self._pager(WATCHED, len(seen)),
-            ]
-        picks = on_now[:BOARD_WATCHING] + shown + recent
-        items.append(layout.row(movie_menu(picks, self._open, custom_id="movie:open")))
-        items.append(
-            layout.small(
-                "Anyone can add and rate movies, and mark one Now watching • "
-                "whoever added one, or a mod, marks it watched"
+        if self.listening:  # boards posted before each section had its own menu
+            self.add_item(
+                layout.row(movie_menu([], self._open, custom_id="movie:open"))
             )
-        )
-        self.add_item(layout.card(*items))
         self.add_item(
             layout.row(
                 layout.button("Pick for tonight", self.actions.tonight, emoji="🎲",
@@ -1057,8 +1065,8 @@ class MovieBoard(LastingLayout):
 
     def _pager(self, tab: str, count: int) -> list[discord.ui.Item]:
         """Previous and Next under a section with more than a page: the board
-        stays on page 1 for everyone, so Next opens the presser's own Full
-        list on that tab's page 2."""
+        stays on page 1 for everyone, so Next opens the presser's own copy
+        with that section on page 2."""
         if count <= PER_PAGE and not self.listening:
             return []
         (back, back_icon, _), (ahead, ahead_icon, _) = STEPS

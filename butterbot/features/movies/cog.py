@@ -171,6 +171,7 @@ class Movies(commands.Cog):
             movies,
             interaction,
             on_change=partial(self.refresh, interaction.guild_id),
+            actions=self.actions,
         )
 
     async def _open(self, interaction: discord.Interaction, imdb_id: str) -> None:
@@ -197,10 +198,11 @@ class Movies(commands.Cog):
         await self._hub(interaction, movies).open(interaction, ephemeral=True)
 
     async def _more(self, interaction: discord.Interaction, tab: str) -> None:
-        """Next under a board section: the Full list on that tab, page 2."""
+        """Next under a board section: your own copy of the board, with that
+        section on page 2."""
         movies = await self.repo.for_guild(interaction.guild_id)
         hub = self._hub(interaction, movies)
-        hub.tab, hub.page = tab, 1  # drawing clamps it if the list shrank
+        hub.pages[tab] = 1  # drawing clamps it if the list shrank
         await hub.open(interaction, ephemeral=True)
 
     async def _tonight(self, interaction: discord.Interaction) -> None:

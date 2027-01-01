@@ -277,8 +277,7 @@ async def test_only_mods_post_the_board():
 async def test_an_empty_board_says_how_to_add_one(cog, channel):
     board, _ = await post_board(cog)
     assert "Press **Add a movie**" in layout_text(board)
-    menu = next(c for c in board.walk_children() if isinstance(c, discord.ui.Select))
-    assert menu.disabled and menu.custom_id == "movie:open"
+    assert not any(isinstance(c, discord.ui.Select) for c in board.walk_children())
 
 
 async def test_anyone_can_rate_any_time_and_the_board_updates(cog, channel):
@@ -388,16 +387,20 @@ async def test_full_list_has_tabs_and_pages(cog, channel):
     view = reply["view"]
     assert reply["ephemeral"]
     text = layout_text(view)
-    assert "Page 1/3 • 11 movies" in text and "added by Ripley" in text
+    assert text.startswith("## 🎬 Nostromo's movies")  # the board, privately
+    assert "🍿 To watch (11)" in text and "Page 1/3" in text
+    assert "✅ Watched (1)" in text and "**[Movie 03]" in text
+    assert {"Pick for tonight", "Add a movie"} <= set(labels(view))
+    assert "Full list" not in labels(view)  # this is it
     await press(view, "Next", member())
     await press(view, "Next", member())
-    assert "Movie 11" in layout_text(view)
-    await press(view, "Watched (1)", member())
-    assert "**[Movie 03]" in layout_text(view)
+    text = layout_text(view)
+    assert "`11.` **[Movie 11]" in text and "Page 3/3" in text
+    assert "**[Movie 03]" in text  # Watched stays where it was
     await pick(view, "tt3", member())
     assert layout_text(view).startswith("## 🎬 Movie 03")
     await press(view, "Full list", member())
-    assert "Watched" in layout_text(view)
+    assert "Page 3/3" in layout_text(view)  # back where you were
 
 
 async def test_pick_for_tonight_and_reroll(cog, channel):
@@ -473,7 +476,10 @@ def test_old_boards_keep_working_after_a_restart(cog):
 
     registered = MovieBoard(cog.actions)
     ids = {getattr(c, "custom_id", None) for c in registered.walk_children()}
-    assert {"movie:open", "movie:tonight", "movie:add", "movie:full"} <= ids
+    menus = {f"movie:open:{tab}" for tab in ("watching", "to_watch", "watched")}
+    nexts = {f"movie:next:{tab}" for tab in ("watching", "to_watch", "watched")}
+    assert {"movie:tonight", "movie:add", "movie:full"} | menus | nexts <= ids
+    assert "movie:open" in ids  # boards from before each section had a menu
     assert registered.is_persistent()
 
 
@@ -683,12 +689,13 @@ async def test_many_on_now_are_all_findable(cog, channel):
         await cog.repo.set_watching(1, f"tt{k}", datetime.now(UTC), "**Ash**")
     board, _ = await post_board(cog)
     text = layout_text(board)
-    assert "and 2 more in the Full list" in text and "by \\*\\*Ash\\*\\*" in text
-    await press(board, "Full list", i := member())
+    assert "▶️ Now watching (7)" in text and "by \\*\\*Ash\\*\\*" in text
+    assert "Movie 05" not in text
+    await section_button(board, "movie:next:watching").callback(i := member())
     hub = i.sent[0]["view"]
-    await press(hub, "Now watching (7)", member())
-    await press(hub, "Next", member())
     assert "Movie 06" in layout_text(hub)
+    await pick(hub, "tt6", member())  # its own menu opens it
+    assert layout_text(hub).startswith("## 🎬 Movie 06")
     await press(board, "Pick for tonight", t := member())
     assert "Everything left is on now" in t.sent[0]["embed"].description
 
@@ -711,8 +718,11 @@ async def test_a_full_board_of_long_titles_fits_discords_text_limit(cog, channel
     assert "\\*" * 49 + "…](" in layout_text(board)  # cut, then escaped
     await press(board, "Full list", i := member())
     hub = i.sent[0]["view"]
-    for tab in ("Now watching (8)", "To watch (20)", "Watched (12)"):
-        await press(hub, tab, member())
+    for _ in range(3):  # every section past page 1
+        nexts = [c for c in hub.walk_children() if getattr(c, "label", "") == "Next"]
+        for button in nexts:
+            if not button.disabled:
+                await button.callback(member())
         assert hub.content_length() <= 4000
 
 
@@ -735,11 +745,12 @@ async def test_next_under_a_board_section_opens_its_page_2_privately(cog, channe
     await section_button(board, "movie:next:to_watch").callback(i := member())
     [reply] = i.sent
     hub = reply["view"]
-    assert reply["ephemeral"] and "Page 2/2 • 7 movies" in layout_text(hub)
-    assert "`6.` **[Movie 05]" in layout_text(hub)
+    text = layout_text(hub)
+    assert reply["ephemeral"] and "`6.` **[Movie 05]" in text and "Page 2/2" in text
+    assert "**[Movie 12]" in text  # other sections on page 1
     await section_button(board, "movie:next:watched").callback(w := member())
     text = layout_text(w.sent[0]["view"])
-    assert "Page 2/2 • 6 movies" in text and "Movie 07" in text  # oldest last
+    assert "**[Movie 07]" in text and "**[Movie 12]" not in text  # oldest last
     assert "**[Movie 07]" not in layout_text(board)  # the board stays on page 1
 
 
@@ -748,7 +759,7 @@ async def test_a_short_board_has_no_pages_but_old_posts_hear_next(cog, channel):
     board, _ = await post_board(cog)
     assert "Next" not in labels(board)
     registered = MovieBoard(cog.actions)  # what cog_load adds for old posts
-    for tab in ("to_watch", "watched"):
+    for tab in ("watching", "to_watch", "watched"):
         assert section_button(registered, f"movie:next:{tab}")
 
 

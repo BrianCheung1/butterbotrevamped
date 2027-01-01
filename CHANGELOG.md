@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.118.0 - 2027-01-01
+
+Movies: the Full list is your own copy of the board.
+
+### Changed
+
+- 📋 **Full list** opens your own copy of the movie board: the same sections, with
+  **Pick for tonight** and **Add a movie**, and each section's pages turn right there.
+- 🎬 Now watching, To watch and Watched each have their own menu to open a movie, and
+  **Previous** and **Next** under them once they have more than 5.
+
 ## 1.117.0 - 2026-12-31
 
 Movies: pages on the board, and a Full list that looks like it.
