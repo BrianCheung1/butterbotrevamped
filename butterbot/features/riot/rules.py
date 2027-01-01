@@ -50,14 +50,12 @@ def clean(name: str | None, tag: str | None) -> tuple[str, str]:
 @dataclass(frozen=True)
 class Pick:
     """What a command with an optional name and tag does: look up `name#tag`,
-    or (form) ask for the account in a form filled with what was typed, its
-    "Save as my account" box ticked when `save`. `linked`: it's the caller's
-    own link, so a renamed account can be followed."""
+    or (ask) say how to name an account, keeping what was typed. `linked`:
+    it's the caller's own link, so a renamed account can be followed."""
 
     name: str = ""
     tag: str = ""
-    form: bool = False
-    save: bool = False
+    ask: bool = False
     linked: bool = False
 
 
@@ -67,8 +65,8 @@ def pick(name: str | None, tag: str | None, link: Link | None) -> Pick:
         return Pick(name, tag)
     if not name and not tag and link is not None:
         return Pick(link.name, link.tag, linked=True)
-    # Nothing typed and no link, or half a Riot ID: the form asks for the rest.
-    return Pick(name, tag, form=True, save=link is None)
+    # Nothing typed and no link, or half a Riot ID: say how to give the rest.
+    return Pick(name, tag, ask=True)
 
 
 def chosen(found: dict[str, Found], order: tuple[str, ...]) -> Found | None:

@@ -70,8 +70,9 @@ Reuse these instead of writing them again. `tests/test_architecture.py` checks m
   leaderboard clean-ups): tick them in menus of 25, then Remove; never ask for
   a typed list
 - `riot.accounts.with_account` for a command whose Riot name and tag are optional
-  (decision 0010): it picks the caller's link, or opens the account form, then runs
-  the lookup. A game plugs into `bot.riot_links` with `register(key, Game(find,
-  open))`; `features/riot` never imports a game
+  (decision 0010): it picks the caller's link and runs the lookup, or sends a private
+  "Which Riot account?" card naming the command (its last argument). A game plugs
+  into `bot.riot_links` with `register(key, Game(find, open))`; `features/riot`
+  never imports a game
 - `@owner_command` for owner tools (owner only, dev server only, hidden)
 - `@app_commands.check(is_owner_or_mod_check)` for mod commands (`/help` tags them)

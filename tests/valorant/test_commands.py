@@ -670,48 +670,35 @@ async def test_stats_without_a_name_shows_your_linked_account(cog):
     assert cog.service.asked == [("HeyGMoney", "Broke", "na", "act")]
 
 
-async def test_stats_without_a_name_or_a_link_asks_in_the_form(cog):
-    from butterbot.features.riot.views import AccountForm
-    from tests.fakes import fill
-
+async def test_stats_without_a_name_or_a_link_says_how_to_name_one(cog):
     cog.service = Service(await saved_report())
     i = FakeInteraction()
     await cog.stats.callback(cog, i, None, None, None, None)
-    [form] = i.modals
-    assert isinstance(form, AccountForm) and form.save.default  # offers to link
-    fill(form, "name", "Amy")
-    fill(form, "tag", "EU2")
-    fill(form, "region", "")
-    form.save._value = False
-    answered = FakeInteraction()
-    await form.on_submit(answered)
-    assert cog.service.asked == [("Amy", "EU2", None, "act")]
-    assert await cog.bot.riot_links.get(1) is None  # not saved
-    assert "Amy" in answered.sent[0]["embed"].title  # its loading screen
+    assert i.modals == [] and cog.service.asked == []  # no form, no lookup
+    [reply] = i.sent
+    text = layout_text(reply["view"])
+    assert reply["ephemeral"] and "## 🎮 Which Riot account?" in text
+    assert "You haven't linked a Riot account" in text
+    assert "`/valorant stats name:Sam tag:NA1`" in text
+    assert "`/link name:Sam tag:NA1`" in text
 
 
-async def test_the_forms_save_box_links_before_showing(cog):
-    from butterbot.features.riot.rules import Found
-    from butterbot.features.riot.service import Game
-    from tests.fakes import fill
-
-    async def find(name, tag, region):
-        return Found("Amy", "EU2", "vp", "eu")
-
-    cog.bot.riot_links.register("valorant", Game(find, None))
-    cog.service = Service(await saved_report())
+async def test_mmr_with_half_a_riot_id_asks_for_the_rest(cog):
     i = FakeInteraction()
-    await cog.stats.callback(cog, i, "Amy", None, None, None)  # half a Riot ID
-    [form] = i.modals
-    assert form.name.default == "Amy"
-    fill(form, "name", "amy")
-    fill(form, "tag", "eu2")
-    fill(form, "region", "")
-    form.save._value = True
-    answered = FakeInteraction()
-    await form.on_submit(answered)
-    assert (await cog.bot.riot_links.get(1)).riot_id == "Amy#EU2"
-    assert answered.deferred and answered.followups  # answered, then shown
+    await cog.mmr.callback(cog, i, "Amy", None, None, None)
+    text = layout_text(i.sent[0]["view"])
+    assert "Add the **tag** too" in text
+    assert "`/valorant mmr name:Amy tag:NA1`" in text
+    assert "`/link" in text  # no link yet: offers one
+
+
+async def test_half_a_riot_id_with_a_link_points_to_the_link(cog):
+    await link(cog)
+    i = FakeInteraction()
+    await cog.stats.callback(cog, i, "Amy", None, None, None)
+    text = layout_text(i.sent[0]["view"])
+    assert "Or leave both out: `/valorant stats` shows your linked account" in text
+    assert "/link" not in text  # never offers to replace it
 
 
 async def test_a_linked_player_who_renamed_is_followed(cog):

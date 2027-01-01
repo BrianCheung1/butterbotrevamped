@@ -1,6 +1,6 @@
 """The account a /valorant or /tft command shows when its name and tag are
-optional: the one typed, the caller's linked one, or one asked for in the
-form (which can link it too)."""
+optional: the one typed or the caller's linked one; otherwise a private card
+says how to name one."""
 
 from collections.abc import Awaitable, Callable
 
@@ -9,8 +9,8 @@ import discord
 from butterbot.core.logger import setup_logger
 from butterbot.features.riot import rules
 from butterbot.features.riot.rules import Link
-from butterbot.features.riot.service import LinkError, LinkService
-from butterbot.features.riot.views import AccountForm
+from butterbot.features.riot.service import LinkService
+from butterbot.features.riot.views import account_hint
 
 logger = setup_logger("Riot")
 
@@ -28,36 +28,26 @@ async def with_account(
     tag: str | None,
     region: str | None,
     run: Run,
+    command: str,
 ) -> None:
+    """Run the lookup for the account to show: the one typed, or the
+    caller's link. When it can't tell which (nothing typed and no link, or
+    half a Riot ID), a private card says how to name one in `command`
+    ("/valorant stats") or link yours."""
     link = await links.get(interaction.user.id)
     choice = rules.pick(name, tag, link)
-    if not choice.form:
-        if choice.linked:
-            region = region or getattr(link, f"{game}_region")
-        await run(
-            interaction,
-            choice.name,
-            choice.tag,
-            region,
-            link if choice.linked else None,
-        )
+    if choice.ask:
+        view = account_hint(command, choice.name, choice.tag, link is not None)
+        await interaction.response.send_message(view=view, ephemeral=True)
         return
-
-    async def submit(answered, typed_name, typed_tag, typed_region, save) -> None:
-        name, tag = rules.clean(typed_name, typed_tag)
-        region_used = typed_region or region
-        if save:
-            # Linking looks the account up first: answer within Discord's
-            # 3 seconds, then link, then show it.
-            await answered.response.defer(thinking=True)
-            try:
-                await links.link(answered.user.id, name, tag, region_used)
-            except LinkError as e:  # the lookup below says why
-                logger.info(f"[RIOT] {answered.user} couldn't link {name}#{tag}: {e}")
-        await run(answered, name, tag, region_used, None)
-
-    await interaction.response.send_modal(
-        AccountForm(submit, choice.name, choice.tag, choice.save)
+    if choice.linked:
+        region = region or getattr(link, f"{game}_region")
+    await run(
+        interaction,
+        choice.name,
+        choice.tag,
+        region,
+        link if choice.linked else None,
     )
 
 
