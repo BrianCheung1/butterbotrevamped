@@ -21,9 +21,12 @@ HOW = (
 )
 
 
-def account_hint(command: str, name: str, tag: str) -> layout.Still:
+def account_hint(
+    command: str, name: str, tag: str, linked: bool = False
+) -> layout.Still:
     """What `command` needs when it can't tell whose account to show: no
-    Riot ID typed and no link, or half of one typed (`name` or `tag`)."""
+    Riot ID typed and no link, or half of one typed (`name` or `tag`).
+    `linked`: the caller has a link, so leaving both out shows it."""
     if name or tag:  # half a Riot ID: say which half is missing
         missing = "tag" if name else "name"
         first = f"Add the **{missing}** too: a Riot ID has both, like `Sam#NA1`."
@@ -38,8 +41,12 @@ def account_hint(command: str, name: str, tag: str) -> layout.Still:
                 f"{first}\n"
                 f"- Type it in the command: `{command} name:{example_name} "
                 f"tag:{example_tag}`\n"
-                f"- Or link yours once: `/link name:{example_name} "
-                f"tag:{example_tag}`, then `{command}` shows it on its own"
+                + (
+                    f"- Or leave both out: `{command}` shows your linked account"
+                    if linked
+                    else f"- Or link yours once: `/link name:{example_name} "
+                    f"tag:{example_tag}`, then `{command}` shows it on its own"
+                )
             ),
             layout.small("The tag is the part after # in a Riot ID (Sam#NA1)"),
         )

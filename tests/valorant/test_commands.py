@@ -689,6 +689,16 @@ async def test_mmr_with_half_a_riot_id_asks_for_the_rest(cog):
     text = layout_text(i.sent[0]["view"])
     assert "Add the **tag** too" in text
     assert "`/valorant mmr name:Amy tag:NA1`" in text
+    assert "`/link" in text  # no link yet: offers one
+
+
+async def test_half_a_riot_id_with_a_link_points_to_the_link(cog):
+    await link(cog)
+    i = FakeInteraction()
+    await cog.stats.callback(cog, i, "Amy", None, None, None)
+    text = layout_text(i.sent[0]["view"])
+    assert "Or leave both out: `/valorant stats` shows your linked account" in text
+    assert "/link" not in text  # never offers to replace it
 
 
 async def test_the_forms_save_box_links_before_showing(cog):

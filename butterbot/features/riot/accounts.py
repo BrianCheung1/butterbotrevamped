@@ -48,7 +48,7 @@ async def with_account(
         )
         return
     if hint is not None:
-        view = account_hint(hint, choice.name, choice.tag)
+        view = account_hint(hint, choice.name, choice.tag, link is not None)
         await interaction.response.send_message(view=view, ephemeral=True)
         return
 
