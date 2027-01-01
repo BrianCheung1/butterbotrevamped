@@ -159,7 +159,14 @@ def already_claimed_card(
     )
 
 
-def _daily(title, top, streak, lottery, tip, color) -> layout.Still:
+def _daily(
+    title: str,
+    top: list[str],
+    streak: str,
+    lottery: str | None,
+    tip: str | None,
+    color: discord.Colour,
+) -> layout.Still:
     # Parts: the money (and where more is), the streak, then the lottery.
     items = [layout.heading(title), layout.text("\n".join(top))]
     if tip:
