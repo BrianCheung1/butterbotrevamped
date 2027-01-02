@@ -162,3 +162,23 @@ async def test_calls_to_discord_are_capped(service, discord_api, monkeypatch):
         assert who.status == 429
     service.clock_now[0] += 60  # a minute later
     assert await service.exchange(CODE) == TOKEN
+
+
+async def test_the_page_asks_for_its_files_by_version(service):
+    """Discord's proxy keeps a file for hours: each update asks for the
+    script and styles under a new ?v=, and every answer says check again."""
+    from butterbot.features.activity import web as page_web
+
+    stamp = page_web.version()
+    async with TestClient(TestServer(build_app(service))) as client:
+        for prefix in ("", "/.proxy"):
+            page = await (await client.get(f"{prefix}/")).text()
+            assert f"static/app.js?v={stamp}" in page
+            assert f"static/style.css?v={stamp}" in page
+            script = await client.get(f"{prefix}/static/app.js?v={stamp}")
+            assert f"./discord-sdk.js?v={stamp}" in await script.text()
+            style = await client.get(f"{prefix}/static/style.css?v={stamp}")
+            assert style.status == 200
+            assert style.headers["Cache-Control"] == "no-cache"
+        api = await client.get("/api/config")
+        assert api.headers["Cache-Control"] == "no-store"  # kept as it was
