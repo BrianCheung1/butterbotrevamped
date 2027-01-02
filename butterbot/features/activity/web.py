@@ -1,4 +1,4 @@
-"""The Activity's web server (decision 0019): the page and its two API calls.
+"""The Activity's web server (decision 0019): the page, sign-in and the daily games' calls.
 Discord loads it through its proxy, which Tailscale Funnel forwards to
 127.0.0.1; the proxy puts `/.proxy` in front of the page's own requests, so
 each route answers with and without it."""
@@ -160,24 +160,10 @@ def build_app(
             return web.json_response({"error": "sign-in"}, status=401, headers=NO_STORE)
         return web.json_response({"access_token": access}, headers=NO_STORE)
 
-    async def me(request: web.Request) -> web.Response:
-        access = rules.bearer(request.headers.get("Authorization"))
-        if access is None:
-            return web.json_response({"error": "sign-in"}, status=401, headers=NO_STORE)
-        try:
-            found = await service.me(access)
-        except Busy:
-            return web.json_response(BUSY, status=429, headers=NO_STORE)
-        except SignInFailed as e:
-            logger.info(f"Token refused: {e}")
-            return web.json_response({"error": "sign-in"}, status=401, headers=NO_STORE)
-        return web.json_response(found.as_json(), headers=NO_STORE)
-
     for prefix in ("", "/.proxy"):
         app.router.add_get(f"{prefix}/", page)
         app.router.add_get(f"{prefix}/api/config", config)
         app.router.add_post(f"{prefix}/api/token", token)
-        app.router.add_get(f"{prefix}/api/me", me)
         if games is not None:
             app.router.add_get(f"{prefix}/api/daily", daily)
             app.router.add_post(f"{prefix}/api/blackjack", blackjack)

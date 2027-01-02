@@ -29,9 +29,7 @@ class Activity(commands.Cog):
         self.runner: web.AppRunner | None = None
         secret = (os.getenv("DISCORD_CLIENT_SECRET") or "").strip()
         self.service = (
-            ActivityService(bot.economy, lambda: bot.application_id, secret)
-            if secret
-            else None
+            ActivityService(lambda: bot.application_id, secret) if secret else None
         )
         if secret:
             bot.daily_games.use_secret(secret)
@@ -137,11 +135,19 @@ class Activity(commands.Cog):
             return
         try:
             await interaction.response.launch_activity()
-        except discord.HTTPException:
-            await replies.refuse(
-                interaction,
-                "The games can't open here. Try **/games** in a server channel.",
-            )
+        except discord.HTTPException as e:
+            # e.g. 50231: the Activity isn't on for this platform (phones are
+            # ticked in the Developer Portal). Discord then drops the
+            # interaction, so the refusal below usually can't arrive either.
+            logger.info(f"Couldn't open the Activity for {interaction.user}: {e}")
+            try:
+                await replies.refuse(
+                    interaction,
+                    "The games can't open here. Try **/games** in a server "
+                    "channel on the desktop app.",
+                )
+            except discord.NotFound:
+                pass
 
 
 async def setup(bot) -> None:

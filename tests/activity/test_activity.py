@@ -55,10 +55,8 @@ async def discord_api(monkeypatch):
 
 @pytest.fixture
 async def service(db, discord_api):
-    bot = FakeBot(db)
-    await bot.economy.repo.set_wallet(123, 4_500)
     clock = [0.0]
-    found = ActivityService(bot.economy, lambda: 777, "secret", clock=lambda: clock[0])
+    found = ActivityService(lambda: 777, "secret", clock=lambda: clock[0])
     found.clock_now = clock
     yield found
     await found.close()
@@ -76,16 +74,14 @@ async def test_a_code_is_traded_for_a_token_with_the_secret(service, discord_api
 
 
 async def test_who_a_token_belongs_to_is_remembered_a_while(service, discord_api):
-    me = await service.me(TOKEN)
-    assert (me.user_id, me.name, me.wallet) == (123, "Sam", 4_500)
-    assert me.as_json()["id"] == "123"  # a string: JavaScript can't hold the number
-    await service.me(TOKEN)
+    assert await service.who(TOKEN) == (123, "Sam")
+    await service.who(TOKEN)
     assert len(discord_api) == 1  # remembered
     service.clock_now[0] += rules.WHO_FOR
-    await service.me(TOKEN)
+    await service.who(TOKEN)
     assert len(discord_api) == 2  # asked again after WHO_FOR
     with pytest.raises(SignInFailed):
-        await service.me("not.a-valid-token")
+        await service.who("not.a-valid-token")
 
 
 async def test_the_routes(service):
@@ -104,13 +100,6 @@ async def test_the_routes(service):
             assert (await good.json()) == {"access_token": TOKEN}
             assert good.headers["Cache-Control"] == "no-store"
 
-            anon = await client.get(f"{prefix}/api/me")
-            assert anon.status == 401
-            me = await client.get(
-                f"{prefix}/api/me", headers={"Authorization": f"Bearer {TOKEN}"}
-            )
-            assert (await me.json())["wallet"] == 4_500
-
         junk = await client.post("/api/token", data="not json")
         assert junk.status == 401
         huge = await client.post("/api/token", data="x" * (rules.MAX_BODY + 1))
@@ -119,7 +108,7 @@ async def test_the_routes(service):
 
 
 async def test_config_waits_for_login(db):
-    service = ActivityService(FakeBot(db).economy, lambda: None, "secret")
+    service = ActivityService(lambda: None, "secret")
     async with TestClient(TestServer(build_app(service))) as client:
         assert (await client.get("/api/config")).status == 503
         assert (await client.post("/api/token", json={"code": CODE})).status == 401
@@ -158,8 +147,8 @@ async def test_calls_to_discord_are_capped(service, discord_api, monkeypatch):
     async with TestClient(TestServer(build_app(service))) as client:
         busy = await client.post("/api/token", json={"code": CODE})
         assert busy.status == 429 and (await busy.json()) == {"error": "busy"}
-        who = await client.get("/api/me", headers={"Authorization": f"Bearer {TOKEN}"})
-        assert who.status == 429
+    with pytest.raises(Busy):
+        await service.who(TOKEN)  # a new token's owner costs a call too
     service.clock_now[0] += 60  # a minute later
     assert await service.exchange(CODE) == TOKEN
 

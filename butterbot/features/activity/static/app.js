@@ -10,9 +10,6 @@ const inDiscord = new URLSearchParams(location.search).has("frame_id");
 // Inside Discord the page's own requests go through its proxy's /.proxy path.
 const api = (path) => `${inDiscord ? "/.proxy" : ""}/api/${path}`;
 const number = (n) => Number(n).toLocaleString("en-US");
-const money = (n) => `$${number(n)}`;
-const short = (n) =>
-  `$${Number(n).toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 })}`;
 const signed = (n) => (n > 0 ? `+${number(n)}` : n < 0 ? `−${number(-n)}` : "±0");
 const MOVE_NAMES = { h: "hit", s: "stand", d: "double", p: "split", f: "fold" };
 
@@ -49,15 +46,7 @@ async function json(path, options = {}) {
   return response.json();
 }
 
-// ---------------- You and who's here ----------------
-
-function showMe(me) {
-  $("me-name").textContent = me.name;
-  $("wallet").textContent = money(me.wallet);
-  $("bank").textContent = `${money(me.bank)} of ${short(me.bank_cap)}`;
-  $("streak").textContent = `${me.streak} ${me.streak === 1 ? "day" : "days"}`;
-  $("me").hidden = false;
-}
+// ---------------- Who's here ----------------
 
 function showPeople(participants, myId) {
   $("people").replaceChildren(
@@ -277,7 +266,6 @@ async function start() {
   wireControls();
   const guild = sdk.guildId ? `?guild=${encodeURIComponent(sdk.guildId)}` : "";
   show(await json(`daily${guild}`));
-  showMe(await json("me"));
   const { participants } = await sdk.commands.getInstanceConnectedParticipants();
   showPeople(participants, auth.user.id);
   sdk.subscribe("ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE", (update) =>

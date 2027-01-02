@@ -1,16 +1,14 @@
 """The Activity's back end (decision 0019): trades Discord's sign-in code for
-a token (the client secret never leaves the server), finds who a token
-belongs to, and reads their money."""
+a token (the client secret never leaves the server) and finds who a token
+belongs to."""
 
 import time
 from collections import OrderedDict, deque
 from collections.abc import Callable
-from dataclasses import dataclass
 
 import aiohttp
 
 from butterbot.features.activity import rules
-from butterbot.features.economy.service import EconomyService
 
 
 class SignInFailed(Exception):
@@ -21,35 +19,14 @@ class Busy(Exception):
     """Too many calls to Discord this minute: the page asks to wait."""
 
 
-@dataclass(frozen=True)
-class Me:
-    user_id: int
-    name: str
-    wallet: int
-    bank: int
-    bank_cap: int
-    streak: int
-
-    def as_json(self) -> dict:
-        return {
-            "id": str(self.user_id),  # a JavaScript number can't hold an id
-            "name": self.name,
-            "wallet": self.wallet,
-            "bank": self.bank,
-            "bank_cap": self.bank_cap,
-            "streak": self.streak,
-        }
-
-
 class ActivityService:
     def __init__(
         self,
-        economy: EconomyService,
         client_id: Callable[[], int | None],
         secret: str,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self.economy, self.client_id, self.secret = economy, client_id, secret
+        self.client_id, self.secret = client_id, secret
         self.clock = clock
         self._who: OrderedDict[str, tuple[int, str, float]] = OrderedDict()
         self._calls: deque[float] = deque()  # when each recent Discord call went
@@ -120,15 +97,3 @@ class ActivityService:
         while len(self._who) > rules.WHO_KEEP:
             self._who.popitem(last=False)
         return user_id, name
-
-    async def me(self, token: str) -> Me:
-        user_id, name = await self.who(token)
-        profile = await self.economy.profile(user_id)
-        return Me(
-            user_id,
-            name,
-            profile.wallet,
-            profile.bank.balance,
-            profile.bank.cap,
-            profile.streak,
-        )
