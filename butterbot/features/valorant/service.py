@@ -41,6 +41,9 @@ PAGE_WHEN_MISSING = 6
 LIST_CHUNKS = 5  # Riot list requests (20 ids each) per lookup or pass
 MAX_LIST_READS = 10  # list requests per lookup, to find where the period starts
 REFRESH_AFTER_HOURS = 2
+# /valorant leaderboard name tag asks for a rank older than this again (the
+# lookup and a second one soon after share the answer saved by the first).
+LOOKUP_FRESH = timedelta(minutes=5)
 # A Refresh button may look the same player up again this often (shared by
 # everyone): a refresh costs about 5 of the key's 30 calls a minute.
 REFRESH_EVERY = 120
@@ -1135,6 +1138,42 @@ class ValorantService:
         else:
             region, puuid = await self.locate(name, tag)
         return await self.api.mmr(name, tag, region, puuid)
+
+    async def refresh_one(
+        self, name: str, tag: str, now: datetime | None = None
+    ) -> tuple[str, str, bool]:
+        """A leaderboard lookup's player: their rank again if the saved one is
+        older than LOOKUP_FRESH, saved under Riot's spelling. Returns the Riot
+        ID to find them by now (a renamed player's new one) and whether what's
+        saved changed; the ID asked for, unchanged, if they aren't saved. Any API trouble keeps the saved rank (a lookup
+        never removes a player: the 6-hour refresh does that), and their lists
+        are read again on the next Download games run, so their new games
+        come first."""
+        now = now or utcnow()
+        key = (name.lower(), tag.lower())
+        player = next(
+            (p for p in await self.repo.all()
+             if (p["name"].lower(), p["tag"].lower()) == key),
+            None,
+        )  # fmt: skip
+        if player is None:
+            return name, tag, False
+        self._listed.discard(key)  # read their lists again next run
+        moment = rules.saved_at(player["last_updated"])
+        if moment is not None and now - moment < LOOKUP_FRESH:
+            return name, tag, False
+        try:
+            answer = await self._current_rank(
+                player["name"], player["tag"], player["puuid"]
+            )
+            rank = rules.parse_rank(answer)
+        except (ValorantError, ValueError) as e:
+            logger.info(f"[VALORANT] lookup kept {name}#{tag}: {type(e).__name__}")
+            return name, tag, False
+        shown = rules.account_name(answer) or (player["name"], player["tag"])
+        puuid = self._puuid(answer) or player["puuid"]
+        await self.repo.save(*shown, rank.name, rank.rr, puuid)
+        return shown[0], shown[1], True
 
     async def refresh(
         self, now: datetime | None = None, pause: float = 0

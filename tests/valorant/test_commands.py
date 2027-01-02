@@ -76,6 +76,10 @@ class Service:
     async def leaderboard(self):
         return rules.sort_leaderboard([dict(p) for p in BOARD])
 
+    async def refresh_one(self, name, tag):
+        self.asked.append(("refresh", name, tag))
+        return name, tag, False
+
     async def pi_board(self):
         self.pi_reads = getattr(self, "pi_reads", 0) + 1
         from butterbot.features.valorant.service import PiBoard
@@ -425,6 +429,7 @@ async def test_finding_one_player_on_the_leaderboard(cog):
     text = layout_text(i.followups[0]["view"])
     assert "**#2** of 2 players\n**Gold 1** • 10 RR" in text
     assert "Games pied • **3** all time" in text
+    assert ("refresh", "AMY", "eu2") in cog.service.asked  # cleaned, then asked
 
 
 @pytest.mark.parametrize(
@@ -730,3 +735,18 @@ async def test_mmr_without_a_name_shows_your_linked_account(cog):
     cog.service = Service(mmr=mmr_report([12, -14]))
     await cog.mmr.callback(cog, FakeInteraction(), None, None, None, None)
     assert cog.service.asked[0][:3] == ("mmr", "HeyGMoney", "Broke")
+
+
+async def test_a_renamed_player_is_found_by_their_old_name(cog, monkeypatch):
+    """The lookup's refresh finds them under their new Riot ID."""
+    cog.service = Service()
+
+    async def renamed(name, tag):
+        return "BoB", "NA1", True
+
+    counted = []
+    monkeypatch.setattr(cog.service, "refresh_one", renamed)
+    monkeypatch.setattr(cog, "_count_later", lambda: counted.append(1))
+    await cog.leaderboard.callback(cog, i := FakeInteraction(), "oldbob", "na1")
+    assert "**#1** of 2 players" in layout_text(i.followups[0]["view"])
+    assert counted == [1]  # the board changed: Games pied is counted again

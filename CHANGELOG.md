@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.125.0 - 2027-01-02
+
+Looking someone up on `/valorant leaderboard` shows their rank as it is now.
+
+### Changed
+
+- 🎯 `/valorant leaderboard name tag` gets the player's current rank when the saved one
+  is more than a few minutes old, so their place and RR are up to date. Their newest
+  games are saved next, within about 5 minutes, and then show in Games pied and the
+  other boards.
+
 ## 1.124.0 - 2027-01-01
 
 A settled bet shows what the winners won, not the whole pot.

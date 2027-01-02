@@ -715,9 +715,15 @@ class Valorant(commands.Cog):
             )
             return
         await interaction.response.defer()
-        board = await self.service.leaderboard()
         if name and tag:
             name, tag, _ = _clean(name, tag, None)
+            # Their rank now, when the saved one is a few minutes old; their
+            # new games follow on the next Download games run.
+            name, tag, changed = await self.service.refresh_one(name, tag)
+            if changed:
+                self._count_later()  # the board changed: count Games pied again
+        board = await self.service.leaderboard()
+        if name and tag:
             key = (name.lower(), tag.lower())
             for entry in board:
                 if (entry["name"].lower(), entry["tag"].lower()) == key:
