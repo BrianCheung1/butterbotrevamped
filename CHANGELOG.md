@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.133.0 - 2027-01-02
+
+Chips on the table show their value.
+
+### Changed
+
+- 🃏 The chips in your bet show their value, and the stacks run from 10 up to 500, in the
+  same order as the chips below them.
+
 ## 1.132.0 - 2027-01-02
 
 Easier to read on phones, a Next hand button, and chips you can take back.

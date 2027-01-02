@@ -109,7 +109,7 @@ h1 { margin: 0; font: 700 1.5rem/1.1 var(--display); letter-spacing: .01em; colo
 .pile { display: flex; align-items: flex-end; gap: .35rem; min-height: 2.9rem; }
 .pile.empty { width: 2.9rem; height: 2.9rem; border-radius: 50%; border: 2px dashed rgba(242, 197, 75, .55); }
 .stack-of {
-  --chip: 2.6rem;
+  --chip: 2.9rem;
   position: relative; width: var(--chip); height: calc(var(--chip) + (var(--shown) - 1) * 4px);
   min-height: 0; padding: 0; border: 0; border-radius: 50% / 20%; background: none; box-shadow: none;
 }
@@ -117,7 +117,8 @@ button.stack-of:hover:not(:disabled) { background: none; transform: translateY(-
 button.stack-of:active:not(:disabled) { transform: translateY(1px); }
 .stack-of .chip {
   position: absolute; left: 0; bottom: calc(var(--i) * 4px); width: var(--chip); height: var(--chip);
-  font-size: 0; box-shadow: 0 2px 0 rgba(0, 0, 0, .45); pointer-events: none;
+  display: block; text-align: center; font-size: calc(var(--chip) * .25); line-height: var(--chip);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, .45); pointer-events: none;
 }
 .stack-of .count {
   position: absolute; right: -.4rem; top: -.35rem; z-index: 1; padding: 0 .3rem; border-radius: 999px;

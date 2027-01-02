@@ -171,10 +171,11 @@ function clearBet() {
   odd = 0;
 }
 
-// The betting spot: a stack for each chip value. While you bet, tapping a
+// The betting spot: a stack for each chip value, smallest on the left like the
+// tray below it, the top chip showing its value. While you bet, tapping a
 // stack takes one chip of it back.
 function showPile(counts, amount, live) {
-  const stacks = CHIPS.filter((value) => counts[value] > 0).map((value) => {
+  const stacks = [...CHIPS].reverse().filter((value) => counts[value] > 0).map((value) => {
     const stack = document.createElement(live ? "button" : "span");
     stack.className = "stack-of";
     stack.dataset.value = value;
@@ -184,6 +185,10 @@ function showPile(counts, amount, live) {
       const chip = document.createElement("span");
       chip.className = `chip c${value}`;
       chip.style.setProperty("--i", i);
+      if (i === shown - 1) {
+        chip.classList.add("top");
+        chip.textContent = value;
+      }
       stack.append(chip);
     }
     if (counts[value] > 1) {
