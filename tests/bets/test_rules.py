@@ -64,7 +64,10 @@ def test_minutes_from_the_form():
             rules.parse_minutes(bad)
 
 
-def test_what_each_side_pays():
+def test_what_each_side_wins():
+    """On top of the stake coming back: the other answers' money per $1."""
     totals = {"0": (1000, 1), "1": (3000, 2), "2": (0, 0)}
-    assert rules.pays(totals) == {"0": 4.0, "1": 1.3, "2": None}  # 1.33 rounds down
-    assert rules.pays({"0": (500, 1), "1": (0, 0)}) == {"0": 1.0, "1": None}
+    assert rules.wins(totals) == {"0": 3.0, "1": 0.3, "2": None}  # 0.33 rounds down
+    assert rules.wins({"0": (500, 1), "1": (0, 0)}) == {"0": 0.0, "1": None}
+    # the owner's bet of 2027-01-02: $10,000 on Yes, $5,000 on No
+    assert rules.wins({"0": (10_000, 2), "1": (5_000, 1)}) == {"0": 0.5, "1": 2.0}

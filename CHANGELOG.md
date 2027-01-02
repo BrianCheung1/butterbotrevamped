@@ -13,6 +13,16 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.127.0 - 2027-01-02
+
+A bet's card shows what each answer wins, not what it pays back.
+
+### Changed
+
+- 🎲 Each answer on a bet's card now shows how much every $1 on it would win, on top of
+  getting the $1 back: $5,000 against $10,000 reads "wins **2x**" (it used to say
+  "pays 3x", counting your own stake). An answer nobody has bet against says so.
+
 ## 1.126.0 - 2027-01-02
 
 The button that settles a bet is now called Pick winner.
