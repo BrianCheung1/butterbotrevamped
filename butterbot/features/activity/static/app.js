@@ -29,6 +29,27 @@ function say(text, error = false) {
   statusLine.classList.toggle("error", error);
 }
 
+// The loading table: each step is ticked off as it's done.
+function step(name) {
+  let reached = false;
+  for (const item of document.querySelectorAll("#steps li")) {
+    const here = item.dataset.step === name;
+    if (here) reached = true;
+    item.classList.toggle("done", !reached);
+    item.classList.toggle("now", here);
+    if (here) item.setAttribute("aria-current", "step");
+    else item.removeAttribute("aria-current");
+  }
+}
+
+// A problem before the table opens shows on the loading table, with a way to retry.
+function loadFailed(text, retry = true) {
+  $("loading").classList.add("stuck");
+  $("load-error").textContent = text;
+  $("load-error").hidden = false;
+  $("retry").hidden = !retry;
+}
+
 class Busy extends Error {}
 class Refused extends Error {}
 
@@ -39,8 +60,7 @@ let period = "today";
 let state = null;
 let waiting = false;
 let refusal = null; // why the last move was refused, shown until the next one
-let bet = 100; // the chips stacked for the next deal
-let stacking = false; // chips pressed since the last deal add to each other
+let bet = 0; // the chips stacked for the next deal: none until you tap some
 let seen = new Set(); // cards already on the table, so only new ones are dealt in
 let seenHand = null;
 let shownChips = null;
@@ -151,7 +171,9 @@ function showPile(amount) {
       return chip;
     }),
   );
-  $("staked").textContent = amount ? number(amount) : "";
+  const staked = $("staked");
+  staked.textContent = amount ? number(amount) : "Tap chips to bet";
+  staked.classList.toggle("empty", !amount);
 }
 
 // A chip from the tray slides onto the betting spot.
@@ -224,9 +246,17 @@ function showHands(run) {
     seenHand = handNo;
   }
   if (!table) {
-    $("dealer").replaceChildren();
+    // an empty table: where the dealer's cards and yours will land
+    const slots = () => [0, 1].map(() => Object.assign(document.createElement("div"), { className: "slot" }));
+    $("dealer").replaceChildren(...slots());
     $("dealer-value").textContent = "";
-    $("hands").replaceChildren();
+    const spot = document.createElement("div");
+    spot.className = "hand";
+    const cards = document.createElement("div");
+    cards.className = "cards";
+    cards.append(...slots());
+    spot.append(cards);
+    $("hands").replaceChildren(spot);
     return;
   }
   drawCards($("dealer"), table.dealer, "dealer", handNo);
@@ -280,7 +310,7 @@ function showOutcome(run) {
   }
   const net = run.table ? run.table.net : null;
   if (net === null) {
-    outcome.textContent = run.phase === "bet" ? "Stack your chips and deal." : "";
+    outcome.textContent = "";
     return;
   }
   const words = run.table.hands.map((h) => h.result).filter(Boolean);
@@ -305,16 +335,16 @@ function showRail(run) {
     showPile(run.table.hands.reduce((sum, hand) => sum + hand.bet, 0));
   }
   if (phase === "bet") {
-    bet = Math.max(run.min_bet, Math.min(bet, run.chips));
+    bet = Math.min(bet, run.chips);
     showPile(bet);
     const deal = $("deal");
-    deal.textContent = `Deal ${number(bet)}`;
-    deal.disabled = waiting;
+    deal.textContent = bet ? `Deal ${number(bet)}` : "Deal";
+    deal.disabled = waiting || bet < run.min_bet;
     for (const chip of document.querySelectorAll("[data-chip]")) {
-      chip.disabled = waiting || (stacking && bet >= run.chips);
+      chip.disabled = waiting || bet >= run.chips;
     }
     $("all-in").disabled = waiting || bet === run.chips;
-    $("clear").disabled = waiting || !stacking;
+    $("clear").disabled = waiting || bet === 0;
   }
   for (const button of $("moves").querySelectorAll("button")) {
     button.disabled = waiting || !run.can[MOVE_NAMES[button.dataset.move]];
@@ -419,7 +449,7 @@ async function act(action) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (action.startsWith("b:")) stacking = false; // the next bet starts fresh
+    if (action.startsWith("b:")) bet = 0; // the next hand's bet starts empty
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
     refusal = error.message;
@@ -436,23 +466,18 @@ function wireControls() {
   });
   for (const chip of document.querySelectorAll("[data-chip]")) {
     chip.addEventListener("click", () => {
-      // the first chip starts a fresh stack; after that they add up
-      const value = Number(chip.dataset.chip);
-      bet = Math.min(state.run.chips, stacking ? bet + value : value);
-      stacking = true;
+      bet = Math.min(state.run.chips, bet + Number(chip.dataset.chip));
       fly(chip);
       setTimeout(() => showRail(state.run), calm.matches ? 0 : 340);
     });
   }
   $("all-in").addEventListener("click", () => {
     bet = state.run.chips;
-    stacking = true;
     for (const chip of document.querySelectorAll("[data-chip]")) fly(chip);
     setTimeout(() => showRail(state.run), calm.matches ? 0 : 340);
   });
   $("clear").addEventListener("click", () => {
-    bet = state.run.min_bet;
-    stacking = false;
+    bet = 0;
     showRail(state.run);
   });
   for (const button of document.querySelectorAll("[data-move]")) {
@@ -466,16 +491,44 @@ function wireControls() {
   }
 }
 
+// ---------------- The small view ----------------
+
+// Discord's layout: 0 is the full Activity, 1 a corner window (picture in
+// picture), 2 a tile in a call's grid. Anything but full, or a very short
+// window, shows only the felt.
+let layoutMode = 0;
+function fitView() {
+  document.body.classList.toggle("mini", layoutMode !== 0 || innerHeight < 480);
+}
+addEventListener("resize", fitView);
+
+function watchLayout(sdk) {
+  // An older client without layouts refuses: the window size still counts.
+  try {
+    Promise.resolve(
+      sdk.subscribe("ACTIVITY_LAYOUT_MODE_UPDATE", (update) => {
+        layoutMode = update.layout_mode;
+        fitView();
+      }),
+    ).catch(() => {});
+  } catch {
+    // no subscribe at all
+  }
+}
+
 // ---------------- Start ----------------
 
 async function start() {
   if (!inDiscord) {
-    say("Open this from Discord: type /games in a server channel.", true);
+    step("discord");
+    loadFailed("Open this from Discord: type /games in a server channel.", false);
     return;
   }
+  step("discord");
   const { client_id } = await json("config");
   sdk = new DiscordSDK(client_id);
   await sdk.ready();
+  step("sign-in");
   const { code } = await sdk.commands.authorize({
     client_id,
     response_type: "code",
@@ -491,23 +544,30 @@ async function start() {
   const auth = await sdk.commands.authenticate({ access_token: token });
   myId = auth.user.id;
   wireControls();
+  step("deal");
   const guild = sdk.guildId ? `?guild=${encodeURIComponent(sdk.guildId)}` : "";
   show(await json(`daily${guild}`));
+  $("loading").hidden = true;
   const { participants } = await sdk.commands.getInstanceConnectedParticipants();
   showPeople(participants);
   sdk.subscribe("ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE", (update) =>
     showPeople(update.participants),
   );
+  watchLayout(sdk);
   say(`Signed in as ${auth.user.global_name || auth.user.username}`);
 }
 
 function failed(error) {
   console.error(error);
-  if (error instanceof Busy) {
-    say("Lots of people are playing right now. Try again in a minute.", true);
-  } else {
-    say("Couldn't connect. Close the Activity and open it again.", true);
-  }
+  const text =
+    error instanceof Busy
+      ? "Lots of people are playing right now. Try again in a minute."
+      : "Couldn't connect. Try again, or close the Activity and open it again.";
+  if ($("loading").hidden) say(text, true);
+  else loadFailed(text);
 }
 
+$("retry").addEventListener("click", () => location.reload());
+
+fitView();
 start().catch(failed);

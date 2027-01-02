@@ -29,9 +29,9 @@ PAGE = {"Cache-Control": "no-cache"}
 def version() -> str:
     """A short hash of the page's files: it changes whenever one does."""
     digest = hashlib.sha256()
-    for path in sorted(STATIC.iterdir()):
+    for path in sorted(STATIC.rglob("*")):  # fonts and chips too
         if path.is_file():
-            digest.update(path.name.encode() + path.read_bytes())
+            digest.update(str(path.relative_to(STATIC)).encode() + path.read_bytes())
     return digest.hexdigest()[:12]
 
 

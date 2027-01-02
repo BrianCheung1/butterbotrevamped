@@ -1,6 +1,7 @@
 /* Butterbot blackjack (decision 0020): a private card room. Oxblood felt,
    a walnut rail, butter-gold table printing. Bodoni Moda (bundled, OFL) is
-   for what a real table prints: card indices, the felt's lettering, chips. */
+   for what a real table prints: card indices, the felt's lettering, chip
+   counts; Alegreya Sans (bundled, OFL) for everything you read or press. */
 
 @font-face {
   font-family: "Bodoni Moda";
@@ -8,6 +9,9 @@
   font-weight: 400 900;
   font-display: swap;
 }
+@font-face { font-family: "Alegreya Sans"; src: url("./fonts/alegreya-sans-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Alegreya Sans"; src: url("./fonts/alegreya-sans-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Alegreya Sans"; src: url("./fonts/alegreya-sans-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
 
 :root {
   color-scheme: dark;
@@ -25,11 +29,14 @@
   --win: #9fd8a6;
   --lose: #ffb0a6;
   --display: "Bodoni Moda", "Didot", "Bodoni 72", Georgia, serif;
-  --body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --body: "Alegreya Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --card-w: clamp(3.1rem, 11vw, 4.4rem);
 }
 
 * { box-sizing: border-box; }
+/* Discord's panel scrolls when it must, with no bar down the side */
+html { scrollbar-width: none; }
+html::-webkit-scrollbar { display: none; }
 [hidden] { display: none !important; }
 
 body {
@@ -37,7 +44,8 @@ body {
   min-height: 100vh;
   background: var(--walnut);
   color: var(--on-felt);
-  font: 15px/1.45 var(--body);
+  font: 500 16px/1.45 var(--body);
+  word-spacing: .06em; /* Alegreya Sans sets its spaces tight */
 }
 
 .room { max-width: 64rem; margin: 0 auto; padding: 1rem clamp(.75rem, 3vw, 1.5rem) 1.5rem; }
@@ -100,9 +108,9 @@ h1 { margin: 0; font: 700 1.5rem/1.1 var(--display); letter-spacing: .01em; colo
   position: relative; width: 2.9rem; height: 2.9rem; border-radius: 50%;
   border: 2px dashed rgba(242, 197, 75, .55);
 }
-.pile .chip { position: absolute; left: 50%; bottom: 50%; width: 2.5rem; height: 2.5rem; margin: 0 0 -1.25rem -1.25rem; font-size: .7rem; pointer-events: none; }
-.staked { margin: 0; min-width: 4.5rem; font: 700 1.05rem var(--display); color: var(--butter); }
-.staked:empty { display: none; }
+.pile .chip { position: absolute; left: 50%; bottom: 50%; width: 2.6rem; height: 2.6rem; margin: 0 0 -1.3rem -1.3rem; box-shadow: 0 2px 0 rgba(0, 0, 0, .45); pointer-events: none; }
+.staked { margin: 0; min-width: 4.5rem; font: 700 1.1rem var(--display); color: var(--butter); }
+.staked.empty { font: 500 .95rem var(--body); color: var(--muted); }
 .flying { position: fixed; z-index: 10; margin: 0; pointer-events: none; }
 
 .outcome { margin: .5rem 0 0; min-height: 1.6em; text-align: center; font: 700 1.2rem var(--display); color: var(--stock); }
@@ -114,6 +122,8 @@ h1 { margin: 0; font: 700 1.5rem/1.1 var(--display); letter-spacing: .01em; colo
 /* ---------------- Cards ---------------- */
 
 .cards { display: flex; min-height: calc(var(--card-w) * 1.4); }
+.slot { width: var(--card-w); aspect-ratio: 5 / 7; border-radius: 7px; border: 1.5px dashed rgba(242, 197, 75, .35); }
+.cards .slot + .slot { margin-left: .4rem; }
 .cards .card + .card { margin-left: calc(var(--card-w) * -.42); }
 
 .card {
@@ -172,7 +182,7 @@ h1 { margin: 0; font: 700 1.5rem/1.1 var(--display); letter-spacing: .01em; colo
 .moves { justify-content: center; }
 
 button {
-  font: 600 .92rem var(--body);
+  font: 700 .95rem var(--body);
   color: var(--on-felt);
   background: rgba(255, 255, 255, .07);
   border: 1px solid rgba(244, 230, 210, .22);
@@ -187,20 +197,18 @@ button.deal { background: var(--butter); border-color: var(--butter); color: var
 button.deal:hover:not(:disabled) { background: #f7d46d; }
 
 .chip {
-  width: 3.1rem; height: 3.1rem; padding: 0; border-radius: 50%;
-  font: 700 .95rem var(--display); color: var(--ink);
-  border: 0;
-  background:
-    radial-gradient(circle, var(--c) 0 52%, transparent 53%),
-    repeating-conic-gradient(var(--stripe) 0 12deg, var(--c) 12deg 30deg);
-  box-shadow: inset 0 0 0 3px rgba(0,0,0,.18), 0 3px 0 rgba(0,0,0,.35);
-  transition: transform .12s;
+  width: 3.3rem; height: 3.3rem; padding: 0; border: 0; border-radius: 50%;
+  font: 700 .82rem var(--display); color: var(--ink); letter-spacing: -.02em;
+  background: center / contain no-repeat;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, .4), 0 5px 10px rgba(0, 0, 0, .3);
+  transition: transform .12s, box-shadow .12s;
 }
-.chip:active:not(:disabled) { transform: translateY(2px); box-shadow: inset 0 0 0 3px rgba(0,0,0,.18), 0 1px 0 rgba(0,0,0,.35); }
-.c10 { --c: var(--stock); --stripe: #8a7f6a; }
-.c25 { --c: #c23a33; --stripe: var(--stock); color: var(--stock); }
-.c100 { --c: #23201c; --stripe: var(--stock); color: var(--stock); }
-.c500 { --c: var(--butter); --stripe: var(--felt); }
+.chip:hover:not(:disabled) { background-color: transparent; transform: translateY(-2px); }
+.chip:active:not(:disabled) { transform: translateY(1px); box-shadow: 0 1px 0 rgba(0, 0, 0, .4); }
+.c10 { background-image: url("./chips/chip-10.svg"); }
+.c25 { background-image: url("./chips/chip-25.svg"); color: #8e2620; }
+.c100 { background-image: url("./chips/chip-100.svg"); }
+.c500 { background-image: url("./chips/chip-500.svg"); color: #5a1a22; }
 
 .finished { margin: 0; text-align: center; color: var(--muted); }
 .finished b { font: 700 1.15rem var(--display); color: var(--butter); }
@@ -250,7 +258,71 @@ button.deal:hover:not(:disabled) { background: #f7d46d; }
   .felt { min-height: 21rem; }
 }
 
+/* ---------------- Opening the table ---------------- */
+
+.loading { grid-column: 1 / -1; }
+.loading .felt { min-height: 26rem; justify-content: center; gap: 1.6rem; padding: 2rem 1rem; }
+/* three card backs cut and shuffled in the middle of the felt */
+.shuffle { position: relative; width: calc(var(--card-w) * 1.2); aspect-ratio: 5 / 7; }
+.shuffle span {
+  position: absolute; inset: 0; border-radius: 7px; border: 3px solid var(--stock);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, .4);
+  background:
+    repeating-linear-gradient(45deg, transparent 0 5px, rgba(242,197,75,.55) 5px 6px),
+    repeating-linear-gradient(-45deg, transparent 0 5px, rgba(242,197,75,.55) 5px 6px),
+    var(--felt);
+  animation: cut 1.8s cubic-bezier(.45, 0, .25, 1) infinite;
+}
+.shuffle span:nth-child(2) { animation-delay: .3s; }
+.shuffle span:nth-child(3) { animation-delay: .6s; }
+@keyframes cut {
+  0%, 100% { transform: none; }
+  25% { transform: translateX(-70%) rotate(-10deg); }
+  50% { transform: translateX(70%) rotate(10deg); z-index: 2; }
+  75% { transform: none; }
+}
+.loading.stuck .shuffle span { animation: none; }
+
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; font-size: 1.05rem; color: var(--muted); }
+.steps li { display: flex; align-items: center; gap: .6rem; }
+.steps li::before {
+  content: ""; width: .8rem; height: .8rem; border-radius: 50%; flex: none;
+  border: 1.5px solid rgba(242, 197, 75, .55);
+}
+.steps li.now { color: var(--stock); }
+.steps li.now::before { background: var(--butter); border-color: var(--butter); animation: glow 1.2s ease-in-out infinite alternate; }
+.steps li.done { color: var(--butter); }
+.steps li.done::before {
+  content: "✓"; border: 0; width: .8rem; height: auto; font-weight: 700; line-height: 1; text-align: center;
+}
+.loading.stuck .steps li.now { color: var(--lose); }
+.loading.stuck .steps li.now::before { background: var(--lose); border-color: var(--lose); animation: none; }
+@keyframes glow { to { box-shadow: 0 0 0 .3rem rgba(242, 197, 75, .2); } }
+
+.load-error { margin: 0; max-width: 30rem; text-wrap: balance; text-align: center; color: var(--stock); }
+
+/* The small view: Discord shrinks the Activity to a corner window (picture in
+   picture) or a tile in a call. Only the felt shows, sized to fit. */
+body.mini { min-height: 0; height: 100vh; overflow: hidden; --card-w: clamp(1.7rem, 15vh, 3rem); }
+body.mini .top, body.mini .board, body.mini .rules, body.mini .rail,
+body.mini .spot, body.mini .print .rule, body.mini .hand .line span { display: none !important; }
+body.mini .room { max-width: none; padding: 0; height: 100%; }
+body.mini .layout { display: block; height: 100%; }
+body.mini .table { height: 100%; border-radius: 0; box-shadow: none; }
+body.mini .felt { height: 100%; min-height: 0; justify-content: space-evenly; padding: .4rem .5rem; }
+body.mini .meta { margin: 0; }
+body.mini .print { width: 55%; margin: 0; }
+body.mini .hands { min-height: 0; gap: .3rem .8rem; }
+body.mini .hand { padding: .15rem .3rem; }
+body.mini .outcome { margin: 0; min-height: 0; font-size: .9rem; }
+body.mini #chips { font-size: 1rem; }
+body.mini .loading .felt { gap: .8rem; padding: .5rem; }
+body.mini .steps { font-size: .9rem; gap: .3rem; }
+/* a very short window: the table print gives its room to the cards */
+@media (max-height: 300px) { body.mini .print { display: none; } }
+
 @media (prefers-reduced-motion: reduce) {
   .card.dealt { animation: none; }
   .card .face, .card .back, .chip { transition: none; }
+  .shuffle span, .steps li.now::before { animation: none; }
 }
