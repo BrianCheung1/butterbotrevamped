@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.129.0 - 2027-01-02
+
+The daily blackjack run has a real card table.
+
+### Changed
+
+- 🃏 The blackjack run in **/games** now plays on a card table: cards with suits are dealt
+  in, the dealer's hidden card turns over at the end, and you bet by stacking chips
+  (10, 25, 100, 500 or All in). It fits a phone too.
+- The wallet, bank and daily streak are no longer shown on the games page.
+
 ## 1.128.0 - 2027-01-02
 
 Butterbot's Activity has its first game: a daily blackjack run with leaderboards.

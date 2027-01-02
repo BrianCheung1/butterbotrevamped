@@ -12,6 +12,9 @@ const api = (path) => `${inDiscord ? "/.proxy" : ""}/api/${path}`;
 const number = (n) => Number(n).toLocaleString("en-US");
 const signed = (n) => (n > 0 ? `+${number(n)}` : n < 0 ? `−${number(-n)}` : "±0");
 const MOVE_NAMES = { h: "hit", s: "stand", d: "double", p: "split", f: "fold" };
+const SUITS = ["♠", "♥", "♦", "♣"];
+const SUIT_NAMES = { "♠": "spades", "♥": "hearts", "♦": "diamonds", "♣": "clubs" };
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 // The next deal comes at midnight on the server's clock, shown in the
 // player's own time.
@@ -31,10 +34,16 @@ class Refused extends Error {}
 
 let token = null;
 let sdk = null;
+let myId = null;
 let period = "today";
 let state = null;
 let waiting = false;
 let refusal = null; // why the last move was refused, shown until the next one
+let bet = 100; // the chips stacked for the next deal
+let stacking = false; // chips pressed since the last deal add to each other
+let seen = new Set(); // cards already on the table, so only new ones are dealt in
+let seenHand = null;
+let shownChips = null;
 
 async function json(path, options = {}) {
   const headers = { ...(options.headers || {}) };
@@ -46,9 +55,277 @@ async function json(path, options = {}) {
   return response.json();
 }
 
-// ---------------- Who's here ----------------
+// ---------------- Cards ----------------
 
-function showPeople(participants, myId) {
+// The game only deals ranks: each card gets a suit for looks, from where it
+// sits, so everyone on today's deal sees the same one.
+function suitOf(key, rank) {
+  let hash = 7;
+  for (const ch of `${key}:${rank}`) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return SUITS[hash % 4];
+}
+
+function card(rank, key, flip) {
+  const el = document.createElement("div");
+  el.className = "card";
+  const face = document.createElement("div");
+  face.className = "face";
+  const back = document.createElement("div");
+  back.className = "back";
+  if (rank === "?") {
+    el.classList.add("down");
+    el.setAttribute("aria-label", "face-down card");
+  } else {
+    const suit = suitOf(key, rank);
+    if (suit === "♥" || suit === "♦") el.classList.add("red");
+    el.setAttribute("aria-label", `${rank} of ${SUIT_NAMES[suit]}`);
+    for (const corner of ["tl", "br"]) {
+      const index = document.createElement("span");
+      index.className = `index ${corner}`;
+      index.textContent = rank;
+      const small = document.createElement("small");
+      small.textContent = suit;
+      index.append(small);
+      face.append(index);
+    }
+    const pip = document.createElement("span");
+    pip.className = "pip";
+    pip.textContent = suit;
+    face.append(pip);
+    if (flip && !calm.matches) {
+      // drawn face down, then turned over once it's on the page
+      el.classList.add("down");
+      requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove("down")));
+    }
+  }
+  el.append(face, back);
+  return el;
+}
+
+// Cards for one spot; a card not on the table before is dealt in, and a
+// face-down card that's now shown turns over.
+function drawCards(box, cards, where, hand) {
+  let delay = 0;
+  box.replaceChildren(
+    ...cards.map((rank, i) => {
+      const key = `${hand}:${where}:${i}`;
+      const wasDown = seen.has(`${key}:?`);
+      const isNew = !seen.has(key);
+      seen.add(key);
+      if (rank === "?") seen.add(`${key}:?`);
+      const el = card(rank, key, wasDown && rank !== "?");
+      if (isNew && !calm.matches) {
+        el.classList.add("dealt");
+        el.style.animationDelay = `${delay}ms`;
+        delay += 110;
+      }
+      return el;
+    }),
+  );
+}
+
+// ---------------- The run ----------------
+
+function tickChips(to) {
+  const el = $("chips");
+  const from = shownChips ?? to;
+  shownChips = to;
+  if (from === to || calm.matches) {
+    el.textContent = number(to);
+    return;
+  }
+  const start = performance.now();
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / 600);
+    el.textContent = number(Math.round(from + (to - from) * (1 - (1 - t) ** 3)));
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function showPips(run) {
+  const played = run.phase === "done" ? run.hand : run.hand - 1;
+  $("pips").replaceChildren(
+    ...Array.from({ length: run.hands }, (_, i) => {
+      const pip = document.createElement("li");
+      if (i < played) pip.className = "played";
+      else if (i === played && run.phase !== "done") pip.className = "now";
+      pip.setAttribute("aria-label", `Hand ${i + 1}${i < played ? ", played" : ""}`);
+      return pip;
+    }),
+  );
+}
+
+function showHands(run) {
+  const table = run.table;
+  // the hand on the table: the one in play, or the one just finished
+  const handNo = run.phase === "bet" ? run.hand - 1 : run.hand;
+  if (handNo !== seenHand) {
+    seen = new Set();
+    seenHand = handNo;
+  }
+  if (!table) {
+    $("dealer").replaceChildren();
+    $("dealer-value").textContent = "";
+    $("hands").replaceChildren();
+    return;
+  }
+  drawCards($("dealer"), table.dealer, "dealer", handNo);
+  const total = $("dealer-value");
+  total.replaceChildren();
+  if (table.dealer_value !== null) {
+    total.textContent = table.dealer_value;
+    if (table.dealer_value > 21) {
+      const bust = document.createElement("span");
+      bust.className = "bust";
+      bust.textContent = "bust";
+      total.append(bust);
+    }
+  }
+  $("hands").replaceChildren(
+    ...table.hands.map((hand, i) => {
+      const spot = document.createElement("div");
+      spot.className = hand.active ? "hand active" : "hand";
+      const cards = document.createElement("div");
+      cards.className = "cards";
+      drawCards(cards, hand.cards, `you${i}`, handNo);
+      const line = document.createElement("p");
+      line.className = "line";
+      const value = document.createElement("b");
+      value.textContent = hand.value;
+      const stake = document.createElement("span");
+      stake.textContent = `bet ${number(hand.bet)}`;
+      line.append(value, stake);
+      if (hand.result) {
+        const result = document.createElement("span");
+        result.className = `result ${hand.net > 0 ? "win" : hand.net < 0 ? "lose" : ""}`;
+        result.textContent = signed(hand.net);
+        line.append(result);
+      }
+      spot.append(cards, line);
+      return spot;
+    }),
+  );
+}
+
+// "Won! 🎉" -> "Won": the page shows the words without the emoji.
+const plain = (text) => text.replace(/[^\p{L}\p{N} -]/gu, "").replace(/\s+/g, " ").trim();
+
+function showOutcome(run) {
+  const outcome = $("outcome");
+  outcome.className = "outcome";
+  if (refusal) {
+    outcome.textContent = refusal;
+    outcome.classList.add("error");
+    return;
+  }
+  const net = run.table ? run.table.net : null;
+  if (net === null) {
+    outcome.textContent = run.phase === "bet" ? "Stack your chips and deal." : "";
+    return;
+  }
+  const words = run.table.hands.map((h) => h.result).filter(Boolean);
+  const said = words.length === 1 ? plain(words[0]) : net > 0 ? "Won" : net < 0 ? "Lost" : "Push";
+  outcome.textContent = said;
+  if (net !== 0) {
+    const amount = document.createElement("span");
+    amount.className = "amount";
+    amount.textContent = signed(net);
+    outcome.append(" ", amount);
+  }
+  outcome.classList.add(net > 0 ? "win" : net < 0 ? "lose" : "push");
+}
+
+function showRail(run) {
+  const phase = run.phase;
+  $("bet").hidden = phase !== "bet";
+  $("moves").hidden = phase !== "play";
+  $("finished").hidden = phase !== "done";
+  if (phase === "bet") {
+    bet = Math.max(run.min_bet, Math.min(bet, run.chips));
+    const deal = $("deal");
+    deal.textContent = `Deal ${number(bet)}`;
+    deal.disabled = waiting;
+    for (const chip of document.querySelectorAll("[data-chip]")) {
+      chip.disabled = waiting || (stacking && bet >= run.chips);
+    }
+    $("all-in").disabled = waiting || bet === run.chips;
+    $("clear").disabled = waiting || !stacking;
+  }
+  for (const button of $("moves").querySelectorAll("button")) {
+    button.disabled = waiting || !run.can[MOVE_NAMES[button.dataset.move]];
+  }
+  if (phase === "done") {
+    const mine = state.boards.today.find((row) => row.you);
+    const chips = document.createElement("b");
+    chips.textContent = `${number(run.chips)} chips`;
+    const place = mine ? `, #${mine.place} today` : "";
+    $("finished").replaceChildren(
+      "Finished with ",
+      chips,
+      ` (${signed(run.chips - run.start)})${place}. New cards at ${nextDeal()}.`,
+    );
+  }
+}
+
+function showRun(run) {
+  showPips(run);
+  tickChips(run.chips);
+  showHands(run);
+  showOutcome(run);
+  showRail(run);
+  $("game").hidden = false;
+  $("rules").hidden = false;
+}
+
+// ---------------- Boards ----------------
+
+function boardRow(row) {
+  const item = document.createElement("li");
+  if (row.place <= 3) item.classList.add(`top${row.place}`);
+  if (row.you) item.classList.add("you");
+  const place = document.createElement("span");
+  place.className = "place";
+  place.textContent = row.place;
+  const name = document.createElement("span");
+  name.className = "name";
+  name.textContent = row.name;
+  const score = document.createElement("span");
+  score.className = "score";
+  score.textContent = number(row.score);
+  if (period === "week") {
+    const days = document.createElement("span");
+    days.className = "days";
+    days.textContent = row.days === 1 ? "1 day" : `${row.days} days`;
+    score.append(days);
+  }
+  item.append(place, name, score);
+  return item;
+}
+
+function showBoard() {
+  const rows = state.boards[period];
+  const where = state.server ? "This server" : "Everyone";
+  const what = period === "week" ? "chips added up since Monday" : "chips at the end of today's run";
+  let note = `${where}: ${what}.`;
+  if (state.streak > 1) note += ` You've played ${state.streak} days in a row.`;
+  $("board-note").textContent = note;
+  for (const tab of document.querySelectorAll("[data-period]")) {
+    tab.setAttribute("aria-selected", String(tab.dataset.period === period));
+  }
+  if (rows.length) {
+    $("board").replaceChildren(...rows.map(boardRow));
+  } else {
+    const empty = document.createElement("li");
+    empty.className = "empty";
+    empty.textContent =
+      period === "today" ? "Nobody has finished today's run yet. Be first." : "No runs this week yet.";
+    $("board").replaceChildren(empty);
+  }
+  $("boards").hidden = false;
+}
+
+function showPeople(participants) {
   $("people").replaceChildren(
     ...participants.map((p) => {
       const item = document.createElement("li");
@@ -57,130 +334,7 @@ function showPeople(participants, myId) {
       return item;
     }),
   );
-  $("here").hidden = false;
-}
-
-// ---------------- The run ----------------
-
-function cardsOf(cards) {
-  return cards.map((card) => {
-    const face = document.createElement("span");
-    const hidden = card === "?";
-    face.className = hidden ? "card back" : "card";
-    face.textContent = hidden ? "" : card;
-    face.setAttribute("aria-label", hidden ? "hidden card" : card);
-    return face;
-  });
-}
-
-function seat(label, hand) {
-  const row = document.createElement("div");
-  row.className = hand.active ? "seat active" : "seat";
-  const who = document.createElement("span");
-  who.className = "who";
-  who.textContent = label;
-  const cards = document.createElement("span");
-  cards.className = "cards";
-  cards.replaceChildren(...cardsOf(hand.cards));
-  const value = document.createElement("span");
-  value.className = "value";
-  value.textContent = hand.value;
-  const note = document.createElement("span");
-  note.className = "note";
-  note.textContent = `bet ${number(hand.bet)}`;
-  if (hand.result) {
-    note.textContent += ` · ${hand.result} ${signed(hand.net)}`;
-    note.classList.add(hand.net > 0 ? "win" : hand.net < 0 ? "lose" : "push");
-  }
-  row.append(who, cards, value, note);
-  return row;
-}
-
-function outcomeText(run) {
-  if (run.phase === "done") return `That's today's run. New cards at ${nextDeal()}.`;
-  if (run.table && run.table.net !== null) {
-    return `Last hand: ${signed(run.table.net)} chips. Place your next bet.`;
-  }
-  return run.phase === "bet" ? "Place your bet." : "";
-}
-
-function showRun(run) {
-  const phase = run.phase;
-  $("progress").textContent =
-    phase === "done"
-      ? `Finished with ${number(run.chips)} chips (${signed(run.chips - run.start)})`
-      : `Hand ${run.hand} of ${run.hands} · ${number(run.chips)} chips`;
-  const days = state ? state.streak : 0;
-  if (days > 1) $("progress").textContent += ` · 🔥 ${days} days in a row`;
-  const table = run.table;
-  $("table").hidden = !table;
-  if (table) {
-    $("dealer").replaceChildren(...cardsOf(table.dealer));
-    const dealerValue = table.dealer_value;
-    $("dealer-value").textContent =
-      dealerValue === null ? "" : dealerValue > 21 ? `${dealerValue} · bust` : dealerValue;
-    const many = table.hands.length > 1;
-    $("hands").replaceChildren(
-      ...table.hands.map((hand, i) => seat(many ? `Hand ${i + 1}` : "You", hand)),
-    );
-  }
-  const outcome = $("outcome");
-  outcome.textContent = refusal || outcomeText(run);
-  outcome.classList.toggle("error", Boolean(refusal));
-  const bet = $("bet");
-  bet.hidden = phase !== "bet";
-  if (phase === "bet") {
-    const amount = $("amount");
-    amount.min = run.min_bet;
-    amount.max = run.chips;
-    if (!amount.value || Number(amount.value) > run.chips) {
-      amount.value = Math.min(100, run.chips);
-    }
-  }
-  $("moves").hidden = phase !== "play";
-  for (const button of $("moves").querySelectorAll("button")) {
-    button.disabled = waiting || !run.can[MOVE_NAMES[button.dataset.move]];
-  }
-  for (const button of bet.querySelectorAll("button")) button.disabled = waiting;
-  $("game").hidden = false;
-}
-
-// ---------------- Boards ----------------
-
-function boardRow(row) {
-  const item = document.createElement("li");
-  if (row.you) item.classList.add("you");
-  const place = document.createElement("span");
-  place.className = "place";
-  place.textContent = ["🥇", "🥈", "🥉"][row.place - 1] || `${row.place}.`;
-  const name = document.createElement("span");
-  name.className = "who-name";
-  name.textContent = row.name;
-  const score = document.createElement("span");
-  score.className = "score";
-  score.textContent = number(row.score);
-  if (period === "week") score.textContent += ` · ${row.days}d`;
-  item.append(place, name, score);
-  return item;
-}
-
-function showBoard() {
-  const rows = state.boards[period];
-  const where = state.server ? "This server" : "Everyone";
-  const what = period === "week" ? "chips added up over this week's runs" : "today's chips";
-  $("board-note").textContent = `${where} · ${what}`;
-  for (const tab of document.querySelectorAll("[data-period]")) {
-    tab.setAttribute("aria-selected", String(tab.dataset.period === period));
-  }
-  if (rows.length) {
-    $("board").replaceChildren(...rows.map(boardRow));
-  } else {
-    const empty = document.createElement("li");
-    empty.textContent =
-      period === "today" ? "Nobody has finished today's run yet. Be first!" : "No runs this week yet.";
-    $("board").replaceChildren(empty);
-  }
-  $("boards").hidden = false;
+  $("here").hidden = participants.length === 0;
 }
 
 function show(next) {
@@ -193,7 +347,7 @@ async function act(action) {
   if (waiting) return;
   waiting = true;
   refusal = null;
-  showRun(state.run);
+  showRail(state.run);
   try {
     const body = { action, guild: sdk.guildId, channel: sdk.channelId };
     state = await json("blackjack", {
@@ -201,6 +355,7 @@ async function act(action) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
+    if (action.startsWith("b:")) stacking = false; // the next bet starts fresh
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
     refusal = error.message;
@@ -213,22 +368,27 @@ async function act(action) {
 function wireControls() {
   $("bet").addEventListener("submit", (event) => {
     event.preventDefault();
-    const amount = Math.floor(Number($("amount").value));
-    if (!Number.isFinite(amount) || amount <= 0) {
-      refusal = `Type a bet in the box: ${number(state.run.min_bet)} to ${number(state.run.chips)} chips.`;
-      showRun(state.run);
-      return;
-    }
-    act(`b:${amount}`).catch(failed);
+    act(`b:${bet}`).catch(failed);
   });
-  for (const button of document.querySelectorAll("[data-share]")) {
-    button.addEventListener("click", () => {
-      const run = state.run;
-      const share = Number(button.dataset.share);
-      $("amount").value =
-        share === 0 ? run.min_bet : Math.max(run.min_bet, Math.floor(run.chips * share));
+  for (const chip of document.querySelectorAll("[data-chip]")) {
+    chip.addEventListener("click", () => {
+      // the first chip starts a fresh stack; after that they add up
+      const value = Number(chip.dataset.chip);
+      bet = Math.min(state.run.chips, stacking ? bet + value : value);
+      stacking = true;
+      showRail(state.run);
     });
   }
+  $("all-in").addEventListener("click", () => {
+    bet = state.run.chips;
+    stacking = true;
+    showRail(state.run);
+  });
+  $("clear").addEventListener("click", () => {
+    bet = state.run.min_bet;
+    stacking = false;
+    showRail(state.run);
+  });
   for (const button of document.querySelectorAll("[data-move]")) {
     button.addEventListener("click", () => act(button.dataset.move).catch(failed));
   }
@@ -263,13 +423,14 @@ async function start() {
     body: JSON.stringify({ code }),
   }));
   const auth = await sdk.commands.authenticate({ access_token: token });
+  myId = auth.user.id;
   wireControls();
   const guild = sdk.guildId ? `?guild=${encodeURIComponent(sdk.guildId)}` : "";
   show(await json(`daily${guild}`));
   const { participants } = await sdk.commands.getInstanceConnectedParticipants();
-  showPeople(participants, auth.user.id);
+  showPeople(participants);
   sdk.subscribe("ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE", (update) =>
-    showPeople(update.participants, auth.user.id),
+    showPeople(update.participants),
   );
   say(`Signed in as ${auth.user.global_name || auth.user.username}`);
 }
