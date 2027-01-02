@@ -245,7 +245,7 @@ def test_the_result_card():
 async def test_the_daily_routes(db, discord_api):  # noqa: F811
     bot = FakeBot(db)
     bot.daily_games.use_secret("secret")
-    service = ActivityService(bot.economy, lambda: 777, "secret")
+    service = ActivityService(lambda: 777, "secret")
     told = []
 
     async def announce(*args):

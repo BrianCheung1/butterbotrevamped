@@ -29,9 +29,7 @@ class Activity(commands.Cog):
         self.runner: web.AppRunner | None = None
         secret = (os.getenv("DISCORD_CLIENT_SECRET") or "").strip()
         self.service = (
-            ActivityService(bot.economy, lambda: bot.application_id, secret)
-            if secret
-            else None
+            ActivityService(lambda: bot.application_id, secret) if secret else None
         )
         if secret:
             bot.daily_games.use_secret(secret)
