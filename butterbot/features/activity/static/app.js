@@ -60,7 +60,11 @@ let period = "today";
 let state = null;
 let waiting = false;
 let refusal = null; // why the last move was refused, shown until the next one
-let bet = 0; // the chips stacked for the next deal: none until you tap some
+// The chips on the betting spot for the next deal, by value: none until you
+// tap some. `odd` is what All in adds that no chip makes (a win can pay 15).
+let stacked = { 500: 0, 100: 0, 25: 0, 10: 0 };
+let odd = 0;
+let clearedHand = null; // the finished hand Next hand swept off the table
 let seen = new Set(); // cards already on the table, so only new ones are dealt in
 let seenHand = null;
 let shownChips = null;
@@ -147,43 +151,75 @@ function drawCards(box, cards, where, hand) {
 // ---------------- The bet on the table ----------------
 
 const CHIPS = [500, 100, 25, 10];
-const MOST_IN_PILE = 10;
+const MOST_SHOWN = 8; // a taller stack shows 8 chips and its count
 
-// An amount as the chips that make it up, biggest first (at most a pile's worth).
+const total = (counts) => CHIPS.reduce((sum, value) => sum + value * counts[value], 0);
+const betTotal = () => total(stacked) + odd;
+
+// An amount as the chips that make it up, biggest first, and what's left over.
 function chipsFor(amount) {
-  const pile = [];
+  const counts = { 500: 0, 100: 0, 25: 0, 10: 0 };
   for (const value of CHIPS) {
-    while (amount >= value && pile.length < MOST_IN_PILE) {
-      pile.push(value);
-      amount -= value;
-    }
+    counts[value] = Math.floor(amount / value);
+    amount -= counts[value] * value;
   }
-  return pile;
+  return { counts, left: amount };
 }
 
-function showPile(amount) {
-  const pile = chipsFor(amount);
-  $("pile").replaceChildren(
-    ...pile.reverse().map((value, i) => {
+function clearBet() {
+  stacked = { 500: 0, 100: 0, 25: 0, 10: 0 };
+  odd = 0;
+}
+
+// The betting spot: a stack for each chip value. While you bet, tapping a
+// stack takes one chip of it back.
+function showPile(counts, amount, live) {
+  const stacks = CHIPS.filter((value) => counts[value] > 0).map((value) => {
+    const stack = document.createElement(live ? "button" : "span");
+    stack.className = "stack-of";
+    stack.dataset.value = value;
+    const shown = Math.min(counts[value], MOST_SHOWN);
+    stack.style.setProperty("--shown", shown);
+    for (let i = 0; i < shown; i++) {
       const chip = document.createElement("span");
       chip.className = `chip c${value}`;
-      chip.style.transform = `translateY(${-i * 4}px)`;
-      return chip;
-    }),
-  );
+      chip.style.setProperty("--i", i);
+      stack.append(chip);
+    }
+    if (counts[value] > 1) {
+      const count = document.createElement("span");
+      count.className = "count";
+      count.textContent = `×${counts[value]}`;
+      stack.append(count);
+    }
+    if (live) {
+      stack.type = "button";
+      stack.disabled = waiting;
+      stack.setAttribute("aria-label", `Take back a ${value} chip (${counts[value]} on the table)`);
+    }
+    return stack;
+  });
+  const pile = $("pile");
+  pile.replaceChildren(...stacks);
+  pile.classList.toggle("empty", !stacks.length);
   const staked = $("staked");
   staked.textContent = amount ? number(amount) : "Tap chips to bet";
   staked.classList.toggle("empty", !amount);
 }
 
-// A chip from the tray slides onto the betting spot.
-function fly(from) {
-  if (calm.matches) return;
-  const start = from.getBoundingClientRect();
-  const end = $("pile").getBoundingClientRect();
-  const chip = from.cloneNode(true);
-  chip.classList.add("flying");
-  chip.removeAttribute("id");
+// A chip slides from one place to another: the tray to the betting spot, or back.
+function fly(from, to) {
+  if (calm.matches || !to) return;
+  // from a stack on the table, the chip on top leaves
+  const source = from.matches(".chip") ? from : [...from.querySelectorAll(".chip")].at(-1);
+  const start = source.getBoundingClientRect();
+  const end = to.getBoundingClientRect();
+  const chip = source.cloneNode(true);
+  chip.className = chip.className.replace(/\bchip\b/, "chip flying");
+  // only a picture in flight: not a chip the page counts or a button to press
+  for (const name of ["id", "style", "data-chip", "type"]) chip.removeAttribute(name);
+  chip.setAttribute("aria-hidden", "true");
+  chip.tabIndex = -1;
   Object.assign(chip.style, {
     left: `${start.left}px`,
     top: `${start.top}px`,
@@ -238,8 +274,9 @@ function showPips(run) {
 }
 
 function showHands(run) {
-  const table = run.table;
-  // the hand on the table: the one in play, or the one just finished
+  // the hand on the table: the one in play, or the one just finished (until
+  // Next hand sweeps it off)
+  const table = reviewing(run) || run.phase !== "bet" ? run.table : null;
   const handNo = run.phase === "bet" ? run.hand - 1 : run.hand;
   if (handNo !== seenHand) {
     seen = new Set();
@@ -308,7 +345,7 @@ function showOutcome(run) {
     outcome.classList.add("error");
     return;
   }
-  const net = run.table ? run.table.net : null;
+  const net = run.table && (reviewing(run) || run.phase !== "bet") ? run.table.net : null;
   if (net === null) {
     outcome.textContent = "";
     return;
@@ -325,26 +362,37 @@ function showOutcome(run) {
   outcome.classList.add(net > 0 ? "win" : net < 0 ? "lose" : "push");
 }
 
+// A finished hand stays on the table, with its result, until Next hand.
+const reviewing = (run) => run.phase === "bet" && !!run.table && clearedHand !== run.hand;
+
 function showRail(run) {
   const phase = run.phase;
-  $("bet").hidden = phase !== "bet";
+  const review = reviewing(run);
+  $("bet").hidden = phase !== "bet" || review;
+  $("next").hidden = !review;
   $("moves").hidden = phase !== "play";
   $("finished").hidden = phase !== "done";
-  $("spot").hidden = phase === "done";
+  $("spot").hidden = phase === "done" || review;
   if (phase === "play" && run.table) {
-    showPile(run.table.hands.reduce((sum, hand) => sum + hand.bet, 0));
+    const staked = run.table.hands.reduce((sum, hand) => sum + hand.bet, 0);
+    showPile(chipsFor(staked).counts, staked, false);
   }
-  if (phase === "bet") {
-    bet = Math.min(bet, run.chips);
-    showPile(bet);
+  if (phase === "bet" && !review) {
+    if (betTotal() > run.chips) clearBet();
+    const amount = betTotal();
+    showPile(stacked, amount, true);
     const deal = $("deal");
-    deal.textContent = bet ? `Deal ${number(bet)}` : "Deal";
-    deal.disabled = waiting || bet < run.min_bet;
+    deal.textContent = amount ? `Deal ${number(amount)}` : "Deal";
+    deal.disabled = waiting || amount < run.min_bet;
     for (const chip of document.querySelectorAll("[data-chip]")) {
-      chip.disabled = waiting || bet >= run.chips;
+      chip.disabled = waiting || amount + Number(chip.dataset.chip) > run.chips;
     }
-    $("all-in").disabled = waiting || bet === run.chips;
-    $("clear").disabled = waiting || bet === 0;
+    $("all-in").disabled = waiting || amount === run.chips;
+    $("clear").disabled = waiting || amount === 0;
+  }
+  if (review) {
+    $("next-hand").disabled = waiting;
+    $("next-hand").textContent = `Next hand (${run.hand} of ${run.hands})`;
   }
   for (const button of $("moves").querySelectorAll("button")) {
     button.disabled = waiting || !run.can[MOVE_NAMES[button.dataset.move]];
@@ -449,7 +497,7 @@ async function act(action) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (action.startsWith("b:")) bet = 0; // the next hand's bet starts empty
+    if (action.startsWith("b:")) clearBet(); // the next hand's bet starts empty
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
     refusal = error.message;
@@ -462,23 +510,52 @@ async function act(action) {
 function wireControls() {
   $("bet").addEventListener("submit", (event) => {
     event.preventDefault();
-    act(`b:${bet}`).catch(failed);
+    act(`b:${betTotal()}`).catch(failed);
   });
+  const redraw = () => setTimeout(() => showRail(state.run), calm.matches ? 0 : 340);
   for (const chip of document.querySelectorAll("[data-chip]")) {
     chip.addEventListener("click", () => {
-      bet = Math.min(state.run.chips, bet + Number(chip.dataset.chip));
-      fly(chip);
-      setTimeout(() => showRail(state.run), calm.matches ? 0 : 340);
+      const value = Number(chip.dataset.chip);
+      if (betTotal() + value > state.run.chips) return;
+      stacked[value] += 1;
+      fly(chip, $("pile"));
+      redraw();
     });
   }
+  // a tap on a stack on the table sends one of its chips back to the tray
+  $("pile").addEventListener("click", (event) => {
+    const stack = event.target.closest("button.stack-of");
+    if (!stack || waiting) return;
+    const value = Number(stack.dataset.value);
+    if (!stacked[value]) return;
+    fly(stack, document.querySelector(`[data-chip="${value}"]`));
+    stacked[value] -= 1;
+    if (!total(stacked)) odd = 0;
+    showRail(state.run);
+  });
   $("all-in").addEventListener("click", () => {
-    bet = state.run.chips;
-    for (const chip of document.querySelectorAll("[data-chip]")) fly(chip);
-    setTimeout(() => showRail(state.run), calm.matches ? 0 : 340);
+    const all = chipsFor(state.run.chips);
+    stacked = all.counts;
+    odd = all.left;
+    for (const chip of document.querySelectorAll("[data-chip]")) fly(chip, $("pile"));
+    redraw();
   });
   $("clear").addEventListener("click", () => {
-    bet = 0;
+    for (const stack of $("pile").querySelectorAll(".stack-of")) {
+      fly(stack, document.querySelector(`[data-chip="${stack.dataset.value}"]`));
+    }
+    clearBet();
     showRail(state.run);
+  });
+  // Next hand sweeps the finished hand off the felt, then the chips come back
+  $("next-hand").addEventListener("click", () => {
+    const sweep = calm.matches ? 0 : 280;
+    for (const el of [$("dealer"), $("hands"), $("outcome"), $("dealer-value")]) el.classList.add("sweep");
+    setTimeout(() => {
+      for (const el of document.querySelectorAll(".sweep")) el.classList.remove("sweep");
+      clearedHand = state.run.hand;
+      showRun(state.run);
+    }, sweep);
   });
   for (const button of document.querySelectorAll("[data-move]")) {
     button.addEventListener("click", () => act(button.dataset.move).catch(failed));

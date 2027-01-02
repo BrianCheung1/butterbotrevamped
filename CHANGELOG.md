@@ -13,6 +13,18 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.132.0 - 2027-01-02
+
+Easier to read on phones, a Next hand button, and chips you can take back.
+
+### Changed
+
+- 🃏 A finished hand stays on the table with its result until you press Next hand.
+- Your bet sits on the table as a stack for each chip value: tap a stack to take a chip
+  back.
+- Clearer type on phones, chip values that fit their chips, and new buttons: Hit and
+  Stand are bigger, and Double, Split and Fold sit under them.
+
 ## 1.131.0 - 2027-01-02
 
 New chips, a new typeface, and every bet starts from nothing.
