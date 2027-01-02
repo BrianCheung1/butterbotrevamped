@@ -125,11 +125,11 @@ async def tools_for(cog, bot, card, user=MOD):
 
 
 async def pick(cog, bot, answer, user=MOD, confirm=True):
-    """Bet result on the card as it's drawn now (it shows once betting has
+    """Pick winner on the card as it's drawn now (it shows once betting has
     ended), then `answer`, then Confirm; returns the private panel."""
     bet = (await bot.bets.repo.waiting())[-1]
     card = views.post(bet, await bot.bets.repo.stakes(bet.id), bot.bets.clock())
-    await press(card, "Bet result", click := interaction(bot, user))
+    await press(card, "Pick winner", click := interaction(bot, user))
     panel = click.sent[0]["view"]
     await press(panel, answer, interaction(bot, user))
     if confirm:
@@ -324,8 +324,8 @@ async def test_closing_betting_takes_the_answers_off_the_card(cog, bot):
     assert "Betting ended" in layout_text(tools)
     assert labels(tools)["End betting now"]  # greyed: it has ended
     text = await shown(bot)
-    assert "Betting closed" in text and "Bet result" in text
-    assert list(labels(await card_now(bot))) == ["Bet result", "Manage bet"]
+    assert "Betting closed" in text and "Pick winner" in text
+    assert list(labels(await card_now(bot))) == ["Pick winner", "Manage bet"]
     picker = await pick(cog, bot, "Lose")
     assert "Settled: **Lose**" in layout_text(picker)
     assert "Bet settled" in await shown(bot)
@@ -457,7 +457,7 @@ async def test_a_result_waits_for_betting_to_end(cog, bot):
     _, card = await open_bet(cog, bot)
     bet = await bot.bets.repo.get(1)
     stale = views.post(bet, [], bot.bets.clock.now + 6 * MIN)  # drawn as ended
-    await press(stale, "Bet result", click := interaction(bot, MOD))
+    await press(stale, "Pick winner", click := interaction(bot, MOD))
     assert "still open" in click.sent[0]["embed"].description
 
 
@@ -468,7 +468,7 @@ async def test_back_pays_nothing(cog, bot):
     bot.bets.clock.now = T0 + 6 * MIN
     asked = await pick(cog, bot, "Win", confirm=False)
     await press(asked, "Back", interaction(bot, MOD))
-    assert "Which answer is right?" in layout_text(asked)
+    assert "Which answer won?" in layout_text(asked)
     assert (await bot.bets.repo.get(1)).status == Status.OPEN
     assert await bot.wallet(A.id) == 9_000
 
@@ -477,7 +477,7 @@ async def test_only_the_opener_or_a_mod_picks_the_result(cog, bot):
     bet, _ = await open_bet(cog, bot, by=OPENER)
     bot.bets.clock.now = T0 + 6 * MIN
     card = views.post(bet, [], bot.bets.clock.now)
-    await press(card, "Bet result", click := interaction(bot, C))
+    await press(card, "Pick winner", click := interaction(bot, C))
     assert "Only whoever opened" in click.sent[0]["embed"].description
 
 
@@ -681,7 +681,7 @@ async def test_bets_lists_whats_going_on_with_links(cog, bot):
     text = layout_text(reply["view"])
     assert reply["ephemeral"]
     assert text.count("**Will we win?**") == 2
-    assert "Betting closes" in text and "waiting for its bet result" in text
+    assert "Betting closes" in text and "waiting for the winner to be picked" in text
     assert "$3,000 from 2 people" in text and "No bets on it yet" in text
     assert "You have $2,000 on Win" in text  # only on the one A bet on
     links = [c.url for c in items(reply["view"]) if getattr(c, "url", None)]
