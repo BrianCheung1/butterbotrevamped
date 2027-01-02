@@ -1,7 +1,8 @@
 /* Butterbot blackjack (decision 0020): a private card room. Oxblood felt,
-   a walnut rail, butter-gold table printing. Bodoni Moda (bundled, OFL) is
-   for what a real table prints: card indices, the felt's lettering, chip
-   counts; Alegreya Sans (bundled, OFL) for everything you read or press. */
+   a walnut rail, butter-gold table printing. Bodoni Moda (bundled, OFL) only
+   where it's set large: the title, headings, card corners, your chip count.
+   Its hairlines vanish at phone sizes, so everything else, numbers included,
+   is Alegreya Sans (bundled, OFL). */
 
 @font-face {
   font-family: "Bodoni Moda";
@@ -25,7 +26,7 @@
   --ink: #1d1a16;
   --suit-red: #b0241c;
   --on-felt: #f4e6d2;
-  --muted: #c9a994;
+  --muted: #dcc3ad;
   --win: #9fd8a6;
   --lose: #ffb0a6;
   --display: "Bodoni Moda", "Didot", "Bodoni 72", Georgia, serif;
@@ -46,6 +47,7 @@ body {
   color: var(--on-felt);
   font: 500 16px/1.45 var(--body);
   word-spacing: .06em; /* Alegreya Sans sets its spaces tight */
+  font-variant-numeric: lining-nums; /* even-height numbers, easier to read at a glance */
 }
 
 .room { max-width: 64rem; margin: 0 auto; padding: 1rem clamp(.75rem, 3vw, 1.5rem) 1.5rem; }
@@ -86,38 +88,53 @@ h1 { margin: 0; font: 700 1.5rem/1.1 var(--display); letter-spacing: .01em; colo
 #chips { font: 700 1.35rem var(--display); color: var(--butter); font-variant-numeric: lining-nums tabular-nums; }
 
 .seat { display: flex; flex-direction: column; align-items: center; gap: .35rem; }
-.total { margin: 0; min-height: 1.3em; font: 700 1.05rem var(--display); color: var(--stock); }
-.total .bust { color: var(--lose); font: 600 .85rem var(--body); margin-left: .35rem; }
+.total { margin: 0; min-height: 1.3em; font: 700 1.15rem var(--body); color: var(--stock); font-variant-numeric: lining-nums; }
+.total .bust { color: var(--lose); font: 700 .9rem var(--body); margin-left: .35rem; }
 
 .print { width: min(34rem, 100%); height: auto; margin: .25rem 0 .5rem; }
-.print .arc { font: 700 21px var(--display); letter-spacing: .22em; fill: var(--butter); }
-.print .rule { font: italic 600 14px var(--display); fill: rgba(242, 197, 75, .65); letter-spacing: .04em; }
+.print .arc { font: 700 25px var(--body); letter-spacing: .2em; fill: var(--butter); }
+.print .rule { font: 500 21px var(--body); fill: rgba(242, 197, 75, .8); letter-spacing: .03em; }
 
 .hands { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem 1.75rem; min-height: calc(var(--card-w) * 1.4 + 3rem); }
 .hand { display: flex; flex-direction: column; align-items: center; gap: .35rem; padding: .4rem .6rem .5rem; border-radius: 14px; }
 .hand.active { background: rgba(242, 197, 75, .08); box-shadow: inset 0 0 0 1.5px rgba(242, 197, 75, .55); }
-.hand .line { display: flex; gap: .5rem; align-items: baseline; font-size: .85rem; color: var(--muted); }
-.hand .line b { font: 700 1.05rem var(--display); color: var(--stock); }
+.hand .line { display: flex; gap: .5rem; align-items: baseline; font-size: .9rem; color: var(--muted); }
+.hand .line b { font: 700 1.15rem var(--body); color: var(--stock); }
 .hand .result { font-weight: 700; }
 .hand .result.win { color: var(--win); }
 .hand .result.lose { color: var(--lose); }
 
-/* the betting spot: the chips you've put down, as a stack */
-.spot { display: flex; align-items: center; gap: .6rem; margin-top: .4rem; min-height: 3.2rem; }
-.pile {
-  position: relative; width: 2.9rem; height: 2.9rem; border-radius: 50%;
-  border: 2px dashed rgba(242, 197, 75, .55);
+/* the betting spot: a stack of chips for each value; tap one to take a chip back */
+.spot { display: flex; align-items: flex-end; gap: .7rem; margin-top: .4rem; min-height: 3.4rem; }
+.pile { display: flex; align-items: flex-end; gap: .35rem; min-height: 2.9rem; }
+.pile.empty { width: 2.9rem; height: 2.9rem; border-radius: 50%; border: 2px dashed rgba(242, 197, 75, .55); }
+.stack-of {
+  --chip: 2.6rem;
+  position: relative; width: var(--chip); height: calc(var(--chip) + (var(--shown) - 1) * 4px);
+  min-height: 0; padding: 0; border: 0; border-radius: 50% / 20%; background: none; box-shadow: none;
 }
-.pile .chip { position: absolute; left: 50%; bottom: 50%; width: 2.6rem; height: 2.6rem; margin: 0 0 -1.3rem -1.3rem; box-shadow: 0 2px 0 rgba(0, 0, 0, .45); pointer-events: none; }
-.staked { margin: 0; min-width: 4.5rem; font: 700 1.1rem var(--display); color: var(--butter); }
-.staked.empty { font: 500 .95rem var(--body); color: var(--muted); }
+button.stack-of:hover:not(:disabled) { background: none; transform: translateY(-2px); }
+button.stack-of:active:not(:disabled) { transform: translateY(1px); }
+.stack-of .chip {
+  position: absolute; left: 0; bottom: calc(var(--i) * 4px); width: var(--chip); height: var(--chip);
+  font-size: 0; box-shadow: 0 2px 0 rgba(0, 0, 0, .45); pointer-events: none;
+}
+.stack-of .count {
+  position: absolute; right: -.4rem; top: -.35rem; z-index: 1; padding: 0 .3rem; border-radius: 999px;
+  font: 700 .72rem/1.35 var(--body); color: var(--ink); background: var(--stock); box-shadow: 0 1px 2px rgba(0, 0, 0, .5);
+}
+.staked { margin: 0 0 .55rem; min-width: 4.5rem; font: 700 1.2rem var(--body); color: var(--butter); font-variant-numeric: lining-nums tabular-nums; }
+.staked.empty { margin-bottom: .75rem; font: 500 1rem var(--body); color: var(--muted); }
 .flying { position: fixed; z-index: 10; margin: 0; pointer-events: none; }
 
-.outcome { margin: .5rem 0 0; min-height: 1.6em; text-align: center; font: 700 1.2rem var(--display); color: var(--stock); }
+.outcome { margin: .5rem 0 0; min-height: 1.6em; text-align: center; font: 700 1.25rem var(--body); color: var(--stock); }
 .outcome.win { color: var(--butter); }
-.outcome .amount { font: 700 1.05rem var(--body); }
 .outcome.lose { color: var(--lose); }
-.outcome.error { font: 600 .9rem var(--body); color: var(--lose); }
+.outcome.error { font: 700 .95rem var(--body); color: var(--lose); }
+
+/* Next hand sweeps the finished hand off towards the deck */
+.sweep { animation: sweep .28s ease-in forwards; }
+@keyframes sweep { to { transform: translate(30vw, -12vh) rotate(8deg); opacity: 0; } }
 
 /* ---------------- Cards ---------------- */
 
@@ -176,29 +193,53 @@ h1 { margin: 0; font: 700 1.5rem/1.1 var(--display); letter-spacing: .01em; colo
   padding: .85rem clamp(.75rem, 3vw, 1.25rem) 1rem;
   min-height: 5.5rem;
 }
-#bet { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
-.tray { display: flex; gap: .55rem; }
-.bet-actions, .moves { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-.moves { justify-content: center; }
+#bet { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; }
+.tray { display: flex; gap: .6rem; }
+.bet-actions { display: flex; gap: .5rem; align-items: center; }
+.next { display: flex; justify-content: center; }
+.next .deal { min-width: min(100%, 16rem); }
+/* the moves: Hit and Stand big, the rarer three under them */
+.moves { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .5rem; max-width: 30rem; margin: 0 auto; }
+.moves button { grid-column: span 2; }
+.moves button.big { grid-column: span 3; min-height: 3.1rem; font-size: 1.1rem; }
 
+/* Buttons are set into the walnut rail: recessed wells, and the one to press
+   next as a brass plaque. */
 button {
-  font: 700 .95rem var(--body);
-  color: var(--on-felt);
-  background: rgba(255, 255, 255, .07);
-  border: 1px solid rgba(244, 230, 210, .22);
-  border-radius: 999px;
-  padding: .5rem 1rem;
+  font: 700 1rem var(--body);
+  color: var(--stock);
+  background: rgba(0, 0, 0, .28);
+  border: 1px solid rgba(242, 197, 75, .22);
+  border-radius: 10px;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, .45), 0 1px 0 rgba(255, 255, 255, .06);
+  min-height: 2.75rem;
+  padding: .45rem 1rem;
   cursor: pointer;
+  transition: transform .08s, background-color .12s;
 }
-button:hover:not(:disabled) { background: rgba(255, 255, 255, .13); }
+button:hover:not(:disabled) { background-color: rgba(0, 0, 0, .4); border-color: rgba(242, 197, 75, .45); }
 button:focus-visible { outline: 2px solid var(--butter); outline-offset: 2px; }
-button:disabled { opacity: .38; cursor: default; }
-button.deal { background: var(--butter); border-color: var(--butter); color: var(--ink); font-weight: 700; }
-button.deal:hover:not(:disabled) { background: #f7d46d; }
+button:disabled { opacity: .4; cursor: default; }
+button.deal {
+  color: #2a1a06;
+  background: linear-gradient(#f8da7a, #e7b53a 55%, #d9a22a);
+  border: 1px solid #a9791c;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 3px 0 #7a5413, 0 5px 10px rgba(0, 0, 0, .35);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, .35);
+  padding-inline: 1.4rem;
+}
+button.deal:hover:not(:disabled) { background: linear-gradient(#fbe08c, #edbd45 55%, #dfa92f); }
+button.deal:active:not(:disabled) { transform: translateY(2px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 1px 0 #7a5413; }
+/* nothing to deal yet: the plaque's outline waits, empty */
+button.deal:disabled {
+  opacity: 1; color: var(--muted); text-shadow: none;
+  background: rgba(0, 0, 0, .2); border: 1.5px dashed rgba(242, 197, 75, .4); box-shadow: none;
+}
+#deal { min-width: 7.5rem; }
 
 .chip {
-  width: 3.3rem; height: 3.3rem; padding: 0; border: 0; border-radius: 50%;
-  font: 700 .82rem var(--display); color: var(--ink); letter-spacing: -.02em;
+  width: 3.3rem; height: 3.3rem; min-height: 0; padding: 0; border: 0; border-radius: 50%;
+  font: 700 calc(3.3rem * .25) var(--body); color: var(--ink); letter-spacing: -.03em;
   background: center / contain no-repeat;
   box-shadow: 0 3px 0 rgba(0, 0, 0, .4), 0 5px 10px rgba(0, 0, 0, .3);
   transition: transform .12s, box-shadow .12s;
@@ -211,7 +252,7 @@ button.deal:hover:not(:disabled) { background: #f7d46d; }
 .c500 { background-image: url("./chips/chip-500.svg"); color: #5a1a22; }
 
 .finished { margin: 0; text-align: center; color: var(--muted); }
-.finished b { font: 700 1.15rem var(--display); color: var(--butter); }
+.finished b { font: 700 1.15rem var(--body); color: var(--butter); }
 
 /* ---------------- The board ---------------- */
 
@@ -223,38 +264,41 @@ button.deal:hover:not(:disabled) { background: #f7d46d; }
 }
 .board h2 { margin: 0 0 .6rem; font: 700 1.2rem var(--display); color: var(--stock); }
 .tabs { display: flex; gap: .35rem; margin-bottom: .5rem; }
-.tabs button { padding: .35rem .8rem; font-size: .85rem; }
-.tabs [aria-selected="true"] { background: var(--butter); border-color: var(--butter); color: var(--ink); }
-.note { margin: 0 0 .5rem; color: var(--muted); font-size: .8rem; }
+.tabs button { min-height: 2.25rem; padding: .3rem .9rem; font-size: .92rem; border-radius: 999px; }
+.tabs [aria-selected="true"], .tabs [aria-selected="true"]:hover { background: var(--butter); border-color: var(--butter); color: var(--ink); box-shadow: none; }
+.note { margin: 0 0 .5rem; color: var(--muted); font-size: .9rem; }
 
 .ranks { list-style: none; margin: 0; padding: 0; }
 .ranks li { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr) auto; align-items: center; column-gap: .5rem; padding: .5rem .65rem; border-bottom: 1px solid rgba(244, 230, 210, .08); }
 .ranks li:last-child { border-bottom: 0; }
-.ranks .place { font: 700 1rem var(--display); color: var(--muted); text-align: right; padding-right: .35rem; border-right: 1px solid rgba(244, 230, 210, .14); font-variant-numeric: lining-nums tabular-nums; }
+.ranks .place { font: 700 1.05rem var(--body); color: var(--muted); text-align: right; padding-right: .35rem; border-right: 1px solid rgba(244, 230, 210, .14); font-variant-numeric: lining-nums tabular-nums; }
 .ranks li.top1 .place { color: var(--butter); }
 .ranks li.top2 .place { color: #d9d4c7; }
 .ranks li.top3 .place { color: #d49a6a; }
 .ranks .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ranks .score { font: 700 1.05rem var(--display); color: var(--stock); font-variant-numeric: lining-nums tabular-nums; text-align: right; }
-.ranks .days { display: block; font: .72rem var(--body); color: var(--muted); text-align: right; }
+.ranks .score { font: 700 1.1rem var(--body); color: var(--stock); font-variant-numeric: lining-nums tabular-nums; text-align: right; }
+.ranks .days { display: block; font: .8rem var(--body); color: var(--muted); text-align: right; }
 .ranks li.you { background: rgba(242, 197, 75, .1); border-radius: 8px; border-bottom-color: transparent; }
 .ranks li.you .name { color: var(--butter); font-weight: 700; }
 .ranks li.empty { display: block; color: var(--muted); border: 0; }
 
 .here { margin-top: 1rem; }
-.here h3 { margin: 0 0 .4rem; font: 600 .8rem var(--body); color: var(--muted); }
+.here h3 { margin: 0 0 .4rem; font: 700 .88rem var(--body); color: var(--muted); }
 .here ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .35rem; }
-.here li { font-size: .82rem; padding: .2rem .6rem; border-radius: 999px; background: rgba(255,255,255,.06); }
+.here li { font-size: .9rem; padding: .2rem .6rem; border-radius: 999px; background: rgba(255,255,255,.06); }
 .here li.you { box-shadow: inset 0 0 0 1.5px var(--butter); }
 
-.rules { margin: 1rem auto 0; max-width: 40rem; text-align: center; color: var(--muted); font-size: .82rem; }
+.rules { margin: 1rem auto 0; max-width: 40rem; text-align: center; color: var(--muted); font-size: .9rem; }
 
-/* a phone's Activity panel: the five moves fit on one row */
-@media (max-width: 440px) {
-  .moves { gap: .35rem; }
-  .moves button { padding: .5rem .7rem; font-size: .85rem; }
-  .chip { width: 2.7rem; height: 2.7rem; font-size: .85rem; }
-  .tray { gap: .4rem; }
+/* a phone's Activity panel: a little larger type, the chips in one row and
+   the bet buttons in a row under them */
+@media (max-width: 560px) {
+  body { font-size: 17px; }
+  #bet { flex-direction: column; align-items: stretch; }
+  .tray { justify-content: space-between; }
+  .bet-actions { width: 100%; }
+  .bet-actions #deal { flex: 1; }
+  .chip { width: 3.4rem; height: 3.4rem; font-size: calc(3.4rem * .25); }
   .felt { min-height: 21rem; }
 }
 
@@ -323,6 +367,7 @@ body.mini .steps { font-size: .9rem; gap: .3rem; }
 
 @media (prefers-reduced-motion: reduce) {
   .card.dealt { animation: none; }
-  .card .face, .card .back, .chip { transition: none; }
+  .card .face, .card .back, .chip, button { transition: none; }
+  .sweep { animation: none; }
   .shuffle span, .steps li.now::before { animation: none; }
 }

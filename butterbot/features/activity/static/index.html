@@ -63,13 +63,16 @@
             </div>
             <div class="bet-actions">
               <button type="button" id="all-in">All in</button>
-              <button type="button" id="clear">Clear</button>
+              <button type="button" id="clear">Clear bet</button>
               <button type="submit" class="deal" id="deal">Deal</button>
             </div>
           </form>
+          <div id="next" class="next" hidden>
+            <button type="button" class="deal" id="next-hand">Next hand</button>
+          </div>
           <div id="moves" class="moves" hidden>
-            <button type="button" data-move="h" class="deal">Hit</button>
-            <button type="button" data-move="s">Stand</button>
+            <button type="button" data-move="h" class="deal big">Hit</button>
+            <button type="button" data-move="s" class="big">Stand</button>
             <button type="button" data-move="d">Double</button>
             <button type="button" data-move="p">Split</button>
             <button type="button" data-move="f">Fold</button>
