@@ -304,7 +304,8 @@ class Bets(EconomyRefusals, commands.Cog):
             closed = await self.service.close_betting(bet.id)
             panel.bet = closed or await self.service.repo.get(bet.id) or panel.bet
             panel.notice = Notice.info(
-                f"🔒 Betting ended. Press **🏁 {views.RESULT_LABEL}** on the card "
+                f"🔒 Betting ended. Press **{views.RESULT_EMOJI} {views.RESULT_LABEL}** "
+                "on the card "
                 "once you know the answer."
                 if closed
                 else "Betting had already ended."

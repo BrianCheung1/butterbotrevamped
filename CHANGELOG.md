@@ -13,6 +13,15 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.126.0 - 2027-01-02
+
+The button that settles a bet is now called Pick winner.
+
+### Changed
+
+- 🏆 Once betting closes, a bet's card has a **Pick winner** button (it was "Bet
+  result"), and the card says who should press it. The panel it opens asks which
+  answer won.
 ## 1.125.0 - 2027-01-02
 
 Looking someone up on `/valorant leaderboard` shows their rank as it is now.

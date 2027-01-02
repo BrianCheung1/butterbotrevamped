@@ -62,7 +62,8 @@ def _button(
     )
 
 
-MANAGE_LABEL, RESULT_LABEL = "Manage bet", "Bet result"
+MANAGE_LABEL, RESULT_LABEL = "Manage bet", "Pick winner"
+RESULT_EMOJI = "🏆"  # the Pick winner button, and the lines that name it
 
 
 def escaped(text: str) -> str:
@@ -165,8 +166,7 @@ def card(
         opener_bet = any(s.user_id == bet.created_by for s in stakes)
         who = "a mod with no money on it" if opener_bet else f"<@{bet.created_by}>"
         status = (
-            f"{Icon.TIME} Waiting for {who} to press "
-            f"**🏁 {RESULT_LABEL}** and pick the right answer"
+            f"{Icon.TIME} Waiting for {who} to press **{RESULT_EMOJI} {RESULT_LABEL}**"
         )
         color = Color.WARNING
     head = (
@@ -181,7 +181,7 @@ def card(
         layout.small(
             "Pool bet: the other answers' money goes to the winners, so what an "
             "answer pays changes as people bet • "
-            f"Whoever opened it, or a mod, picks the result with {RESULT_LABEL}, "
+            f"Whoever opened it, or a mod, picks the winner with {RESULT_LABEL}, "
             "if they have no money on it"
         ),
         color=color,
@@ -192,7 +192,7 @@ def post(
     bet: Bet, stakes: list[Stake], now: datetime, result: Result | None = None
 ) -> discord.ui.LayoutView:
     """The whole card: a button for each answer and Manage bet while it takes
-    stakes, then Bet result and Manage bet until it's settled, nothing after."""
+    stakes, then Pick winner and Manage bet until it's settled, nothing after."""
     shown = card(bet, stakes, now, result)
     if bet.status != Status.OPEN:
         return layout.Still(shown)
@@ -210,7 +210,7 @@ def post(
         rows.append(layout.row(manage))
     else:  # betting has ended: the answer can be picked
         result = _button(
-            bet.id, RESULT, RESULT_LABEL, "🏁", discord.ButtonStyle.success
+            bet.id, RESULT, RESULT_LABEL, RESULT_EMOJI, discord.ButtonStyle.success
         )
         rows.append(layout.row(result, manage))
     return layout.Post(shown, *rows)
@@ -425,7 +425,7 @@ def losing_side(bet: Bet, stakes: list[Stake], winner: str | None = None) -> str
 
 
 class BetResult(_BetPanel):
-    """Bet result (once betting has ended): pick the right answer, then
+    """Pick winner (once betting has ended): pick the right answer, then
     Confirm what it pays out (or Back). Nothing is paid before Confirm."""
 
     def __init__(
@@ -455,11 +455,11 @@ class BetResult(_BetPanel):
         live = not self.done and self.bet.status == Status.OPEN
         if self.side is None or not live:
             if self.notice is None and live:
-                self.notice = Notice.info("Which answer is right?")
+                self.notice = Notice.info("Which answer won?")
             self.add_item(
                 self._head(
-                    f"🏁 {RESULT_LABEL}",
-                    "Press the right answer: you'll see what it pays out before "
+                    f"{RESULT_EMOJI} {RESULT_LABEL}",
+                    "Press the answer that won: you'll see what it pays out before "
                     "anything is paid.",
                 )
             )
@@ -475,7 +475,9 @@ class BetResult(_BetPanel):
             return
         self.notice = Notice.info(payout_question(self.bet, self.side, self.stakes))
         self.add_item(
-            self._head(f"🏁 {RESULT_LABEL}", "This can't be undone once confirmed.")
+            self._head(
+                f"{RESULT_EMOJI} {RESULT_LABEL}", "This can't be undone once confirmed."
+            )
         )
         self.add_item(
             layout.row(
@@ -507,7 +509,7 @@ def _ongoing_line(bet: Bet, stakes: list[Stake], now: datetime, viewer: int) -> 
     stage = (
         f"{Icon.TIME} Betting closes {embeds.relative(bet.closes_at)}"
         if bet.taking(now)
-        else f"🏁 Betting closed, waiting for its {RESULT_LABEL.lower()}"
+        else f"{RESULT_EMOJI} Betting closed, waiting for the winner to be picked"
     )
     line = f"**{asked}**\n{stage}\n{money_line}"
     mine = [s for s in stakes if s.user_id == viewer]
