@@ -3,6 +3,7 @@ Discord loads it through its proxy, which Tailscale Funnel forwards to
 127.0.0.1; the proxy puts `/.proxy` in front of the page's own requests, so
 each route answers with and without it."""
 
+import hashlib
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
@@ -19,8 +20,33 @@ logger = setup_logger("Activity")
 STATIC = Path(__file__).parent / "static"
 NO_STORE = {"Cache-Control": "no-store"}
 BUSY = {"error": "busy"}  # the page says to try again in a minute
-# The page's files are loaded again after an update (the bot restarts with it)
+# Discord's proxy keeps files for hours unless told not to, so every file is
+# checked again each time, and the page asks for its script and styles by a
+# version (a hash of the files) that changes with each update.
 PAGE = {"Cache-Control": "no-cache"}
+
+
+def version() -> str:
+    """A short hash of the page's files: it changes whenever one does."""
+    digest = hashlib.sha256()
+    for path in sorted(STATIC.iterdir()):
+        if path.is_file():
+            digest.update(path.name.encode() + path.read_bytes())
+    return digest.hexdigest()[:12]
+
+
+def stamped(text: str, names: tuple[str, ...], stamp: str) -> str:
+    """`text` with each file name asked for with ?v=stamp."""
+    for name in names:
+        text = text.replace(f'{name}"', f'{name}?v={stamp}"')
+    return text
+
+
+@web.middleware
+async def check_again(request: web.Request, handler) -> web.StreamResponse:
+    response = await handler(request)
+    response.headers.setdefault("Cache-Control", "no-cache")
+    return response
 
 
 # Who's on a server's boards: (guild id, the player) -> its members, or None
@@ -36,7 +62,16 @@ def build_app(
     members: Members = lambda guild_id, user_id: None,
     announce: Announce | None = None,
 ) -> web.Application:
-    app = web.Application(client_max_size=rules.MAX_BODY)
+    app = web.Application(client_max_size=rules.MAX_BODY, middlewares=[check_again])
+    stamp = version()
+    index = stamped(
+        (STATIC / "index.html").read_text(encoding="utf-8"),
+        ("static/app.js", "static/style.css"),
+        stamp,
+    )
+    script = stamped(
+        (STATIC / "app.js").read_text(encoding="utf-8"), ("./discord-sdk.js",), stamp
+    )
 
     def signed_out() -> web.Response:
         return web.json_response({"error": "sign-in"}, status=401, headers=NO_STORE)
@@ -96,8 +131,11 @@ def build_app(
         state = await daily_state(user_id, guild_id)
         return web.json_response(state, headers=NO_STORE)
 
-    async def page(request: web.Request) -> web.StreamResponse:
-        return web.FileResponse(STATIC / "index.html", headers=PAGE)
+    async def page(request: web.Request) -> web.Response:
+        return web.Response(text=index, content_type="text/html", headers=PAGE)
+
+    async def app_script(request: web.Request) -> web.Response:
+        return web.Response(text=script, content_type="text/javascript", headers=PAGE)
 
     async def config(request: web.Request) -> web.Response:
         client_id = service.client_id()
@@ -143,5 +181,6 @@ def build_app(
         if games is not None:
             app.router.add_get(f"{prefix}/api/daily", daily)
             app.router.add_post(f"{prefix}/api/blackjack", blackjack)
+        app.router.add_get(f"{prefix}/static/app.js", app_script)  # stamped
         app.router.add_static(f"{prefix}/static", STATIC, append_version=False)
     return app
