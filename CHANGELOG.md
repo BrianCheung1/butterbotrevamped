@@ -22,6 +22,8 @@ New chips, a new typeface, and every bet starts from nothing.
 - 🃏 Each hand's bet in the blackjack run starts at 0: tap chips to build it, then deal.
 - New chip designs, a new typeface for the page's text, and card outlines on an empty
   table showing where the cards land.
+- When the Activity shrinks to a corner window or a call tile, it shows just the table,
+  sized to fit, and the page no longer shows a scroll bar.
 
 ## 1.130.0 - 2027-01-02
 

@@ -470,6 +470,31 @@ function wireControls() {
   }
 }
 
+// ---------------- The small view ----------------
+
+// Discord's layout: 0 is the full Activity, 1 a corner window (picture in
+// picture), 2 a tile in a call's grid. Anything but full, or a very short
+// window, shows only the felt.
+let layoutMode = 0;
+function fitView() {
+  document.body.classList.toggle("mini", layoutMode !== 0 || innerHeight < 480);
+}
+addEventListener("resize", fitView);
+
+function watchLayout(sdk) {
+  // An older client without layouts refuses: the window size still counts.
+  try {
+    Promise.resolve(
+      sdk.subscribe("ACTIVITY_LAYOUT_MODE_UPDATE", (update) => {
+        layoutMode = update.layout_mode;
+        fitView();
+      }),
+    ).catch(() => {});
+  } catch {
+    // no subscribe at all
+  }
+}
+
 // ---------------- Start ----------------
 
 async function start() {
@@ -502,6 +527,7 @@ async function start() {
   sdk.subscribe("ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE", (update) =>
     showPeople(update.participants),
   );
+  watchLayout(sdk);
   say(`Signed in as ${auth.user.global_name || auth.user.username}`);
 }
 
@@ -514,4 +540,5 @@ function failed(error) {
   }
 }
 
+fitView();
 start().catch(failed);

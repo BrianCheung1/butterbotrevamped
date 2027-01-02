@@ -34,6 +34,9 @@
 }
 
 * { box-sizing: border-box; }
+/* Discord's panel scrolls when it must, with no bar down the side */
+html { scrollbar-width: none; }
+html::-webkit-scrollbar { display: none; }
 [hidden] { display: none !important; }
 
 body {
@@ -254,6 +257,24 @@ button.deal:hover:not(:disabled) { background: #f7d46d; }
   .tray { gap: .4rem; }
   .felt { min-height: 21rem; }
 }
+
+/* The small view: Discord shrinks the Activity to a corner window (picture in
+   picture) or a tile in a call. Only the felt shows, sized to fit. */
+body.mini { min-height: 0; height: 100vh; overflow: hidden; --card-w: clamp(1.7rem, 15vh, 3rem); }
+body.mini .top, body.mini .board, body.mini .rules, body.mini .rail,
+body.mini .spot, body.mini .print .rule, body.mini .hand .line span { display: none !important; }
+body.mini .room { max-width: none; padding: 0; height: 100%; }
+body.mini .layout { display: block; height: 100%; }
+body.mini .table { height: 100%; border-radius: 0; box-shadow: none; }
+body.mini .felt { height: 100%; min-height: 0; justify-content: space-evenly; padding: .4rem .5rem; }
+body.mini .meta { margin: 0; }
+body.mini .print { width: 55%; margin: 0; }
+body.mini .hands { min-height: 0; gap: .3rem .8rem; }
+body.mini .hand { padding: .15rem .3rem; }
+body.mini .outcome { margin: 0; min-height: 0; font-size: .9rem; }
+body.mini #chips { font-size: 1rem; }
+/* a very short window: the table print gives its room to the cards */
+@media (max-height: 300px) { body.mini .print { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   .card.dealt { animation: none; }
