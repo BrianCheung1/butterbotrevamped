@@ -13,6 +13,16 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.131.0 - 2027-01-02
+
+New chips, a new typeface, and every bet starts from nothing.
+
+### Changed
+
+- 🃏 Each hand's bet in the blackjack run starts at 0: tap chips to build it, then deal.
+- New chip designs, a new typeface for the page's text, and card outlines on an empty
+  table showing where the cards land.
+
 ## 1.130.0 - 2027-01-02
 
 Chips you bet now land on the table, and the leaderboard is easier to read.
