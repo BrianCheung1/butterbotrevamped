@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Butterbot</title>
+  <link rel="stylesheet" href="./static/style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>🧈 Butterbot</h1>
+      <p id="status" role="status">Connecting to Discord…</p>
+    </header>
+    <section id="me" hidden aria-labelledby="me-title">
+      <h2 id="me-title">You</h2>
+      <p class="name" id="me-name"></p>
+      <dl class="money">
+        <div><dt>💰 Wallet</dt><dd id="wallet"></dd></div>
+        <div><dt>🏦 Bank</dt><dd id="bank"></dd></div>
+        <div><dt>🔥 Daily streak</dt><dd id="streak"></dd></div>
+      </dl>
+    </section>
+    <section id="here" hidden aria-labelledby="here-title">
+      <h2 id="here-title">Here now</h2>
+      <ul id="people"></ul>
+    </section>
+    <footer>A first test of Butterbot's Activity: games come next.</footer>
+  </main>
+  <script type="module" src="./static/app.js"></script>
+</body>
+</html>

@@ -87,14 +87,19 @@ async def test_autocomplete_lists_features(bot):
 
 
 @pytest.mark.parametrize("scope, where", [(0, "globally"), (1, "in this server")])
-async def test_sync(bot, scope, where):
+async def test_sync(bot, scope, where, monkeypatch):
+    """Through command_sync.sync_scope, which keeps the Activity's Launch
+    command on a global sync."""
+    from butterbot.core import command_sync
+
     asked = []
 
-    async def sync(guild=None):
+    async def sync_scope(tree, guild):
         asked.append(guild)
-        return [object()] * 3
+        return 3
 
-    bot.tree = SimpleNamespace(sync=sync)
+    monkeypatch.setattr(command_sync, "sync_scope", sync_scope)
+    bot.tree = object()
     tools = Admin(bot)
     i = FakeInteraction()
     i.guild = SimpleNamespace(id=1)

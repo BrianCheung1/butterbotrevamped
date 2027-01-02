@@ -8,7 +8,7 @@ from discord import app_commands
 from discord.ext import commands
 from discord.ext.commands.errors import ExtensionNotLoaded
 
-from butterbot.core import embeds
+from butterbot.core import command_sync, embeds
 from butterbot.core.checks import owner_command
 from butterbot.core.extensions import discover, features, module_name
 from butterbot.core.logger import setup_logger
@@ -109,10 +109,10 @@ class Admin(commands.Cog):
     ) -> None:
         await interaction.response.defer(ephemeral=True)
         guild = interaction.guild if scope.value == "guild" else None
-        synced = await self.bot.tree.sync(guild=guild)
+        synced = await command_sync.sync_scope(self.bot.tree, guild)
         where = "in this server" if guild else "globally"
         await interaction.followup.send(
-            embed=embeds.success(f"Synced {len(synced)} commands {where}"),
+            embed=embeds.success(f"Synced {synced} commands {where}"),
             ephemeral=True,
         )
 

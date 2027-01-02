@@ -74,6 +74,9 @@ Reuse these instead of writing them again. `tests/test_architecture.py` checks m
   "Which Riot account?" card naming the command (its last argument). A game plugs
   into `bot.riot_links` with `register(key, Game(find, open))`; `features/riot`
   never imports a game
+- `command_sync.sync_scope(tree, guild)` for every slash command sync (never a bare
+  `tree.sync()`): the global one keeps the Activity's Launch command, which Discord
+  won't let a sync drop (decision 0019)
 - `@owner_command` for owner tools (owner only, dev server only, hidden, description
   starting with `checks.OWNER_TAG` so Discord's command list marks it)
 - `@app_commands.check(is_owner_or_mod_check)` for mod commands (`/help` tags them)

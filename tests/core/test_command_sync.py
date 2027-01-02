@@ -4,7 +4,8 @@ import discord
 import pytest
 from discord import app_commands
 
-from butterbot.core.command_sync import fingerprint, sync_changed
+from butterbot.core import command_sync
+from butterbot.core.command_sync import fingerprint, sync_changed, sync_global
 
 GUILD = discord.Object(42)
 
@@ -18,7 +19,12 @@ def tree(monkeypatch):
         tree.calls.append(None if guild is None else guild.id)
         return []
 
+    async def fake_global(tree):
+        await fake_sync()
+        return 0
+
     monkeypatch.setattr(tree, "sync", fake_sync)
+    monkeypatch.setattr(command_sync, "sync_global", fake_global)
     return tree
 
 
@@ -51,3 +57,29 @@ def test_fingerprint_sees_option_changes(tree):
     add_roll(tree, str)
     assert fingerprint(tree, None) != before
     assert fingerprint(tree, GUILD) != before
+
+
+async def test_the_global_sync_keeps_the_activitys_launch_command():
+    """Discord refuses a global sync without the Activity's Launch command
+    (type 4), which discord.py doesn't know: it goes back as Discord has it."""
+    client = discord.Client(intents=discord.Intents.none())
+    tree = app_commands.CommandTree(client)
+    add_roll(tree, int)
+    client._connection.application_id = 7
+    launch = {"id": "9", "name": "launch", "type": 4, "handler": 2}
+    sent = []
+
+    class Http:
+        async def get_global_commands(self, app_id):
+            return [launch, {"id": "8", "name": "old", "type": 1}]
+
+        async def bulk_upsert_global_commands(self, app_id, payload):
+            sent.append((app_id, payload))
+            return payload
+
+    tree._http = Http()
+    assert await sync_global(tree) == 1  # the bot's own commands
+    [(app_id, payload)] = sent
+    assert app_id == 7
+    assert [c["name"] for c in payload] == ["roll", "launch"]  # "old" goes
+    assert payload[-1] == launch

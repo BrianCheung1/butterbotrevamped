@@ -214,6 +214,21 @@ def test_git_runs_in_one_place():
     assert found == []
 
 
+def test_commands_sync_in_one_place():
+    """command_sync.sync_scope sends the slash commands (startup and /sync): a
+    bare tree.sync() globally would drop the Activity's Launch command, and
+    Discord refuses that sync (decision 0019)."""
+    allowed = {CORE / "command_sync.py"}
+    found = [
+        _where(path, node)
+        for path, tree in _files()
+        if path not in allowed
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and ast.unparse(node.func).endswith("tree.sync")
+    ]
+    assert found == []
+
+
 def test_the_version_comes_from_the_bot():
     """main.py works out the version once (bot.version); features show that,
     instead of running git and reading CHANGELOG.md on every command."""

@@ -107,11 +107,12 @@ the database. The live bot runs 24/7 on a server; see [deploy/README.md](deploy/
 | `TOKEN` | **Required.** The bot token from the Discord Developer Portal. |
 | `DEV_GUILD_ID` | **Required.** The server where the owner tools are registered. The bot won't start without it. |
 | `OWNER_ID` | A Discord user ID that's also a bot owner, beside the app's owner in the Developer Portal. Set it when you use the bot from a different account than the one that owns the app. |
-| `INVITE_LINK` | `/invite` |
 | `VAL_KEY` | `/valorant` — a [HenrikDev](https://docs.henrikdev.xyz) API key. The bot sends at most 45 requests a minute; set `VAL_RATE_LIMIT` if your key allows a different number. |
 | `RIOT_KEY` | `/tft` — a Riot personal API key from the [Riot Developer Portal](https://developer.riotgames.com/). It allows 20 requests a second and 100 every 2 minutes, and the bot stays under that. |
 | `YOUTUBE_COOKIES` | `/play` — the full path to a cookies file from a spare YouTube account, kept outside the repo folder ([how to export one](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies)). Without it YouTube often refuses servers with "Sign in to confirm you're not a bot". Use a spare account: YouTube can ban it. |
 | `OMDBAPI_KEY` | Add a movie on `/movies` — an [OMDb](https://www.omdbapi.com/apikey.aspx) key. The free tier allows 1,000 requests a day. |
+| `DISCORD_CLIENT_SECRET` | The Activity (decision 0019) — the app's client secret (Developer Portal → OAuth2). Without it the Activity's page isn't served. |
+| `ACTIVITY_PORT` | The Activity's local port (default 8086); Tailscale Funnel forwards to it ([deploy/README.md](deploy/README.md#6-the-activity)). |
 
 If an optional key is missing, the bot still starts; that command replies that it isn't set up.
 
@@ -186,6 +187,7 @@ Features that need nothing shared (movies, valorant, tft, player) build their ow
 | `channels` | `rules`, `repository`, `service`, `examples`, `cog` | `/settings notifications`: which channel gets each kind of post, with a permission check and an example of each. `ChannelService.broadcast` posts to every server that set one. |
 | `economy` | `rules`, `repository`, `service`, `titles`, `hints`, `errors`, `views`, `cog` | Wallet, bank panel and upgrades, daily streaks, `/give`, titles and interest. Every money change goes through `EconomyRepository.debit_wallet` / `credit_wallet` with a reason from `ledger.py`, and is written to the money ledger (kept 90 days); a snapshot of the totals is saved each night. `hints.py` turns refusals into "what to do next" replies. |
 | `gambling` | `rules`, `blackjack`, `repository`, `service`, `views`, `cog` | Roll, slots, blackjack (standard casino rules) and game records. Bets are held in `open_bets` and refunded if the bot stops mid-game. |
+| `activity` | `rules`, `service`, `web`, `cog`, `static/` | The Discord Activity (decision 0019): a page that opens inside Discord, served on 127.0.0.1 and reached through Tailscale Funnel. It signs in through Discord (`/api/token` trades the code with the client secret) and shows your money and who else has it open. `static/discord-sdk.js` comes from `tools/discord_sdk.sh`. |
 | `bets` | `rules`, `repository`, `service`, `views`, `cog` | Pool bets on anyone's question (decision 0017): stakes in `bet_stakes`, the opener (or a mod) picks the winner with the card's Pick winner button once betting ends and confirms it (Manage bet ends betting or cancels), and it pays out once. Anyone may bet, the opener too, but no one with money on a bet manages or settles it. |
 | `heist` | `rules`, `repository`, `service`, `errors`, `views`, `cog` | A 60-second window to join, then everyone rolls. |
 | `lottery` | `rules`, `repository`, `service`, `views`, `cog` | Tickets, the growing jackpot, the nightly draw and a live public panel. |

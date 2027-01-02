@@ -118,3 +118,40 @@ To restore from Discord on a new (or the same) server:
    (On Windows without `gunzip`, 7-Zip opens `.gz` files.)
 
 At most 6 hours of progress is lost: whatever happened since the last backup.
+
+## 6. The Activity
+
+The Activity (decision 0019) is a page the bot serves on `127.0.0.1:8086`
+(`ACTIVITY_PORT`). Tailscale Funnel gives it the public HTTPS address Discord loads it
+from. Set it up once:
+
+1. **On the server, install Tailscale and sign in** (it prints a link: open it and log
+   in with your Tailscale account):
+
+   ```bash
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up --hostname butterbot
+   ```
+
+2. **Turn on Funnel** for the tailnet when the next command asks (it prints a link to
+   the admin console), then forward the port. `--bg` keeps it on after a reboot:
+
+   ```bash
+   sudo tailscale funnel --bg 8086
+   tailscale funnel status   # shows https://butterbot.<tailnet>.ts.net
+   ```
+
+3. **In the Developer Portal** (Butterbot's application):
+   - **Activities → Settings:** turn on Activities.
+   - **Activities → URL Mappings:** add `/` → `butterbot.<tailnet>.ts.net` (the host
+     only, no `https://`).
+   - **OAuth2:** copy the Client Secret into `DISCORD_CLIENT_SECRET` in `.env`, copy
+     `.env` across and restart the bot. The log then says
+     `Activity page on 127.0.0.1:8086`.
+
+4. **Try it:** in any channel, press the Apps button (🚀) and pick Butterbot, or use its
+   Launch command. It should say "Signed in" and show your wallet.
+
+The page is down for the few seconds the bot restarts. To check it from the server:
+`curl -s 127.0.0.1:8086/api/config` answers with the client id.
+

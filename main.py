@@ -62,7 +62,6 @@ class MyBot(commands.Bot):
         self.economy: EconomyService | None = None
         self.gambling: GamblingService | None = None
         self._db_connection: aiosqlite.Connection | None = None
-        self.invite_link = os.getenv("INVITE_LINK")
         self.active_blackjack_players: set[int] = set()
         self.start_time = utcnow()
         self.version: str | None = None  # e.g. '1.17.0'; None on a test branch
