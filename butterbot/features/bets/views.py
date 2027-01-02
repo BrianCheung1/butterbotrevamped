@@ -90,19 +90,28 @@ def style(label: str) -> discord.ButtonStyle:
 def _sides(bet: Bet, stakes: list[Stake]) -> str:
     lines = []
     totals = rules.totals(stakes, bet.sides)
-    pays = rules.pays(totals)
+    wins = rules.wins(totals)
     for side, (amount, people) in totals.items():
         line = (
             f"**{answer(bet, side)}** {embeds.pill(money(amount))} "
             f"• {embeds.plural(people, 'person', 'people')}"
         )
-        if bet.status == Status.OPEN and pays[side] is not None:
-            line += f" • pays **{pays[side]:g}x**"
+        if bet.status == Status.OPEN and wins[side] is not None:
+            line += f" • {wins_text(wins[side], amount, sum(m for m, _ in totals.values()))}"
         lines.append(line)
         given_back = bet.status == Status.REFUNDED  # nobody is on it any more
         if not given_back and (who := _bettors(stakes, side)):
             lines.append(f"-# {who}")
     return "\n".join(lines)
+
+
+def wins_text(rate: float, on: int, pot: int) -> str:
+    """What $1 on an answer wins if it wins, on top of the $1 back."""
+    if on == pot:
+        return "nobody against it yet"
+    if rate < 0.1:  # rounds down to 0: still more than nothing
+        return "wins **under 0.1x**"
+    return f"wins **{rate:g}x**"
 
 
 def _bettors(stakes: list[Stake], side: str) -> str:
@@ -179,8 +188,9 @@ def card(
         layout.text(_sides(bet, stakes) or "No choices"),  # an old test bet
         layout.text(status),
         layout.small(
-            "Pool bet: the other answers' money goes to the winners, so what an "
-            "answer pays changes as people bet • "
+            "Pool bet: the other answers' money goes to the winners. Wins 2x: "
+            "every $1 bet wins $2, and the $1 comes back too. It changes as "
+            "people bet • "
             f"Whoever opened it, or a mod, picks the winner with {RESULT_LABEL}, "
             "if they have no money on it"
         ),

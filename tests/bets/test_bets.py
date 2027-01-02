@@ -277,10 +277,12 @@ async def test_the_opener_picks_how_long_betting_stays_open(cog, bot):
     assert list(labels(card)) == ["Win", "Lose", "Manage bet"]
     placed = await stake(cog, bot, card, A, "Win", "1k")
     redrawn = layout_text(placed.edits[0]["view"])
-    assert "$1,000" in redrawn and "pays **1x**" in redrawn
+    assert "$1,000" in redrawn and "nobody against it yet" in redrawn
     other = await stake(cog, bot, card, B, "Lose", "3000")
     redrawn = layout_text(other.edits[0]["view"])
-    assert "pays **4x**" in redrawn and "pays **1.3x**" in redrawn
+    assert "wins **3x**" in redrawn and "wins **0.3x**" in redrawn
+    tiny = views.wins_text(0.0, 100_000, 100_050)
+    assert tiny == "wins **under 0.1x**"
     assert placed.followups[0]["ephemeral"]
     assert await bot.wallet(A.id) == 9_000
     await assert_books_balance(bot, A.id, B.id)

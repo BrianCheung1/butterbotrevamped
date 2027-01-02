@@ -163,13 +163,14 @@ def _by_user(stakes: list[Stake]) -> dict[int, int]:
     return out
 
 
-def pays(totals: dict[str, tuple[int, int]]) -> dict[str, float | None]:
-    """side: what each coin on it returns if it wins (the whole pot over the
-    money on it: 2.0 doubles it), rounded down to a tenth so the card never
-    promises more; None for a side no one is on yet."""
+def wins(totals: dict[str, tuple[int, int]]) -> dict[str, float | None]:
+    """side: what each coin on it wins if it wins, on top of coming back (the
+    other answers' money over the money on it: 2.0 wins $2 a $1), rounded down
+    to a tenth so the card never promises more; None for a side no one is on
+    yet, 0 for one no one has bet against."""
     pot = sum(money for money, _ in totals.values())
     return {
-        side: math.floor(pot / money * 10) / 10 if money else None
+        side: math.floor((pot - money) / money * 10) / 10 if money else None
         for side, (money, _) in totals.items()
     }
 
