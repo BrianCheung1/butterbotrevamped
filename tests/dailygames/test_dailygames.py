@@ -306,3 +306,29 @@ async def test_games_opens_the_activity(db, monkeypatch):
     interaction = FakeInteraction()
     await off.games.callback(off, interaction)
     assert "switched on" in interaction.sent[-1]["embed"].description
+
+
+async def test_games_is_quiet_when_discord_refuses_the_launch(db, monkeypatch):
+    """Discord refuses a launch on a platform the Activity isn't on for (50231)
+    and then drops the interaction: the refusal can't arrive, and that's no crash."""
+    import discord
+
+    from butterbot.features.activity.cog import Activity
+    from tests.fakes import FakeInteraction
+
+    monkeypatch.setenv("DISCORD_CLIENT_SECRET", "secret")
+    cog = Activity(FakeBot(db))
+    interaction = FakeInteraction()
+    gone = discord.NotFound(type("R", (), {"status": 404, "reason": "x"})(), "gone")
+
+    async def refused():
+        raise discord.HTTPException(
+            type("R", (), {"status": 400, "reason": "x"})(), "platform"
+        )
+
+    async def dead(*args, **kwargs):
+        raise gone
+
+    interaction.response.launch_activity = refused
+    interaction.response.send_message = dead
+    await cog.games.callback(cog, interaction)  # no exception

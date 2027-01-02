@@ -142,7 +142,8 @@ from. Set it up once:
    ```
 
 3. **In the Developer Portal** (Butterbot's application):
-   - **Activities → Settings:** turn on Activities.
+   - **Activities → Settings:** turn on Activities, and under Supported Platforms tick
+     iOS and Android as well as desktop (or `/games` fails on phones with error 50231).
    - **Activities → URL Mappings:** add `/` → `butterbot.<tailnet>.ts.net` (the host
      only, no `https://`).
    - **OAuth2 → Redirects:** add `https://127.0.0.1` and save. The Activity never uses
