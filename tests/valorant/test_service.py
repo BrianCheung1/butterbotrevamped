@@ -259,3 +259,53 @@ async def test_quota_and_reset_come_from_the_headers():
     with pytest.raises(RateLimited) as caught:
         await api.mmr("bob", "1", "na")
     assert caught.value.retry_after == 9
+
+
+async def test_a_lookup_refreshes_a_stale_rank_once(repo):
+    """/valorant leaderboard name tag: a rank older than LOOKUP_FRESH is
+    asked for again; a second lookup soon after uses the one just saved."""
+    await repo.save("bob", "1", "Iron 1", 0, "p1")
+    api, session = client({
+        "/by-puuid/mmr/na/pc/p1": FakeResponse(
+            200, mmr_body("Gold 3", 77, {"name": "Bob", "tag": "1", "puuid": "p1"})
+        ),
+    })  # fmt: skip
+    service = ValorantService(api, repo)
+    service._listed.add(("bob", "1"))  # lists read this round
+    later = datetime(2099, 1, 1, tzinfo=UTC)
+    assert await service.refresh_one("BOB", "1", now=later) == ("Bob", "1", True)
+    assert [(r["rank"], r["elo"]) for r in await repo.all()] == [("Gold 3", 77)]
+    assert ("bob", "1") not in service._listed  # their lists are read again
+    asked = len(session.requests)
+    assert await service.refresh_one("bob", "1") == ("bob", "1", False)  # fresh
+    assert len(session.requests) == asked
+
+
+async def test_a_lookup_keeps_the_rank_when_the_api_fails(repo):
+    await repo.save("bob", "1", "Iron 1", 0, "p1")
+    later = datetime(2099, 1, 1, tzinfo=UTC)
+    for answer in (FakeResponse(429), FakeResponse(503), FakeResponse(404)):
+        api, _ = client({"/p1": answer, "/bob/1": answer})
+        assert await ValorantService(api, repo).refresh_one("bob", "1", now=later) == (
+            "bob", "1", False
+        )  # fmt: skip
+    assert [(r["name"], r["rank"]) for r in await repo.all()] == [("bob", "Iron 1")]
+    api, session = client({})
+    assert await ValorantService(api, repo).refresh_one("zed", "9") == (
+        "zed",
+        "9",
+        False,
+    )
+    assert session.requests == []  # not on the board: nothing asked
+
+
+async def test_a_lookup_follows_a_rename(repo):
+    await repo.save("bob", "1", "Iron 1", 0, "p1")
+    api, _ = client({
+        "/by-puuid/mmr/na/pc/p1": FakeResponse(
+            200, mmr_body("Gold 3", 77, {"name": "Robert", "tag": "2", "puuid": "p1"})
+        ),
+    })  # fmt: skip
+    later = datetime(2099, 1, 1, tzinfo=UTC)
+    found = await ValorantService(api, repo).refresh_one("bob", "1", now=later)
+    assert found == ("Robert", "2", True)
