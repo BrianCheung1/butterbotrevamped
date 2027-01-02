@@ -14,6 +14,8 @@ from butterbot.features.bets.repository import BetRepository
 from butterbot.features.bets.service import BetService
 from butterbot.features.channels.repository import GuildSettingsRepository
 from butterbot.features.channels.service import ChannelService
+from butterbot.features.dailygames.repository import ScoreRepository
+from butterbot.features.dailygames.service import DailyGamesService
 from butterbot.features.economy.repository import EconomyRepository
 from butterbot.features.economy.service import EconomyService
 from butterbot.features.gambling.repository import GamblingRepository
@@ -49,6 +51,7 @@ class Services:
     command_usage: CommandUsageRepository
     bets: BetService
     riot_links: LinkService  # /link; Valorant and TFT register themselves on it
+    daily_games: DailyGamesService  # the Activity's games (decision 0020)
 
 
 def build_services(
@@ -76,4 +79,5 @@ def build_services(
         command_usage=CommandUsageRepository(db),
         bets=BetService(BetRepository(db, economy)),
         riot_links=LinkService(LinkRepository(db)),
+        daily_games=DailyGamesService(ScoreRepository(db)),
     )

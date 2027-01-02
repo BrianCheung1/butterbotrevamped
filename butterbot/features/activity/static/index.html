@@ -12,6 +12,55 @@
       <h1>🧈 Butterbot</h1>
       <p id="status" role="status">Connecting to Discord…</p>
     </header>
+
+    <section id="game" hidden aria-labelledby="game-title">
+      <h2 id="game-title">🃏 Today's blackjack run</h2>
+      <p class="rules">Everyone gets the same cards today. Start with 1,000 chips, play 5 hands, finish with the most.</p>
+      <p class="progress" id="progress"></p>
+      <div id="table" hidden>
+        <div class="seat">
+          <span class="who">Dealer</span>
+          <span class="cards" id="dealer"></span>
+          <span class="value" id="dealer-value"></span>
+        </div>
+        <div id="hands"></div>
+      </div>
+      <p id="outcome" role="status"></p>
+      <form id="bet" hidden>
+        <label for="amount">Bet</label>
+        <input id="amount" type="number" inputmode="numeric" step="1" required>
+        <div class="quick">
+          <button type="button" data-share="0">Min</button>
+          <button type="button" data-share="0.25">¼</button>
+          <button type="button" data-share="0.5">½</button>
+          <button type="button" data-share="1">All in</button>
+        </div>
+        <button type="submit" class="primary">Deal</button>
+      </form>
+      <div id="moves" hidden>
+        <button type="button" data-move="h" class="primary">Hit</button>
+        <button type="button" data-move="s">Stand</button>
+        <button type="button" data-move="d">Double</button>
+        <button type="button" data-move="p">Split</button>
+        <button type="button" data-move="f">Fold</button>
+      </div>
+    </section>
+
+    <section id="boards" hidden aria-labelledby="boards-title">
+      <h2 id="boards-title">🏆 Leaderboard</h2>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" data-period="today" aria-selected="true">Today</button>
+        <button type="button" role="tab" data-period="week" aria-selected="false">This week</button>
+      </div>
+      <p class="small" id="board-note"></p>
+      <ol id="board"></ol>
+    </section>
+
+    <section id="here" hidden aria-labelledby="here-title">
+      <h2 id="here-title">Here now</h2>
+      <ul id="people"></ul>
+    </section>
+
     <section id="me" hidden aria-labelledby="me-title">
       <h2 id="me-title">You</h2>
       <p class="name" id="me-name"></p>
@@ -21,11 +70,6 @@
         <div><dt>🔥 Daily streak</dt><dd id="streak"></dd></div>
       </dl>
     </section>
-    <section id="here" hidden aria-labelledby="here-title">
-      <h2 id="here-title">Here now</h2>
-      <ul id="people"></ul>
-    </section>
-    <footer>A first test of Butterbot's Activity: games come next.</footer>
   </main>
   <script type="module" src="./static/app.js"></script>
 </body>

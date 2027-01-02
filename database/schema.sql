@@ -556,3 +556,18 @@ CREATE TABLE IF NOT EXISTS bet_stakes (
     placed_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_bet_stakes_bet ON bet_stakes(bet_id);
+
+-- The Activity's daily games (decision 0020): one row per game, day and player.
+-- A run's moves are kept in `detail`; `score` is set once it's finished.
+CREATE TABLE IF NOT EXISTS activity_scores (
+    game TEXT NOT NULL, -- 'blackjack'
+    day TEXT NOT NULL, -- the UTC day the run started: 2027-01-02
+    user_id INTEGER NOT NULL,
+    name TEXT NOT NULL, -- their Discord name when they played
+    detail TEXT NOT NULL, -- JSON: the run's moves
+    score INTEGER, -- NULL until finished
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    PRIMARY KEY (game, day, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_activity_scores_day ON activity_scores(game, day);

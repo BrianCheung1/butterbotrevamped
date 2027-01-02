@@ -492,6 +492,7 @@ def test_owned_panels_keep_the_owner_check():
 LASTING = {
     "PublicPanel": "the lottery panel: its numbers update live for everyone",
     "StreakReminder": "a DM read hours later: Claim daily must work after restarts",
+    "ResultCard": "a daily game's result stays in the channel: Play works any day",
     "MovieBoard": "the server's movie board: posted once, used for weeks",
     "WelcomeCard": "posted once when the bot joins, pressed whenever mods get to it",
 }

@@ -7,6 +7,7 @@
   --accent: #f0b232;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body {
   margin: 0;
   min-height: 100vh;
@@ -29,4 +30,39 @@ dd { margin: 0; font-size: 1.15rem; font-weight: 700; color: var(--accent); }
 ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; }
 li { background: var(--bg); border-radius: 999px; padding: .3rem .8rem; }
 li.you { outline: 2px solid var(--accent); }
-footer { color: var(--muted); font-size: .85rem; text-align: center; }
+
+.rules, .small { color: var(--muted); font-size: .85rem; margin: 0 0 .5rem; }
+.progress { margin: 0 0 .75rem; font-weight: 600; }
+.seat { display: flex; align-items: center; gap: .6rem; margin-bottom: .6rem; flex-wrap: wrap; }
+.seat.active { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
+.who { width: 4.5rem; color: var(--muted); font-size: .85rem; }
+.cards { display: flex; gap: .3rem; }
+.card {
+  display: inline-grid; place-items: center;
+  width: 2.4rem; height: 3.3rem; border-radius: 6px;
+  background: #f2f3f5; color: #1e1f22; font-weight: 700; font-size: 1.05rem;
+}
+.card.back { background: repeating-linear-gradient(45deg, #5865f2 0 6px, #4752c4 6px 12px); color: transparent; }
+.value { font-weight: 700; }
+.note { color: var(--muted); font-size: .85rem; }
+.win { color: #43b581; }
+.lose { color: #f23f43; }
+#outcome { min-height: 1.5em; margin: .25rem 0 .5rem; font-weight: 600; }
+#outcome.error { color: #f23f43; }
+form, #moves { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+input { width: 7rem; padding: .45rem .6rem; border-radius: 8px; border: 1px solid #4e5058; background: var(--bg); color: var(--text); font: inherit; }
+.quick { display: flex; gap: .35rem; }
+button {
+  padding: .45rem .9rem; border-radius: 8px; border: 0; cursor: pointer;
+  background: #4e5058; color: var(--text); font: inherit; font-weight: 600;
+}
+button.primary { background: #5865f2; }
+button:disabled { opacity: .45; cursor: default; }
+.tabs { display: flex; gap: .4rem; margin-bottom: .5rem; }
+.tabs [aria-selected="true"] { background: #5865f2; }
+ol { list-style: none; margin: 0; padding: 0; }
+ol li { display: flex; gap: .6rem; padding: .35rem .5rem; border-radius: 8px; background: none; }
+ol li .place { width: 2rem; color: var(--muted); }
+ol li .who-name { flex: 1; }
+ol li .score { font-weight: 700; color: var(--accent); }
+ol li.you { outline: 2px solid var(--accent); }
