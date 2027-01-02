@@ -24,6 +24,8 @@ New chips, a new typeface, and every bet starts from nothing.
   table showing where the cards land.
 - When the Activity shrinks to a corner window or a call tile, it shows just the table,
   sized to fit, and the page no longer shows a scroll bar.
+- Opening the Activity shows a loading table that ticks off each step (connecting, signing
+  in, dealing), and a Try again button if something goes wrong.
 
 ## 1.130.0 - 2027-01-02
 

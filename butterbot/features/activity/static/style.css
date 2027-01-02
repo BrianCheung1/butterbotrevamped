@@ -258,6 +258,49 @@ button.deal:hover:not(:disabled) { background: #f7d46d; }
   .felt { min-height: 21rem; }
 }
 
+/* ---------------- Opening the table ---------------- */
+
+.loading { grid-column: 1 / -1; }
+.loading .felt { min-height: 26rem; justify-content: center; gap: 1.6rem; padding: 2rem 1rem; }
+/* three card backs cut and shuffled in the middle of the felt */
+.shuffle { position: relative; width: calc(var(--card-w) * 1.2); aspect-ratio: 5 / 7; }
+.shuffle span {
+  position: absolute; inset: 0; border-radius: 7px; border: 3px solid var(--stock);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, .4);
+  background:
+    repeating-linear-gradient(45deg, transparent 0 5px, rgba(242,197,75,.55) 5px 6px),
+    repeating-linear-gradient(-45deg, transparent 0 5px, rgba(242,197,75,.55) 5px 6px),
+    var(--felt);
+  animation: cut 1.8s cubic-bezier(.45, 0, .25, 1) infinite;
+}
+.shuffle span:nth-child(2) { animation-delay: .3s; }
+.shuffle span:nth-child(3) { animation-delay: .6s; }
+@keyframes cut {
+  0%, 100% { transform: none; }
+  25% { transform: translateX(-70%) rotate(-10deg); }
+  50% { transform: translateX(70%) rotate(10deg); z-index: 2; }
+  75% { transform: none; }
+}
+.loading.stuck .shuffle span { animation: none; }
+
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; font-size: 1.05rem; color: var(--muted); }
+.steps li { display: flex; align-items: center; gap: .6rem; }
+.steps li::before {
+  content: ""; width: .8rem; height: .8rem; border-radius: 50%; flex: none;
+  border: 1.5px solid rgba(242, 197, 75, .55);
+}
+.steps li.now { color: var(--stock); }
+.steps li.now::before { background: var(--butter); border-color: var(--butter); animation: glow 1.2s ease-in-out infinite alternate; }
+.steps li.done { color: var(--butter); }
+.steps li.done::before {
+  content: "✓"; border: 0; width: .8rem; height: auto; font-weight: 700; line-height: 1; text-align: center;
+}
+.loading.stuck .steps li.now { color: var(--lose); }
+.loading.stuck .steps li.now::before { background: var(--lose); border-color: var(--lose); animation: none; }
+@keyframes glow { to { box-shadow: 0 0 0 .3rem rgba(242, 197, 75, .2); } }
+
+.load-error { margin: 0; max-width: 30rem; text-wrap: balance; text-align: center; color: var(--stock); }
+
 /* The small view: Discord shrinks the Activity to a corner window (picture in
    picture) or a tile in a call. Only the felt shows, sized to fit. */
 body.mini { min-height: 0; height: 100vh; overflow: hidden; --card-w: clamp(1.7rem, 15vh, 3rem); }
@@ -273,10 +316,13 @@ body.mini .hands { min-height: 0; gap: .3rem .8rem; }
 body.mini .hand { padding: .15rem .3rem; }
 body.mini .outcome { margin: 0; min-height: 0; font-size: .9rem; }
 body.mini #chips { font-size: 1rem; }
+body.mini .loading .felt { gap: .8rem; padding: .5rem; }
+body.mini .steps { font-size: .9rem; gap: .3rem; }
 /* a very short window: the table print gives its room to the cards */
 @media (max-height: 300px) { body.mini .print { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   .card.dealt { animation: none; }
   .card .face, .card .back, .chip { transition: none; }
+  .shuffle span, .steps li.now::before { animation: none; }
 }

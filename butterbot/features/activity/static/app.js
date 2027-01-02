@@ -29,6 +29,27 @@ function say(text, error = false) {
   statusLine.classList.toggle("error", error);
 }
 
+// The loading table: each step is ticked off as it's done.
+function step(name) {
+  let reached = false;
+  for (const item of document.querySelectorAll("#steps li")) {
+    const here = item.dataset.step === name;
+    if (here) reached = true;
+    item.classList.toggle("done", !reached);
+    item.classList.toggle("now", here);
+    if (here) item.setAttribute("aria-current", "step");
+    else item.removeAttribute("aria-current");
+  }
+}
+
+// A problem before the table opens shows on the loading table, with a way to retry.
+function loadFailed(text, retry = true) {
+  $("loading").classList.add("stuck");
+  $("load-error").textContent = text;
+  $("load-error").hidden = false;
+  $("retry").hidden = !retry;
+}
+
 class Busy extends Error {}
 class Refused extends Error {}
 
@@ -499,12 +520,15 @@ function watchLayout(sdk) {
 
 async function start() {
   if (!inDiscord) {
-    say("Open this from Discord: type /games in a server channel.", true);
+    step("discord");
+    loadFailed("Open this from Discord: type /games in a server channel.", false);
     return;
   }
+  step("discord");
   const { client_id } = await json("config");
   sdk = new DiscordSDK(client_id);
   await sdk.ready();
+  step("sign-in");
   const { code } = await sdk.commands.authorize({
     client_id,
     response_type: "code",
@@ -520,8 +544,10 @@ async function start() {
   const auth = await sdk.commands.authenticate({ access_token: token });
   myId = auth.user.id;
   wireControls();
+  step("deal");
   const guild = sdk.guildId ? `?guild=${encodeURIComponent(sdk.guildId)}` : "";
   show(await json(`daily${guild}`));
+  $("loading").hidden = true;
   const { participants } = await sdk.commands.getInstanceConnectedParticipants();
   showPeople(participants);
   sdk.subscribe("ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE", (update) =>
@@ -533,12 +559,15 @@ async function start() {
 
 function failed(error) {
   console.error(error);
-  if (error instanceof Busy) {
-    say("Lots of people are playing right now. Try again in a minute.", true);
-  } else {
-    say("Couldn't connect. Close the Activity and open it again.", true);
-  }
+  const text =
+    error instanceof Busy
+      ? "Lots of people are playing right now. Try again in a minute."
+      : "Couldn't connect. Try again, or close the Activity and open it again.";
+  if ($("loading").hidden) say(text, true);
+  else loadFailed(text);
 }
+
+$("retry").addEventListener("click", () => location.reload());
 
 fitView();
 start().catch(failed);

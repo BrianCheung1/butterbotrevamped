@@ -10,10 +10,23 @@
   <main class="room">
     <header class="top">
       <h1>Butterbot blackjack</h1>
-      <p id="status" role="status">Connecting to Discord…</p>
+      <p id="status" role="status"></p>
     </header>
 
     <div class="layout">
+      <section class="table loading" id="loading" aria-label="Opening the table">
+        <div class="felt">
+          <div class="shuffle" aria-hidden="true"><span></span><span></span><span></span></div>
+          <ol class="steps" id="steps">
+            <li data-step="discord">Connecting to Discord</li>
+            <li data-step="sign-in">Signing you in</li>
+            <li data-step="deal">Dealing today's cards</li>
+          </ol>
+          <p class="load-error" id="load-error" role="alert" hidden></p>
+          <button type="button" class="deal" id="retry" hidden>Try again</button>
+        </div>
+      </section>
+
       <section class="table" id="game" hidden aria-label="Today's blackjack run">
         <div class="felt">
           <div class="meta">
