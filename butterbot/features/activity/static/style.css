@@ -94,6 +94,17 @@ h1 { margin: 0; font: 700 1.5rem/1.1 var(--display); letter-spacing: .01em; colo
 .hand .result.win { color: var(--win); }
 .hand .result.lose { color: var(--lose); }
 
+/* the betting spot: the chips you've put down, as a stack */
+.spot { display: flex; align-items: center; gap: .6rem; margin-top: .4rem; min-height: 3.2rem; }
+.pile {
+  position: relative; width: 2.9rem; height: 2.9rem; border-radius: 50%;
+  border: 2px dashed rgba(242, 197, 75, .55);
+}
+.pile .chip { position: absolute; left: 50%; bottom: 50%; width: 2.5rem; height: 2.5rem; margin: 0 0 -1.25rem -1.25rem; font-size: .7rem; pointer-events: none; }
+.staked { margin: 0; min-width: 4.5rem; font: 700 1.05rem var(--display); color: var(--butter); }
+.staked:empty { display: none; }
+.flying { position: fixed; z-index: 10; margin: 0; pointer-events: none; }
+
 .outcome { margin: .5rem 0 0; min-height: 1.6em; text-align: center; font: 700 1.2rem var(--display); color: var(--stock); }
 .outcome.win { color: var(--butter); }
 .outcome .amount { font: 700 1.05rem var(--body); }
@@ -209,16 +220,16 @@ button.deal:hover:not(:disabled) { background: #f7d46d; }
 .note { margin: 0 0 .5rem; color: var(--muted); font-size: .8rem; }
 
 .ranks { list-style: none; margin: 0; padding: 0; }
-.ranks li { display: grid; grid-template-columns: 1.9rem 1fr auto; align-items: baseline; gap: .4rem; padding: .45rem .35rem; border-bottom: 1px solid rgba(244, 230, 210, .08); }
+.ranks li { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr) auto; align-items: center; column-gap: .5rem; padding: .5rem .65rem; border-bottom: 1px solid rgba(244, 230, 210, .08); }
 .ranks li:last-child { border-bottom: 0; }
-.ranks .place { font: 700 1rem var(--display); color: var(--muted); text-align: center; }
-.ranks li.top1 .place { color: var(--butter); font-size: 1.2rem; }
+.ranks .place { font: 700 1rem var(--display); color: var(--muted); text-align: right; padding-right: .35rem; border-right: 1px solid rgba(244, 230, 210, .14); font-variant-numeric: lining-nums tabular-nums; }
+.ranks li.top1 .place { color: var(--butter); }
 .ranks li.top2 .place { color: #d9d4c7; }
 .ranks li.top3 .place { color: #d49a6a; }
 .ranks .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ranks .score { font: 700 1.05rem var(--display); color: var(--stock); font-variant-numeric: lining-nums tabular-nums; }
+.ranks .score { font: 700 1.05rem var(--display); color: var(--stock); font-variant-numeric: lining-nums tabular-nums; text-align: right; }
 .ranks .days { display: block; font: .72rem var(--body); color: var(--muted); text-align: right; }
-.ranks li.you { background: rgba(242, 197, 75, .1); border-radius: 8px; }
+.ranks li.you { background: rgba(242, 197, 75, .1); border-radius: 8px; border-bottom-color: transparent; }
 .ranks li.you .name { color: var(--butter); font-weight: 700; }
 .ranks li.empty { display: block; color: var(--muted); border: 0; }
 

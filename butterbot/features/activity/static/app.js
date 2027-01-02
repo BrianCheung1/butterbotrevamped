@@ -124,6 +124,65 @@ function drawCards(box, cards, where, hand) {
   );
 }
 
+// ---------------- The bet on the table ----------------
+
+const CHIPS = [500, 100, 25, 10];
+const MOST_IN_PILE = 10;
+
+// An amount as the chips that make it up, biggest first (at most a pile's worth).
+function chipsFor(amount) {
+  const pile = [];
+  for (const value of CHIPS) {
+    while (amount >= value && pile.length < MOST_IN_PILE) {
+      pile.push(value);
+      amount -= value;
+    }
+  }
+  return pile;
+}
+
+function showPile(amount) {
+  const pile = chipsFor(amount);
+  $("pile").replaceChildren(
+    ...pile.reverse().map((value, i) => {
+      const chip = document.createElement("span");
+      chip.className = `chip c${value}`;
+      chip.style.transform = `translateY(${-i * 4}px)`;
+      return chip;
+    }),
+  );
+  $("staked").textContent = amount ? number(amount) : "";
+}
+
+// A chip from the tray slides onto the betting spot.
+function fly(from) {
+  if (calm.matches) return;
+  const start = from.getBoundingClientRect();
+  const end = $("pile").getBoundingClientRect();
+  const chip = from.cloneNode(true);
+  chip.classList.add("flying");
+  chip.removeAttribute("id");
+  Object.assign(chip.style, {
+    left: `${start.left}px`,
+    top: `${start.top}px`,
+    width: `${start.width}px`,
+    height: `${start.height}px`,
+  });
+  document.body.append(chip);
+  const dx = end.left + end.width / 2 - (start.left + start.width / 2);
+  const dy = end.top + end.height / 2 - (start.top + start.height / 2);
+  chip
+    .animate(
+      [
+        { transform: "translate(0, 0) scale(1)" },
+        { transform: `translate(${dx * 0.55}px, ${dy * 0.55 - 40}px) scale(.95)`, offset: 0.6 },
+        { transform: `translate(${dx}px, ${dy}px) scale(.82)` },
+      ],
+      { duration: 380, easing: "cubic-bezier(.3, .6, .35, 1)" },
+    )
+    .finished.then(() => chip.remove(), () => chip.remove());
+}
+
 // ---------------- The run ----------------
 
 function tickChips(to) {
@@ -241,8 +300,13 @@ function showRail(run) {
   $("bet").hidden = phase !== "bet";
   $("moves").hidden = phase !== "play";
   $("finished").hidden = phase !== "done";
+  $("spot").hidden = phase === "done";
+  if (phase === "play" && run.table) {
+    showPile(run.table.hands.reduce((sum, hand) => sum + hand.bet, 0));
+  }
   if (phase === "bet") {
     bet = Math.max(run.min_bet, Math.min(bet, run.chips));
+    showPile(bet);
     const deal = $("deal");
     deal.textContent = `Deal ${number(bet)}`;
     deal.disabled = waiting;
@@ -286,7 +350,7 @@ function boardRow(row) {
   if (row.you) item.classList.add("you");
   const place = document.createElement("span");
   place.className = "place";
-  place.textContent = row.place;
+  place.textContent = `${row.place}.`;
   const name = document.createElement("span");
   name.className = "name";
   name.textContent = row.name;
@@ -376,13 +440,15 @@ function wireControls() {
       const value = Number(chip.dataset.chip);
       bet = Math.min(state.run.chips, stacking ? bet + value : value);
       stacking = true;
-      showRail(state.run);
+      fly(chip);
+      setTimeout(() => showRail(state.run), calm.matches ? 0 : 340);
     });
   }
   $("all-in").addEventListener("click", () => {
     bet = state.run.chips;
     stacking = true;
-    showRail(state.run);
+    for (const chip of document.querySelectorAll("[data-chip]")) fly(chip);
+    setTimeout(() => showRail(state.run), calm.matches ? 0 : 340);
   });
   $("clear").addEventListener("click", () => {
     bet = state.run.min_bet;
