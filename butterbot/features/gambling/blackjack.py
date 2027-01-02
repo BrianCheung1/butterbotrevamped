@@ -15,14 +15,22 @@ class BlackjackGame:
     MAX_HANDS = 4
 
     def __init__(
-        self, bet: int, rng: random.Random, deck: list[str] | None = None
+        self,
+        bet: int,
+        rng: random.Random,
+        deck: list[str] | None = None,
+        dealer_deck: list[str] | None = None,
     ) -> None:
         self.rng = rng
-        # Cards are drawn from the end of the deck.
+        # Cards are drawn from the end of the deck. With a dealer_deck the
+        # dealer draws only from it, so the player's moves never change the
+        # dealer's cards (the Activity's blackjack run, where everyone gets
+        # the same deal).
         self.deck = deck if deck is not None else rules.create_deck(rng)
+        self.dealer_deck = dealer_deck
         self.original_bet = bet
         self.hands = [[self.draw(), self.draw()]]
-        self.dealer = [self.draw(), self.draw()]
+        self.dealer = [self.draw_dealer(), self.draw_dealer()]
         self.bets = [bet]
         self.current = 0
         self.first_move_done = [False]
@@ -36,6 +44,13 @@ class BlackjackGame:
         if not self.deck:
             self.deck.extend(rules.create_deck(self.rng))
         return self.deck.pop()
+
+    def draw_dealer(self) -> str:
+        if self.dealer_deck is None:
+            return self.draw()
+        if not self.dealer_deck:
+            self.dealer_deck.extend(rules.create_deck(self.rng))
+        return self.dealer_deck.pop()
 
     # ---------------- State ----------------
 
@@ -178,7 +193,7 @@ class BlackjackGame:
         while live and (
             rules.hand_value(self.dealer) < 17 or rules.is_soft_17(self.dealer)
         ):
-            self.dealer.append(self.draw())
+            self.dealer.append(self.draw_dealer())
         self.results = [
             rules.hand_outcome(hand, self.dealer, bet)
             for hand, bet in zip(self.hands, self.bets, strict=True)

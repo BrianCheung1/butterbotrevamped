@@ -13,6 +13,20 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.128.0 - 2027-01-02
+
+Butterbot's Activity has its first game: a daily blackjack run with leaderboards.
+
+### New
+
+- 🃏 **Daily blackjack run** in Butterbot's Activity (type **/games**): start with 1,000
+  chips and play 5 hands. Everyone gets the same cards each day, so the most chips at the
+  end wins. One run a day, new cards at midnight.
+- 🏆 The Activity shows **Today** and **This week** leaderboards for your server (the
+  week adds up your runs, so playing every day counts), with your streak of days played.
+- When you finish, a card with your chips and place goes to the channel, with a
+  **Play today's run** button for everyone else.
+
 ## 1.127.0 - 2027-01-02
 
 A bet's card shows what each answer wins, not what it pays back.

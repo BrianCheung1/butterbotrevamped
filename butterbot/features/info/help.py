@@ -29,6 +29,7 @@ CATEGORIES = {
     "moderation": ("🔇", "Moderation", "Mute and unmute"),
     "channels": ("⚙️", "Server settings", "Choose which channels the bot posts in"),
     "info": ("🧰", "Bot info", "Help, ping and invite"),
+    "activity": ("🃏", "Games", "Daily games everyone plays on the same cards"),
 }
 
 
@@ -39,7 +40,10 @@ SECTIONS = {
         ("economy", "work", "gambling", "bets", "heist", "lottery", "steal"),
     ),
     "stats": ("🏆", "Stats", "Profile, stats and leaderboards", ("stats",)),
-    "gaming": ("🎮", "Gaming", "Valorant and TFT ranks and games", ("valorant", "tft", "riot")),
+    "gaming": (
+        "🎮", "Gaming", "Daily games, Valorant and TFT",
+        ("activity", "valorant", "tft", "riot"),
+    ),
     "server": (
         "🏠", "Server", "Music, movies, mods and settings",
         ("music", "movies", "emotes", "moderation", "channels"),

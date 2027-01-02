@@ -145,12 +145,19 @@ from. Set it up once:
    - **Activities → Settings:** turn on Activities.
    - **Activities → URL Mappings:** add `/` → `butterbot.<tailnet>.ts.net` (the host
      only, no `https://`).
+   - **OAuth2 → Redirects:** add `https://127.0.0.1` and save. The Activity never uses
+     it, but Discord won't sign anyone in to an app with no redirect ("Couldn't
+     connect" on the page).
    - **OAuth2:** copy the Client Secret into `DISCORD_CLIENT_SECRET` in `.env`, copy
      `.env` across and restart the bot. The log then says
      `Activity page on 127.0.0.1:8086`.
 
-4. **Try it:** in any channel, press the Apps button (🚀) and pick Butterbot, or use its
-   Launch command. It should say "Signed in" and show your wallet.
+4. **Try it:** type `/games` in a server channel (or pick Butterbot in the 🚀 Apps
+   launcher). It should say "Signed in as ..." and show today's
+   blackjack run.
+
+The daily games' deals are made from `DISCORD_CLIENT_SECRET` (decision 0020): resetting
+the secret changes the day's cards, and a run in progress then goes on with new ones.
 
 The page is down for the few seconds the bot restarts. To check it from the server:
 `curl -s 127.0.0.1:8086/api/config` answers with the client id.

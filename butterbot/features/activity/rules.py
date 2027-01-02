@@ -38,3 +38,11 @@ def bearer(header: str | None) -> str | None:
         return None
     token = header.removeprefix("Bearer ").strip()
     return token if _TOKEN.fullmatch(token) else None
+
+
+def snowflake(value: object) -> int | None:
+    """A Discord id the page sent (a server or channel, as text), or None."""
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        if len(value) <= 20:
+            return int(value)
+    return None
