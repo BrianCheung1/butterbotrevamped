@@ -152,8 +152,8 @@ from. Set it up once:
      `.env` across and restart the bot. The log then says
      `Activity page on 127.0.0.1:8086`.
 
-4. **Try it:** type `/launch` in a server channel (the Launch command Discord adds), or
-   press 🚀 in a voice channel. It should say "Signed in as ..." and show today's
+4. **Try it:** type `/games` in a server channel (or pick Butterbot in the 🚀 Apps
+   launcher). It should say "Signed in as ..." and show today's
    blackjack run.
 
 The daily games' deals are made from `DISCORD_CLIENT_SECRET` (decision 0020): resetting

@@ -19,7 +19,7 @@ Butterbot's Activity has its first game: a daily blackjack run with leaderboards
 
 ### New
 
-- 🃏 **Daily blackjack run** in Butterbot's Activity (type **/launch**): start with 1,000
+- 🃏 **Daily blackjack run** in Butterbot's Activity (type **/games**): start with 1,000
   chips and play 5 hands. Everyone gets the same cards each day, so the most chips at the
   end wins. One run a day, new cards at midnight.
 - 🏆 The Activity shows **Today** and **This week** leaderboards for your server (the

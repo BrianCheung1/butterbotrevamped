@@ -7,6 +7,7 @@ import os
 
 import discord
 from aiohttp import web
+from discord import app_commands
 from discord.ext import commands
 
 from butterbot.core import background, lookup, replies
@@ -120,15 +121,26 @@ class Activity(commands.Cog):
         except discord.HTTPException as e:
             logger.info(f"Couldn't post a result card in {channel_id}: {e}")
 
+    @app_commands.command(
+        name="games",
+        description="Open Butterbot's games: today's blackjack run and its leaderboards.",
+    )
+    async def games(self, interaction: discord.Interaction) -> None:
+        await self.play(interaction)
+
     async def play(self, interaction: discord.Interaction) -> None:
-        """Play today's run: opens the Activity for whoever pressed it."""
+        """Opens the Activity for whoever used /games or pressed Play."""
+        if self.service is None:
+            await replies.refuse(
+                interaction, "The games aren't switched on yet. Ask the bot's owner."
+            )
+            return
         try:
             await interaction.response.launch_activity()
         except discord.HTTPException:
             await replies.refuse(
                 interaction,
-                "The Activity can't open here. Use **/launch** in a server "
-                "channel instead.",
+                "The games can't open here. Try **/games** in a server channel.",
             )
 
 

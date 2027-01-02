@@ -21,6 +21,7 @@ GLOBAL_COMMANDS = {
     "emote copy",
     "equip",
     "fish",
+    "games",
     "give",
     "heist",
     "help",

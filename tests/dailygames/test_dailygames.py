@@ -283,3 +283,26 @@ async def test_the_daily_routes(db, discord_api):  # noqa: F811
         assert state["boards"]["today"][0]["score"] == run["chips"]
         assert state["streak"] == 1
     await service.close()
+
+
+async def test_games_opens_the_activity(db, monkeypatch):
+    from butterbot.features.activity.cog import Activity
+    from tests.fakes import FakeInteraction
+
+    monkeypatch.setenv("DISCORD_CLIENT_SECRET", "secret")
+    cog = Activity(FakeBot(db))
+    interaction = FakeInteraction()
+    opened = []
+
+    async def launch():
+        opened.append(True)
+
+    interaction.response.launch_activity = launch
+    await cog.games.callback(cog, interaction)
+    assert opened == [True]
+
+    monkeypatch.delenv("DISCORD_CLIENT_SECRET")
+    off = Activity(FakeBot(db))
+    interaction = FakeInteraction()
+    await off.games.callback(off, interaction)
+    assert "switched on" in interaction.sent[-1]["embed"].description

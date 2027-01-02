@@ -255,7 +255,7 @@ function wireControls() {
 
 async function start() {
   if (!inDiscord) {
-    say("Open this from Discord: type /launch in a server channel.", true);
+    say("Open this from Discord: type /games in a server channel.", true);
     return;
   }
   const { client_id } = await json("config");
