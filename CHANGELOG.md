@@ -13,6 +13,17 @@ Tests, refactors and other internal work aren't listed.
 Versions 0.1.0 to 0.8.0 are the original bot (2025), summarised from its commits; 1.0.0 is
 the rebuilt bot.
 
+## 1.130.0 - 2027-01-02
+
+Chips you bet now land on the table, and the leaderboard is easier to read.
+
+### Changed
+
+- 🃏 In the blackjack run, each chip you tap slides onto the betting spot on the table and
+  stacks there, and your bet stays on the table while the hand is played.
+- 🏆 Leaderboard places read "1.", "2.", with a line between the place and the name,
+  and the scores line up on the right.
+
 ## 1.129.0 - 2027-01-02
 
 The daily blackjack run has a real card table.
