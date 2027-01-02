@@ -1,47 +1,25 @@
 <!DOCTYPE html>
-<!-- The Activity's cover picture (Developer Portal, Activities, Art Assets).
-     Render it at 1280x720: see deploy/README.md. It uses the page's own fonts and chips. -->
+<!-- The Activity's cover art (Developer Portal, Activities, Art Assets): the main
+     picture on the Activity Shelf. Discord shows it at 16:9 and cropped to 13:11,
+     so everything that matters sits in the middle 850 px. Render at 1280x720:
+     see deploy/README.md. It uses the page's own fonts and chips. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<style>
-  @font-face { font-family: "Bodoni Moda"; src: url("../../butterbot/features/activity/static/fonts/bodoni-moda-latin.woff2") format("woff2"); font-weight: 400 900; font-style: normal; }
-  @font-face { font-family: "Alegreya Sans"; src: url("../../butterbot/features/activity/static/fonts/alegreya-sans-500.woff2") format("woff2"); font-weight: 500; }
-  html, body { margin: 0; width: 1280px; height: 720px; overflow: hidden; }
-  body {
-    background: radial-gradient(ellipse 75% 85% at 38% 45%, #7a2a3e 0%, #5a1a22 55%, #3a1016 100%);
-    color: #fbf5e6; font-family: "Alegreya Sans", sans-serif; position: relative;
-  }
-  body::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 22px #2b1813, inset 0 0 0 26px #4a2a1e; pointer-events: none; }
-  .words { position: absolute; left: 110px; top: 160px; }
-  h1 { margin: 0; font: 700 124px/0.95 "Bodoni Moda", serif; letter-spacing: -.01em; }
-  h1 span { display: block; color: #f2c54b; }
-  p { margin: 34px 0 0; max-width: 520px; font-size: 38px; line-height: 1.25; color: #e8d6c2; word-spacing: .06em; }
-  .cards { position: absolute; right: 150px; top: 150px; width: 330px; height: 420px; }
-  .card { position: absolute; width: 210px; height: 294px; border-radius: 18px; background: #fbf5e6; box-shadow: 0 18px 38px rgba(0,0,0,.45); color: #1d1412; font-family: "Bodoni Moda", serif; }
-  .card b { position: absolute; left: 18px; top: 12px; font-size: 56px; line-height: 1; }
-  .card i { position: absolute; left: 20px; top: 70px; font-style: normal; font-size: 40px; }
-  .card em { position: absolute; inset: 0; display: grid; place-items: center; font-style: normal; font-size: 120px; }
-  .red { color: #b0241c; }
-  .one { transform: rotate(-11deg); left: 0; top: 40px; }
-  .two { transform: rotate(8deg); left: 120px; top: 60px; }
-  .chip { position: absolute; width: 150px; height: 150px; background-size: contain; filter: drop-shadow(0 10px 14px rgba(0,0,0,.45)); }
-  .c500 { background-image: url("../../butterbot/features/activity/static/chips/chip-500.svg"); right: 90px; bottom: 70px; }
-  .c100 { background-image: url("../../butterbot/features/activity/static/chips/chip-100.svg"); right: 200px; bottom: 40px; transform: rotate(-20deg); }
-  .c25 { background-image: url("../../butterbot/features/activity/static/chips/chip-25.svg"); right: 520px; bottom: 60px; width: 110px; height: 110px; transform: rotate(14deg); }
-</style>
+<link rel="stylesheet" href="art.css">
 </head>
-<body>
-  <div class="words">
-    <h1>Daily<span>blackjack</span></h1>
-    <p>Same cards for everyone.<br>Five hands. Top the board.</p>
-  </div>
-  <div class="cards">
+<body class="felt">
+  <div class="fan">
     <div class="card one"><b>A</b><i>♠</i><em>♠</em></div>
     <div class="card two red"><b>K</b><i>♥</i><em>♥</em></div>
   </div>
-  <div class="chip c25"></div>
-  <div class="chip c100"></div>
-  <div class="chip c500"></div>
+  <div class="words">
+    <h1>Daily<span>blackjack</span></h1>
+    <p>Same cards for everyone. One board.</p>
+  </div>
+  <div class="chip c10" style="left: 150px; bottom: 50px; transform: rotate(-12deg)"></div>
+  <div class="chip c25" style="right: 150px; bottom: 60px; transform: rotate(18deg)"></div>
+  <div class="chip c500" style="right: 300px; top: 70px; width: 96px; height: 96px; transform: rotate(-24deg)"></div>
+  <div class="chip c100" style="left: 300px; top: 80px; width: 96px; height: 96px; transform: rotate(10deg)"></div>
 </body>
 </html>

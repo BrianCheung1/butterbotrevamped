@@ -1,0 +1,28 @@
+/* Shared look for the Activity's art: the table's oxblood felt, walnut rail,
+   bundled fonts and chip pictures. */
+@font-face { font-family: "Bodoni Moda"; src: url("../../butterbot/features/activity/static/fonts/bodoni-moda-latin.woff2") format("woff2"); font-weight: 400 900; }
+@font-face { font-family: "Alegreya Sans"; src: url("../../butterbot/features/activity/static/fonts/alegreya-sans-500.woff2") format("woff2"); font-weight: 500; }
+html, body { margin: 0; width: 1280px; height: 720px; overflow: hidden; }
+body { position: relative; color: #fbf5e6; font-family: "Alegreya Sans", sans-serif; font-variant-numeric: lining-nums; }
+.felt { background: radial-gradient(ellipse 70% 80% at 50% 45%, #7a2a3e 0%, #5a1a22 58%, #3a1016 100%); }
+.felt::before { content: ""; position: absolute; inset: 0; opacity: .35; background: repeating-linear-gradient(45deg, rgba(0,0,0,.08) 0 1px, transparent 1px 3px); }
+.felt::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 20px #2b1813, inset 0 0 0 24px #4a2a1e; }
+
+.words { position: absolute; left: 0; right: 0; top: 300px; text-align: center; }
+h1 { margin: 0; font: 700 116px/0.92 "Bodoni Moda", serif; letter-spacing: -.01em; text-shadow: 0 4px 18px rgba(0,0,0,.45); }
+h1 span { display: block; color: #f2c54b; }
+p { margin: 26px auto 0; font-size: 34px; color: #eedcc8; word-spacing: .06em; }
+
+.fan { position: absolute; left: 50%; top: 48px; width: 0; height: 0; }
+.card { position: absolute; width: 150px; height: 210px; border-radius: 14px; background: #fbf5e6; box-shadow: 0 14px 30px rgba(0,0,0,.45); color: #1d1412; font-family: "Bodoni Moda", serif; }
+.card b { position: absolute; left: 14px; top: 8px; font-size: 42px; line-height: 1; }
+.card i { position: absolute; left: 16px; top: 52px; font-style: normal; font-size: 28px; }
+.card em { position: absolute; inset: 0; display: grid; place-items: center; font-style: normal; font-size: 86px; }
+.red { color: #b0241c; }
+.fan .one { left: -150px; top: 20px; transform: rotate(-12deg); }
+.fan .two { left: 0; top: 20px; transform: rotate(10deg); }
+.chip { position: absolute; width: 130px; height: 130px; background: center / contain no-repeat; filter: drop-shadow(0 8px 12px rgba(0,0,0,.45)); }
+.c10 { background-image: url("../../butterbot/features/activity/static/chips/chip-10.svg"); }
+.c25 { background-image: url("../../butterbot/features/activity/static/chips/chip-25.svg"); }
+.c100 { background-image: url("../../butterbot/features/activity/static/chips/chip-100.svg"); }
+.c500 { background-image: url("../../butterbot/features/activity/static/chips/chip-500.svg"); }

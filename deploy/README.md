@@ -146,11 +146,16 @@ from. Set it up once:
      iOS and Android as well as desktop (or `/games` fails on phones with error 50231).
    - **Activities → URL Mappings:** add `/` → `butterbot.<tailnet>.ts.net` (the host
      only, no `https://`).
-   - **Activities → Art Assets:** upload `deploy/activity-art/cover.png` as the cover
-     image (without one, Discord shows a crop of the page). To change it, edit
-     `cover.html` and render it again at 1280×720, for example with Chromium:
-     `chromium --headless --allow-file-access-from-files --window-size=1280,720
-     --screenshot=deploy/activity-art/cover.png file://$PWD/deploy/activity-art/cover.html`.
+   - **Activities → Art Assets:** upload `deploy/activity-art/cover.png` as **Cover Art**
+     (the Activity Shelf's picture; without it Discord shows a crop of the page; it's
+     also shown cropped to 13:11, so the title sits in the middle) and
+     `background.png` as **Embedded Background** (behind the grid view in a call; art
+     only at the edges). To change one, edit its `.html` (shared look in `art.css`) and
+     render it with Chromium a little taller than needed, since headless Chromium
+     loses about 30 px off the bottom, then crop: `--headless
+     --allow-file-access-from-files --window-size=1280,800` for the cover (crop to
+     1280×720), `--window-size=960,620 --force-device-scale-factor=2` for the
+     background (crop to 1920×1080).
    - **OAuth2 → Redirects:** add `https://127.0.0.1` and save. The Activity never uses
      it, but Discord won't sign anyone in to an app with no redirect ("Couldn't
      connect" on the page).

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<!-- The Activity's embedded background (Developer Portal, Activities, Art Assets):
+     shown behind the grid view in a call. Art stays near the edges so the middle
+     is free for Discord's tiles. Render at 960x540 with a device scale of 2 (1920x1080): see deploy/README.md. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="art.css">
+<style>
+  html, body { width: 960px; height: 540px; }
+  .card { width: 95px; height: 133px; border-radius: 8px; }
+  .card b { left: 8px; top: 5px; } .card i { left: 9px; }
+  .chip { width: 65px; height: 65px; }
+  .felt::after { box-shadow: inset 0 0 0 10px #2b1813, inset 0 0 0 12px #4a2a1e; }
+  .card b { font-size: 25px; } .card i { top: 32px; font-size: 17px; } .card em { font-size: 52px; }
+</style>
+</head>
+<body class="felt">
+  <div class="card" style="left: -20px; top: -15px; transform: rotate(18deg)"><b>A</b><i>♠</i><em>♠</em></div>
+  <div class="card red" style="left: 55px; top: -30px; transform: rotate(32deg)"><b>K</b><i>♥</i><em>♥</em></div>
+  <div class="card red" style="right: -15px; bottom: -20px; transform: rotate(-16deg)"><b>Q</b><i>♦</i><em>♦</em></div>
+  <div class="card" style="right: 60px; bottom: -40px; transform: rotate(-34deg)"><b>J</b><i>♣</i><em>♣</em></div>
+  <div class="chip c500" style="right: 45px; top: 35px; transform: rotate(14deg)"></div>
+  <div class="chip c100" style="right: 115px; top: 20px; width: 55px; height: 55px; transform: rotate(-20deg)"></div>
+  <div class="chip c25" style="left: 35px; bottom: 40px; transform: rotate(-8deg)"></div>
+  <div class="chip c10" style="left: 110px; bottom: 25px; width: 55px; height: 55px; transform: rotate(24deg)"></div>
+</body>
+</html>
